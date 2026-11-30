@@ -1,10 +1,25 @@
 #!/usr/bin/env sh
-# Minimal, checksum-verified Gradle bootstrap for environments where the
-# standard Gradle Wrapper JAR is not present in the repository.
+# Checksum-verified Gradle bootstrap. This repository intentionally avoids
+# relying on a system-installed Gradle or an absent wrapper JAR.
 set -eu
 
-GRADLE_VERSION="8.7"
-GRADLE_SHA256="544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+PROPERTIES_FILE="$SCRIPT_DIR/gradle/wrapper/gradle-wrapper.properties"
+
+if [ ! -f "$PROPERTIES_FILE" ]; then
+    echo "ERROR: Missing $PROPERTIES_FILE" >&2
+    exit 1
+fi
+
+DIST_URL="$(sed -n 's/^distributionUrl=//p' "$PROPERTIES_FILE" | sed 's/\\:/:/g')"
+GRADLE_SHA256="$(sed -n 's/^distributionSha256Sum=//p' "$PROPERTIES_FILE")"
+GRADLE_VERSION="$(printf '%s' "$DIST_URL" | sed -nE 's#^.*/gradle-([0-9.]+)-bin.zip$#\1#p')"
+
+if [ -z "$GRADLE_VERSION" ] || [ -z "$GRADLE_SHA256" ]; then
+    echo "ERROR: Gradle distribution URL or SHA-256 is missing/invalid." >&2
+    exit 1
+fi
+
 GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
 DIST_ROOT="$GRADLE_USER_HOME/wrapper/dists/gradle-$GRADLE_VERSION-bin/crafts3d"
 GRADLE_HOME="$DIST_ROOT/gradle-$GRADLE_VERSION"
@@ -13,9 +28,7 @@ ZIP_PATH="$DIST_ROOT/gradle-$GRADLE_VERSION-bin.zip"
 if [ ! -x "$GRADLE_HOME/bin/gradle" ]; then
     mkdir -p "$DIST_ROOT"
     if [ ! -f "$ZIP_PATH" ]; then
-        curl --fail --location --retry 3 \
-            "https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip" \
-            --output "$ZIP_PATH"
+        curl --fail --location --retry 3 "$DIST_URL" --output "$ZIP_PATH"
     fi
 
     if command -v sha256sum >/dev/null 2>&1; then
