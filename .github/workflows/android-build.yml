@@ -1,0 +1,103 @@
+name: Build Signed Crafts3D APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Compute version and file names
+        id: ver
+        run: |
+          RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
+          PATCH=$((RUN_NUM - 1))
+          VER_NAME="1.0.${PATCH}"
+          echo "code=$RUN_NUM" >> "$GITHUB_OUTPUT"
+          echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "zip_name=Crafts3D_Build_${RUN_NUM}_v${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=Crafts3D_v${VER_NAME}.apk" >> "$GITHUB_OUTPUT"
+          echo "txt_name=Crafts3D_INFO_v${VER_NAME}.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Update Gradle versionCode and versionName
+        run: |
+          GRADLE_FILE=""
+          if [ -f "app/build.gradle.kts" ]; then
+            GRADLE_FILE="app/build.gradle.kts"
+          elif [ -f "app/build.gradle" ]; then
+            GRADLE_FILE="app/build.gradle"
+          fi
+
+          if [ -n "$GRADLE_FILE" ]; then
+            sed -i "s/versionCode = *[0-9]*/versionCode = ${{ steps.ver.outputs.code }}/g" "$GRADLE_FILE"
+            sed -i "s/versionCode *[0-9]*/versionCode ${{ steps.ver.outputs.code }}/g" "$GRADLE_FILE"
+            sed -i 's/versionName = *"[^"]*"/versionName = "${{ steps.ver.outputs.name }}"/g' "$GRADLE_FILE"
+            sed -i 's/versionName *"[^"]*"/versionName "${{ steps.ver.outputs.name }}"/g' "$GRADLE_FILE"
+          fi
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p android-signing
+          echo "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android-signing/release.jks
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$(pwd)/android-signing/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Package APK and generate INFO txt
+        run: |
+          mkdir -p release-bundle
+          SIGNED_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          TARGET_APK="release-bundle/${{ steps.ver.outputs.apk_name }}"
+          TARGET_TXT="release-bundle/${{ steps.ver.outputs.txt_name }}"
+
+          cp "$SIGNED_APK" "$TARGET_APK"
+
+          APK_SIZE=$(du -h "$TARGET_APK" | cut -f1)
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+
+          cat <<EOF > "$TARGET_TXT"
+          Name Apk: ${{ steps.ver.outputs.apk_name }}
+          Repository: ${{ github.repository }}
+          APK Build No.: ${{ steps.ver.outputs.code }}
+          GitHub Action Run No.: ${{ github.run_number }}
+          Run ID: ${{ github.run_id }}
+          Commit: ${SHORT_SHA} (${{ github.sha }})
+          Status: Success
+          Artifact size: ${APK_SIZE}
+          EOF
+
+          cat "$TARGET_TXT"
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ver.outputs.zip_name }}
+          path: release-bundle/
+          if-no-files-found: error
