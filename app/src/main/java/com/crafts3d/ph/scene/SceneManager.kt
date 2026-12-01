@@ -126,7 +126,7 @@ class SceneManager {
     /** World-space TRS for UI/gizmo placement. Returns null if the matrix contains shear. */
     fun worldTransform(id: String): Transform3D? = synchronized(lock) {
         val matrix = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized null
-        decomposeTrs(matrix)
+        decomposeTrs(matrix, rejectShear = false)
     }
 
     /** Apply a world-space position while keeping the object's local rotation and scale. */
@@ -190,7 +190,7 @@ class SceneManager {
     }
 
     /** Decomposes a column-major affine matrix; rejects shear and singular scale. */
-    private fun decomposeTrs(matrix: FloatArray): Transform3D? {
+    private fun decomposeTrs(matrix: FloatArray, rejectShear: Boolean = true): Transform3D? {
         val sx = kotlin.math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1] + matrix[2] * matrix[2])
         val sy = kotlin.math.sqrt(matrix[4] * matrix[4] + matrix[5] * matrix[5] + matrix[6] * matrix[6])
         val sz = kotlin.math.sqrt(matrix[8] * matrix[8] + matrix[9] * matrix[9] + matrix[10] * matrix[10])
@@ -201,7 +201,7 @@ class SceneManager {
         val shearXY = x0 * y0 + x1 * y1 + x2 * y2
         val shearXZ = x0 * z0 + x1 * z1 + x2 * z2
         val shearYZ = y0 * z0 + y1 * z1 + y2 * z2
-        if (maxOf(kotlin.math.abs(shearXY), kotlin.math.abs(shearXZ), kotlin.math.abs(shearYZ)) > 0.001f) return null
+        if (rejectShear && maxOf(kotlin.math.abs(shearXY), kotlin.math.abs(shearXZ), kotlin.math.abs(shearYZ)) > 0.001f) return null
         val determinant = x0 * (y1 * z2 - y2 * z1) - y0 * (x1 * z2 - x2 * z1) + z0 * (x1 * y2 - x2 * y1)
         val signedSx = if (determinant < 0f) -sx else sx
         val r00 = matrix[0] / signedSx
