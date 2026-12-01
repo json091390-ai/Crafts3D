@@ -16,13 +16,13 @@ class SceneTreeManager(private val scene: SceneManager) {
         fun append(parent: String?, depth: Int) {
             byParent[parent].orEmpty().forEach { item ->
                 if (!visited.add(item.id)) return@forEach
-                result += SceneTreeItem(item.id, item.name, item.type.name, item.parentId, item.visible, item.id == selected, depth, item.id in parentIds)
+                result += SceneTreeItem(item.id, item.name, item.type.name, item.parentId, item.visible, item.locked, item.id == selected, depth, item.id in parentIds)
                 if (item.id !in collapsedIds) append(item.id, depth + 1)
             }
         }
         append(null, 0)
         all.filter { visited.add(it.id) }.forEach {
-            result += SceneTreeItem(it.id, it.name, it.type.name, it.parentId, it.visible, it.id == selected, 0, it.id in parentIds)
+            result += SceneTreeItem(it.id, it.name, it.type.name, it.parentId, it.visible, it.locked, it.id == selected, 0, it.id in parentIds)
         }
         return result
     }
