@@ -104,7 +104,7 @@ class SceneTreeAdapter(
             } else {
                 renderer.text(" ", 12f)
             }
-            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(22), renderer.dp(32)))
+            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
 
             val select = renderer.text(
                 (if (item.parentId != null) "↳ " else "") +
