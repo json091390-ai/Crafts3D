@@ -6,32 +6,52 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.Renderer3D
+import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.input.CameraInputController
+import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.SceneObject
+import com.crafts3d.ph.scene.SceneObjectType
 
 class FullscreenEditor(context: Context) : FrameLayout(context) {
     private val camera = Camera3D()
-    private val renderer = Renderer3D(camera)
+    private val scene = SceneManager()
+    private val renderer = Renderer3D(camera, scene)
     private val glView = GLSurfaceView(context)
+    private val cameraInput = CameraInputController(camera, scene)
+    private lateinit var transformMenu: LinearLayout
+    private lateinit var selectionLabel: TextView
+    private var menuExpanded = false
+    private var globalAxis = true
 
     init {
         setBackgroundColor(Color.rgb(9, 13, 22))
+        scene.addObject(SceneObject(name = "Cube", type = SceneObjectType.SHAPE))
         glView.apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
             setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
-        val cameraInput = CameraInputController(camera)
-        glView.setOnTouchListener { _, event -> cameraInput.onTouchEvent(event) }
+        glView.setOnTouchListener { view, event ->
+            cameraInput.setViewportSize(view.width, view.height)
+            val handled = cameraInput.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP) refreshSelectionState()
+            handled
+        }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(buildTopBar(), topLeftParams())
+        addView(buildTransformToolbar(), topRightParams())
+        selectionLabel = buildSelectionLabel()
+        addView(selectionLabel, bottomLeftParams())
         addView(buildHint(), bottomCenterParams())
+        refreshSelectionState()
     }
 
     fun onResume() = glView.onResume()
@@ -59,9 +79,62 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         return bar
     }
 
+    private fun buildTransformToolbar(): View {
+        val wrapper = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = roundedBackground(Color.argb(190, 17, 24, 38), 14)
+        }
+        transformMenu = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        transformMenu.addView(iconButton("↖", "Select tool") {
+            renderer.setTransformMode(TransformMode.SELECT)
+        }, toolParams())
+        transformMenu.addView(iconButton("🌐", "Global axis") {
+            globalAxis = !globalAxis
+        }, toolParams())
+        transformMenu.addView(iconButton("↔", "Move tool") {
+            renderer.setTransformMode(TransformMode.MOVE)
+        }, toolParams())
+        transformMenu.addView(iconButton("⟳", "Rotate tool") {
+            renderer.setTransformMode(TransformMode.ROTATE)
+        }, toolParams())
+        transformMenu.addView(iconButton("⤢", "Scale tool") {
+            renderer.setTransformMode(TransformMode.SCALE)
+        }, toolParams())
+        wrapper.addView(transformMenu)
+        wrapper.addView(iconButton("✣", "Transform tools") {
+            menuExpanded = !menuExpanded
+            transformMenu.visibility = if (menuExpanded) View.VISIBLE else View.GONE
+        }, toolParams())
+        return wrapper
+    }
+
+    private fun buildSelectionLabel() = TextView(context).apply {
+        setTextColor(Color.WHITE)
+        textSize = 11f
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        background = roundedBackground(Color.argb(175, 17, 24, 38), 10)
+        visibility = View.GONE
+    }
+
+    private fun refreshSelectionState() {
+        val selected = scene.selectedObject()
+        selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
+        selectionLabel.text = selected?.let { "Selected: ${it.name}" } ?: ""
+        if (selected != null) {
+            val p = selected.transform.position
+            camera.setOrbitTarget(p.x, p.y, p.z)
+        }
+    }
+
     private fun buildHint(): View {
         return TextView(context).apply {
-            text = "Drag to orbit  •  Two fingers to pan and zoom"
+            text = "1 finger: Orbit  •  2 fingers: Pan / Pinch Zoom  •  Tap object: Select"
             setTextColor(Color.rgb(188, 199, 216))
             textSize = 11f
             gravity = Gravity.CENTER
@@ -74,7 +147,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         return TextView(context).apply {
             text = symbol
             contentDescription = description
-            textSize = 25f
+            textSize = 21f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             isClickable = true
@@ -82,6 +155,10 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             background = roundedBackground(Color.rgb(39, 53, 74), 12)
             setOnClickListener { action() }
         }
+    }
+
+    private fun toolParams() = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+        bottomMargin = dp(4)
     }
 
     private fun roundedBackground(color: Int, radiusDp: Int) = GradientDrawable().apply {
@@ -93,6 +170,16 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private fun topLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
+    }
+
+    private fun topRightParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(12), dp(12), 0)
+    }
+
+    private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.BOTTOM or Gravity.START
+        setMargins(dp(10), 0, 0, dp(10))
     }
 
     private fun bottomCenterParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
