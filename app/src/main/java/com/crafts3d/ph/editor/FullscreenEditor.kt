@@ -66,8 +66,8 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
         transformInspector = TransformInspector(context, scene) {
-            // Keep the camera fixed while numeric Location values move the selected shape.
-            refreshSelectionState()
+            // Keep the camera fixed and avoid rebuilding Scene Tree rows for every typed digit.
+            transformInspector.refresh()
         }.apply { visibility = View.GONE }
         addView(transformInspector, transformInspectorParams())
         sceneTree = SceneTree(context, scene) {
