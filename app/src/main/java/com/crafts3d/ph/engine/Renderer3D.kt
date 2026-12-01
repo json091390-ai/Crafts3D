@@ -5,6 +5,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
+import com.crafts3d.ph.scene.PrimitiveMesh
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -29,6 +30,7 @@ class Renderer3D(
     private lateinit var gridColors: FloatBuffer
     private lateinit var cubePositions: FloatBuffer
     private lateinit var cubeColors: FloatBuffer
+    private val primitiveMeshes = mutableMapOf<PrimitiveMesh, MeshData>()
     private lateinit var gizmoPositions: FloatBuffer
     private lateinit var gizmoColors: FloatBuffer
     private lateinit var rotatePositions: FloatBuffer
@@ -60,6 +62,10 @@ class Renderer3D(
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
         buildGrid()
         buildCube()
+        primitiveMeshes[PrimitiveMesh.CUBE] = MeshData(cubePositions, cubeColors, 36)
+        listOf(PrimitiveMesh.SPHERE, PrimitiveMesh.CYLINDER, PrimitiveMesh.PLANE, PrimitiveMesh.CONE).forEach { primitive ->
+            primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)
+        }
         buildGizmo()
         buildSelectionOutline()
     }
@@ -104,7 +110,8 @@ class Renderer3D(
         Matrix.rotateM(model, 0, t.rotation.z, 0f, 0f, 1f)
         Matrix.scaleM(model, 0, t.scale.x, t.scale.y, t.scale.z)
         setMvp(model)
-        drawGeometry(cubePositions, cubeColors, 36, GLES30.GL_TRIANGLES)
+        val mesh = primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
+        drawGeometry(mesh.positions, mesh.colors, mesh.vertexCount, GLES30.GL_TRIANGLES)
         if (scene.selectedObjectId() == item.id) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             drawGeometry(selectionPositions, selectionColors, 24, GLES30.GL_LINES)
