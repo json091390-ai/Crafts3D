@@ -1,0 +1,43 @@
+package com.crafts3d.ph.scene.tree
+
+import android.content.Context
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import com.crafts3d.ph.scene.SceneManager
+
+class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
+    private val manager = SceneTreeManager(scene)
+    private val renderer = SceneTreeRenderer(context)
+    private val rows = LinearLayout(context)
+    private var expanded = true
+    init {
+        orientation = VERTICAL
+        setPadding(renderer.dp(7), renderer.dp(6), renderer.dp(7), renderer.dp(6))
+        background = renderer.panelBackground()
+        val header = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = renderer.text("SCENE TREE", 11f).apply { setTypeface(null, Typeface.BOLD) }
+        header.addView(title, LayoutParams(0, renderer.dp(30), 1f))
+        val collapse = renderer.text("⌄", 16f).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener {
+                expanded = !expanded
+                rows.visibility = if (expanded) View.VISIBLE else View.GONE
+                text = if (expanded) "⌄" else "›"
+            }
+        }
+        header.addView(collapse, LayoutParams(renderer.dp(28), renderer.dp(30)))
+        addView(header)
+        val scroll = ScrollView(context)
+        rows.orientation = VERTICAL
+        scroll.addView(rows)
+        addView(scroll, LayoutParams(-1, renderer.dp(210)))
+        refresh()
+    }
+    fun refresh() {
+        rows.removeAllViews()
+        rows.addView(SceneTreeAdapter(context, manager, renderer) { refresh() }.buildRows())
+    }
+}
