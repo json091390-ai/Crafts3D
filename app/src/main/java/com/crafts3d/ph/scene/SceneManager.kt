@@ -129,6 +129,45 @@ class SceneManager {
         decomposeTrs(matrix, rejectShear = false)
     }
 
+    /** Apply world-axis rotation/scale while preserving the selected object's world position. */
+    fun updateWorldRotation(id: String, rotation: Vector3): Boolean =
+        updateWorldTrs(id) { it.copy(rotation = rotation) }
+
+    fun updateWorldScale(id: String, scale: Vector3): Boolean =
+        updateWorldTrs(id) { it.copy(scale = scale) }
+
+    private fun updateWorldTrs(id: String, update: (Transform3D) -> Transform3D): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (current.locked) return@synchronized false
+        val currentWorldMatrix = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized false
+        val currentWorld = decomposeTrs(currentWorldMatrix) ?: return@synchronized false
+        val desiredWorldMatrix = transformMatrix(update(currentWorld))
+        val parentId = current.parentId
+        val parentWorld = if (parentId == null) {
+            FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        } else {
+            composeWorldMatrixLocked(parentId, mutableSetOf()) ?: return@synchronized false
+        }
+        val inverseParent = FloatArray(16)
+        if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return@synchronized false
+        val localMatrix = FloatArray(16)
+        Matrix.multiplyMM(localMatrix, 0, inverseParent, 0, desiredWorldMatrix, 0)
+        val localTransform = decomposeTrs(localMatrix) ?: return@synchronized false
+        objects[id] = current.copy(transform = localTransform)
+        true
+    }
+
+    private fun transformMatrix(transform: Transform3D): FloatArray {
+        val matrix = FloatArray(16)
+        Matrix.setIdentityM(matrix, 0)
+        Matrix.translateM(matrix, 0, transform.position.x, transform.position.y, transform.position.z)
+        Matrix.rotateM(matrix, 0, transform.rotation.x, 1f, 0f, 0f)
+        Matrix.rotateM(matrix, 0, transform.rotation.y, 0f, 1f, 0f)
+        Matrix.rotateM(matrix, 0, transform.rotation.z, 0f, 0f, 1f)
+        Matrix.scaleM(matrix, 0, transform.scale.x, transform.scale.y, transform.scale.z)
+        return matrix
+    }
+
     /** Apply a world-space position while keeping the object's local rotation and scale. */
     fun updateWorldPosition(id: String, worldPosition: Vector3): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
