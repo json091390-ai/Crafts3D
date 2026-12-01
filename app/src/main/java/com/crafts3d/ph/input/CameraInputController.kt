@@ -27,6 +27,7 @@ class CameraInputController(
     private var viewportHeight = 1
     private var transformMode = TransformMode.SELECT
     private var globalAxis = true
+    private var activeAxis: AxisHit? = null
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -45,6 +46,9 @@ class CameraInputController(
                 downX = event.x
                 downY = event.y
                 moved = false
+                activeAxis = if (scene.selectedObject() != null && transformMode != TransformMode.SELECT)
+                    GizmoAxisPicker.hitTest(camera, event.x, event.y, viewportWidth, viewportHeight)
+                else null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
@@ -76,32 +80,53 @@ class CameraInputController(
                         val selected = scene.selectedObject()
                         if (selected != null && transformMode != TransformMode.SELECT) {
                             val t = selected.transform
+                            val axisHit = activeAxis
                             when (transformMode) {
                                 TransformMode.MOVE -> {
-                                    val state = camera.snapshot()
-                                    val amount = state.distance * 0.002f
-                                    val yaw = Math.toRadians(state.yaw.toDouble())
-                                    val rightX = kotlin.math.cos(yaw).toFloat()
-                                    val rightZ = -kotlin.math.sin(yaw).toFloat()
-                                    val delta = if (globalAxis) {
-                                        Vector3(dx * amount, -dy * amount, 0f)
+                                    if (axisHit != null) {
+                                        val amount = (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * axisHit.worldUnitsPerPixel
+                                        val position = when (axisHit.axis) {
+                                            GizmoAxis.X -> t.position.copy(x = t.position.x + amount)
+                                            GizmoAxis.Y -> t.position.copy(y = t.position.y + amount)
+                                            GizmoAxis.Z -> t.position.copy(z = t.position.z + amount)
+                                        }
+                                        scene.updateTransform(selected.id, t.copy(position = position))
                                     } else {
-                                        Vector3(dx * amount * rightX, -dy * amount, dx * amount * rightZ)
+                                        val state = camera.snapshot()
+                                        val amount = state.distance * 0.002f
+                                        val yaw = Math.toRadians(state.yaw.toDouble())
+                                        val rightX = kotlin.math.cos(yaw).toFloat()
+                                        val rightZ = -kotlin.math.sin(yaw).toFloat()
+                                        val delta = if (globalAxis) Vector3(dx * amount, -dy * amount, 0f)
+                                            else Vector3(dx * amount * rightX, -dy * amount, dx * amount * rightZ)
+                                        scene.updateTransform(selected.id, t.copy(position = Vector3(
+                                            t.position.x + delta.x, t.position.y + delta.y, t.position.z + delta.z
+                                        )))
                                     }
-                                    scene.updateTransform(selected.id, t.copy(position = Vector3(
-                                        t.position.x + delta.x, t.position.y + delta.y, t.position.z + delta.z
-                                    )))
                                 }
-                                TransformMode.ROTATE -> scene.updateTransform(selected.id, t.copy(rotation = Vector3(
-                                    t.rotation.x + dy * 0.5f, t.rotation.y + dx * 0.5f, t.rotation.z
-                                )))
+                                TransformMode.ROTATE -> {
+                                    val amount = if (axisHit != null) (dx - dy) * 0.5f else (dx + dy) * 0.25f
+                                    val rotation = when (axisHit?.axis) {
+                                        GizmoAxis.X -> t.rotation.copy(x = t.rotation.x + amount)
+                                        GizmoAxis.Y -> t.rotation.copy(y = t.rotation.y + amount)
+                                        GizmoAxis.Z -> t.rotation.copy(z = t.rotation.z + amount)
+                                        null -> t.rotation.copy(x = t.rotation.x + dy * 0.5f, y = t.rotation.y + dx * 0.5f)
+                                    }
+                                    scene.updateTransform(selected.id, t.copy(rotation = rotation))
+                                }
                                 TransformMode.SCALE -> {
                                     val factor = kotlin.math.exp(-dy * 0.01f).coerceIn(0.1f, 10f)
-                                    scene.updateTransform(selected.id, t.copy(scale = Vector3(
-                                        (t.scale.x * factor).coerceIn(0.05f, 20f),
-                                        (t.scale.y * factor).coerceIn(0.05f, 20f),
-                                        (t.scale.z * factor).coerceIn(0.05f, 20f)
-                                    )))
+                                    val scale = when (axisHit?.axis) {
+                                        GizmoAxis.X -> t.scale.copy(x = (t.scale.x * factor).coerceIn(0.05f, 20f))
+                                        GizmoAxis.Y -> t.scale.copy(y = (t.scale.y * factor).coerceIn(0.05f, 20f))
+                                        GizmoAxis.Z -> t.scale.copy(z = (t.scale.z * factor).coerceIn(0.05f, 20f))
+                                        null -> Vector3(
+                                            (t.scale.x * factor).coerceIn(0.05f, 20f),
+                                            (t.scale.y * factor).coerceIn(0.05f, 20f),
+                                            (t.scale.z * factor).coerceIn(0.05f, 20f)
+                                        )
+                                    }
+                                    scene.updateTransform(selected.id, t.copy(scale = scale))
                                 }
                                 TransformMode.SELECT -> camera.orbit(dx, dy)
                             }
@@ -223,6 +248,7 @@ class CameraInputController(
         lastMidX = 0f
         lastMidY = 0f
         moved = false
+        activeAxis = null
     }
 
     private companion object {
