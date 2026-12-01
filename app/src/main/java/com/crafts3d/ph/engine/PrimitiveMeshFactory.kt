@@ -150,12 +150,16 @@ object PrimitiveMeshFactory {
                     else normalize(x, 0.5f, z)
                 }
                 PrimitiveMesh.CUBE -> {
-                    val ax = positions[i + 3] - x
-                    val ay = positions[i + 4] - y
-                    val az = positions[i + 5] - z
-                    val bx = positions[i + 6] - x
-                    val by = positions[i + 7] - y
-                    val bz = positions[i + 8] - z
+                    // Cube vertices are stored as non-indexed triangles (9 floats each).
+                    // Use the current triangle's three vertices for every vertex normal.
+                    // This avoids reading past the final triangle and keeps each face flat-shaded.
+                    val triangleStart = (i / 9) * 9
+                    val ax = positions[triangleStart + 3] - positions[triangleStart]
+                    val ay = positions[triangleStart + 4] - positions[triangleStart + 1]
+                    val az = positions[triangleStart + 5] - positions[triangleStart + 2]
+                    val bx = positions[triangleStart + 6] - positions[triangleStart]
+                    val by = positions[triangleStart + 7] - positions[triangleStart + 1]
+                    val bz = positions[triangleStart + 8] - positions[triangleStart + 2]
                     normalize(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
                 }
             }
