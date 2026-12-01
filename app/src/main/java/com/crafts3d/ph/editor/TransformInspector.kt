@@ -9,10 +9,8 @@ import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.scene.SceneManager
-import com.crafts3d.ph.scene.Transform3D
 import com.crafts3d.ph.scene.Vector3
 
 /**
@@ -27,6 +25,8 @@ class TransformInspector(
     private val objectName = TextView(context)
     private val fields = mutableMapOf<String, EditText>()
     private var refreshing = false
+    private var suppressCommit = false
+    private var lastSelectedId: String? = null
 
     init {
         orientation = VERTICAL
@@ -50,6 +50,12 @@ class TransformInspector(
 
     fun refresh() {
         val selected = scene.selectedObject()
+        if (selected?.id != lastSelectedId) {
+            suppressCommit = true
+            fields.values.forEach { it.clearFocus() }
+            suppressCommit = false
+            lastSelectedId = selected?.id
+        }
         objectName.text = selected?.name ?: "No object selected"
         fields.forEach { (key, input) ->
             if (!input.hasFocus()) {
@@ -135,7 +141,7 @@ class TransformInspector(
     }
 
     private fun commit(key: String, input: EditText) {
-        if (refreshing) return
+        if (refreshing || suppressCommit) return
         val selected = scene.selectedObject() ?: return
         if (selected.locked) return
         val value = input.text.toString().trim().toFloatOrNull() ?: run {
