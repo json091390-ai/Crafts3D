@@ -17,14 +17,24 @@ class SceneTreeManager(private val scene: SceneManager) {
         val byParent = all.groupBy { it.parentId }
         val result = mutableListOf<SceneTreeItem>()
         val visited = mutableSetOf<String>()
-        fun append(parent: String?, depth: Int) {
-            byParent[parent].orEmpty().forEach { item ->
-                if (!visited.add(item.id)) return@forEach
-                if (visibleIds == null || item.id in visibleIds || hasMatchingDescendant(item.id, byParent, visibleIds)) result += SceneTreeItem(item.id, item.name, item.type.name, item.parentId, item.visible, item.locked, item.id == selected, depth, item.id in parentIds)
-                if (item.id !in collapsedIds) append(item.id, depth + 1)
+        fun append(parent: String?, depth: Int, ancestorContinues: List<Boolean>) {
+            val siblings = byParent[parent].orEmpty()
+            siblings.forEachIndexed { index, item ->
+                if (!visited.add(item.id)) return@forEachIndexed
+                val lastSibling = index == siblings.lastIndex
+                if (visibleIds == null || item.id in visibleIds || hasMatchingDescendant(item.id, byParent, visibleIds)) {
+                    result += SceneTreeItem(
+                        item.id, item.name, item.type.name, item.parentId,
+                        item.visible, item.locked, item.id == selected, depth,
+                        item.id in parentIds, ancestorContinues, lastSibling
+                    )
+                }
+                if (item.id !in collapsedIds) {
+                    append(item.id, depth + 1, ancestorContinues + (index < siblings.lastIndex))
+                }
             }
         }
-        append(null, 0)
+        append(null, 0, emptyList())
         // Do not append unvisited descendants as root rows: they may be hidden
         // intentionally because one of their ancestors is collapsed.
         return result
