@@ -122,12 +122,13 @@ class SceneTreeAdapter(
             fun actionIcon(symbol: String, description: String, action: () -> Unit) {
                 val icon = renderer.text(symbol, 13f)
                 icon.gravity = Gravity.CENTER
+                icon.background = renderer.actionBackground()
                 icon.contentDescription = description
                 icon.setOnClickListener {
                     action()
                     onChanged()
                 }
-                row.addView(icon, LinearLayout.LayoutParams(renderer.dp(28), renderer.dp(32)))
+                row.addView(icon, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
             }
             actionIcon(if (item.visible) "◉" else "○", "Toggle visibility") {
                 manager.toggleVisibility(item.id)
