@@ -1,5 +1,4 @@
 name: Crafts3D APK Builder
-run-name: Crafts3D_APK-Build${{ inputs.build_label }}_v${{ inputs.version_name }}
 
 on:
   workflow_dispatch:
