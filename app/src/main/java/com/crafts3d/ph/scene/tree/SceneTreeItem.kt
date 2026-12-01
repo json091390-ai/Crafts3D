@@ -9,5 +9,7 @@ data class SceneTreeItem(
     val locked: Boolean,
     val selected: Boolean,
     val depth: Int,
-    val hasChildren: Boolean
+    val hasChildren: Boolean,
+    val ancestorContinues: List<Boolean>,
+    val isLastSibling: Boolean
 )
