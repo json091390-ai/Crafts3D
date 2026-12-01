@@ -159,6 +159,7 @@ class SceneManager {
         val localMatrix = FloatArray(16)
         Matrix.multiplyMM(localMatrix, 0, inverseParent, 0, desiredWorldMatrix, 0)
         val localTransform = decomposeTrs(localMatrix) ?: return@synchronized false
+        if (!isValidTransform(localTransform)) return@synchronized false
         objects[id] = current.copy(transform = localTransform)
         true
     }
@@ -190,6 +191,7 @@ class SceneManager {
         Matrix.multiplyMV(local, 0, inverse, 0, floatArrayOf(worldPosition.x, worldPosition.y, worldPosition.z, 1f), 0)
         if (kotlin.math.abs(local[3]) < 0.000001f) return@synchronized false
         val position = Vector3(local[0] / local[3], local[1] / local[3], local[2] / local[3])
+        if (!isFiniteVector(position)) return@synchronized false
         objects[id] = current.copy(transform = current.transform.copy(position = position))
         true
     }
@@ -212,6 +214,7 @@ class SceneManager {
         Matrix.multiplyMM(newLocalMatrix, 0, inverseParent, 0, oldWorld, 0)
         // TRS cannot represent shear. Fail closed rather than silently changing the world pose.
         val newLocalTransform = decomposeTrs(newLocalMatrix) ?: return@synchronized false
+        if (!isValidTransform(newLocalTransform)) return@synchronized false
         objects[id] = current.copy(parentId = parentId, transform = newLocalTransform)
         true
     }
@@ -227,15 +230,18 @@ class SceneManager {
         Matrix.rotateM(local, 0, t.rotation.y, 0f, 1f, 0f)
         Matrix.rotateM(local, 0, t.rotation.z, 0f, 0f, 1f)
         Matrix.scaleM(local, 0, t.scale.x, t.scale.y, t.scale.z)
+        if (local.any { !it.isFinite() }) return null
         val parentId = item.parentId ?: return local
         val parent = composeWorldMatrixLocked(parentId, visiting) ?: return null
         val world = FloatArray(16)
         Matrix.multiplyMM(world, 0, parent, 0, local, 0)
+        if (world.any { !it.isFinite() }) return null
         return world
     }
 
     /** Decomposes a column-major affine matrix; rejects shear and singular scale. */
     private fun decomposeTrs(matrix: FloatArray, rejectShear: Boolean = true): Transform3D? {
+        if (matrix.size < 16 || matrix.any { !it.isFinite() }) return null
         val sx = kotlin.math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1] + matrix[2] * matrix[2])
         val sy = kotlin.math.sqrt(matrix[4] * matrix[4] + matrix[5] * matrix[5] + matrix[6] * matrix[6])
         val sz = kotlin.math.sqrt(matrix[8] * matrix[8] + matrix[9] * matrix[9] + matrix[10] * matrix[10])
@@ -296,7 +302,8 @@ class SceneManager {
         val localMatrix = FloatArray(16)
         Matrix.multiplyMM(localMatrix, 0, inverseParent, 0, oldWorld, 0)
         // Reject a drop before it is highlighted as valid if exact TRS preservation is impossible.
-        return decomposeTrs(localMatrix) != null
+        val localTransform = decomposeTrs(localMatrix) ?: return false
+        return isValidTransform(localTransform)
     }
 
     fun removeSubtree(id: String): Boolean = synchronized(lock) {
