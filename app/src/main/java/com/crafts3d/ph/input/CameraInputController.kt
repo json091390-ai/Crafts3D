@@ -2,22 +2,44 @@ package com.crafts3d.ph.input
 
 import android.view.MotionEvent
 import com.crafts3d.ph.engine.Camera3D
+import com.crafts3d.ph.scene.SceneManager
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
-class CameraInputController(private val camera: Camera3D) {
+class CameraInputController(
+    private val camera: Camera3D,
+    private val scene: SceneManager
+) {
     private var lastX = 0f
     private var lastY = 0f
+    private var downX = 0f
+    private var downY = 0f
     private var lastPinchDistance = 0f
     private var lastMidX = 0f
     private var lastMidY = 0f
+    private var moved = false
+    private var viewportWidth = 1
+    private var viewportHeight = 1
+
+    fun setViewportSize(width: Int, height: Int) {
+        viewportWidth = width.coerceAtLeast(1)
+        viewportHeight = height.coerceAtLeast(1)
+    }
 
     fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastX = event.x
                 lastY = event.y
+                downX = event.x
+                downY = event.y
+                moved = false
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                moved = true
                 if (event.pointerCount >= 2) {
                     lastPinchDistance = pointerDistance(event)
                     val midpoint = pointerMidpoint(event)
@@ -29,24 +51,20 @@ class CameraInputController(private val camera: Camera3D) {
                 if (event.pointerCount >= 2) {
                     val distance = pointerDistance(event)
                     val midpoint = pointerMidpoint(event)
-
-                    if (lastPinchDistance > 0f && distance > 0f) {
-                        // Pinch changes distance while midpoint movement pans the view.
-                        camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
-                    }
-
                     val panX = midpoint.first - lastMidX
                     val panY = midpoint.second - lastMidY
-                    if (lastMidX != 0f || lastMidY != 0f) {
-                        // Match horizontal finger travel; upward finger travel raises the view.
-                        camera.pan(-panX, panY)
+                    if (lastPinchDistance > 0f && distance > 0f) {
+                        camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
                     }
-
+                    if (lastMidX != 0f || lastMidY != 0f) camera.pan(-panX, panY)
                     lastPinchDistance = distance
                     lastMidX = midpoint.first
                     lastMidY = midpoint.second
                 } else {
-                    camera.orbit(event.x - lastX, event.y - lastY)
+                    val dx = event.x - lastX
+                    val dy = event.y - lastY
+                    if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
+                    if (moved) camera.orbit(dx, dy)
                     lastX = event.x
                     lastY = event.y
                 }
@@ -59,16 +77,91 @@ class CameraInputController(private val camera: Camera3D) {
                     val remaining = if (event.actionIndex == 0) 1 else 0
                     lastX = event.getX(remaining)
                     lastY = event.getY(remaining)
+                    downX = lastX
+                    downY = lastY
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                lastPinchDistance = 0f
-                lastMidX = 0f
-                lastMidY = 0f
+            MotionEvent.ACTION_UP -> {
+                if (!moved) selectAt(event.x, event.y)
+                resetGesture()
             }
+            MotionEvent.ACTION_CANCEL -> resetGesture()
         }
         return true
     }
+
+    private fun selectAt(screenX: Float, screenY: Float) {
+        val state = camera.snapshot()
+        val yaw = Math.toRadians(state.yaw.toDouble())
+        val pitch = Math.toRadians(state.pitch.toDouble())
+        val horizontal = state.distance * cos(pitch).toFloat()
+        val eye = floatArrayOf(
+            state.targetX + horizontal * sin(yaw).toFloat(),
+            state.targetY + state.distance * sin(pitch).toFloat(),
+            state.targetZ + horizontal * cos(yaw).toFloat()
+        )
+        val forward = normalize(floatArrayOf(state.targetX - eye[0], state.targetY - eye[1], state.targetZ - eye[2]))
+        val right = normalize(cross(forward, floatArrayOf(0f, 1f, 0f)))
+        val up = normalize(cross(right, forward))
+        val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val tangent = kotlin.math.tan(Math.toRadians(22.5)).toFloat()
+        val nx = (2f * screenX / viewportWidth - 1f) * aspect * tangent
+        val ny = (1f - 2f * screenY / viewportHeight) * tangent
+        val direction = normalize(floatArrayOf(
+            forward[0] + right[0] * nx + up[0] * ny,
+            forward[1] + right[1] * nx + up[1] * ny,
+            forward[2] + right[2] * nx + up[2] * ny
+        ))
+
+        var hitId: String? = null
+        var nearest = Float.POSITIVE_INFINITY
+        scene.allObjects().filter { it.visible && it.selectable }.forEach { item ->
+            val p = item.transform.position
+            val s = item.transform.scale
+            val distance = intersectAabb(
+                eye, direction,
+                floatArrayOf(p.x, p.y, p.z),
+                floatArrayOf(abs(s.x).coerceAtLeast(0.05f), abs(s.y).coerceAtLeast(0.05f), abs(s.z).coerceAtLeast(0.05f))
+            )
+            if (distance != null && distance < nearest) {
+                nearest = distance
+                hitId = item.id
+            }
+        }
+        scene.selectObject(hitId)
+    }
+
+    private fun intersectAabb(origin: FloatArray, ray: FloatArray, center: FloatArray, half: FloatArray): Float? {
+        var near = Float.NEGATIVE_INFINITY
+        var far = Float.POSITIVE_INFINITY
+        for (axis in 0..2) {
+            val min = center[axis] - half[axis]
+            val max = center[axis] + half[axis]
+            if (abs(ray[axis]) < 0.00001f) {
+                if (origin[axis] < min || origin[axis] > max) return null
+            } else {
+                var t1 = (min - origin[axis]) / ray[axis]
+                var t2 = (max - origin[axis]) / ray[axis]
+                if (t1 > t2) { val swap = t1; t1 = t2; t2 = swap }
+                near = maxOf(near, t1)
+                far = minOf(far, t2)
+                if (near > far) return null
+            }
+        }
+        val result = if (near >= 0f) near else far
+        return result.takeIf { it >= 0f && it.isFinite() }
+    }
+
+    private fun normalize(v: FloatArray): FloatArray {
+        val length = sqrt(v.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.00001f)
+        return floatArrayOf(v[0] / length, v[1] / length, v[2] / length)
+    }
+
+    private fun cross(a: FloatArray, b: FloatArray) = floatArrayOf(
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0]
+    )
 
     private fun pointerDistance(event: MotionEvent): Float {
         if (event.pointerCount < 2) return 0f
@@ -81,7 +174,15 @@ class CameraInputController(private val camera: Camera3D) {
             (event.getY(0) + event.getY(1)) * 0.5f
     }
 
+    private fun resetGesture() {
+        lastPinchDistance = 0f
+        lastMidX = 0f
+        lastMidY = 0f
+        moved = false
+    }
+
     private companion object {
         const val ZOOM_SENSITIVITY = 0.012f
+        const val TAP_SLOP = 12f
     }
 }
