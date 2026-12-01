@@ -126,4 +126,25 @@ class SceneTreeManagerTest {
         }
     }
 
+    @Test
+    fun sceneTreeChevronActuallyCollapsesAndExpandsThePanel() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val tree = SceneTree(context, SceneManager())
+            val header = tree.getChildAt(0) as LinearLayout
+            val scroll = tree.getChildAt(1)
+            val chevron = header.getChildAt(header.childCount - 1)
+
+            assertEquals(View.VISIBLE, scroll.visibility)
+            assertEquals(180f, chevron.rotation, 0.01f)
+            chevron.performClick()
+            assertEquals(View.GONE, scroll.visibility)
+            assertEquals(0f, chevron.rotation, 0.01f)
+            chevron.performClick()
+            assertEquals(View.VISIBLE, scroll.visibility)
+            assertEquals(180f, chevron.rotation, 0.01f)
+        }
+    }
+
 }
