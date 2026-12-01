@@ -26,6 +26,10 @@ class Renderer3D(
     private var positionLocation = 0
     private var colorLocation = 0
     private var mvpLocation = 0
+    private var normalLocation = 0
+    private var modelLocation = 0
+    private var normalMatrixLocation = 0
+    private var lightingLocation = 0
     private lateinit var gridPositions: FloatBuffer
     private lateinit var gridColors: FloatBuffer
     private lateinit var cubePositions: FloatBuffer
@@ -44,6 +48,8 @@ class Renderer3D(
     private val view = FloatArray(16)
     private val viewProjection = FloatArray(16)
     private val mvp = FloatArray(16)
+    private val normalMatrix = FloatArray(16)
+    private val inverseModel = FloatArray(16)
     private val model = FloatArray(16)
     private var viewportWidth = 1
     private var viewportHeight = 1
@@ -60,10 +66,12 @@ class Renderer3D(
         positionLocation = GLES30.glGetAttribLocation(program, "aPosition")
         colorLocation = GLES30.glGetAttribLocation(program, "aColor")
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
+        normalLocation = GLES30.glGetAttribLocation(program, "aNormal")
+        modelLocation = GLES30.glGetUniformLocation(program, "uModel")
+        normalMatrixLocation = GLES30.glGetUniformLocation(program, "uNormalMatrix")
+        lightingLocation = GLES30.glGetUniformLocation(program, "uUseLighting")
         buildGrid()
-        buildCube()
-        primitiveMeshes[PrimitiveMesh.CUBE] = MeshData(cubePositions, cubeColors, 36)
-        listOf(PrimitiveMesh.SPHERE, PrimitiveMesh.CYLINDER, PrimitiveMesh.PLANE, PrimitiveMesh.CONE).forEach { primitive ->
+        PrimitiveMesh.values().forEach { primitive ->
             primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)
         }
         buildGizmo()
@@ -114,7 +122,7 @@ class Renderer3D(
         // Plane is intentionally double-sided; keep back-face culling for other meshes.
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
         val drawMode = if (item.primitive == PrimitiveMesh.PLANE) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
-        drawGeometry(mesh.positions, mesh.colors, mesh.vertexCount, drawMode)
+        drawLitGeometry(mesh, drawMode)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         if (scene.selectedObjectId() == item.id) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -151,6 +159,28 @@ class Renderer3D(
     private fun setMvp(modelMatrix: FloatArray) {
         Matrix.multiplyMM(mvp, 0, viewProjection, 0, modelMatrix, 0)
         GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+    }
+
+    private fun drawLitGeometry(mesh: MeshData, mode: Int) {
+        mesh.positions.position(0)
+        mesh.colors.position(0)
+        mesh.normals.position(0)
+        Matrix.invertM(inverseModel, 0, model, 0)
+        Matrix.transposeM(normalMatrix, 0, inverseModel, 0)
+        GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
+        GLES30.glUniformMatrix4fv(normalMatrixLocation, 1, false, normalMatrix, 0)
+        GLES30.glUniform1i(lightingLocation, 1)
+        GLES30.glEnableVertexAttribArray(positionLocation)
+        GLES30.glEnableVertexAttribArray(colorLocation)
+        GLES30.glEnableVertexAttribArray(normalLocation)
+        GLES30.glVertexAttribPointer(positionLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.positions)
+        GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.colors)
+        GLES30.glVertexAttribPointer(normalLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
+        GLES30.glDrawArrays(mode, 0, mesh.vertexCount)
+        GLES30.glDisableVertexAttribArray(positionLocation)
+        GLES30.glDisableVertexAttribArray(colorLocation)
+        GLES30.glDisableVertexAttribArray(normalLocation)
+        GLES30.glUniform1i(lightingLocation, 0)
     }
 
     private fun drawGeometry(positions: FloatBuffer, colors: FloatBuffer, count: Int, mode: Int) {
@@ -458,19 +488,39 @@ class Renderer3D(
         private const val VERTEX_SHADER = """#version 300 es
             in vec3 aPosition;
             in vec3 aColor;
+            in vec3 aNormal;
             uniform mat4 uMvp;
+            uniform mat4 uModel;
+            uniform mat4 uNormalMatrix;
             out vec3 vColor;
+            out vec3 vWorldNormal;
+            out vec3 vWorldPosition;
             void main() {
+                vec4 worldPosition = uModel * vec4(aPosition, 1.0);
                 gl_Position = uMvp * vec4(aPosition, 1.0);
                 vColor = aColor;
+                vWorldPosition = worldPosition.xyz;
+                vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);
             }
         """
         private const val FRAGMENT_SHADER = """#version 300 es
             precision mediump float;
             in vec3 vColor;
+            in vec3 vWorldNormal;
+            in vec3 vWorldPosition;
+            uniform int uUseLighting;
             out vec4 fragColor;
             void main() {
-                fragColor = vec4(vColor, 1.0);
+                vec3 baseColor = vColor;
+                if (uUseLighting == 1) {
+                    vec3 normal = normalize(vWorldNormal);
+                    vec3 lightDirection = normalize(vec3(-0.45, 0.8, 0.55));
+                    float diffuse = max(dot(normal, lightDirection), 0.0);
+                    float ambient = 0.32;
+                    float lighting = ambient + diffuse * 0.68;
+                    baseColor *= lighting;
+                }
+                fragColor = vec4(baseColor, 1.0);
             }
         """
     }
