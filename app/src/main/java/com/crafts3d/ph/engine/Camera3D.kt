@@ -16,6 +16,9 @@ class Camera3D {
     private var yaw = 35f
     private var pitch = 24f
     private var distance = 7f
+
+    // The camera orbits this world-space focal point, not the camera's own position.
+    // The current starter Cube is centered at the world origin.
     private var targetX = 0f
     private var targetY = 0f
     private var targetZ = 0f
@@ -25,13 +28,24 @@ class Camera3D {
 
     @Synchronized
     fun orbit(deltaX: Float, deltaY: Float) {
-        yaw += deltaX * 0.45f
-        pitch = (pitch - deltaY * 0.45f).coerceIn(-80f, 80f)
+        yaw += deltaX * ORBIT_DEGREES_PER_PIXEL
+        pitch = (pitch - deltaY * ORBIT_DEGREES_PER_PIXEL).coerceIn(-80f, 80f)
+    }
+
+    /**
+     * Sets the world-space point that remains at the center of camera orbit and zoom.
+     * Call with the selected object's world-space center when object selection is added.
+     */
+    @Synchronized
+    fun setOrbitTarget(x: Float, y: Float, z: Float) {
+        targetX = x
+        targetY = y
+        targetZ = z
     }
 
     @Synchronized
     fun zoom(amount: Float) {
-        distance = (distance + amount).coerceIn(2.5f, 24f)
+        distance = (distance + amount).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
     }
 
     @Synchronized
@@ -50,11 +64,15 @@ class Camera3D {
 
     @Synchronized
     fun reset() {
+        // Reset the viewing angle and distance while keeping the current focal point.
         yaw = 35f
         pitch = 24f
         distance = 7f
-        targetX = 0f
-        targetY = 0f
-        targetZ = 0f
+    }
+
+    private companion object {
+        const val ORBIT_DEGREES_PER_PIXEL = 0.12f
+        const val MIN_DISTANCE = 2.5f
+        const val MAX_DISTANCE = 24f
     }
 }
