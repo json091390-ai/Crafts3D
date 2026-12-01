@@ -67,8 +67,12 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         sceneTree = SceneTree(context, scene) { syncCameraFocusToSelection() }.apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(iconButton("☷", "Scene Tree") {
-            sceneTree.visibility = if (sceneTree.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            sceneTree.refresh()
+            val opening = sceneTree.visibility != View.VISIBLE
+            sceneTree.visibility = if (opening) View.VISIBLE else View.GONE
+            if (opening) {
+                shapeLibrary.visibility = View.GONE
+                sceneTree.refresh()
+            }
         }, sceneTreeIconParams())
         // The viewport itself must be a drop target. A parent FrameLayout alone
         // does not receive DROP when the full-screen GLSurfaceView is underneath it.
@@ -97,7 +101,9 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setOnDragListener(viewportDropListener)
         glView.setOnDragListener(viewportDropListener)
         addView(iconButton("⬡", "Shape Library") {
-            shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            val opening = shapeLibrary.visibility != View.VISIBLE
+            shapeLibrary.visibility = if (opening) View.VISIBLE else View.GONE
+            if (opening) sceneTree.visibility = View.GONE
         }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
@@ -234,23 +240,22 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     private fun shapeLibraryParams() = LayoutParams(dp(190), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(52), dp(58), 0, 0)
+        setMargins(dp(68), dp(64), 0, 0)
     }
 
-    private fun shapeLibraryIconParams() = LayoutParams(dp(32), dp(32)).apply {
+    private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(58), 0, 0)
+        setMargins(dp(68), dp(12), 0, 0)
     }
-
 
     private fun sceneTreeParams() = LayoutParams(dp(196), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(142), 0, 0)
+        setMargins(dp(12), dp(64), 0, 0)
     }
 
-    private fun sceneTreeIconParams() = LayoutParams(dp(32), dp(32)).apply {
+    private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(102), 0, 0)
+        setMargins(dp(12), dp(12), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
