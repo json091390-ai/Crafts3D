@@ -93,19 +93,24 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
         transformMenu.addView(iconButton("↖", "Select tool") {
             renderer.setTransformMode(TransformMode.SELECT)
+            cameraInput.setTransformMode(TransformMode.SELECT)
         }, toolParams())
         transformMenu.addView(iconButton("🌐", "Global axis") {
             globalAxis = !globalAxis
             renderer.setGlobalAxis(globalAxis)
+            cameraInput.setGlobalAxis(globalAxis)
         }, toolParams())
         transformMenu.addView(iconButton("↔", "Move tool") {
             renderer.setTransformMode(TransformMode.MOVE)
+            cameraInput.setTransformMode(TransformMode.MOVE)
         }, toolParams())
         transformMenu.addView(iconButton("⟳", "Rotate tool") {
             renderer.setTransformMode(TransformMode.ROTATE)
+            cameraInput.setTransformMode(TransformMode.ROTATE)
         }, toolParams())
         transformMenu.addView(iconButton("⤢", "Scale tool") {
             renderer.setTransformMode(TransformMode.SCALE)
+            cameraInput.setTransformMode(TransformMode.SCALE)
         }, toolParams())
         wrapper.addView(transformMenu)
         wrapper.addView(iconButton("✣", "Transform tools") {
