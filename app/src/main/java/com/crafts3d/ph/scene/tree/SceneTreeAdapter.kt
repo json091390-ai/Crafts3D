@@ -27,8 +27,8 @@ class SceneTreeAdapter(
             eye.gravity = Gravity.CENTER
             eye.contentDescription = "Toggle visibility"
             eye.setOnClickListener { manager.toggleVisibility(item.id); onChanged() }
-            row.addView(eye, LinearLayout.LayoutParams(renderer.dp(26), renderer.dp(30)))
-            val more = renderer.text("⋮", 15f)
+            row.addView(eye, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
+            val more = renderer.text("⋮", 13f)
             more.gravity = Gravity.CENTER
             more.contentDescription = "Object options"
             more.setOnClickListener {
