@@ -199,6 +199,11 @@ private class SceneTreeConnectorView(
         }
         // End the branch at the center of the object-type icon.
         val objectIconCenterX = unit * depth + renderer.dp(34)
-        canvas.drawLine(parentTrunkX, centerY, objectIconCenterX, centerY, linePaint)
+        val disclosureLeftX = unit * depth
+        val disclosureRightX = disclosureLeftX + renderer.dp(24)
+        // Leave the disclosure chevron unobstructed while keeping the branch
+        // visually connected from the parent trunk to the object icon center.
+        canvas.drawLine(parentTrunkX, centerY, disclosureLeftX, centerY, linePaint)
+        canvas.drawLine(disclosureRightX, centerY, objectIconCenterX, centerY, linePaint)
     }
 }
