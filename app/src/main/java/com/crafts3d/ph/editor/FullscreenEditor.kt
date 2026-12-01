@@ -110,15 +110,15 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
         setOnDragListener(viewportDropListener)
         glView.setOnDragListener(viewportDropListener)
-        addView(iconButton("⬡", "Shape Library") {
+        addView(iconButton("✣", "Transform Inspector") {
             val opening = shapeLibrary.visibility != View.VISIBLE
             shapeLibrary.visibility = if (opening) View.VISIBLE else View.GONE
             if (opening) {
                 sceneTree.visibility = View.GONE
                 transformInspector.visibility = View.GONE
             }
-        }, shapeLibraryIconParams())
-        addView(iconButton("✣", "Transform Inspector") {
+        }, transformInspectorIconParams())
+        addView(iconButton("⬡", "Shape Library") {
             val opening = transformInspector.visibility != View.VISIBLE
             transformInspector.visibility = if (opening) View.VISIBLE else View.GONE
             if (opening) {
@@ -126,7 +126,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
                 shapeLibrary.visibility = View.GONE
                 transformInspector.refresh()
             }
-        }, transformInspectorIconParams())
+        }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
         addView(buildHint(), bottomCenterParams())
