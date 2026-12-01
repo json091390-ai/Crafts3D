@@ -2,6 +2,12 @@ name: Crafts3D APK Builder
 
 on:
   workflow_dispatch:
+    inputs:
+      build_approved:
+        description: "Owner approval to create the signed APK and ZIP artifact"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,6 +21,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Require explicit APK artifact approval
+        env:
+          BUILD_APPROVED: ${{ inputs.build_approved }}
+        run: |
+          if [ "$BUILD_APPROVED" != "true" ]; then
+            echo "::error::APK artifact creation is blocked until the repository owner explicitly approves it."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v7
 
