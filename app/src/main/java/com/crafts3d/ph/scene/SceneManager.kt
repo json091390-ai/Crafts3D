@@ -36,7 +36,7 @@ class SceneManager {
     }
 
     fun selectedObject(): SceneObject? = synchronized(lock) {
-        selectedObjectId?.let(objects::get)
+        selectedObjectId?.let { id -> objects[id]?.takeIf { isEffectivelyVisibleLocked(id) } }
     }
 
     fun selectedObjectId(): String? = synchronized(lock) {
