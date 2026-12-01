@@ -123,7 +123,7 @@ class SceneManager {
         composeWorldMatrixLocked(id, mutableSetOf())?.copyOf()
     }
 
-    /** World-space TRS for UI/gizmo placement. Returns null if the matrix contains shear. */
+    /** Best-fit world-space TRS for UI/gizmo placement; rendering always uses the exact composed matrix. */
     fun worldTransform(id: String): Transform3D? = synchronized(lock) {
         val matrix = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized null
         decomposeTrs(matrix, rejectShear = false)
