@@ -205,7 +205,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         // Deselecting must not reset the camera to the grid origin.
         // Only a real selection change updates the persistent orbit target.
         val selected = scene.selectedObject() ?: return
-        val center = selected.transform.position
+        val center = scene.worldTransform(selected.id)?.position ?: selected.transform.position
         camera.setOrbitTarget(center.x, center.y, center.z)
     }
 
