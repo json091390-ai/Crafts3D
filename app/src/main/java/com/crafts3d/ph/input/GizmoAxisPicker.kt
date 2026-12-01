@@ -2,6 +2,7 @@ package com.crafts3d.ph.input
 
 import android.opengl.Matrix
 import com.crafts3d.ph.engine.Camera3D
+import com.crafts3d.ph.scene.Vector3
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -14,7 +15,10 @@ data class AxisHit(
     val type: GizmoHandleType,
     val screenUnitX: Float,
     val screenUnitY: Float,
-    val worldUnitsPerPixel: Float
+    val worldUnitsPerPixel: Float,
+    val worldAxisX: Float = 0f,
+    val worldAxisY: Float = 0f,
+    val worldAxisZ: Float = 0f
 )
 
 /** Screen-space hit testing for XYZ shafts, rotation rings and the center handle. */
@@ -23,7 +27,9 @@ object GizmoAxisPicker {
         camera: Camera3D, centerX: Float, centerY: Float, centerZ: Float,
         x: Float, y: Float, width: Int, height: Int, rotationMode: Boolean,
         scaleMode: Boolean = false,
-        gizmoScaleOverride: Float? = null
+        gizmoScaleOverride: Float? = null,
+        objectRotation: Vector3 = Vector3(),
+        globalAxis: Boolean = true
     ): AxisHit? {
         if (width <= 0 || height <= 0) return null
         val s = camera.snapshot()
@@ -63,10 +69,12 @@ object GizmoAxisPicker {
             var bestRingDistance = 17f
             for ((axis, pointAt) in ringPlanes) {
                 var previous = pointAt(0.0)
-                var previousScreen = project(vp, centerX + previous[0], centerY + previous[1], centerZ + previous[2], width, height)
+                val worldPrevious = if (globalAxis) previous else rotateLocal(previous, objectRotation)
+                var previousScreen = project(vp, centerX + worldPrevious[0], centerY + worldPrevious[1], centerZ + worldPrevious[2], width, height)
                 for (step in 1..64) {
                     val current = pointAt(step * 2.0 * Math.PI / 64.0)
-                    val currentScreen = project(vp, centerX + current[0], centerY + current[1], centerZ + current[2], width, height)
+                    val worldCurrent = if (globalAxis) current else rotateLocal(current, objectRotation)
+                    val currentScreen = project(vp, centerX + worldCurrent[0], centerY + worldCurrent[1], centerZ + worldCurrent[2], width, height)
                     if (previousScreen != null && currentScreen != null) {
                         val dx = currentScreen.first - previousScreen.first
                         val dy = currentScreen.second - previousScreen.second
@@ -80,7 +88,13 @@ object GizmoAxisPicker {
                         if (distance < bestRingDistance) {
                             bestRingDistance = distance
                             val segmentLength = hypot(dx, dy).coerceAtLeast(0.001f)
-                            ringHit = AxisHit(axis, GizmoHandleType.ROTATION_RING, dx / segmentLength, dy / segmentLength, 0f)
+                            val localAxis = when (axis) {
+                                GizmoAxis.X -> floatArrayOf(1f,0f,0f)
+                                GizmoAxis.Y -> floatArrayOf(0f,1f,0f)
+                                GizmoAxis.Z -> floatArrayOf(0f,0f,1f)
+                            }
+                            val worldAxis = if (globalAxis) localAxis else rotateLocal(localAxis, objectRotation)
+                            ringHit = AxisHit(axis, GizmoHandleType.ROTATION_RING, dx / segmentLength, dy / segmentLength, 0f, worldAxis[0], worldAxis[1], worldAxis[2])
                         }
                     }
                     previous = current
@@ -94,7 +108,7 @@ object GizmoAxisPicker {
             GizmoAxis.X to floatArrayOf(1f, 0f, 0f),
             GizmoAxis.Y to floatArrayOf(0f, 1f, 0f),
             GizmoAxis.Z to floatArrayOf(0f, 0f, 1f)
-        )
+        ).map { (axis, local) -> axis to if (globalAxis) local else rotateLocal(local, objectRotation) }
         var best: AxisHit? = null
         var bestDistance = 30f
         for ((axis, direction) in candidates) {
@@ -113,7 +127,7 @@ object GizmoAxisPicker {
                 val gripDistance = hypot(x - end.first, y - end.second)
                 if (gripDistance <= 22f && (best == null || gripDistance < bestDistance)) {
                     bestDistance = gripDistance
-                    best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength)
+                    best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength, direction[0], direction[1], direction[2])
                     continue
                 }
             }
@@ -122,13 +136,27 @@ object GizmoAxisPicker {
             val distance = hypot(x - (origin.first + ux * along), y - (origin.second + uy * along))
             if (distance < bestDistance) {
                 bestDistance = distance
-                best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength)
+                best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength, direction[0], direction[1], direction[2])
             }
         }
         if (scaleMode && centerDistance <= 10f) {
             return AxisHit(null, GizmoHandleType.CENTER, 0f, 0f, 0f)
         }
         return best
+    }
+
+    private fun rotateLocal(v: FloatArray, rotation: Vector3): FloatArray {
+        val rx = Math.toRadians(rotation.x.toDouble())
+        val ry = Math.toRadians(rotation.y.toDouble())
+        val rz = Math.toRadians(rotation.z.toDouble())
+        val cz = cos(rz).toFloat(); val sz = sin(rz).toFloat()
+        val x1 = v[0] * cz - v[1] * sz
+        val y1 = v[0] * sz + v[1] * cz
+        val cy = cos(ry).toFloat(); val sy = sin(ry).toFloat()
+        val x2 = x1 * cy + v[2] * sy
+        val z2 = -x1 * sy + v[2] * cy
+        val cx = cos(rx).toFloat(); val sx = sin(rx).toFloat()
+        return floatArrayOf(x2, y1 * cx - z2 * sx, y1 * sx + z2 * cx)
     }
 
     private fun project(vp: FloatArray, x: Float, y: Float, z: Float, width: Int, height: Int): Pair<Float, Float>? {

@@ -2,7 +2,6 @@ package com.crafts3d.ph.editor
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
 import android.view.Gravity
@@ -54,7 +53,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             handled
         }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(buildTopBar(), topLeftParams())
         shapeLibrary = ShapeLibrary(context) { item ->
             val added = shapeLibraryManager.addShape(item)
             if (added != null) {
@@ -110,28 +108,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     fun onResume() = glView.onResume()
     fun onPause() = glView.onPause()
 
-    private fun buildTopBar(): View {
-        val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            background = roundedBackground(Color.argb(190, 17, 24, 38), 14)
-        }
-        val title = TextView(context).apply {
-            text = "CRAFTS3D"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER_VERTICAL
-            letterSpacing = 0.12f
-            setPadding(dp(8), 0, dp(10), 0)
-        }
-        val reset = iconButton("⌖", "Reset camera") { camera.reset() }
-        bar.addView(title, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-        bar.addView(reset, LinearLayout.LayoutParams(dp(32), dp(32)))
-        return bar
-    }
-
     private fun buildTransformToolbar(): View {
         val wrapper = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -148,22 +124,20 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             renderer.setTransformMode(TransformMode.SELECT)
             cameraInput.setTransformMode(TransformMode.SELECT)
         }, toolParams())
-        transformMenu.addView(iconButton("🌐", "Global axis") {
-            globalAxis = !globalAxis
-            renderer.setGlobalAxis(globalAxis)
-            cameraInput.setGlobalAxis(globalAxis)
+        transformMenu.addView(iconButton("⊕", "Global axis") {
+            setAxisMode(true)
+        }, toolParams())
+        transformMenu.addView(iconButton("◇", "Local axis") {
+            setAxisMode(false)
         }, toolParams())
         transformMenu.addView(iconButton("↔", "Move tool") {
-            renderer.setTransformMode(TransformMode.MOVE)
-            cameraInput.setTransformMode(TransformMode.MOVE)
+            activateTransformMode(TransformMode.MOVE)
         }, toolParams())
         transformMenu.addView(iconButton("⟳", "Rotate tool") {
-            renderer.setTransformMode(TransformMode.ROTATE)
-            cameraInput.setTransformMode(TransformMode.ROTATE)
+            activateTransformMode(TransformMode.ROTATE)
         }, toolParams())
         transformMenu.addView(iconButton("⤢", "Scale tool") {
-            renderer.setTransformMode(TransformMode.SCALE)
-            cameraInput.setTransformMode(TransformMode.SCALE)
+            activateTransformMode(TransformMode.SCALE)
         }, toolParams())
         wrapper.addView(transformMenu)
         wrapper.addView(iconButton("✣", "Transform tools") {
@@ -171,6 +145,24 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             transformMenu.visibility = if (menuExpanded) View.VISIBLE else View.GONE
         }, toolParams())
         return wrapper
+    }
+
+    private fun setAxisMode(global: Boolean) {
+        globalAxis = global
+        renderer.setGlobalAxis(global)
+        cameraInput.setGlobalAxis(global)
+    }
+
+    private fun activateTransformMode(mode: TransformMode) {
+        if (scene.selectedObject() == null) {
+            val first = scene.allObjects().firstOrNull {
+                it.selectable && scene.isEffectivelyVisible(it.id) && it.type != SceneObjectType.GROUP && !it.locked
+            }
+            if (first != null) scene.selectObject(first.id)
+        }
+        renderer.setTransformMode(mode)
+        cameraInput.setTransformMode(mode)
+        refreshSelectionState()
     }
 
     private fun buildSelectionLabel() = TextView(context).apply {
@@ -206,6 +198,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             "Reset camera" -> GlossyIcon.CAMERA_RESET
             "Select tool" -> GlossyIcon.SELECT
             "Global axis" -> GlossyIcon.GLOBAL_AXIS
+            "Local axis" -> GlossyIcon.LOCAL_AXIS
             "Move tool" -> GlossyIcon.MOVE
             "Rotate tool" -> GlossyIcon.ROTATE
             "Scale tool" -> GlossyIcon.SCALE
@@ -224,11 +217,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setColor(color)
         cornerRadius = dp(radiusDp).toFloat()
         setStroke(dp(1), Color.argb(55, 210, 225, 245))
-    }
-
-    private fun topLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(12), 0, 0)
     }
 
     private fun topRightParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {

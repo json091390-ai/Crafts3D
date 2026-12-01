@@ -60,7 +60,7 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
         }
         headerAction("+", "Add object") { manager.addCube(); refresh() }
         headerAction("▱+", "Add group") { manager.addGroup(); refresh() }
-        val collapse = GlossyIconView(context, GlossyIcon.COLLAPSE, "Collapse Scene Tree").apply {
+        val collapse = GlossyIconView(context, GlossyIcon.CHEVRON_DOWN, "Collapse Scene Tree").apply {
             setOnClickListener {
                 expanded = !expanded
                 rows.visibility = if (expanded) View.VISIBLE else View.GONE
