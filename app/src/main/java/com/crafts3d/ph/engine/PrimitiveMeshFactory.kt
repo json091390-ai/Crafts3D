@@ -45,8 +45,8 @@ object PrimitiveMeshFactory {
     }
 
     private fun addSphere(p: MutableList<Float>, c: MutableList<Float>) {
-        val rings = 18
-        val segments = 28
+        val rings = 48
+        val segments = 72
         for (r in 0 until rings) {
             val lat0 = -PI / 2.0 + PI * r / rings
             val lat1 = -PI / 2.0 + PI * (r + 1) / rings
@@ -70,7 +70,7 @@ object PrimitiveMeshFactory {
     )
 
     private fun addCylinder(p: MutableList<Float>, c: MutableList<Float>) {
-        val segments = 32
+        val segments = 96
         for (i in 0 until segments) {
             val a = 2.0 * PI * i / segments
             val b = 2.0 * PI * (i + 1) / segments
