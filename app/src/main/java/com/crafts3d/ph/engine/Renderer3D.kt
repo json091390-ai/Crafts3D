@@ -122,10 +122,12 @@ class Renderer3D(
             Matrix.rotateM(model, 0, item.transform.rotation.y, 0f, 1f, 0f)
             Matrix.rotateM(model, 0, item.transform.rotation.z, 0f, 0f, 1f)
         }
+        val gizmoSize = (camera.snapshot().distance * 0.24f).coerceIn(0.7f, 6f)
+        Matrix.scaleM(model, 0, gizmoSize, gizmoSize, gizmoSize)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         when (transformMode) {
-            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, 6, GLES30.GL_LINES)
+            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_LINES)
             TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_LINES)
             TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_LINES)
             TransformMode.SELECT -> Unit
@@ -193,9 +195,17 @@ class Renderer3D(
     private fun buildGizmo() {
         val p = ArrayList<Float>()
         val c = ArrayList<Float>()
+        // Main XYZ shafts and arrow tips, matching the familiar 3D-editor axis convention.
         addLine(p, c, 0f, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.22f, 0.22f)
+        addLine(p, c, 1.8f, 0f, 0f, 1.52f, 0.14f, 0f, 1f, 0.22f, 0.22f)
+        addLine(p, c, 1.8f, 0f, 0f, 1.52f, -0.14f, 0f, 1f, 0.22f, 0.22f)
         addLine(p, c, 0f, 0f, 0f, 0f, 1.8f, 0f, 0.25f, 1f, 0.42f)
+        addLine(p, c, 0f, 1.8f, 0f, 0.14f, 1.52f, 0f, 0.25f, 1f, 0.42f)
+        addLine(p, c, 0f, 1.8f, 0f, -0.14f, 1.52f, 0f, 0.25f, 1f, 0.42f)
         addLine(p, c, 0f, 0f, 0f, 0f, 0f, 1.8f, 0.28f, 0.55f, 1f)
+        addLine(p, c, 0f, 0f, 1.8f, 0.14f, 0f, 1.52f, 0.28f, 0.55f, 1f)
+        addLine(p, c, 0f, 0f, 1.8f, -0.14f, 0f, 1.52f, 0.28f, 0.55f, 1f)
+        addHubCircle(p, c, 0.13f, 1f, 0.88f, 0.28f)
         gizmoPositions = floatBuffer(p.toFloatArray())
         gizmoColors = floatBuffer(c.toFloatArray())
 
@@ -211,6 +221,7 @@ class Renderer3D(
             addLine(rp, rc, x1, 0f, y1, x2, 0f, y2, 0.28f, 1f, 0.42f)
             addLine(rp, rc, x1, y1, 0f, x2, y2, 0f, 0.30f, 0.58f, 1f)
         }
+        addHubCircle(rp, rc, 0.13f, 1f, 0.88f, 0.28f)
         rotatePositions = floatBuffer(rp.toFloatArray())
         rotateColors = floatBuffer(rc.toFloatArray())
 
@@ -222,6 +233,7 @@ class Renderer3D(
         addLine(sp, sc, 1.65f, -0.15f, 0f, 1.95f, 0.15f, 0f, 1f, 0.22f, 0.22f)
         addLine(sp, sc, -0.15f, 1.65f, 0f, 0.15f, 1.95f, 0f, 0.25f, 1f, 0.42f)
         addLine(sp, sc, -0.15f, 0f, 1.65f, 0.15f, 0f, 1.95f, 0.28f, 0.55f, 1f)
+        addHubCircle(sp, sc, 0.13f, 1f, 0.88f, 0.28f)
         scalePositions = floatBuffer(sp.toFloatArray())
         scaleColors = floatBuffer(sc.toFloatArray())
     }
@@ -250,6 +262,23 @@ class Renderer3D(
         }
         selectionPositions = floatBuffer(p.toFloatArray())
         selectionColors = floatBuffer(c.toFloatArray())
+    }
+
+    private fun addHubCircle(
+        positions: MutableList<Float>, colors: MutableList<Float>,
+        radius: Float, red: Float, green: Float, blue: Float
+    ) {
+        val segments = 20
+        for (i in 0 until segments) {
+            val a = i * 2.0 * Math.PI / segments
+            val b = (i + 1) * 2.0 * Math.PI / segments
+            addLine(
+                positions, colors,
+                (kotlin.math.cos(a) * radius).toFloat(), (kotlin.math.sin(a) * radius).toFloat(), 0f,
+                (kotlin.math.cos(b) * radius).toFloat(), (kotlin.math.sin(b) * radius).toFloat(), 0f,
+                red, green, blue
+            )
+        }
     }
 
     private fun addLine(
