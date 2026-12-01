@@ -19,7 +19,6 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.modeling.library.ShapeLibrary
-import com.crafts3d.ph.modeling.library.ShapeLibraryItem
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 
 class FullscreenEditor(context: Context) : FrameLayout(context) {
@@ -127,7 +126,10 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             cameraInput.setTransformMode(TransformMode.SCALE)
         }, toolParams())
         wrapper.addView(transformMenu)
-        wrapper.addView(iconButton("⬡", "Shape Library") {\n            shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE\n        }, toolParams())\n        wrapper.addView(iconButton("✣", "Transform tools") {
+        wrapper.addView(iconButton("⬡", "Shape Library") {
+            shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }, toolParams())
+        wrapper.addView(iconButton("✣", "Transform tools") {
             menuExpanded = !menuExpanded
             transformMenu.visibility = if (menuExpanded) View.VISIBLE else View.GONE
         }, toolParams())
@@ -193,7 +195,12 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setMargins(0, dp(12), dp(12), 0)
     }
 
-    private fun shapeLibraryParams() = LayoutParams(dp(210), LayoutParams.WRAP_CONTENT).apply {\n        gravity = Gravity.TOP or Gravity.END\n        setMargins(0, dp(62), dp(12), 0)\n    }\n\n    private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+    private fun shapeLibraryParams() = LayoutParams(dp(210), LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(62), dp(12), 0)
+    }
+
+    private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.BOTTOM or Gravity.START
         setMargins(dp(10), 0, 0, dp(10))
     }
