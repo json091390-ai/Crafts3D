@@ -64,7 +64,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         addView(buildTransformToolbar(), topRightParams())
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
-        sceneTree = SceneTree(context, scene).apply { visibility = View.GONE }
+        sceneTree = SceneTree(context, scene) { syncCameraFocusToSelection() }.apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(iconButton("☷", "Scene Tree") {
             sceneTree.visibility = if (sceneTree.visibility == View.VISIBLE) View.GONE else View.VISIBLE
@@ -171,6 +171,14 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setPadding(dp(10), dp(7), dp(10), dp(7))
         background = roundedBackground(Color.argb(175, 17, 24, 38), 10)
         visibility = View.GONE
+    }
+
+    private fun syncCameraFocusToSelection() {
+        // Deselecting must not reset the camera to the grid origin.
+        // Only a real selection change updates the persistent orbit target.
+        val selected = scene.selectedObject() ?: return
+        val center = selected.transform.position
+        camera.setOrbitTarget(center.x, center.y, center.z)
     }
 
     private fun refreshSelectionState() {
