@@ -25,9 +25,8 @@ class SceneTreeManager(private val scene: SceneManager) {
             }
         }
         append(null, 0)
-        all.filter { visited.add(it.id) }.forEach {
-            result += SceneTreeItem(it.id, it.name, it.type.name, it.parentId, it.visible, it.locked, it.id == selected, 0, it.id in parentIds)
-        }
+        // Do not append unvisited descendants as root rows: they may be hidden
+        // intentionally because one of their ancestors is collapsed.
         return result
     }
     private fun hasMatchingDescendant(id: String, byParent: Map<String?, List<SceneObject>>, matches: Set<String>): Boolean =
