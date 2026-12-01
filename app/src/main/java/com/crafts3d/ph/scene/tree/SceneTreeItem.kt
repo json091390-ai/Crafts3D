@@ -7,5 +7,6 @@ data class SceneTreeItem(
     val parentId: String?,
     val visible: Boolean,
     val selected: Boolean,
-    val depth: Int
+    val depth: Int,
+    val hasChildren: Boolean
 )
