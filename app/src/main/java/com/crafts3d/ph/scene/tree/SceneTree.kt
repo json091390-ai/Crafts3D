@@ -68,7 +68,7 @@ class SceneTree(
             setOnClickListener {
                 expanded = !expanded
                 rows.visibility = if (expanded) View.VISIBLE else View.GONE
-                rotation = if (expanded) 0f else 180f
+                rotation = if (expanded) 180f else 0f
                 contentDescription = if (expanded) "Collapse Scene Tree" else "Expand Scene Tree"
             }
         }
