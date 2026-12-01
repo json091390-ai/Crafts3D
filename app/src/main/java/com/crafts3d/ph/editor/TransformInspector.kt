@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.Vector3
@@ -30,7 +31,7 @@ class TransformInspector(
 
     init {
         orientation = VERTICAL
-        setPadding(dp(9), dp(8), dp(9), dp(8))
+        setPadding(dp(5), dp(4), dp(5), dp(4))
         background = panelBackground()
 
         objectName.apply {
@@ -40,11 +41,19 @@ class TransformInspector(
             setTypeface(null, Typeface.BOLD)
             maxLines = 1
         }
-        addView(objectName, LayoutParams(-1, dp(28)))
+        addView(objectName, LayoutParams(-1, dp(22)))
 
-        addSection("LOCATION", "location")
-        addSection("ROTATION", "rotation")
-        addSection("SCALE", "scale")
+        val sections = LinearLayout(context).apply { orientation = VERTICAL }
+        val scroll = ScrollView(context).apply {
+            isFillViewport = false
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(sections, LayoutParams(-1, LayoutParams.WRAP_CONTENT))
+        }
+        addView(scroll, LayoutParams(-1, dp(138)))
+
+        addSection("LOCATION", "location", sections)
+        addSection("ROTATION", "rotation", sections)
+        addSection("SCALE", "scale", sections)
         refresh()
     }
 
@@ -79,7 +88,7 @@ class TransformInspector(
         }
     }
 
-    private fun addSection(label: String, keyPrefix: String) {
+    private fun addSection(label: String, keyPrefix: String, sections: LinearLayout) {
         val title = TextView(context).apply {
             text = label
             setTextColor(Color.rgb(150, 174, 205))
@@ -87,7 +96,7 @@ class TransformInspector(
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
         }
-        addView(title, LayoutParams(-1, dp(22)))
+        sections.addView(title, LayoutParams(-1, dp(14)))
 
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -131,23 +140,32 @@ class TransformInspector(
                     true
                 } else false
             }
-            cell.addView(axisLabel, LayoutParams(-1, dp(16)))
-            cell.addView(input, LayoutParams(-1, dp(34)))
-            row.addView(cell, LayoutParams(0, dp(52), 1f).apply {
+            cell.addView(axisLabel, LayoutParams(-1, dp(10)))
+            cell.addView(input, LayoutParams(-1, dp(22)))
+            row.addView(cell, LayoutParams(0, dp(32), 1f).apply {
                 if (axis != "z") marginEnd = dp(5)
             })
         }
-        addView(row, LayoutParams(-1, dp(54)))
+        sections.addView(row, LayoutParams(-1, dp(32)))
     }
 
     private fun commit(key: String, input: EditText) {
         if (refreshing || suppressCommit) return
-        val selected = scene.selectedObject() ?: return
+        val selected = scene.selectedObject() ?: run { refresh(); return }
         if (selected.locked) return
         val value = input.text.toString().trim().toFloatOrNull() ?: run {
-            refresh()
+            input.error = "Enter a valid number"
             return
         }
+        if (!value.isFinite()) {
+            input.error = "Enter a finite number"
+            return
+        }
+        if (key.startsWith("scale") && kotlin.math.abs(value) < 0.001f) {
+            input.error = "Scale cannot be zero"
+            return
+        }
+        input.error = null
         val old = selected.transform
         val axis = key.substringAfterLast("_")
         val updatedVector = when {

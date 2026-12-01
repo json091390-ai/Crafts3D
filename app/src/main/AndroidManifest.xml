@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Crafts3D Test"
+        android:label="Crafts3D"
         android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.Light.NoActionBar">
 

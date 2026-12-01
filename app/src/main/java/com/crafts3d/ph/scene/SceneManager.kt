@@ -18,14 +18,18 @@ class SceneManager {
     }
 
     fun addObject(sceneObject: SceneObject): Boolean = synchronized(lock) {
-        if (objects.containsKey(sceneObject.id)) return@synchronized false
+        if (objects.containsKey(sceneObject.id) ||
+            sceneObject.parentId == sceneObject.id ||
+            (sceneObject.parentId != null && !objects.containsKey(sceneObject.parentId)) ||
+            !isValidTransform(sceneObject.transform)
+        ) return@synchronized false
         objects[sceneObject.id] = sceneObject
         true
     }
 
     fun removeObject(id: String): SceneObject? = synchronized(lock) {
-        val removed = objects.remove(id)
-        if (selectedObjectId == id) selectedObjectId = null
+        val removed = objects[id] ?: return@synchronized null
+        removeSubtreeLocked(id)
         removed
     }
 
@@ -76,7 +80,7 @@ class SceneManager {
 
     fun updateTransform(id: String, transform: Transform3D): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
-        if (current.locked) return@synchronized false
+        if (current.locked || !isValidTransform(transform)) return@synchronized false
         objects[id] = current.copy(transform = transform)
         true
     }
@@ -141,7 +145,9 @@ class SceneManager {
         if (current.locked) return@synchronized false
         val currentWorldMatrix = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized false
         val currentWorld = decomposeTrs(currentWorldMatrix) ?: return@synchronized false
-        val desiredWorldMatrix = transformMatrix(update(currentWorld))
+        val desiredWorld = update(currentWorld)
+        if (!isValidTransform(desiredWorld)) return@synchronized false
+        val desiredWorldMatrix = transformMatrix(desiredWorld)
         val parentId = current.parentId
         val parentWorld = if (parentId == null) {
             FloatArray(16).also { Matrix.setIdentityM(it, 0) }
@@ -171,7 +177,7 @@ class SceneManager {
     /** Apply a world-space position while keeping the object's local rotation and scale. */
     fun updateWorldPosition(id: String, worldPosition: Vector3): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
-        if (current.locked) return@synchronized false
+        if (current.locked || !isFiniteVector(worldPosition)) return@synchronized false
         val parentId = current.parentId
         if (parentId == null) {
             objects[id] = current.copy(transform = current.transform.copy(position = worldPosition))
@@ -272,8 +278,9 @@ class SceneManager {
         if (!objects.containsKey(id)) return false
         if (parentId == id || (parentId != null && !objects.containsKey(parentId))) return false
         var ancestor = parentId
+        val visitedAncestors = mutableSetOf<String>()
         while (ancestor != null) {
-            if (ancestor == id) return false
+            if (ancestor == id || !visitedAncestors.add(ancestor)) return false
             ancestor = objects[ancestor]?.parentId
         }
         val current = objects[id] ?: return false
@@ -293,17 +300,34 @@ class SceneManager {
     }
 
     fun removeSubtree(id: String): Boolean = synchronized(lock) {
-        if (!objects.containsKey(id)) return@synchronized false
+        removeSubtreeLocked(id)
+    }
+
+    private fun removeSubtreeLocked(id: String): Boolean {
+        if (!objects.containsKey(id)) return false
         val toRemove = mutableSetOf<String>()
-        fun collect(parent: String) {
-            toRemove.add(parent)
-            objects.values.filter { it.parentId == parent }.forEach { collect(it.id) }
+        val pending = mutableListOf(id)
+        while (pending.isNotEmpty()) {
+            val current = pending.removeAt(pending.lastIndex)
+            if (toRemove.add(current)) {
+                objects.values.filter { it.parentId == current }.forEach { pending.add(it.id) }
+            }
         }
-        collect(id)
         toRemove.forEach { objects.remove(it) }
         if (selectedObjectId in toRemove) selectedObjectId = null
-        true
+        return true
     }
+
+    private fun isValidTransform(transform: Transform3D): Boolean =
+        isFiniteVector(transform.position) &&
+            isFiniteVector(transform.rotation) &&
+            isFiniteVector(transform.scale) &&
+            kotlin.math.abs(transform.scale.x) >= 0.001f &&
+            kotlin.math.abs(transform.scale.y) >= 0.001f &&
+            kotlin.math.abs(transform.scale.z) >= 0.001f
+
+    private fun isFiniteVector(value: Vector3): Boolean =
+        value.x.isFinite() && value.y.isFinite() && value.z.isFinite()
 
     fun clearSelection() = synchronized(lock) {
         selectedObjectId = null

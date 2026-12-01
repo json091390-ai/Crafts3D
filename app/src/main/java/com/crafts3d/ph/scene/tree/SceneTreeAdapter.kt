@@ -175,8 +175,14 @@ private class SceneTreeConnectorView(
         setPadding(renderer.dp(depth * 12), 0, 0, 0)
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
+    override fun dispatchDraw(canvas: Canvas) {
+        // Draw connector geometry before child icons so the lines remain visible
+        // in the padded indentation gutter and terminate beneath the object icon.
+        drawConnectorLines(canvas)
+        super.dispatchDraw(canvas)
+    }
+
+    private fun drawConnectorLines(canvas: Canvas) {
         if (depth <= 0) return
         val unit = renderer.dp(12).toFloat()
         val centerY = height / 2f
