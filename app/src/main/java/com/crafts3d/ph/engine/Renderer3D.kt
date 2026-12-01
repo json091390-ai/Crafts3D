@@ -62,7 +62,11 @@ class Renderer3D(
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
         buildGrid()
         buildCube()
-        primitiveMeshes[PrimitiveMesh.CUBE] = MeshData(cubePositions, cubeColors, 36)\n        listOf(PrimitiveMesh.SPHERE, PrimitiveMesh.CYLINDER, PrimitiveMesh.PLANE, PrimitiveMesh.CONE).forEach { primitive ->\n            primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)\n        }\n        buildGizmo()
+        primitiveMeshes[PrimitiveMesh.CUBE] = MeshData(cubePositions, cubeColors, 36)
+        listOf(PrimitiveMesh.SPHERE, PrimitiveMesh.CYLINDER, PrimitiveMesh.PLANE, PrimitiveMesh.CONE).forEach { primitive ->
+            primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)
+        }
+        buildGizmo()
         buildSelectionOutline()
     }
 
@@ -106,7 +110,8 @@ class Renderer3D(
         Matrix.rotateM(model, 0, t.rotation.z, 0f, 0f, 1f)
         Matrix.scaleM(model, 0, t.scale.x, t.scale.y, t.scale.z)
         setMvp(model)
-        val mesh = primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!\n        drawGeometry(mesh.positions, mesh.colors, mesh.vertexCount, GLES30.GL_TRIANGLES)
+        val mesh = primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
+        drawGeometry(mesh.positions, mesh.colors, mesh.vertexCount, GLES30.GL_TRIANGLES)
         if (scene.selectedObjectId() == item.id) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             drawGeometry(selectionPositions, selectionColors, 24, GLES30.GL_LINES)
