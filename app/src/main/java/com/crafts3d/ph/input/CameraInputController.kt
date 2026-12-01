@@ -3,6 +3,8 @@ package com.crafts3d.ph.input
 import android.view.MotionEvent
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.engine.TransformMode
+import com.crafts3d.ph.scene.Vector3
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -23,6 +25,12 @@ class CameraInputController(
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
+    private var transformMode = TransformMode.SELECT
+    private var globalAxis = true
+
+    fun setTransformMode(mode: TransformMode) { transformMode = mode }
+
+    fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
 
     fun setViewportSize(width: Int, height: Int) {
         viewportWidth = width.coerceAtLeast(1)
@@ -64,7 +72,43 @@ class CameraInputController(
                     val dx = event.x - lastX
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
-                    if (moved) camera.orbit(dx, dy)
+                    if (moved) {
+                        val selected = scene.selectedObject()
+                        if (selected != null && transformMode != TransformMode.SELECT) {
+                            val t = selected.transform
+                            when (transformMode) {
+                                TransformMode.MOVE -> {
+                                    val state = camera.snapshot()
+                                    val amount = state.distance * 0.002f
+                                    val yaw = Math.toRadians(state.yaw.toDouble())
+                                    val rightX = kotlin.math.cos(yaw).toFloat()
+                                    val rightZ = -kotlin.math.sin(yaw).toFloat()
+                                    val delta = if (globalAxis) {
+                                        Vector3(dx * amount, -dy * amount, 0f)
+                                    } else {
+                                        Vector3(dx * amount * rightX, -dy * amount, dx * amount * rightZ)
+                                    }
+                                    scene.updateTransform(selected.id, t.copy(position = Vector3(
+                                        t.position.x + delta.x, t.position.y + delta.y, t.position.z + delta.z
+                                    )))
+                                }
+                                TransformMode.ROTATE -> scene.updateTransform(selected.id, t.copy(rotation = Vector3(
+                                    t.rotation.x + dy * 0.5f, t.rotation.y + dx * 0.5f, t.rotation.z
+                                )))
+                                TransformMode.SCALE -> {
+                                    val factor = kotlin.math.exp(-dy * 0.01f).coerceIn(0.1f, 10f)
+                                    scene.updateTransform(selected.id, t.copy(scale = Vector3(
+                                        (t.scale.x * factor).coerceIn(0.05f, 20f),
+                                        (t.scale.y * factor).coerceIn(0.05f, 20f),
+                                        (t.scale.z * factor).coerceIn(0.05f, 20f)
+                                    )))
+                                }
+                                TransformMode.SELECT -> camera.orbit(dx, dy)
+                            }
+                        } else {
+                            camera.orbit(dx, dy)
+                        }
+                    }
                     lastX = event.x
                     lastY = event.y
                 }
