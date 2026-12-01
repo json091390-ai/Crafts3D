@@ -19,7 +19,7 @@ class Renderer3D(
     private val camera: Camera3D,
     private val scene: SceneManager
 ) : GLSurfaceView.Renderer {
-    @Volatile private var transformMode = TransformMode.MOVE
+    @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     private var program = 0
     private var positionLocation = 0
