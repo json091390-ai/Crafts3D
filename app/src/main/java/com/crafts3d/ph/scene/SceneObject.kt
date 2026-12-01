@@ -9,7 +9,8 @@ import java.util.UUID
 enum class SceneObjectType {
     SHAPE,
     OBJECT,
-    CHARACTER
+    CHARACTER,
+    GROUP
 }
 
 enum class PrimitiveMesh {
