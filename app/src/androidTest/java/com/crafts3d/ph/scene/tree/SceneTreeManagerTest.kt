@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
+import android.widget.LinearLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.crafts3d.ph.scene.SceneManager
@@ -98,6 +99,30 @@ class SceneTreeManagerTest {
             val branchPixel = bitmap.getPixel((9f * density).toInt(), (45f * density).toInt())
             assertEquals(Color.rgb(91, 116, 143), branchPixel)
             bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun expandedRowsShowUpChevronAndCollapsedRowsShowDownChevron() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val scene = SceneManager()
+            val mother = scene.addGroup("Mother")!!
+            val child = scene.addGroup("Child")!!
+            assertTrue(scene.setParent(child.id, mother.id))
+            val manager = SceneTreeManager(scene)
+
+            fun disclosureRotation(): Float {
+                val rows = SceneTreeAdapter(context, manager, SceneTreeRenderer(context), {}, {}).buildRows()
+                val row = rows.getChildAt(0) as LinearLayout
+                val lead = row.getChildAt(0) as LinearLayout
+                return lead.getChildAt(0).rotation
+            }
+
+            assertEquals(180f, disclosureRotation(), 0.01f)
+            manager.toggleExpanded(mother.id)
+            assertEquals(0f, disclosureRotation(), 0.01f)
         }
     }
 
