@@ -2,7 +2,6 @@ package com.crafts3d.ph.editor
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
 import android.view.Gravity
@@ -109,28 +108,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     fun onResume() = glView.onResume()
     fun onPause() = glView.onPause()
 
-    private fun buildTopBar(): View {
-        val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            background = roundedBackground(Color.argb(190, 17, 24, 38), 14)
-        }
-        val title = TextView(context).apply {
-            text = "CRAFTS3D"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER_VERTICAL
-            letterSpacing = 0.12f
-            setPadding(dp(8), 0, dp(10), 0)
-        }
-        val reset = iconButton("⌖", "Reset camera") { camera.reset() }
-        bar.addView(title, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-        bar.addView(reset, LinearLayout.LayoutParams(dp(32), dp(32)))
-        return bar
-    }
-
     private fun buildTransformToolbar(): View {
         val wrapper = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -179,7 +156,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private fun activateTransformMode(mode: TransformMode) {
         if (scene.selectedObject() == null) {
             val first = scene.allObjects().firstOrNull {
-                it.selectable && it.visible && it.type != SceneObjectType.GROUP && !it.locked
+                it.selectable && scene.isEffectivelyVisible(it.id) && it.type != SceneObjectType.GROUP && !it.locked
             }
             if (first != null) scene.selectObject(first.id)
         }
@@ -240,11 +217,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setColor(color)
         cornerRadius = dp(radiusDp).toFloat()
         setStroke(dp(1), Color.argb(55, 210, 225, 245))
-    }
-
-    private fun topLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(12), 0, 0)
     }
 
     private fun topRightParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
