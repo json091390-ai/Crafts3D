@@ -42,7 +42,7 @@ class GlossyIconView(
         super.onDraw(canvas)
         val cx = width / 2f
         val cy = height / 2f
-        val unit = min(width, height) * 0.34f
+        val unit = min(width, height) * 0.20f
         if (isPressed) {
             paint.shader = RadialGradient(cx, cy, unit * 2.2f,
                 intArrayOf(Color.argb(135, 0, 220, 255), Color.argb(0, 0, 190, 255)),
