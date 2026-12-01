@@ -159,7 +159,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun toolParams() = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+    private fun toolParams() = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
         bottomMargin = dp(4)
     }
 
