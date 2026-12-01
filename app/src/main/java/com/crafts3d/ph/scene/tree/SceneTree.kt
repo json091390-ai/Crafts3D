@@ -13,7 +13,11 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
-class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
+class SceneTree(
+    context: Context,
+    scene: SceneManager,
+    private val onSelectionChanged: () -> Unit = {}
+) : LinearLayout(context) {
     private val manager = SceneTreeManager(scene)
     private val renderer = SceneTreeRenderer(context)
     private val rows = LinearLayout(context)
@@ -80,6 +84,6 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
 
     fun refresh() {
         rows.removeAllViews()
-        rows.addView(SceneTreeAdapter(context, manager, renderer) { refresh() }.buildRows())
+        rows.addView(SceneTreeAdapter(context, manager, renderer, onSelectionChanged) { refresh() }.buildRows())
     }
 }

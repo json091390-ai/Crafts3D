@@ -15,6 +15,7 @@ class SceneTreeAdapter(
     private val context: android.content.Context,
     private val manager: SceneTreeManager,
     private val renderer: SceneTreeRenderer,
+    private val onSelectionChanged: () -> Unit = {},
     private val onChanged: () -> Unit
 ) {
     private fun draggedId(event: DragEvent): String? =
@@ -94,7 +95,11 @@ class SceneTreeAdapter(
             val select = renderer.text(item.name, 11f).apply {
                 isSingleLine = true
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setOnClickListener { manager.select(item.id); onChanged() }
+                setOnClickListener {
+                    manager.select(item.id)
+                    onSelectionChanged()
+                    onChanged()
+                }
                 setOnLongClickListener { row.performLongClick() }
                 contentDescription = "${item.typeLabel}: ${item.name}"
             }

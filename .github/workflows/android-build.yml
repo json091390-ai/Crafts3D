@@ -1,8 +1,19 @@
-name: Build Signed Crafts3D APK
+name: Crafts3D APK Builder
+run-name: Crafts3D_APK-Build${{ inputs.build_label }}_v${{ inputs.version_name }}
 
 on:
   workflow_dispatch:
     inputs:
+      build_label:
+        description: "Crafts3D feature build label (example: 42.2)"
+        required: true
+        type: string
+        default: "42.2"
+      version_name:
+        description: "Android app version (example: 1.0.44)"
+        required: true
+        type: string
+        default: "1.0.44"
       build_approved:
         description: "Owner approval to create the signed APK and ZIP artifact"
         required: true
@@ -61,10 +72,19 @@ jobs:
         id: ver
         run: |
           RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
-          PATCH=$((RUN_NUM - 1))
-          VER_NAME="1.0.${PATCH}"
+          VER_NAME="${{ inputs.version_name }}"
+          BUILD_LABEL="${{ inputs.build_label }}"
+          if [[ ! "$VER_NAME" =~ ^1\.0\.[0-9]+$ ]]; then
+            echo "::error::version_name must use the format 1.0.N"
+            exit 1
+          fi
+          if [[ ! "$BUILD_LABEL" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::build_label must use the format N.N"
+            exit 1
+          fi
           echo "code=${RUN_NUM}" >> "$GITHUB_OUTPUT"
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "build_label=${BUILD_LABEL}" >> "$GITHUB_OUTPUT"
           echo "zip_name=Crafts3D_Build_${RUN_NUM}_v${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_name=Crafts3D_v${VER_NAME}.apk" >> "$GITHUB_OUTPUT"
           echo "txt_name=Crafts3D_INFO_v${VER_NAME}.txt" >> "$GITHUB_OUTPUT"
@@ -132,6 +152,8 @@ jobs:
           cat <<EOF > "$TARGET_TXT"
           Name Apk: ${{ steps.ver.outputs.apk_name }}
           Repository: ${{ github.repository }}
+          Crafts3D Build: ${{ steps.ver.outputs.build_label }}
+          App Version: ${{ steps.ver.outputs.name }}
           APK Build No.: ${{ steps.ver.outputs.code }}
           GitHub Action Run No.: ${{ github.run_number }}
           Run ID: ${{ github.run_id }}

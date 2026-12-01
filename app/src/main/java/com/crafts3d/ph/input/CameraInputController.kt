@@ -22,6 +22,10 @@ class CameraInputController(
     private var lastPinchDistance = 0f
     private var lastMidX = 0f
     private var lastMidY = 0f
+    private var hasLastMidpoint = false
+    private var pendingPanX = 0f
+    private var pendingPanY = 0f
+    private var panAxis: PanAxis? = null
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
@@ -51,6 +55,10 @@ class CameraInputController(
                 moved = false
                 multiTouchGesture = false
                 objectTransformed = false
+                hasLastMidpoint = false
+                pendingPanX = 0f
+                pendingPanY = 0f
+                panAxis = null
                 val selectedAtDown = scene.selectedObject()
                 activeAxis = if (selectedAtDown != null && transformMode != TransformMode.SELECT)
                     GizmoAxisPicker.hitTest(
@@ -75,18 +83,43 @@ class CameraInputController(
                     val midpoint = pointerMidpoint(event)
                     lastMidX = midpoint.first
                     lastMidY = midpoint.second
+                    hasLastMidpoint = true
+                    pendingPanX = 0f
+                    pendingPanY = 0f
+                    panAxis = null
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (event.pointerCount >= 2) {
                     val distance = pointerDistance(event)
                     val midpoint = pointerMidpoint(event)
-                    val panX = midpoint.first - lastMidX
-                    val panY = midpoint.second - lastMidY
                     if (lastPinchDistance > 0f && distance > 0f) {
                         camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
                     }
-                    if (lastMidX != 0f || lastMidY != 0f) camera.pan(-panX, panY)
+                    if (hasLastMidpoint) {
+                        val panX = midpoint.first - lastMidX
+                        val panY = midpoint.second - lastMidY
+                        val lockedAxis = panAxis
+                        if (lockedAxis == null) {
+                            pendingPanX += panX
+                            pendingPanY += panY
+                            if (maxOf(abs(pendingPanX), abs(pendingPanY)) >= PAN_AXIS_LOCK_THRESHOLD_PX) {
+                                panAxis = if (abs(pendingPanX) >= abs(pendingPanY)) PanAxis.HORIZONTAL else PanAxis.VERTICAL
+                                when (panAxis) {
+                                    PanAxis.HORIZONTAL -> camera.pan(-pendingPanX, 0f)
+                                    PanAxis.VERTICAL -> camera.pan(0f, pendingPanY)
+                                    null -> Unit
+                                }
+                                pendingPanX = 0f
+                                pendingPanY = 0f
+                            }
+                        } else {
+                            when (lockedAxis) {
+                                PanAxis.HORIZONTAL -> camera.pan(-panX, 0f)
+                                PanAxis.VERTICAL -> camera.pan(0f, panY)
+                            }
+                        }
+                    }
                     lastPinchDistance = distance
                     lastMidX = midpoint.first
                     lastMidY = midpoint.second
@@ -185,6 +218,10 @@ class CameraInputController(
                 lastPinchDistance = 0f
                 lastMidX = 0f
                 lastMidY = 0f
+                hasLastMidpoint = false
+                pendingPanX = 0f
+                pendingPanY = 0f
+                panAxis = null
                 if (event.pointerCount > 1) {
                     val remaining = if (event.actionIndex == 0) 1 else 0
                     lastX = event.getX(remaining)
@@ -299,13 +336,20 @@ class CameraInputController(
         lastPinchDistance = 0f
         lastMidX = 0f
         lastMidY = 0f
+        hasLastMidpoint = false
+        pendingPanX = 0f
+        pendingPanY = 0f
+        panAxis = null
         moved = false
         multiTouchGesture = false
         activeAxis = null
     }
 
+    private enum class PanAxis { HORIZONTAL, VERTICAL }
+
     private companion object {
         const val ZOOM_SENSITIVITY = 0.007f
+        const val PAN_AXIS_LOCK_THRESHOLD_PX = 9f
         const val TAP_SLOP = 12f
     }
 }
