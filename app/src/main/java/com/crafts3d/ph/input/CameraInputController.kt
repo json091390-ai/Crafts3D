@@ -47,7 +47,7 @@ class CameraInputController(
                 downY = event.y
                 moved = false
                 activeAxis = if (scene.selectedObject() != null && transformMode != TransformMode.SELECT)
-                    GizmoAxisPicker.hitTest(camera, event.x, event.y, viewportWidth, viewportHeight)
+                    GizmoAxisPicker.hitTest(camera, scene.selectedObject()!!.transform.position.x, scene.selectedObject()!!.transform.position.y, scene.selectedObject()!!.transform.position.z, event.x, event.y, viewportWidth, viewportHeight)
                 else null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
