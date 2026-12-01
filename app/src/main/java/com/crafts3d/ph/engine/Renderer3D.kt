@@ -234,10 +234,12 @@ class Renderer3D(
         addTubeSegment(sp, sc, 0f, 0f, 0f, 1.62f, 0f, 0f, 0.026f, 1f, 0.22f, 0.22f)
         addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 1.62f, 0f, 0.026f, 0.25f, 1f, 0.42f)
         addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 0f, 1.62f, 0.026f, 0.28f, 0.55f, 1f)
-        addTubeSegment(sp, sc, 1.65f, -0.16f, 0f, 1.95f, 0.16f, 0f, 0.032f, 1f, 0.22f, 0.22f)
-        addTubeSegment(sp, sc, -0.16f, 1.65f, 0f, 0.16f, 1.95f, 0f, 0.032f, 0.25f, 1f, 0.42f)
-        addTubeSegment(sp, sc, -0.16f, 0f, 1.65f, 0.16f, 0f, 1.95f, 0.032f, 0.28f, 0.55f, 1f)
-        addHubCircle(sp, sc, 0.13f, 1f, 0.88f, 0.28f)
+        // Godot-style square axis grips at the end of each scale axis.
+        addBox(sp, sc, 1.78f, 0f, 0f, 0.105f, 1f, 0.22f, 0.22f)
+        addBox(sp, sc, 0f, 1.78f, 0f, 0.105f, 0.25f, 1f, 0.42f)
+        addBox(sp, sc, 0f, 0f, 1.78f, 0.105f, 0.28f, 0.55f, 1f)
+        // Center cube is the uniform-scale handle.
+        addBox(sp, sc, 0f, 0f, 0f, 0.12f, 1f, 0.88f, 0.28f)
         scalePositions = floatBuffer(sp.toFloatArray())
         scaleColors = floatBuffer(sc.toFloatArray())
     }
@@ -266,6 +268,28 @@ class Renderer3D(
         }
         selectionPositions = floatBuffer(p.toFloatArray())
         selectionColors = floatBuffer(c.toFloatArray())
+    }
+
+    private fun addBox(
+        positions: MutableList<Float>, colors: MutableList<Float>,
+        cx: Float, cy: Float, cz: Float, half: Float,
+        red: Float, green: Float, blue: Float
+    ) {
+        val v = arrayOf(
+            floatArrayOf(cx-half,cy-half,cz-half), floatArrayOf(cx+half,cy-half,cz-half),
+            floatArrayOf(cx+half,cy+half,cz-half), floatArrayOf(cx-half,cy+half,cz-half),
+            floatArrayOf(cx-half,cy-half,cz+half), floatArrayOf(cx+half,cy-half,cz+half),
+            floatArrayOf(cx+half,cy+half,cz+half), floatArrayOf(cx-half,cy+half,cz+half)
+        )
+        val faces = arrayOf(
+            intArrayOf(0,1,2,0,2,3), intArrayOf(4,6,5,4,7,6),
+            intArrayOf(0,4,5,0,5,1), intArrayOf(3,2,6,3,6,7),
+            intArrayOf(1,5,6,1,6,2), intArrayOf(0,3,7,0,7,4)
+        )
+        faces.forEach { face ->
+            for (index in face) positions.addAll(v[index].toList())
+            repeat(6) { colors.addAll(listOf(red, green, blue)) }
+        }
     }
 
     private fun addHubCircle(
