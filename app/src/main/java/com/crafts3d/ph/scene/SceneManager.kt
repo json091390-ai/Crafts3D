@@ -91,16 +91,26 @@ class SceneManager {
         duplicate
     }
 
+    fun canSetParent(id: String, parentId: String?): Boolean = synchronized(lock) {
+        canSetParentLocked(id, parentId)
+    }
+
     fun setParent(id: String, parentId: String?): Boolean = synchronized(lock) {
+        if (!canSetParentLocked(id, parentId)) return@synchronized false
         val current = objects[id] ?: return@synchronized false
-        if (parentId == id || (parentId != null && !objects.containsKey(parentId))) return@synchronized false
-        var ancestor = parentId
-        while (ancestor != null) {
-            if (ancestor == id) return@synchronized false
-            ancestor = objects[ancestor]?.parentId
-        }
         objects[id] = current.copy(parentId = parentId)
         true
+    }
+
+    private fun canSetParentLocked(id: String, parentId: String?): Boolean {
+        if (!objects.containsKey(id)) return false
+        if (parentId == id || (parentId != null && !objects.containsKey(parentId))) return false
+        var ancestor = parentId
+        while (ancestor != null) {
+            if (ancestor == id) return false
+            ancestor = objects[ancestor]?.parentId
+        }
+        return true
     }
 
     fun removeSubtree(id: String): Boolean = synchronized(lock) {
