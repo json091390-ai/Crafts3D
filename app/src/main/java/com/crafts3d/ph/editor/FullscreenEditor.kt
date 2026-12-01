@@ -54,7 +54,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             handled
         }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(buildTopBar(), topLeftParams())
         shapeLibrary = ShapeLibrary(context) { item ->
             val added = shapeLibraryManager.addShape(item)
             if (added != null) {
@@ -148,22 +147,20 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             renderer.setTransformMode(TransformMode.SELECT)
             cameraInput.setTransformMode(TransformMode.SELECT)
         }, toolParams())
-        transformMenu.addView(iconButton("🌐", "Global axis") {
-            globalAxis = !globalAxis
-            renderer.setGlobalAxis(globalAxis)
-            cameraInput.setGlobalAxis(globalAxis)
+        transformMenu.addView(iconButton("⊕", "Global axis") {
+            setAxisMode(true)
+        }, toolParams())
+        transformMenu.addView(iconButton("◇", "Local axis") {
+            setAxisMode(false)
         }, toolParams())
         transformMenu.addView(iconButton("↔", "Move tool") {
-            renderer.setTransformMode(TransformMode.MOVE)
-            cameraInput.setTransformMode(TransformMode.MOVE)
+            activateTransformMode(TransformMode.MOVE)
         }, toolParams())
         transformMenu.addView(iconButton("⟳", "Rotate tool") {
-            renderer.setTransformMode(TransformMode.ROTATE)
-            cameraInput.setTransformMode(TransformMode.ROTATE)
+            activateTransformMode(TransformMode.ROTATE)
         }, toolParams())
         transformMenu.addView(iconButton("⤢", "Scale tool") {
-            renderer.setTransformMode(TransformMode.SCALE)
-            cameraInput.setTransformMode(TransformMode.SCALE)
+            activateTransformMode(TransformMode.SCALE)
         }, toolParams())
         wrapper.addView(transformMenu)
         wrapper.addView(iconButton("✣", "Transform tools") {
@@ -171,6 +168,24 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             transformMenu.visibility = if (menuExpanded) View.VISIBLE else View.GONE
         }, toolParams())
         return wrapper
+    }
+
+    private fun setAxisMode(global: Boolean) {
+        globalAxis = global
+        renderer.setGlobalAxis(global)
+        cameraInput.setGlobalAxis(global)
+    }
+
+    private fun activateTransformMode(mode: TransformMode) {
+        if (scene.selectedObject() == null) {
+            val first = scene.allObjects().firstOrNull {
+                it.selectable && it.visible && it.type != SceneObjectType.GROUP && !it.locked
+            }
+            if (first != null) scene.selectObject(first.id)
+        }
+        renderer.setTransformMode(mode)
+        cameraInput.setTransformMode(mode)
+        refreshSelectionState()
     }
 
     private fun buildSelectionLabel() = TextView(context).apply {
@@ -206,6 +221,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             "Reset camera" -> GlossyIcon.CAMERA_RESET
             "Select tool" -> GlossyIcon.SELECT
             "Global axis" -> GlossyIcon.GLOBAL_AXIS
+            "Local axis" -> GlossyIcon.LOCAL_AXIS
             "Move tool" -> GlossyIcon.MOVE
             "Rotate tool" -> GlossyIcon.ROTATE
             "Scale tool" -> GlossyIcon.SCALE
