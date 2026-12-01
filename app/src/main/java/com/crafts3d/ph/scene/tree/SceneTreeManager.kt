@@ -25,7 +25,7 @@ class SceneTreeManager(private val scene: SceneManager) {
             byParent[parent].orEmpty().forEach { item ->
                 if (!visited.add(item.id)) return@forEach
                 if (visibleIds == null || item.id in visibleIds ||
-                    hasMatchingDescendant(item.id, byParent, visibleIds)
+                    hasMatchingDescendant(item.id, byParent, visibleIds, mutableSetOf())
                 ) {
                     flat += Triple(item, depth, ancestors)
                 }
@@ -58,8 +58,17 @@ class SceneTreeManager(private val scene: SceneManager) {
             )
         }
     }
-    private fun hasMatchingDescendant(id: String, byParent: Map<String?, List<SceneObject>>, matches: Set<String>): Boolean =
-        byParent[id].orEmpty().any { it.id in matches || hasMatchingDescendant(it.id, byParent, matches) }
+    private fun hasMatchingDescendant(
+        id: String,
+        byParent: Map<String?, List<SceneObject>>,
+        matches: Set<String>,
+        visited: MutableSet<String>
+    ): Boolean {
+        if (!visited.add(id)) return false
+        return byParent[id].orEmpty().any {
+            it.id in matches || hasMatchingDescendant(it.id, byParent, matches, visited)
+        }
+    }
 
     fun addGroup() = scene.addGroup()
     fun addCube() = scene.addObject(SceneObject(name = "Cube", type = com.crafts3d.ph.scene.SceneObjectType.SHAPE))

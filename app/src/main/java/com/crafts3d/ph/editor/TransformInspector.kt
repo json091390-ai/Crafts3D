@@ -4,18 +4,21 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.Vector3
 
 /**
  * Compact, editable inspector for the currently selected scene object.
- * Values are committed when a field loses focus or the keyboard Done action is used.
+ * Valid numeric edits update the selected object live; Done and focus loss finalize the field.
  */
 class TransformInspector(
     context: Context,
@@ -30,7 +33,7 @@ class TransformInspector(
 
     init {
         orientation = VERTICAL
-        setPadding(dp(9), dp(8), dp(9), dp(8))
+        setPadding(dp(5), dp(4), dp(5), dp(4))
         background = panelBackground()
 
         objectName.apply {
@@ -40,11 +43,19 @@ class TransformInspector(
             setTypeface(null, Typeface.BOLD)
             maxLines = 1
         }
-        addView(objectName, LayoutParams(-1, dp(28)))
+        addView(objectName, LayoutParams(-1, dp(22)))
 
-        addSection("LOCATION", "location")
-        addSection("ROTATION", "rotation")
-        addSection("SCALE", "scale")
+        val sections = LinearLayout(context).apply { orientation = VERTICAL }
+        val scroll = ScrollView(context).apply {
+            isFillViewport = false
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(sections, LayoutParams(-1, LayoutParams.WRAP_CONTENT))
+        }
+        addView(scroll, LayoutParams(-1, dp(138)))
+
+        addSection("LOCATION", "location", sections)
+        addSection("ROTATION", "rotation", sections)
+        addSection("SCALE", "scale", sections)
         refresh()
     }
 
@@ -73,13 +84,14 @@ class TransformInspector(
                 }
                 refreshing = true
                 input.setText(value?.let(::formatValue) ?: "")
+                input.error = null
                 input.isEnabled = selected != null && !selected.locked
                 refreshing = false
             }
         }
     }
 
-    private fun addSection(label: String, keyPrefix: String) {
+    private fun addSection(label: String, keyPrefix: String, sections: LinearLayout) {
         val title = TextView(context).apply {
             text = label
             setTextColor(Color.rgb(150, 174, 205))
@@ -87,7 +99,7 @@ class TransformInspector(
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
         }
-        addView(title, LayoutParams(-1, dp(22)))
+        sections.addView(title, LayoutParams(-1, dp(14)))
 
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -124,6 +136,15 @@ class TransformInspector(
             input.setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) commit(key, input)
             }
+            input.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    if (!refreshing && !suppressCommit && input.hasFocus()) {
+                        commit(key, input, showError = false)
+                    }
+                }
+            })
             input.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     commit(key, input)
@@ -131,23 +152,44 @@ class TransformInspector(
                     true
                 } else false
             }
-            cell.addView(axisLabel, LayoutParams(-1, dp(16)))
-            cell.addView(input, LayoutParams(-1, dp(34)))
-            row.addView(cell, LayoutParams(0, dp(52), 1f).apply {
+            cell.addView(axisLabel, LayoutParams(-1, dp(10)))
+            cell.addView(input, LayoutParams(-1, dp(22)))
+            row.addView(cell, LayoutParams(0, dp(32), 1f).apply {
                 if (axis != "z") marginEnd = dp(5)
             })
         }
-        addView(row, LayoutParams(-1, dp(54)))
+        sections.addView(row, LayoutParams(-1, dp(32)))
     }
 
-    private fun commit(key: String, input: EditText) {
+    private fun commit(key: String, input: EditText, showError: Boolean = true) {
         if (refreshing || suppressCommit) return
-        val selected = scene.selectedObject() ?: return
-        if (selected.locked) return
-        val value = input.text.toString().trim().toFloatOrNull() ?: run {
-            refresh()
+        val selected = scene.selectedObject() ?: run {
+            if (!input.hasFocus()) refresh()
             return
         }
+        if (selected.locked) return
+        val value = input.text.toString().trim().toFloatOrNull() ?: run {
+            if (showError) {
+                input.error = "Enter a valid number"
+                if (!input.hasFocus()) refresh()
+            }
+            return
+        }
+        if (!value.isFinite()) {
+            if (showError) {
+                input.error = "Enter a finite number"
+                if (!input.hasFocus()) refresh()
+            }
+            return
+        }
+        if (key.startsWith("scale") && kotlin.math.abs(value) < 0.001f) {
+            if (showError) {
+                input.error = "Scale cannot be zero"
+                if (!input.hasFocus()) refresh()
+            }
+            return
+        }
+        input.error = null
         val old = selected.transform
         val axis = key.substringAfterLast("_")
         val updatedVector = when {
@@ -162,7 +204,7 @@ class TransformInspector(
         }
         if (scene.updateTransform(selected.id, updated)) {
             onTransformChanged()
-            refresh()
+            if (!input.hasFocus()) refresh()
         }
     }
 

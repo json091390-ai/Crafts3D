@@ -78,4 +78,49 @@ class SceneHierarchyTest {
         assertFalse(scene.canSetParent(parent.id, child.id))
         assertFalse(scene.setParent(parent.id, child.id))
     }
+    @Test
+    fun sceneRejectsMissingParentsAndInvalidTransforms() {
+        val scene = SceneManager()
+        val orphan = SceneObject(
+            name = "Orphan",
+            type = SceneObjectType.SHAPE,
+            parentId = "missing-parent"
+        )
+        assertFalse(scene.addObject(orphan))
+
+        val zeroScale = SceneObject(
+            name = "Zero Scale",
+            type = SceneObjectType.SHAPE,
+            transform = Transform3D(scale = Vector3(0f, 1f, 1f))
+        )
+        assertFalse(scene.addObject(zeroScale))
+
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        assertFalse(scene.updateTransform(
+            shape.id,
+            Transform3D(position = Vector3(Float.NaN, 0f, 0f))
+        ))
+        assertFalse(scene.updateTransform(
+            shape.id,
+            Transform3D(scale = Vector3(1f, 0f, 1f))
+        ))
+        assertEquals(0f, scene.getObject(shape.id)!!.transform.position.x, 0.001f)
+    }
+
+    @Test
+    fun removingMotherParentRemovesItsWholeSubtree() {
+        val scene = SceneManager()
+        val mother = scene.addGroup("Mother")!!
+        val child = scene.addGroup("Child")!!
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        assertTrue(scene.setParent(child.id, mother.id))
+        assertTrue(scene.setParent(shape.id, child.id))
+
+        assertNotNull(scene.removeObject(mother.id))
+        assertEquals(null, scene.getObject(child.id))
+        assertEquals(null, scene.getObject(shape.id))
+    }
+
 }

@@ -66,8 +66,8 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
         transformInspector = TransformInspector(context, scene) {
-            syncCameraFocusToSelection()
-            refreshSelectionState()
+            // Keep the camera fixed and avoid rebuilding Scene Tree rows for every typed digit.
+            transformInspector.refresh()
         }.apply { visibility = View.GONE }
         addView(transformInspector, transformInspectorParams())
         sceneTree = SceneTree(context, scene) {
@@ -285,7 +285,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private fun transformInspectorParams(): LayoutParams {
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         val panelWidthDp = (screenWidthDp - 68 - 12).coerceAtMost(224).coerceAtLeast(120)
-        return LayoutParams(dp(panelWidthDp), LayoutParams.WRAP_CONTENT).apply {
+        return LayoutParams(dp(panelWidthDp), dp(168)).apply {
             gravity = Gravity.TOP or Gravity.START
             setMargins(dp(68), dp(64), 0, 0)
         }

@@ -18,8 +18,6 @@ android {
 
     buildTypes {
         release {
-            // Temporary isolated Test APK identity; restore before merging PR #22.
-            applicationIdSuffix ".test"
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

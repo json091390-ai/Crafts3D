@@ -86,13 +86,13 @@ class SceneTreeAdapter(
 
             val disclosure: View = if (item.hasChildren) {
                 GlossyIconView(context, GlossyIcon.CHEVRON_DOWN, "Expand or collapse ${item.name}").apply {
-                    rotation = if (manager.isExpanded(item.id)) 0f else 180f
+                    rotation = if (manager.isExpanded(item.id)) 180f else 0f
                     setOnClickListener { manager.toggleExpanded(item.id); onChanged() }
                     setOnLongClickListener { row.performLongClick() }
                 }
             } else renderer.text(" ", 12f)
 
-            val rowLead = SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues, item.isLastSibling).apply {
+            val rowLead = SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues).apply {
                 addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(30)))
                 val objectGlyph = when (item.typeLabel) {
                     "GROUP" -> GlossyIcon.GROUP
@@ -158,8 +158,7 @@ private class SceneTreeConnectorView(
     context: android.content.Context,
     private val renderer: SceneTreeRenderer,
     private val depth: Int,
-    private val ancestorContinues: List<Boolean>,
-    private val isLastSibling: Boolean
+    private val ancestorContinues: List<Boolean>
 ) : LinearLayout(context) {
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(91, 116, 143)
@@ -175,8 +174,14 @@ private class SceneTreeConnectorView(
         setPadding(renderer.dp(depth * 12), 0, 0, 0)
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
+    override fun dispatchDraw(canvas: Canvas) {
+        // Draw connector geometry before child icons so the lines remain visible
+        // in the padded indentation gutter and terminate beneath the object icon.
+        drawConnectorLines(canvas)
+        super.dispatchDraw(canvas)
+    }
+
+    private fun drawConnectorLines(canvas: Canvas) {
         if (depth <= 0) return
         val unit = renderer.dp(12).toFloat()
         val centerY = height / 2f
@@ -189,9 +194,16 @@ private class SceneTreeConnectorView(
         val currentTrunkX = unit * (depth - 0.5f)
         val parentTrunkX = if (depth == 1) currentTrunkX else unit * (depth - 1.5f)
         canvas.drawLine(currentTrunkX, 0f, currentTrunkX, centerY, linePaint)
-        if (!isLastSibling) canvas.drawLine(currentTrunkX, centerY, currentTrunkX, height.toFloat(), linePaint)
+        if (ancestorContinues.lastOrNull() == true) {
+            canvas.drawLine(currentTrunkX, centerY, currentTrunkX, height.toFloat(), linePaint)
+        }
         // End the branch at the center of the object-type icon.
         val objectIconCenterX = unit * depth + renderer.dp(34)
-        canvas.drawLine(parentTrunkX, centerY, objectIconCenterX, centerY, linePaint)
+        val disclosureLeftX = unit * depth
+        val disclosureRightX = disclosureLeftX + renderer.dp(24)
+        // Leave the disclosure chevron unobstructed while keeping the branch
+        // visually connected from the parent trunk to the object icon center.
+        canvas.drawLine(parentTrunkX, centerY, disclosureLeftX, centerY, linePaint)
+        canvas.drawLine(disclosureRightX, centerY, objectIconCenterX, centerY, linePaint)
     }
 }

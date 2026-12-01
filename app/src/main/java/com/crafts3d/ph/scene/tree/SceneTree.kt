@@ -21,6 +21,7 @@ class SceneTree(
     private val manager = SceneTreeManager(scene)
     private val renderer = SceneTreeRenderer(context)
     private val rows = LinearLayout(context)
+    private lateinit var scrollContainer: ScrollView
     private var expanded = true
     init {
         orientation = VERTICAL
@@ -67,18 +68,18 @@ class SceneTree(
         val collapse = GlossyIconView(context, GlossyIcon.CHEVRON_DOWN, "Collapse Scene Tree").apply {
             setOnClickListener {
                 expanded = !expanded
-                rows.visibility = if (expanded) View.VISIBLE else View.GONE
-                rotation = if (expanded) 0f else 180f
+                scrollContainer.visibility = if (expanded) View.VISIBLE else View.GONE
+                rotation = if (expanded) 180f else 0f
                 contentDescription = if (expanded) "Collapse Scene Tree" else "Expand Scene Tree"
             }
         }
         header.addView(collapse, LayoutParams(renderer.dp(32), renderer.dp(32)))
         addView(header)
 
-        val scroll = ScrollView(context)
+        scrollContainer = ScrollView(context)
         rows.orientation = VERTICAL
-        scroll.addView(rows)
-        addView(scroll, LayoutParams(-1, renderer.dp(170)))
+        scrollContainer.addView(rows)
+        addView(scrollContainer, LayoutParams(-1, renderer.dp(170)))
         refresh()
     }
 
