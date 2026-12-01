@@ -32,7 +32,10 @@ class ShapeLibraryRenderer(private val context: Context) {
             setOnClickListener {
                 background = tileBackground(true)
                 isSelected = true
-                onClick()
+                // Brief cyan selection flash before the compact library closes.
+                animate().scaleX(1.045f).scaleY(1.045f).setDuration(85L).withEndAction {
+                    onClick()
+                }
             }
         }
         tile.addView(GlossyShapePreview(context, item.primitive),
