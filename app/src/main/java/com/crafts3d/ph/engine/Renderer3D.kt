@@ -3,6 +3,8 @@ package com.crafts3d.ph.engine
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.SceneObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -11,7 +13,13 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
 import kotlin.math.sin
 
-class Renderer3D(private val camera: Camera3D) : GLSurfaceView.Renderer {
+enum class TransformMode { SELECT, MOVE, ROTATE, SCALE }
+
+class Renderer3D(
+    private val camera: Camera3D,
+    private val scene: SceneManager
+) : GLSurfaceView.Renderer {
+    @Volatile private var transformMode = TransformMode.SELECT
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -20,11 +28,18 @@ class Renderer3D(private val camera: Camera3D) : GLSurfaceView.Renderer {
     private lateinit var gridColors: FloatBuffer
     private lateinit var cubePositions: FloatBuffer
     private lateinit var cubeColors: FloatBuffer
+    private lateinit var gizmoPositions: FloatBuffer
+    private lateinit var gizmoColors: FloatBuffer
     private var gridVertexCount = 0
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val viewProjection = FloatArray(16)
     private val mvp = FloatArray(16)
+    private val model = FloatArray(16)
+    private var viewportWidth = 1
+    private var viewportHeight = 1
+
+    fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
@@ -37,11 +52,14 @@ class Renderer3D(private val camera: Camera3D) : GLSurfaceView.Renderer {
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
         buildGrid()
         buildCube()
+        buildGizmo()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        GLES30.glViewport(0, 0, width, height)
-        Matrix.perspectiveM(projection, 0, 45f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 100f)
+        viewportWidth = width.coerceAtLeast(1)
+        viewportHeight = height.coerceAtLeast(1)
+        GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
+        Matrix.perspectiveM(projection, 0, 45f, viewportWidth.toFloat() / viewportHeight, 0.1f, 100f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -55,12 +73,44 @@ class Renderer3D(private val camera: Camera3D) : GLSurfaceView.Renderer {
         val eyeZ = state.targetZ + horizontal * cos(yaw).toFloat()
         Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, state.targetX, state.targetY, state.targetZ, 0f, 1f, 0f)
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
-        System.arraycopy(viewProjection, 0, mvp, 0, 16)
 
         GLES30.glUseProgram(program)
-        GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
         drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
+
+        val selected = scene.selectedObject()
+        scene.allObjects().filter { it.visible }.forEach { item ->
+            drawSceneObject(item)
+        }
+        if (selected != null) drawGizmo(selected)
+    }
+
+    private fun drawSceneObject(item: SceneObject) {
+        val t = item.transform
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, t.position.x, t.position.y, t.position.z)
+        Matrix.rotateM(model, 0, t.rotation.x, 1f, 0f, 0f)
+        Matrix.rotateM(model, 0, t.rotation.y, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, t.rotation.z, 0f, 0f, 1f)
+        Matrix.scaleM(model, 0, t.scale.x, t.scale.y, t.scale.z)
+        setMvp(model)
         drawGeometry(cubePositions, cubeColors, 36, GLES30.GL_TRIANGLES)
+    }
+
+    private fun drawGizmo(item: SceneObject) {
+        val p = item.transform.position
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, p.x, p.y, p.z)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        drawGeometry(gizmoPositions, gizmoColors, 6, GLES30.GL_LINES)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    private fun setMvp(modelMatrix: FloatArray) {
+        Matrix.multiplyMM(mvp, 0, viewProjection, 0, modelMatrix, 0)
+        GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
     }
 
     private fun drawGeometry(positions: FloatBuffer, colors: FloatBuffer, count: Int, mode: Int) {
@@ -113,6 +163,16 @@ class Renderer3D(private val camera: Camera3D) : GLSurfaceView.Renderer {
         }
         cubePositions = floatBuffer(positions.toFloatArray())
         cubeColors = floatBuffer(colors.toFloatArray())
+    }
+
+    private fun buildGizmo() {
+        val p = ArrayList<Float>()
+        val c = ArrayList<Float>()
+        addLine(p, c, 0f, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.22f, 0.22f)
+        addLine(p, c, 0f, 0f, 0f, 0f, 1.8f, 0f, 0.25f, 1f, 0.42f)
+        addLine(p, c, 0f, 0f, 0f, 0f, 0f, 1.8f, 0.28f, 0.55f, 1f)
+        gizmoPositions = floatBuffer(p.toFloatArray())
+        gizmoColors = floatBuffer(c.toFloatArray())
     }
 
     private fun addLine(
