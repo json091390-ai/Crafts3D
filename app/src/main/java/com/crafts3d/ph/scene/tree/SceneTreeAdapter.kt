@@ -6,6 +6,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.Toast
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 
 class SceneTreeAdapter(
     private val context: android.content.Context,
@@ -120,10 +122,13 @@ class SceneTreeAdapter(
             row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(30), 1f))
 
             fun actionIcon(symbol: String, description: String, action: () -> Unit) {
-                val icon = renderer.text(symbol, 13f)
-                icon.gravity = Gravity.CENTER
-                icon.background = renderer.actionBackground()
-                icon.contentDescription = description
+                val glyph = when (description) {
+                    "Toggle visibility" -> if (item.visible) GlossyIcon.EYE else GlossyIcon.EYE_OFF
+                    "Lock or unlock" -> if (item.locked) GlossyIcon.LOCK else GlossyIcon.UNLOCK
+                    "Copy object" -> GlossyIcon.COPY
+                    else -> GlossyIcon.DELETE
+                }
+                val icon = GlossyIconView(context, glyph, description)
                 icon.setOnClickListener {
                     action()
                     onChanged()
