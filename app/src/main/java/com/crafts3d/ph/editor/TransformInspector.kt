@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -133,6 +135,15 @@ class TransformInspector(
             input.setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) commit(key, input)
             }
+            input.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    if (!refreshing && !suppressCommit && input.hasFocus()) {
+                        commit(key, input, showError = false)
+                    }
+                }
+            })
             input.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     commit(key, input)
@@ -149,20 +160,32 @@ class TransformInspector(
         sections.addView(row, LayoutParams(-1, dp(32)))
     }
 
-    private fun commit(key: String, input: EditText) {
+    private fun commit(key: String, input: EditText, showError: Boolean = true) {
         if (refreshing || suppressCommit) return
-        val selected = scene.selectedObject() ?: run { refresh(); return }
+        val selected = scene.selectedObject() ?: run {
+            if (!input.hasFocus()) refresh()
+            return
+        }
         if (selected.locked) return
         val value = input.text.toString().trim().toFloatOrNull() ?: run {
-            input.error = "Enter a valid number"
+            if (showError) {
+                input.error = "Enter a valid number"
+                if (!input.hasFocus()) refresh()
+            }
             return
         }
         if (!value.isFinite()) {
-            input.error = "Enter a finite number"
+            if (showError) {
+                input.error = "Enter a finite number"
+                if (!input.hasFocus()) refresh()
+            }
             return
         }
         if (key.startsWith("scale") && kotlin.math.abs(value) < 0.001f) {
-            input.error = "Scale cannot be zero"
+            if (showError) {
+                input.error = "Scale cannot be zero"
+                if (!input.hasFocus()) refresh()
+            }
             return
         }
         input.error = null
@@ -180,7 +203,7 @@ class TransformInspector(
         }
         if (scene.updateTransform(selected.id, updated)) {
             onTransformChanged()
-            refresh()
+            if (!input.hasFocus()) refresh()
         }
     }
 
