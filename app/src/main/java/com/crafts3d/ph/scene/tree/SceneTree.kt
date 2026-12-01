@@ -69,7 +69,7 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
         val scroll = ScrollView(context)
         rows.orientation = VERTICAL
         scroll.addView(rows)
-        addView(scroll, LayoutParams(-1, renderer.dp(210)))
+        addView(scroll, LayoutParams(-1, renderer.dp(170)))
         refresh()
     }
 
