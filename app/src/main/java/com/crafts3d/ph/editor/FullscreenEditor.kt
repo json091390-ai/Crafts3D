@@ -34,6 +34,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private lateinit var transformMenu: LinearLayout
     private lateinit var selectionLabel: TextView
     private lateinit var sceneTree: SceneTree
+    private lateinit var transformInspector: TransformInspector
     private var menuExpanded = false
     private var globalAxis = true
 
@@ -64,13 +65,22 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         addView(buildTransformToolbar(), topRightParams())
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
-        sceneTree = SceneTree(context, scene) { syncCameraFocusToSelection() }.apply { visibility = View.GONE }
+        transformInspector = TransformInspector(context, scene) {
+            syncCameraFocusToSelection()
+            refreshSelectionState()
+        }.apply { visibility = View.GONE }
+        addView(transformInspector, transformInspectorParams())
+        sceneTree = SceneTree(context, scene) {
+            syncCameraFocusToSelection()
+            refreshSelectionState()
+        }.apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(iconButton("☷", "Scene Tree") {
             val opening = sceneTree.visibility != View.VISIBLE
             sceneTree.visibility = if (opening) View.VISIBLE else View.GONE
             if (opening) {
                 shapeLibrary.visibility = View.GONE
+                transformInspector.visibility = View.GONE
                 sceneTree.refresh()
             }
         }, sceneTreeIconParams())
@@ -103,8 +113,20 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         addView(iconButton("⬡", "Shape Library") {
             val opening = shapeLibrary.visibility != View.VISIBLE
             shapeLibrary.visibility = if (opening) View.VISIBLE else View.GONE
-            if (opening) sceneTree.visibility = View.GONE
+            if (opening) {
+                sceneTree.visibility = View.GONE
+                transformInspector.visibility = View.GONE
+            }
         }, shapeLibraryIconParams())
+        addView(iconButton("✣", "Transform Inspector") {
+            val opening = transformInspector.visibility != View.VISIBLE
+            transformInspector.visibility = if (opening) View.VISIBLE else View.GONE
+            if (opening) {
+                sceneTree.visibility = View.GONE
+                shapeLibrary.visibility = View.GONE
+                transformInspector.refresh()
+            }
+        }, transformInspectorIconParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
         addView(buildHint(), bottomCenterParams())
@@ -192,6 +214,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
         selectionLabel.text = selected?.let { "Selected: ${it.name}" } ?: ""
         if (::sceneTree.isInitialized) sceneTree.refresh()
+        if (::transformInspector.isInitialized) transformInspector.refresh()
     }
 
     private fun buildHint(): View {
@@ -209,6 +232,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         val icon = when (description) {
             "Scene Tree" -> GlossyIcon.SCENE_TREE
             "Shape Library" -> GlossyIcon.SHAPE_LIBRARY
+            "Transform Inspector" -> GlossyIcon.TRANSFORM
             "Reset camera" -> GlossyIcon.CAMERA_RESET
             "Select tool" -> GlossyIcon.SELECT
             "Global axis" -> GlossyIcon.GLOBAL_AXIS
@@ -256,6 +280,16 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
+    }
+
+    private fun transformInspectorParams() = LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(124), dp(64), 0, 0)
+    }
+
+    private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(124), dp(12), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
