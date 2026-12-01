@@ -127,9 +127,9 @@ class Renderer3D(
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         when (transformMode) {
-            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_LINES)
-            TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_LINES)
-            TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_LINES)
+            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+            TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
+            TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_TRIANGLES)
             TransformMode.SELECT -> Unit
         }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -193,46 +193,50 @@ class Renderer3D(
     }
 
     private fun buildGizmo() {
+        // Build the visible handles as triangle meshes instead of GL_LINES.
+        // This keeps the Gizmo visibly thick on Android GPUs that clamp line width to 1px.
         val p = ArrayList<Float>()
         val c = ArrayList<Float>()
-        // Main XYZ shafts and arrow tips, matching the familiar 3D-editor axis convention.
-        addLine(p, c, 0f, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.22f, 0.22f)
-        addLine(p, c, 1.8f, 0f, 0f, 1.52f, 0.14f, 0f, 1f, 0.22f, 0.22f)
-        addLine(p, c, 1.8f, 0f, 0f, 1.52f, -0.14f, 0f, 1f, 0.22f, 0.22f)
-        addLine(p, c, 0f, 0f, 0f, 0f, 1.8f, 0f, 0.25f, 1f, 0.42f)
-        addLine(p, c, 0f, 1.8f, 0f, 0.14f, 1.52f, 0f, 0.25f, 1f, 0.42f)
-        addLine(p, c, 0f, 1.8f, 0f, -0.14f, 1.52f, 0f, 0.25f, 1f, 0.42f)
-        addLine(p, c, 0f, 0f, 0f, 0f, 0f, 1.8f, 0.28f, 0.55f, 1f)
-        addLine(p, c, 0f, 0f, 1.8f, 0.14f, 0f, 1.52f, 0.28f, 0.55f, 1f)
-        addLine(p, c, 0f, 0f, 1.8f, -0.14f, 0f, 1.52f, 0.28f, 0.55f, 1f)
+
+        // Move shafts and arrowheads.
+        addTubeSegment(p, c, 0f, 0f, 0f, 1.58f, 0f, 0f, 0.045f, 1f, 0.22f, 0.22f)
+        addCone(p, c, 1.8f, 0f, 0f, 1f, 0f, 0f, 0.15f, 0.28f, 1f, 0.22f, 0.22f)
+        addTubeSegment(p, c, 0f, 0f, 0f, 0f, 1.58f, 0f, 0.045f, 0.25f, 1f, 0.42f)
+        addCone(p, c, 0f, 1.8f, 0f, 0f, 1f, 0f, 0.15f, 0.28f, 0.25f, 1f, 0.42f)
+        addTubeSegment(p, c, 0f, 0f, 0f, 0f, 0f, 1.58f, 0.045f, 0.28f, 0.55f, 1f)
+        addCone(p, c, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.15f, 0.28f, 0.28f, 0.55f, 1f)
         addHubCircle(p, c, 0.13f, 1f, 0.88f, 0.28f)
         gizmoPositions = floatBuffer(p.toFloatArray())
         gizmoColors = floatBuffer(c.toFloatArray())
 
+        // Rotation rings use the same thick mesh treatment.
         val rp = ArrayList<Float>()
         val rc = ArrayList<Float>()
-        val segments = 48
+        val segments = 64
         for (i in 0 until segments) {
-            val a = (i.toDouble() * 2.0 * Math.PI / segments).toFloat()
-            val b = ((i + 1).toDouble() * 2.0 * Math.PI / segments).toFloat()
-            val x1 = cos(a) * 1.35f; val y1 = sin(a) * 1.35f
-            val x2 = cos(b) * 1.35f; val y2 = sin(b) * 1.35f
-            addLine(rp, rc, 0f, y1, x1, 0f, y2, x2, 1f, 0.28f, 0.28f)
-            addLine(rp, rc, x1, 0f, y1, x2, 0f, y2, 0.28f, 1f, 0.42f)
-            addLine(rp, rc, x1, y1, 0f, x2, y2, 0f, 0.30f, 0.58f, 1f)
+            val a = i.toDouble() * 2.0 * Math.PI / segments
+            val b = (i + 1).toDouble() * 2.0 * Math.PI / segments
+            val x1 = cos(a).toFloat() * 1.35f
+            val y1 = sin(a).toFloat() * 1.35f
+            val x2 = cos(b).toFloat() * 1.35f
+            val y2 = sin(b).toFloat() * 1.35f
+            addTubeSegment(rp, rc, 0f, y1, x1, 0f, y2, x2, 0.026f, 1f, 0.28f, 0.28f)
+            addTubeSegment(rp, rc, x1, 0f, y1, x2, 0f, y2, 0.026f, 0.28f, 1f, 0.42f)
+            addTubeSegment(rp, rc, x1, y1, 0f, x2, y2, 0f, 0.026f, 0.30f, 0.58f, 1f)
         }
         addHubCircle(rp, rc, 0.13f, 1f, 0.88f, 0.28f)
         rotatePositions = floatBuffer(rp.toFloatArray())
         rotateColors = floatBuffer(rc.toFloatArray())
 
+        // Scale axes and end grips are thicker so they remain visible while zoomed out.
         val sp = ArrayList<Float>()
         val sc = ArrayList<Float>()
-        addLine(sp, sc, 0f, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.22f, 0.22f)
-        addLine(sp, sc, 0f, 0f, 0f, 0f, 1.8f, 0f, 0.25f, 1f, 0.42f)
-        addLine(sp, sc, 0f, 0f, 0f, 0f, 0f, 1.8f, 0.28f, 0.55f, 1f)
-        addLine(sp, sc, 1.65f, -0.15f, 0f, 1.95f, 0.15f, 0f, 1f, 0.22f, 0.22f)
-        addLine(sp, sc, -0.15f, 1.65f, 0f, 0.15f, 1.95f, 0f, 0.25f, 1f, 0.42f)
-        addLine(sp, sc, -0.15f, 0f, 1.65f, 0.15f, 0f, 1.95f, 0.28f, 0.55f, 1f)
+        addTubeSegment(sp, sc, 0f, 0f, 0f, 1.62f, 0f, 0f, 0.045f, 1f, 0.22f, 0.22f)
+        addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 1.62f, 0f, 0.045f, 0.25f, 1f, 0.42f)
+        addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 0f, 1.62f, 0.045f, 0.28f, 0.55f, 1f)
+        addTubeSegment(sp, sc, 1.65f, -0.16f, 0f, 1.95f, 0.16f, 0f, 0.055f, 1f, 0.22f, 0.22f)
+        addTubeSegment(sp, sc, -0.16f, 1.65f, 0f, 0.16f, 1.95f, 0f, 0.055f, 0.25f, 1f, 0.42f)
+        addTubeSegment(sp, sc, -0.16f, 0f, 1.65f, 0.16f, 0f, 1.95f, 0.055f, 0.28f, 0.55f, 1f)
         addHubCircle(sp, sc, 0.13f, 1f, 0.88f, 0.28f)
         scalePositions = floatBuffer(sp.toFloatArray())
         scaleColors = floatBuffer(sc.toFloatArray())
@@ -268,17 +272,101 @@ class Renderer3D(
         positions: MutableList<Float>, colors: MutableList<Float>,
         radius: Float, red: Float, green: Float, blue: Float
     ) {
-        val segments = 20
+        val segments = 32
         for (i in 0 until segments) {
             val a = i * 2.0 * Math.PI / segments
             val b = (i + 1) * 2.0 * Math.PI / segments
-            addLine(
+            addTubeSegment(
                 positions, colors,
                 (kotlin.math.cos(a) * radius).toFloat(), (kotlin.math.sin(a) * radius).toFloat(), 0f,
                 (kotlin.math.cos(b) * radius).toFloat(), (kotlin.math.sin(b) * radius).toFloat(), 0f,
-                red, green, blue
+                0.024f, red, green, blue
             )
         }
+    }
+
+    private fun addTubeSegment(
+        positions: MutableList<Float>, colors: MutableList<Float>,
+        x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float,
+        radius: Float, red: Float, green: Float, blue: Float
+    ) {
+        val dx = x2 - x1; val dy = y2 - y1; val dz = z2 - z1
+        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.0001f)
+        val ux = dx / length; val uy = dy / length; val uz = dz / length
+        val hx = if (kotlin.math.abs(ux) < 0.8f) 1f else 0f
+        val hy = if (kotlin.math.abs(ux) < 0.8f) 0f else 1f
+        val hz = 0f
+        var vx = uy * hz - uz * hy
+        var vy = uz * hx - ux * hz
+        var vz = ux * hy - uy * hx
+        val vLength = kotlin.math.sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(0.0001f)
+        vx /= vLength; vy /= vLength; vz /= vLength
+        val wx = uy * vz - uz * vy
+        val wy = uz * vx - ux * vz
+        val wz = ux * vy - uy * vx
+        val sides = 10
+        for (i in 0 until sides) {
+            val a = i * 2.0 * Math.PI / sides
+            val b = (i + 1) * 2.0 * Math.PI / sides
+            val ca = kotlin.math.cos(a).toFloat(); val sa = kotlin.math.sin(a).toFloat()
+            val cb = kotlin.math.cos(b).toFloat(); val sb = kotlin.math.sin(b).toFloat()
+            val ax = x1 + radius * (vx * ca + wx * sa)
+            val ay = y1 + radius * (vy * ca + wy * sa)
+            val az = z1 + radius * (vz * ca + wz * sa)
+            val bx = x1 + radius * (vx * cb + wx * sb)
+            val by = y1 + radius * (vy * cb + wy * sb)
+            val bz = z1 + radius * (vz * cb + wz * sb)
+            val cx = x2 + radius * (vx * cb + wx * sb)
+            val cy = y2 + radius * (vy * cb + wy * sb)
+            val cz = z2 + radius * (vz * cb + wz * sb)
+            val dx2 = x2 + radius * (vx * ca + wx * sa)
+            val dy2 = y2 + radius * (vy * ca + wy * sa)
+            val dz2 = z2 + radius * (vz * ca + wz * sa)
+            addTriangle(positions, colors, ax, ay, az, bx, by, bz, cx, cy, cz, red, green, blue)
+            addTriangle(positions, colors, ax, ay, az, cx, cy, cz, dx2, dy2, dz2, red, green, blue)
+        }
+    }
+
+    private fun addCone(
+        positions: MutableList<Float>, colors: MutableList<Float>,
+        tipX: Float, tipY: Float, tipZ: Float,
+        directionX: Float, directionY: Float, directionZ: Float,
+        radius: Float, length: Float, red: Float, green: Float, blue: Float
+    ) {
+        val baseX = tipX - directionX * length
+        val baseY = tipY - directionY * length
+        val baseZ = tipZ - directionZ * length
+        val sides = 12
+        val helperX = if (kotlin.math.abs(directionX) < 0.8f) 1f else 0f
+        val helperY = if (kotlin.math.abs(directionX) < 0.8f) 0f else 1f
+        val vx = directionY * 0f - directionZ * helperY
+        val vy = directionZ * helperX - directionX * 0f
+        val vz = directionX * helperY - directionY * helperX
+        val vLen = kotlin.math.sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(0.0001f)
+        val nx = vx / vLen; val ny = vy / vLen; val nz = vz / vLen
+        val wx = directionY * nz - directionZ * ny
+        val wy = directionZ * nx - directionX * nz
+        val wz = directionX * ny - directionY * nx
+        for (i in 0 until sides) {
+            val a = i * 2.0 * Math.PI / sides
+            val b = (i + 1) * 2.0 * Math.PI / sides
+            val ax = baseX + radius * (nx * kotlin.math.cos(a).toFloat() + wx * kotlin.math.sin(a).toFloat())
+            val ay = baseY + radius * (ny * kotlin.math.cos(a).toFloat() + wy * kotlin.math.sin(a).toFloat())
+            val az = baseZ + radius * (nz * kotlin.math.cos(a).toFloat() + wz * kotlin.math.sin(a).toFloat())
+            val bx = baseX + radius * (nx * kotlin.math.cos(b).toFloat() + wx * kotlin.math.sin(b).toFloat())
+            val by = baseY + radius * (ny * kotlin.math.cos(b).toFloat() + wy * kotlin.math.sin(b).toFloat())
+            val bz = baseZ + radius * (nz * kotlin.math.cos(b).toFloat() + wz * kotlin.math.sin(b).toFloat())
+            addTriangle(positions, colors, ax, ay, az, bx, by, bz, tipX, tipY, tipZ, red, green, blue)
+        }
+    }
+
+    private fun addTriangle(
+        positions: MutableList<Float>, colors: MutableList<Float>,
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float,
+        cx: Float, cy: Float, cz: Float, red: Float, green: Float, blue: Float
+    ) {
+        positions.addAll(listOf(ax, ay, az, bx, by, bz, cx, cy, cz))
+        repeat(3) { colors.addAll(listOf(red, green, blue)) }
     }
 
     private fun addLine(
