@@ -100,20 +100,21 @@ object GizmoAxisPicker {
                 vp, centerX + direction[0] * length, centerY + direction[1] * length,
                 centerZ + direction[2] * length, width, height
             ) ?: continue
-            // Square scale grips are centered at the axis endpoints; prioritize them over the shaft.
-            if (scaleMode) {
-                val gripDistance = hypot(x - end.first, y - end.second)
-                if (gripDistance <= 22f && (best == null || gripDistance < bestDistance)) {
-                    bestDistance = gripDistance
-                    best = AxisHit(axis, GizmoHandleType.AXIS, 0f, 0f, length / hypot(end.first-origin.first, end.second-origin.second).coerceAtLeast(0.001f))
-                    continue
-                }
-            }
             val dx = end.first - origin.first
             val dy = end.second - origin.second
             val projectedLength = hypot(dx, dy).coerceAtLeast(0.001f)
             val ux = dx / projectedLength
             val uy = dy / projectedLength
+            // Square scale grips carry the projected axis direction so dragging follows
+            // the visible X/Y/Z handle, regardless of camera angle.
+            if (scaleMode) {
+                val gripDistance = hypot(x - end.first, y - end.second)
+                if (gripDistance <= 22f && (best == null || gripDistance < bestDistance)) {
+                    bestDistance = gripDistance
+                    best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength)
+                    continue
+                }
+            }
             val along = (x - origin.first) * ux + (y - origin.second) * uy
             if (along < 18f || along > projectedLength + 22f) continue
             val distance = hypot(x - (origin.first + ux * along), y - (origin.second + uy * along))
