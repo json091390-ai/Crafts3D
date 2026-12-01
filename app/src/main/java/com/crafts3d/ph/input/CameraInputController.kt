@@ -140,7 +140,10 @@ class CameraInputController(
                                 TransformMode.SCALE -> {
                                     // Axis handles affect exactly one component. Uniform scaling is
                                     // reserved for an explicit CENTER hit; a missed hit must do nothing.
-                                    val factor = kotlin.math.exp(-dy * 0.006f).coerceIn(0.1f, 10f)
+                                    val axisDrag = if (axisHit?.type == GizmoHandleType.AXIS)
+                                        dx * axisHit.screenUnitX + dy * axisHit.screenUnitY
+                                    else dy
+                                    val factor = kotlin.math.exp(axisDrag * 0.006f).coerceIn(0.1f, 10f)
                                     val scale = when (axisHit?.type) {
                                         GizmoHandleType.AXIS -> when (axisHit.axis) {
                                             GizmoAxis.X -> t.scale.copy(x = (t.scale.x * factor).coerceIn(0.01f, 20f))
