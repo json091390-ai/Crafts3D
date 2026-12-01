@@ -19,7 +19,8 @@ class Renderer3D(
     private val camera: Camera3D,
     private val scene: SceneManager
 ) : GLSurfaceView.Renderer {
-    @Volatile private var transformMode = TransformMode.SELECT
+    @Volatile private var transformMode = TransformMode.MOVE
+    @Volatile private var globalAxis = true
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -30,6 +31,10 @@ class Renderer3D(
     private lateinit var cubeColors: FloatBuffer
     private lateinit var gizmoPositions: FloatBuffer
     private lateinit var gizmoColors: FloatBuffer
+    private lateinit var rotatePositions: FloatBuffer
+    private lateinit var rotateColors: FloatBuffer
+    private lateinit var scalePositions: FloatBuffer
+    private lateinit var scaleColors: FloatBuffer
     private var gridVertexCount = 0
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -40,6 +45,7 @@ class Renderer3D(
     private var viewportHeight = 1
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
+    fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
@@ -99,12 +105,23 @@ class Renderer3D(
     }
 
     private fun drawGizmo(item: SceneObject) {
+        if (transformMode == TransformMode.SELECT) return
         val p = item.transform.position
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
+        if (!globalAxis) {
+            Matrix.rotateM(model, 0, item.transform.rotation.x, 1f, 0f, 0f)
+            Matrix.rotateM(model, 0, item.transform.rotation.y, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, item.transform.rotation.z, 0f, 0f, 1f)
+        }
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        drawGeometry(gizmoPositions, gizmoColors, 6, GLES30.GL_LINES)
+        when (transformMode) {
+            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, 6, GLES30.GL_LINES)
+            TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_LINES)
+            TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_LINES)
+            TransformMode.SELECT -> Unit
+        }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
@@ -173,6 +190,32 @@ class Renderer3D(
         addLine(p, c, 0f, 0f, 0f, 0f, 0f, 1.8f, 0.28f, 0.55f, 1f)
         gizmoPositions = floatBuffer(p.toFloatArray())
         gizmoColors = floatBuffer(c.toFloatArray())
+
+        val rp = ArrayList<Float>()
+        val rc = ArrayList<Float>()
+        val segments = 48
+        for (i in 0 until segments) {
+            val a = (i.toDouble() * 2.0 * Math.PI / segments).toFloat()
+            val b = ((i + 1).toDouble() * 2.0 * Math.PI / segments).toFloat()
+            val x1 = cos(a) * 1.35f; val y1 = sin(a) * 1.35f
+            val x2 = cos(b) * 1.35f; val y2 = sin(b) * 1.35f
+            addLine(rp, rc, 0f, y1, x1, 0f, y2, x2, 1f, 0.28f, 0.28f)
+            addLine(rp, rc, x1, 0f, y1, x2, 0f, y2, 0.28f, 1f, 0.42f)
+            addLine(rp, rc, x1, y1, 0f, x2, y2, 0f, 0.30f, 0.58f, 1f)
+        }
+        rotatePositions = floatBuffer(rp.toFloatArray())
+        rotateColors = floatBuffer(rc.toFloatArray())
+
+        val sp = ArrayList<Float>()
+        val sc = ArrayList<Float>()
+        addLine(sp, sc, 0f, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.22f, 0.22f)
+        addLine(sp, sc, 0f, 0f, 0f, 0f, 1.8f, 0f, 0.25f, 1f, 0.42f)
+        addLine(sp, sc, 0f, 0f, 0f, 0f, 0f, 1.8f, 0.28f, 0.55f, 1f)
+        addLine(sp, sc, 1.65f, -0.15f, 0f, 1.95f, 0.15f, 0f, 1f, 0.22f, 0.22f)
+        addLine(sp, sc, -0.15f, 1.65f, 0f, 0.15f, 1.95f, 0f, 0.25f, 1f, 0.42f)
+        addLine(sp, sc, -0.15f, 0f, 1.65f, 0.15f, 0f, 1.95f, 0.28f, 0.55f, 1f)
+        scalePositions = floatBuffer(sp.toFloatArray())
+        scaleColors = floatBuffer(sc.toFloatArray())
     }
 
     private fun addLine(
