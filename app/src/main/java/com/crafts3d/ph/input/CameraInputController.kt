@@ -61,7 +61,9 @@ class CameraInputController(
                         event.x, event.y, viewportWidth, viewportHeight,
                         rotationMode = transformMode == TransformMode.ROTATE,
                         scaleMode = transformMode == TransformMode.SCALE,
-                        gizmoScaleOverride = maxOf(abs(selectedAtDown.transform.scale.x), abs(selectedAtDown.transform.scale.y), abs(selectedAtDown.transform.scale.z)).coerceAtLeast(0.05f) * 0.62f
+                        gizmoScaleOverride = maxOf(abs(selectedAtDown.transform.scale.x), abs(selectedAtDown.transform.scale.y), abs(selectedAtDown.transform.scale.z)).coerceAtLeast(0.05f) * 0.62f,
+                        objectRotation = selectedAtDown.transform.rotation,
+                        globalAxis = globalAxis
                     )
                 else null
             }
@@ -101,11 +103,11 @@ class CameraInputController(
                                 TransformMode.MOVE -> {
                                     if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
                                         val amount = (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * axisHit.worldUnitsPerPixel
-                                        val position = when (axisHit.axis) {
-                                            GizmoAxis.X -> t.position.copy(x = t.position.x + amount)
-                                            GizmoAxis.Y -> t.position.copy(y = t.position.y + amount)
-                                            GizmoAxis.Z -> t.position.copy(z = t.position.z + amount)
-                                        }
+                                        val position = Vector3(
+                                            t.position.x + axisHit.worldAxisX * amount,
+                                            t.position.y + axisHit.worldAxisY * amount,
+                                            t.position.z + axisHit.worldAxisZ * amount
+                                        )
                                         scene.updateTransform(selected.id, t.copy(position = position))
                                         objectTransformed = true
                                     } else if (axisHit?.type == GizmoHandleType.CENTER) {
@@ -124,7 +126,7 @@ class CameraInputController(
                                 }
                                 TransformMode.ROTATE -> {
                                     val amount = if (axisHit?.type == GizmoHandleType.ROTATION_RING) {
-                                        (dx - dy) * 0.22f
+                                        (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * 0.22f
                                     } else {
                                         (dx + dy) * 0.12f
                                     }
@@ -147,7 +149,13 @@ class CameraInputController(
                                     val scale = when (axisHit?.type) {
                                         GizmoHandleType.AXIS -> when (axisHit.axis) {
                                             GizmoAxis.X -> t.scale.copy(x = (t.scale.x * factor).coerceIn(0.01f, 20f))
-                                            GizmoAxis.Y -> t.scale.copy(y = (t.scale.y * factor).coerceIn(0.01f, 20f))
+                                            GizmoAxis.Y -> {
+                                                val requested = (t.scale.y * factor).coerceIn(0.01f, 20f)
+                                                if (selected.primitive == com.crafts3d.ph.scene.PrimitiveMesh.SPHERE) {
+                                                    val minThickness = maxOf(abs(t.scale.x), abs(t.scale.z), 0.01f) * 0.18f
+                                                    t.scale.copy(y = maxOf(requested, minThickness))
+                                                } else t.scale.copy(y = requested)
+                                            }
                                             GizmoAxis.Z -> t.scale.copy(z = (t.scale.z * factor).coerceIn(0.01f, 20f))
                                             null -> null
                                         }
