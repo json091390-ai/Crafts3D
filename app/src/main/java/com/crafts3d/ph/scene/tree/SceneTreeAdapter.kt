@@ -1,9 +1,11 @@
 package com.crafts3d.ph.scene.tree
 
+import android.app.AlertDialog
 import android.content.ClipData
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import com.crafts3d.ph.ui.GlossyIcon
@@ -19,20 +21,15 @@ class SceneTreeAdapter(
         event.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
 
     private fun showDropResult(success: Boolean, message: String) {
-        Toast.makeText(
-            context,
-            if (success) message else "Invalid parent target — hierarchy unchanged",
-            Toast.LENGTH_SHORT
-        ).show()
+        Toast.makeText(context, if (success) message else "Invalid parent target — hierarchy unchanged", Toast.LENGTH_SHORT).show()
     }
 
     fun buildRows(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setOnDragListener { target, event ->
+        setOnDragListener { _, event ->
             when (event.action) {
                 DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
-                DragEvent.ACTION_DRAG_ENTERED -> true
-                DragEvent.ACTION_DRAG_EXITED -> true
+                DragEvent.ACTION_DRAG_ENTERED, DragEvent.ACTION_DRAG_EXITED -> true
                 DragEvent.ACTION_DROP -> {
                     val childId = draggedId(event)
                     val success = childId != null && manager.setParent(childId, null)
@@ -48,23 +45,20 @@ class SceneTreeAdapter(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(renderer.dp(5 + item.depth * 11), 0, renderer.dp(2), 0)
+                setPadding(renderer.dp(3 + item.depth * 9), 0, renderer.dp(1), 0)
                 background = renderer.rowBackground(item.selected)
                 tag = item.id
                 isLongClickable = true
-
                 setOnDragListener { target, event ->
                     when (event.action) {
-                        DragEvent.ACTION_DRAG_STARTED ->
-                            event.clipDescription?.hasMimeType("text/plain") == true
+                        DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
                         DragEvent.ACTION_DRAG_ENTERED -> {
                             val childId = draggedId(event)
-                            val valid = childId != null && manager.canSetParent(childId, item.id)
-                            target.background = renderer.dragTargetBackground(valid)
+                            target.background = renderer.dragTargetBackground(childId != null && manager.canSetParent(childId, item.id))
                             true
                         }
                         DragEvent.ACTION_DRAG_LOCATION -> true
-                        DragEvent.ACTION_DRAG_EXITED -> {
+                        DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> {
                             target.background = renderer.rowBackground(item.selected)
                             true
                         }
@@ -76,14 +70,9 @@ class SceneTreeAdapter(
                             target.background = renderer.rowBackground(item.selected)
                             true
                         }
-                        DragEvent.ACTION_DRAG_ENDED -> {
-                            target.background = renderer.rowBackground(item.selected)
-                            true
-                        }
                         else -> true
                     }
                 }
-
                 setOnLongClickListener { view ->
                     val clip = ClipData.newPlainText("scene-object-id", item.id)
                     val started = view.startDragAndDrop(clip, View.DragShadowBuilder(view), null, 0)
@@ -93,63 +82,57 @@ class SceneTreeAdapter(
             }
 
             val disclosure: View = if (item.hasChildren) {
-                GlossyIconView(context, GlossyIcon.COLLAPSE, "Expand or collapse ${item.name}").apply {
+                GlossyIconView(context, GlossyIcon.CHEVRON_DOWN, "Expand or collapse ${item.name}").apply {
                     rotation = if (manager.isExpanded(item.id)) 0f else 180f
-                    setOnClickListener {
-                        manager.toggleExpanded(item.id)
-                        onChanged()
-                    }
+                    setOnClickListener { manager.toggleExpanded(item.id); onChanged() }
                     setOnLongClickListener { row.performLongClick() }
                 }
-            } else {
-                renderer.text(" ", 12f)
-            }
-            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
+            } else renderer.text(" ", 12f)
 
-            val select = renderer.text(
-                (if (item.parentId != null) "↳ " else "") +
-                    when (item.typeLabel) {
-                        "CHARACTER" -> "♙ "
-                        "OBJECT" -> "▧ "
-                        else -> "◆ "
-                    } + item.name
-            )
-            select.isSingleLine = true
-            select.ellipsize = android.text.TextUtils.TruncateAt.END
-            select.setOnClickListener {
-                manager.select(item.id)
-                onChanged()
-            }
-            // TextView is clickable, so forward long-press to the draggable row.
-            select.setOnLongClickListener { row.performLongClick() }
-            row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(30), 1f))
+            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28)))
 
-            fun actionIcon(symbol: String, description: String, action: () -> Unit) {
-                val glyph = when (description) {
-                    "Toggle visibility" -> if (item.visible) GlossyIcon.EYE else GlossyIcon.EYE_OFF
-                    "Lock or unlock" -> if (item.locked) GlossyIcon.LOCK else GlossyIcon.UNLOCK
-                    "Copy object" -> GlossyIcon.COPY
-                    else -> GlossyIcon.DELETE
-                }
-                val icon = GlossyIconView(context, glyph, description)
-                icon.setOnClickListener {
-                    action()
-                    onChanged()
-                }
-                row.addView(icon, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
+            val select = renderer.text(item.name, 11f).apply {
+                isSingleLine = true
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setOnClickListener { manager.select(item.id); onChanged() }
+                setOnLongClickListener { row.performLongClick() }
+                contentDescription = "${item.typeLabel}: ${item.name}"
             }
-            actionIcon(if (item.visible) "◉" else "○", "Toggle visibility") {
+            row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(28), 1f))
+
+            fun actionIcon(glyph: GlossyIcon, description: String, action: () -> Unit) {
+                GlossyIconView(context, glyph, description).apply {
+                    setOnClickListener { action(); onChanged() }
+                }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28))) }
+            }
+
+            actionIcon(if (item.visible) GlossyIcon.EYE else GlossyIcon.EYE_OFF, "Toggle visibility") {
                 manager.toggleVisibility(item.id)
             }
-            actionIcon(if (item.locked) "🔒" else "◇", "Lock or unlock") {
+            actionIcon(if (item.locked) GlossyIcon.LOCK else GlossyIcon.UNLOCK, "Lock or unlock") {
                 manager.toggleLock(item.id)
             }
-            actionIcon("▢", "Copy object") { manager.duplicate(item.id) }
-            actionIcon("×", "Delete object") { manager.delete(item.id) }
+            actionIcon(GlossyIcon.EDIT, "Rename ${item.name}") {
+                val input = EditText(context).apply {
+                    setSingleLine(true)
+                    setText(item.name)
+                    setSelection(text.length)
+                    textSize = 14f
+                }
+                AlertDialog.Builder(context)
+                    .setTitle("Rename Object")
+                    .setView(input)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save") { _, _ ->
+                        if (manager.rename(item.id, input.text.toString())) onChanged()
+                        else Toast.makeText(context, "Object name cannot be empty", Toast.LENGTH_SHORT).show()
+                    }
+                    .show()
+            }
+            actionIcon(GlossyIcon.COPY, "Copy object") { manager.duplicate(item.id) }
+            actionIcon(GlossyIcon.DELETE, "Delete object") { manager.delete(item.id) }
 
-            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(32)).apply {
-                bottomMargin = renderer.dp(2)
-            })
+            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)).apply { bottomMargin = renderer.dp(2) })
         }
     }
 }
