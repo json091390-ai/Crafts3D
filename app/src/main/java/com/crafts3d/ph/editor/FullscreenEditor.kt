@@ -282,9 +282,13 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setMargins(dp(12), dp(12), 0, 0)
     }
 
-    private fun transformInspectorParams() = LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(124), dp(64), 0, 0)
+    private fun transformInspectorParams(): LayoutParams {
+        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val panelWidthDp = (screenWidthDp - 124 - 12).coerceAtMost(224).coerceAtLeast(120)
+        return LayoutParams(dp(panelWidthDp), LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setMargins(dp(124), dp(64), 0, 0)
+        }
     }
 
     private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
