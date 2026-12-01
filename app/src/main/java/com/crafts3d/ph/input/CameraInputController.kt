@@ -60,17 +60,18 @@ class CameraInputController(
                 pendingPanY = 0f
                 panAxis = null
                 val selectedAtDown = scene.selectedObject()
-                activeAxis = if (selectedAtDown != null && transformMode != TransformMode.SELECT)
+                val selectedWorld = selectedAtDown?.let { scene.worldTransform(it.id) }
+                activeAxis = if (selectedAtDown != null && selectedWorld != null && transformMode != TransformMode.SELECT)
                     GizmoAxisPicker.hitTest(
                         camera,
-                        selectedAtDown.transform.position.x,
-                        selectedAtDown.transform.position.y,
-                        selectedAtDown.transform.position.z,
+                        selectedWorld.position.x,
+                        selectedWorld.position.y,
+                        selectedWorld.position.z,
                         event.x, event.y, viewportWidth, viewportHeight,
                         rotationMode = transformMode == TransformMode.ROTATE,
                         scaleMode = transformMode == TransformMode.SCALE,
-                        gizmoScaleOverride = maxOf(abs(selectedAtDown.transform.scale.x), abs(selectedAtDown.transform.scale.y), abs(selectedAtDown.transform.scale.z)).coerceAtLeast(0.05f) * 0.62f,
-                        objectRotation = selectedAtDown.transform.rotation,
+                        gizmoScaleOverride = maxOf(abs(selectedWorld.scale.x), abs(selectedWorld.scale.y), abs(selectedWorld.scale.z)).coerceAtLeast(0.05f) * 0.62f,
+                        objectRotation = selectedWorld.rotation,
                         globalAxis = globalAxis
                     )
                 else null
@@ -131,17 +132,18 @@ class CameraInputController(
                         val selected = scene.selectedObject()
                         if (selected != null && transformMode != TransformMode.SELECT) {
                             val t = selected.transform
+                            val world = scene.worldTransform(selected.id) ?: t
                             val axisHit = activeAxis
                             when (transformMode) {
                                 TransformMode.MOVE -> {
                                     if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
                                         val amount = (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * axisHit.worldUnitsPerPixel
                                         val position = Vector3(
-                                            t.position.x + axisHit.worldAxisX * amount,
-                                            t.position.y + axisHit.worldAxisY * amount,
-                                            t.position.z + axisHit.worldAxisZ * amount
+                                            world.position.x + axisHit.worldAxisX * amount,
+                                            world.position.y + axisHit.worldAxisY * amount,
+                                            world.position.z + axisHit.worldAxisZ * amount
                                         )
-                                        scene.updateTransform(selected.id, t.copy(position = position))
+                                        scene.updateWorldPosition(selected.id, position)
                                         objectTransformed = true
                                     } else if (axisHit?.type == GizmoHandleType.CENTER) {
                                         val state = camera.snapshot()
@@ -151,9 +153,9 @@ class CameraInputController(
                                         val rightZ = -kotlin.math.sin(yaw).toFloat()
                                         val delta = if (globalAxis) Vector3(dx * amount, -dy * amount, 0f)
                                             else Vector3(dx * amount * rightX, -dy * amount, dx * amount * rightZ)
-                                        scene.updateTransform(selected.id, t.copy(position = Vector3(
-                                            t.position.x + delta.x, t.position.y + delta.y, t.position.z + delta.z
-                                        )))
+                                        scene.updateWorldPosition(selected.id, Vector3(
+                                            world.position.x + delta.x, world.position.y + delta.y, world.position.z + delta.z
+                                        ))
                                         objectTransformed = true
                                     }
                                 }
@@ -268,8 +270,9 @@ class CameraInputController(
         var hitId: String? = null
         var nearest = Float.POSITIVE_INFINITY
         scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.selectable && !it.locked }.forEach { item ->
-            val p = item.transform.position
-            val s = item.transform.scale
+            val world = scene.worldTransform(item.id) ?: return@forEach
+            val p = world.position
+            val s = world.scale
             val distance = intersectAabb(
                 eye, direction,
                 floatArrayOf(p.x, p.y, p.z),
@@ -285,7 +288,7 @@ class CameraInputController(
 
     private fun syncOrbitTargetToSelection() {
         val selected = scene.selectedObject() ?: return
-        val center = selected.transform.position
+        val center = scene.worldTransform(selected.id)?.position ?: selected.transform.position
         camera.setOrbitTarget(center.x, center.y, center.z)
     }
 
