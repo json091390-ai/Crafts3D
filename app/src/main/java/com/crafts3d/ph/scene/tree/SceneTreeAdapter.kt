@@ -94,6 +94,7 @@ class SceneTreeAdapter(
 
             val disclosure: View = if (item.hasChildren) {
                 GlossyIconView(context, GlossyIcon.COLLAPSE, "Expand or collapse ${item.name}").apply {
+                    rotation = if (manager.isExpanded(item.id)) 0f else 180f
                     setOnClickListener {
                         manager.toggleExpanded(item.id)
                         onChanged()
