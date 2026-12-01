@@ -105,10 +105,11 @@ class CameraInputController(
                                 }
                                 TransformMode.SELECT -> camera.orbit(dx, dy)
                             }
+                            scene.getObject(selected.id)?.transform?.position?.let {
+                                camera.setOrbitTarget(it.x, it.y, it.z)
+                            }
                         } else {
                             camera.orbit(dx, dy)
-                            val updated = scene.getObject(selected.id)
-                            updated?.transform?.position?.let { camera.setOrbitTarget(it.x, it.y, it.z) }
                         }
                     }
                     lastX = event.x
