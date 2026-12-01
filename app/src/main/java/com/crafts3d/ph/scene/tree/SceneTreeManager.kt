@@ -44,9 +44,9 @@ class SceneTreeManager(private val scene: SceneManager) {
             val siblingIndex = siblings.indexOfFirst { it.id == item.id }
             val ancestorContinues = ancestors.map { ancestorId ->
                 val ancestor = byId[ancestorId]
-                val ancestorSiblings = ancestor?.let { byParent[it.parentId].orEmpty() }.orEmpty()
-                val ancestorIndex = ancestorSiblings.indexOfFirst { it.id == ancestorId }
-                val hasLaterSibling = ancestorIndex >= 0 && ancestorIndex < ancestorSiblings.lastIndex
+                val hasLaterSibling = ancestor != null && flat.drop(index + 1).any {
+                    it.first.parentId == ancestor.parentId && it.first.id != ancestorId
+                }
                 val hasLaterDescendant = flat.drop(index + 1).any { ancestorId in it.third }
                 hasLaterSibling || hasLaterDescendant
             }
@@ -54,7 +54,7 @@ class SceneTreeManager(private val scene: SceneManager) {
                 item.id, item.name, item.type.name, item.parentId,
                 item.visible, item.locked, item.id == selected, depth,
                 item.id in parentIds, ancestorContinues,
-                siblingIndex >= 0 && siblingIndex == siblings.lastIndex
+                !flat.drop(index + 1).any { it.first.parentId == item.parentId }
             )
         }
     }
