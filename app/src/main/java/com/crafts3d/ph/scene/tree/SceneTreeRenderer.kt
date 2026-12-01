@@ -16,6 +16,11 @@ class SceneTreeRenderer(private val context: Context) {
         setColor(if (selected) Color.argb(220, 35, 91, 160) else Color.argb(0, 0, 0, 0))
         cornerRadius = dp(6).toFloat()
     }
+    fun dragTargetBackground(valid: Boolean) = GradientDrawable().apply {
+        setColor(if (valid) Color.argb(235, 28, 112, 72) else Color.argb(235, 150, 48, 48))
+        cornerRadius = dp(6).toFloat()
+        setStroke(dp(1), if (valid) Color.rgb(85, 220, 145) else Color.rgb(255, 120, 120))
+    }
     fun text(label: String, size: Float = 11f, color: Int = Color.WHITE): TextView =
         TextView(context).apply {
             text = label
