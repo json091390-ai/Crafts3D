@@ -18,7 +18,7 @@ import com.crafts3d.ph.scene.Vector3
 
 /**
  * Compact, editable inspector for the currently selected scene object.
- * Values are committed when a field loses focus or the keyboard Done action is used.
+ * Valid numeric edits update the selected object live; Done and focus loss finalize the field.
  */
 class TransformInspector(
     context: Context,
@@ -84,6 +84,7 @@ class TransformInspector(
                 }
                 refreshing = true
                 input.setText(value?.let(::formatValue) ?: "")
+                input.error = null
                 input.isEnabled = selected != null && !selected.locked
                 refreshing = false
             }
