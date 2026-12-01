@@ -28,6 +28,8 @@ class SceneTreeManager(private val scene: SceneManager) {
     }
     fun select(id: String) = scene.selectObject(id)
     fun toggleVisibility(id: String) = scene.toggleVisibility(id)
+    fun toggleLock(id: String) = scene.toggleLock(id)
+    fun setParent(id: String, parentId: String?) = scene.setParent(id, parentId)
     fun rename(id: String, name: String) = scene.renameObject(id, name)
     fun duplicate(id: String): SceneObject? = scene.duplicateObject(id)
     fun delete(id: String) = scene.removeSubtree(id)
