@@ -15,7 +15,7 @@ data class AxisHit(
 
 /** Projects the three world axes into screen space for touch-friendly gizmo picking. */
 object GizmoAxisPicker {
-    fun hitTest(camera: Camera3D, x: Float, y: Float, width: Int, height: Int): AxisHit? {
+    fun hitTest(camera: Camera3D, centerX: Float, centerY: Float, centerZ: Float, x: Float, y: Float, width: Int, height: Int): AxisHit? {
         if (width <= 0 || height <= 0) return null
         val s = camera.snapshot()
         val yaw = Math.toRadians(s.yaw.toDouble())
@@ -32,8 +32,8 @@ object GizmoAxisPicker {
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
 
         // Keep the gizmo close to a constant on-screen size as camera distance changes.
-        val length = (s.distance * 0.24f).coerceIn(0.7f, 6f)
-        val origin = project(vp, s.targetX, s.targetY, s.targetZ, width, height) ?: return null
+        val length = (s.distance * 0.432f).coerceIn(1.26f, 10.8f)
+        val origin = project(vp, centerX, centerY, centerZ, width, height) ?: return null
         val candidates = listOf(
             GizmoAxis.X to floatArrayOf(1f, 0f, 0f),
             GizmoAxis.Y to floatArrayOf(0f, 1f, 0f),
@@ -44,9 +44,9 @@ object GizmoAxisPicker {
         for ((axis, direction) in candidates) {
             val end = project(
                 vp,
-                s.targetX + direction[0] * length,
-                s.targetY + direction[1] * length,
-                s.targetZ + direction[2] * length,
+                centerX + direction[0] * length,
+                centerY + direction[1] * length,
+                centerZ + direction[2] * length,
                 width, height
             ) ?: continue
             val dx = end.first - origin.first
