@@ -28,6 +28,7 @@ class CameraInputController(
     private var transformMode = TransformMode.SELECT
     private var globalAxis = true
     private var activeAxis: AxisHit? = null
+    private var objectTransformed = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -46,6 +47,7 @@ class CameraInputController(
                 downX = event.x
                 downY = event.y
                 moved = false
+                objectTransformed = false
                 val selectedAtDown = scene.selectedObject()
                 activeAxis = if (selectedAtDown != null && transformMode != TransformMode.SELECT)
                     GizmoAxisPicker.hitTest(
@@ -99,6 +101,7 @@ class CameraInputController(
                                             GizmoAxis.Z -> t.position.copy(z = t.position.z + amount)
                                         }
                                         scene.updateTransform(selected.id, t.copy(position = position))
+                                        objectTransformed = true
                                     } else {
                                         val state = camera.snapshot()
                                         val amount = state.distance * 0.002f
@@ -110,6 +113,7 @@ class CameraInputController(
                                         scene.updateTransform(selected.id, t.copy(position = Vector3(
                                             t.position.x + delta.x, t.position.y + delta.y, t.position.z + delta.z
                                         )))
+                                        objectTransformed = true
                                     }
                                 }
                                 TransformMode.ROTATE -> {
@@ -125,6 +129,7 @@ class CameraInputController(
                                         null -> t.rotation.copy(x = t.rotation.x + dy * 0.5f, y = t.rotation.y + dx * 0.5f)
                                     }
                                     scene.updateTransform(selected.id, t.copy(rotation = rotation))
+                                    objectTransformed = true
                                 }
                                 TransformMode.SCALE -> {
                                     val factor = kotlin.math.exp(-dy * 0.01f).coerceIn(0.1f, 10f)
@@ -139,6 +144,7 @@ class CameraInputController(
                                         )
                                     }
                                     scene.updateTransform(selected.id, t.copy(scale = scale))
+                                    objectTransformed = true
                                 }
                                 TransformMode.SELECT -> camera.orbit(dx, dy)
                             }
@@ -164,6 +170,9 @@ class CameraInputController(
             }
             MotionEvent.ACTION_UP -> {
                 if (!moved) selectAt(event.x, event.y)
+                // Re-anchor only after a tap selection or a completed object transform.
+                // This keeps the camera visually stationary while the object is being dragged.
+                if (!moved || objectTransformed) syncOrbitTargetToSelection()
                 resetGesture()
             }
             MotionEvent.ACTION_CANCEL -> resetGesture()
@@ -210,6 +219,12 @@ class CameraInputController(
             }
         }
         scene.selectObject(hitId)
+    }
+
+    private fun syncOrbitTargetToSelection() {
+        val selected = scene.selectedObject() ?: return
+        val center = selected.transform.position
+        camera.setOrbitTarget(center.x, center.y, center.z)
     }
 
     private fun intersectAabb(origin: FloatArray, ray: FloatArray, center: FloatArray, half: FloatArray): Float? {
