@@ -18,6 +18,9 @@ import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
+import com.crafts3d.ph.modeling.library.ShapeLibrary
+import com.crafts3d.ph.modeling.library.ShapeLibraryItem
+import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 
 class FullscreenEditor(context: Context) : FrameLayout(context) {
     private val camera = Camera3D()
@@ -25,6 +28,8 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private val renderer = Renderer3D(camera, scene)
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(camera, scene)
+    private val shapeLibraryManager = ShapeLibraryManager(scene)
+    private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
     private lateinit var selectionLabel: TextView
     private var menuExpanded = false
@@ -47,7 +52,16 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(buildTopBar(), topLeftParams())
+        shapeLibrary = ShapeLibrary(context) { item ->
+            val added = shapeLibraryManager.addShape(item)
+            if (added != null) {
+                val p = added.transform.position
+                camera.setOrbitTarget(p.x, p.y, p.z)
+                refreshSelectionState()
+            }
+        }
         addView(buildTransformToolbar(), topRightParams())
+        addView(shapeLibrary, shapeLibraryParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
         addView(buildHint(), bottomCenterParams())
@@ -113,7 +127,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             cameraInput.setTransformMode(TransformMode.SCALE)
         }, toolParams())
         wrapper.addView(transformMenu)
-        wrapper.addView(iconButton("✣", "Transform tools") {
+        wrapper.addView(iconButton("⬡", "Shape Library") {\n            shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE\n        }, toolParams())\n        wrapper.addView(iconButton("✣", "Transform tools") {
             menuExpanded = !menuExpanded
             transformMenu.visibility = if (menuExpanded) View.VISIBLE else View.GONE
         }, toolParams())
@@ -136,7 +150,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     private fun buildHint(): View {
         return TextView(context).apply {
-            text = "Orbit: 1 finger  •  Pan / Zoom: 2 fingers  •  Select Cube, then drag Move / Rotate / Scale"
+            text = "Orbit: 1 finger  •  Pan / Zoom: 2 fingers  •  Tap Shape Library to add a 3D shape"
             setTextColor(Color.rgb(188, 199, 216))
             textSize = 11f
             gravity = Gravity.CENTER
@@ -179,7 +193,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setMargins(0, dp(12), dp(12), 0)
     }
 
-    private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+    private fun shapeLibraryParams() = LayoutParams(dp(210), LayoutParams.WRAP_CONTENT).apply {\n        gravity = Gravity.TOP or Gravity.END\n        setMargins(0, dp(62), dp(12), 0)\n    }\n\n    private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.BOTTOM or Gravity.START
         setMargins(dp(10), 0, 0, dp(10))
     }
