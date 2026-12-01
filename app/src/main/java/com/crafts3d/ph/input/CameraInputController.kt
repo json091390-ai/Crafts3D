@@ -8,8 +8,6 @@ class CameraInputController(private val camera: Camera3D) {
     private var lastX = 0f
     private var lastY = 0f
     private var lastPinchDistance = 0f
-    private var lastMidX = 0f
-    private var lastMidY = 0f
 
     fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
@@ -20,22 +18,17 @@ class CameraInputController(private val camera: Camera3D) {
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (event.pointerCount >= 2) {
                     lastPinchDistance = pointerDistance(event)
-                    val mid = midpoint(event)
-                    lastMidX = mid.first
-                    lastMidY = mid.second
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (event.pointerCount >= 2) {
                     val distance = pointerDistance(event)
                     if (lastPinchDistance > 0f && distance > 0f) {
-                        camera.zoom((lastPinchDistance - distance) * 0.012f)
+                        // Pinch changes camera distance only; keep the focal target fixed.
+                        // Do not convert pinch-midpoint movement into pan.
+                        camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
                     }
                     lastPinchDistance = distance
-                    val mid = midpoint(event)
-                    camera.pan(mid.first - lastMidX, mid.second - lastMidY)
-                    lastMidX = mid.first
-                    lastMidY = mid.second
                 } else {
                     camera.orbit(event.x - lastX, event.y - lastY)
                     lastX = event.x
@@ -44,8 +37,8 @@ class CameraInputController(private val camera: Camera3D) {
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 lastPinchDistance = 0f
-                val remaining = if (event.actionIndex == 0) 1 else 0
                 if (event.pointerCount > 1) {
+                    val remaining = if (event.actionIndex == 0) 1 else 0
                     lastX = event.getX(remaining)
                     lastY = event.getY(remaining)
                 }
@@ -60,6 +53,7 @@ class CameraInputController(private val camera: Camera3D) {
         return hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
     }
 
-    private fun midpoint(event: MotionEvent): Pair<Float, Float> =
-        Pair((event.getX(0) + event.getX(1)) * 0.5f, (event.getY(0) + event.getY(1)) * 0.5f)
+    private companion object {
+        const val ZOOM_SENSITIVITY = 0.012f
+    }
 }
