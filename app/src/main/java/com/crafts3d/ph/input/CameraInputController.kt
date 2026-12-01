@@ -60,7 +60,8 @@ class CameraInputController(
                         selectedAtDown.transform.position.z,
                         event.x, event.y, viewportWidth, viewportHeight,
                         rotationMode = transformMode == TransformMode.ROTATE,
-                        scaleMode = transformMode == TransformMode.SCALE
+                        scaleMode = transformMode == TransformMode.SCALE,
+                        gizmoScaleOverride = maxOf(abs(selectedAtDown.transform.scale.x), abs(selectedAtDown.transform.scale.y), abs(selectedAtDown.transform.scale.z)).coerceAtLeast(0.05f) * 0.62f
                     )
                 else null
             }
