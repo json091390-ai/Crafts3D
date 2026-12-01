@@ -46,8 +46,16 @@ class CameraInputController(
                 downX = event.x
                 downY = event.y
                 moved = false
-                activeAxis = if (scene.selectedObject() != null && transformMode != TransformMode.SELECT)
-                    GizmoAxisPicker.hitTest(camera, scene.selectedObject()!!.transform.position.x, scene.selectedObject()!!.transform.position.y, scene.selectedObject()!!.transform.position.z, event.x, event.y, viewportWidth, viewportHeight)
+                val selectedAtDown = scene.selectedObject()
+                activeAxis = if (selectedAtDown != null && transformMode != TransformMode.SELECT)
+                    GizmoAxisPicker.hitTest(
+                        camera,
+                        selectedAtDown.transform.position.x,
+                        selectedAtDown.transform.position.y,
+                        selectedAtDown.transform.position.z,
+                        event.x, event.y, viewportWidth, viewportHeight,
+                        rotationMode = transformMode == TransformMode.ROTATE
+                    )
                 else null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -83,7 +91,7 @@ class CameraInputController(
                             val axisHit = activeAxis
                             when (transformMode) {
                                 TransformMode.MOVE -> {
-                                    if (axisHit != null) {
+                                    if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
                                         val amount = (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * axisHit.worldUnitsPerPixel
                                         val position = when (axisHit.axis) {
                                             GizmoAxis.X -> t.position.copy(x = t.position.x + amount)
@@ -105,8 +113,12 @@ class CameraInputController(
                                     }
                                 }
                                 TransformMode.ROTATE -> {
-                                    val amount = if (axisHit != null) (dx - dy) * 0.5f else (dx + dy) * 0.25f
-                                    val rotation = when (axisHit?.axis) {
+                                    val amount = if (axisHit?.type == GizmoHandleType.ROTATION_RING) {
+                                        (dx - dy) * 0.5f
+                                    } else {
+                                        (dx + dy) * 0.25f
+                                    }
+                                    val rotation = when (axisHit?.takeIf { it.type == GizmoHandleType.ROTATION_RING }?.axis) {
                                         GizmoAxis.X -> t.rotation.copy(x = t.rotation.x + amount)
                                         GizmoAxis.Y -> t.rotation.copy(y = t.rotation.y + amount)
                                         GizmoAxis.Z -> t.rotation.copy(z = t.rotation.z + amount)
@@ -116,7 +128,7 @@ class CameraInputController(
                                 }
                                 TransformMode.SCALE -> {
                                     val factor = kotlin.math.exp(-dy * 0.01f).coerceIn(0.1f, 10f)
-                                    val scale = when (axisHit?.axis) {
+                                    val scale = when (axisHit?.takeIf { it.type == GizmoHandleType.AXIS }?.axis) {
                                         GizmoAxis.X -> t.scale.copy(x = (t.scale.x * factor).coerceIn(0.05f, 20f))
                                         GizmoAxis.Y -> t.scale.copy(y = (t.scale.y * factor).coerceIn(0.05f, 20f))
                                         GizmoAxis.Z -> t.scale.copy(z = (t.scale.z * factor).coerceIn(0.05f, 20f))
