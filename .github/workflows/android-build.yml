@@ -67,7 +67,7 @@ jobs:
           sed -i -E "s/versionCode[[:space:]]+[0-9]+/versionCode $RUN_NUM/" app/build.gradle
           echo "code=$RUN_NUM" >> "$GITHUB_OUTPUT"
           echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
-          echo "zip_name=Crafts3D_Build_${RUN_NUM}_v${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=Crafts3D_Build${RUN_NUM}._v${VER_NAME}.zip" >> "$GITHUB_OUTPUT"
           echo "apk_name=Crafts3D_v${VER_NAME}.apk" >> "$GITHUB_OUTPUT"
           echo "txt_name=Crafts3D_INFO_v${VER_NAME}.txt" >> "$GITHUB_OUTPUT"
 
