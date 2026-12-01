@@ -9,6 +9,12 @@ class SceneManager {
     private val objects = LinkedHashMap<String, SceneObject>()
     private var selectedObjectId: String? = null
 
+    fun addGroup(name: String = "Group"): SceneObject? = synchronized(lock) {
+        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = false)
+        objects[group.id] = group
+        group
+    }
+
     fun addObject(sceneObject: SceneObject): Boolean = synchronized(lock) {
         if (objects.containsKey(sceneObject.id)) return@synchronized false
         objects[sceneObject.id] = sceneObject
