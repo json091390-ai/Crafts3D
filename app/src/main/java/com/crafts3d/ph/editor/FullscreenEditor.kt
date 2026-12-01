@@ -61,7 +61,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(6), dp(4), dp(6), dp(4))
             background = roundedBackground(Color.argb(190, 17, 24, 38), 14)
         }
         val title = TextView(context).apply {
@@ -75,7 +75,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
         val reset = iconButton("⌖", "Reset camera") { camera.reset() }
         bar.addView(title, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-        bar.addView(reset, LinearLayout.LayoutParams(dp(52), dp(52)))
+        bar.addView(reset, LinearLayout.LayoutParams(dp(32), dp(32)))
         return bar
     }
 
@@ -149,7 +149,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         return TextView(context).apply {
             text = symbol
             contentDescription = description
-            textSize = 28f
+            textSize = 16f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             isClickable = true
@@ -159,7 +159,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun toolParams() = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+    private fun toolParams() = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
         bottomMargin = dp(4)
     }
 
