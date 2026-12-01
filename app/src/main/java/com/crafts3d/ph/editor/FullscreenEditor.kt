@@ -111,20 +111,20 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setOnDragListener(viewportDropListener)
         glView.setOnDragListener(viewportDropListener)
         addView(iconButton("✣", "Transform Inspector") {
-            val opening = shapeLibrary.visibility != View.VISIBLE
-            shapeLibrary.visibility = if (opening) View.VISIBLE else View.GONE
-            if (opening) {
-                sceneTree.visibility = View.GONE
-                transformInspector.visibility = View.GONE
-            }
-        }, transformInspectorIconParams())
-        addView(iconButton("⬡", "Shape Library") {
             val opening = transformInspector.visibility != View.VISIBLE
             transformInspector.visibility = if (opening) View.VISIBLE else View.GONE
             if (opening) {
                 sceneTree.visibility = View.GONE
                 shapeLibrary.visibility = View.GONE
                 transformInspector.refresh()
+            }
+        }, transformInspectorIconParams())
+        addView(iconButton("⬡", "Shape Library") {
+            val opening = shapeLibrary.visibility != View.VISIBLE
+            shapeLibrary.visibility = if (opening) View.VISIBLE else View.GONE
+            if (opening) {
+                sceneTree.visibility = View.GONE
+                transformInspector.visibility = View.GONE
             }
         }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
@@ -264,12 +264,12 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     private fun shapeLibraryParams() = LayoutParams(dp(190), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(68), dp(64), 0, 0)
+        setMargins(dp(124), dp(64), 0, 0)
     }
 
     private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(68), dp(12), 0, 0)
+        setMargins(dp(124), dp(12), 0, 0)
     }
 
     private fun sceneTreeParams() = LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
@@ -284,16 +284,16 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     private fun transformInspectorParams(): LayoutParams {
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = (screenWidthDp - 124 - 12).coerceAtMost(224).coerceAtLeast(120)
+        val panelWidthDp = (screenWidthDp - 68 - 12).coerceAtMost(224).coerceAtLeast(120)
         return LayoutParams(dp(panelWidthDp), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            setMargins(dp(124), dp(64), 0, 0)
+            setMargins(dp(68), dp(64), 0, 0)
         }
     }
 
     private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(124), dp(12), 0, 0)
+        setMargins(dp(68), dp(12), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
