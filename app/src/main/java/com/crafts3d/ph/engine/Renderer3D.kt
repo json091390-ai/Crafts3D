@@ -1,0 +1,186 @@
+package com.crafts3d.ph.engine
+
+import android.opengl.GLES30
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.cos
+import kotlin.math.sin
+
+class Renderer3D(private val camera: Camera3D) : GLSurfaceView.Renderer {
+    private var program = 0
+    private var positionLocation = 0
+    private var colorLocation = 0
+    private var mvpLocation = 0
+    private lateinit var gridPositions: FloatBuffer
+    private lateinit var gridColors: FloatBuffer
+    private lateinit var cubePositions: FloatBuffer
+    private lateinit var cubeColors: FloatBuffer
+    private var gridVertexCount = 0
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val viewProjection = FloatArray(16)
+    private val mvp = FloatArray(16)
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glCullFace(GLES30.GL_BACK)
+        program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        positionLocation = GLES30.glGetAttribLocation(program, "aPosition")
+        colorLocation = GLES30.glGetAttribLocation(program, "aColor")
+        mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
+        buildGrid()
+        buildCube()
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        GLES30.glViewport(0, 0, width, height)
+        Matrix.perspectiveM(projection, 0, 45f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 100f)
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val state = camera.snapshot()
+        val yaw = Math.toRadians(state.yaw.toDouble())
+        val pitch = Math.toRadians(state.pitch.toDouble())
+        val horizontal = state.distance * cos(pitch).toFloat()
+        val eyeX = state.targetX + horizontal * sin(yaw).toFloat()
+        val eyeY = state.targetY + state.distance * sin(pitch).toFloat()
+        val eyeZ = state.targetZ + horizontal * cos(yaw).toFloat()
+        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, state.targetX, state.targetY, state.targetZ, 0f, 1f, 0f)
+        Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
+        System.arraycopy(viewProjection, 0, mvp, 0, 16)
+
+        GLES30.glUseProgram(program)
+        GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+        drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
+        drawGeometry(cubePositions, cubeColors, 36, GLES30.GL_TRIANGLES)
+    }
+
+    private fun drawGeometry(positions: FloatBuffer, colors: FloatBuffer, count: Int, mode: Int) {
+        positions.position(0)
+        colors.position(0)
+        GLES30.glEnableVertexAttribArray(positionLocation)
+        GLES30.glEnableVertexAttribArray(colorLocation)
+        GLES30.glVertexAttribPointer(positionLocation, 3, GLES30.GL_FLOAT, false, 0, positions)
+        GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, colors)
+        GLES30.glDrawArrays(mode, 0, count)
+        GLES30.glDisableVertexAttribArray(positionLocation)
+        GLES30.glDisableVertexAttribArray(colorLocation)
+    }
+
+    private fun buildGrid() {
+        val positions = ArrayList<Float>()
+        val colors = ArrayList<Float>()
+        for (i in -10..10) {
+            val p = i.toFloat()
+            addLine(positions, colors, -10f, 0f, p, 10f, 0f, p, 0.19f, 0.24f, 0.31f)
+            addLine(positions, colors, p, 0f, -10f, p, 0f, 10f, 0.19f, 0.24f, 0.31f)
+        }
+        addLine(positions, colors, -10f, 0.002f, 0f, 10f, 0.002f, 0f, 0.85f, 0.29f, 0.29f)
+        addLine(positions, colors, 0f, 0.002f, -10f, 0f, 0.002f, 10f, 0.28f, 0.72f, 0.43f)
+        addLine(positions, colors, 0f, 0f, 0f, 0f, 5f, 0f, 0.30f, 0.52f, 1f)
+        gridPositions = floatBuffer(positions.toFloatArray())
+        gridColors = floatBuffer(colors.toFloatArray())
+        gridVertexCount = positions.size / 3
+    }
+
+    private fun buildCube() {
+        val faces = arrayOf(
+            floatArrayOf(-1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,-1f,1f, 1f,1f,1f, -1f,1f,1f),
+            floatArrayOf(1f,-1f,-1f, -1f,-1f,-1f, -1f,1f,-1f, 1f,-1f,-1f, -1f,1f,-1f, 1f,1f,-1f),
+            floatArrayOf(-1f,-1f,-1f, -1f,-1f,1f, -1f,1f,1f, -1f,-1f,-1f, -1f,1f,1f, -1f,1f,-1f),
+            floatArrayOf(1f,-1f,1f, 1f,-1f,-1f, 1f,1f,-1f, 1f,-1f,1f, 1f,1f,-1f, 1f,1f,1f),
+            floatArrayOf(-1f,1f,1f, 1f,1f,1f, 1f,1f,-1f, -1f,1f,1f, 1f,1f,-1f, -1f,1f,-1f),
+            floatArrayOf(-1f,-1f,-1f, 1f,-1f,-1f, 1f,-1f,1f, -1f,-1f,-1f, 1f,-1f,1f, -1f,-1f,1f)
+        )
+        val faceColors = arrayOf(
+            floatArrayOf(0.30f,0.67f,0.95f), floatArrayOf(0.20f,0.43f,0.72f),
+            floatArrayOf(0.26f,0.58f,0.84f), floatArrayOf(0.16f,0.36f,0.62f),
+            floatArrayOf(0.43f,0.76f,0.98f), floatArrayOf(0.13f,0.30f,0.52f)
+        )
+        val positions = ArrayList<Float>()
+        val colors = ArrayList<Float>()
+        faces.forEachIndexed { index, face ->
+            positions.addAll(face.toList())
+            repeat(6) { colors.addAll(faceColors[index].toList()) }
+        }
+        cubePositions = floatBuffer(positions.toFloatArray())
+        cubeColors = floatBuffer(colors.toFloatArray())
+    }
+
+    private fun addLine(
+        positions: MutableList<Float>, colors: MutableList<Float>,
+        x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        positions.addAll(listOf(x1, y1, z1, x2, y2, z2))
+        repeat(2) { colors.addAll(listOf(r, g, b)) }
+    }
+
+    private fun floatBuffer(values: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(values)
+            position(0)
+        }
+
+    private fun createProgram(vertexSource: String, fragmentSource: String): Int {
+        val vertex = compileShader(GLES30.GL_VERTEX_SHADER, vertexSource)
+        val fragment = compileShader(GLES30.GL_FRAGMENT_SHADER, fragmentSource)
+        val result = GLES30.glCreateProgram()
+        GLES30.glAttachShader(result, vertex)
+        GLES30.glAttachShader(result, fragment)
+        GLES30.glLinkProgram(result)
+        val status = IntArray(1)
+        GLES30.glGetProgramiv(result, GLES30.GL_LINK_STATUS, status, 0)
+        if (status[0] == 0) {
+            val message = GLES30.glGetProgramInfoLog(result)
+            GLES30.glDeleteProgram(result)
+            throw IllegalStateException("OpenGL program link failed: $message")
+        }
+        GLES30.glDeleteShader(vertex)
+        GLES30.glDeleteShader(fragment)
+        return result
+    }
+
+    private fun compileShader(type: Int, source: String): Int {
+        val shader = GLES30.glCreateShader(type)
+        GLES30.glShaderSource(shader, source)
+        GLES30.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            val message = GLES30.glGetShaderInfoLog(shader)
+            GLES30.glDeleteShader(shader)
+            throw IllegalStateException("OpenGL shader compile failed: $message")
+        }
+        return shader
+    }
+
+    companion object {
+        private const val VERTEX_SHADER = """#version 300 es
+            in vec3 aPosition;
+            in vec3 aColor;
+            uniform mat4 uMvp;
+            out vec3 vColor;
+            void main() {
+                gl_Position = uMvp * vec4(aPosition, 1.0);
+                vColor = aColor;
+            }
+        """
+        private const val FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            in vec3 vColor;
+            out vec4 fragColor;
+            void main() {
+                fragColor = vec4(vColor, 1.0);
+            }
+        """
+    }
+}
