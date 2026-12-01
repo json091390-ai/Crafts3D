@@ -41,7 +41,7 @@ class ShapeLibraryRenderer(private val context: Context) {
             textSize = 10f
             setTextColor(Color.rgb(174, 188, 207))
         })
-        row.addView(labels, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(labels, LinearLayout.LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         return row
     }
 
