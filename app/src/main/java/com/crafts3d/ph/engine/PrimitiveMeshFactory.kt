@@ -101,7 +101,7 @@ object PrimitiveMeshFactory {
             val pa = floatArrayOf(cos(a).toFloat(), -1f, sin(a).toFloat())
             val pb = floatArrayOf(cos(b).toFloat(), -1f, sin(b).toFloat())
             triangle(p, c, pa, tip, pb, 0.28f,0.60f,0.90f)
-            triangle(p, c, floatArrayOf(0f,-1f,0f), pb, pa, 0.18f,0.42f,0.70f)
+            triangle(p, c, floatArrayOf(0f,-1f,0f), pa, pb, 0.18f,0.42f,0.70f)
         }
     }
 
