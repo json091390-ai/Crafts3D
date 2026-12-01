@@ -124,12 +124,14 @@ class Renderer3D(
         val p = item.transform.position
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
-        if (!globalAxis) {
+        if (!globalAxis && transformMode != TransformMode.ROTATE) {
             Matrix.rotateM(model, 0, item.transform.rotation.x, 1f, 0f, 0f)
             Matrix.rotateM(model, 0, item.transform.rotation.y, 0f, 1f, 0f)
             Matrix.rotateM(model, 0, item.transform.rotation.z, 0f, 0f, 1f)
         }
-        val gizmoSize = (camera.snapshot().distance * 0.24f).coerceIn(0.7f, 6f)
+        val objectScale = maxOf(kotlin.math.abs(item.transform.scale.x), kotlin.math.abs(item.transform.scale.y), kotlin.math.abs(item.transform.scale.z)).coerceAtLeast(0.05f)
+        // Arrow tips extend just beyond the selected object's half-size.
+        val gizmoSize = objectScale * 0.62f
         Matrix.scaleM(model, 0, gizmoSize, gizmoSize, gizmoSize)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -206,13 +208,13 @@ class Renderer3D(
         val c = ArrayList<Float>()
 
         // Move shafts and arrowheads.
-        addTubeSegment(p, c, 0f, 0f, 0f, 1.58f, 0f, 0f, 0.026f, 1f, 0.22f, 0.22f)
+        addTubeSegment(p, c, 0f, 0f, 0f, 1.58f, 0f, 0f, 0.014f, 1f, 0.22f, 0.22f)
         addCone(p, c, 1.8f, 0f, 0f, 1f, 0f, 0f, 0.15f, 0.28f, 1f, 0.22f, 0.22f)
         addTubeSegment(p, c, 0f, 0f, 0f, 0f, 1.58f, 0f, 0.026f, 0.25f, 1f, 0.42f)
         addCone(p, c, 0f, 1.8f, 0f, 0f, 1f, 0f, 0.15f, 0.28f, 0.25f, 1f, 0.42f)
         addTubeSegment(p, c, 0f, 0f, 0f, 0f, 0f, 1.58f, 0.026f, 0.28f, 0.55f, 1f)
         addCone(p, c, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.15f, 0.28f, 0.28f, 0.55f, 1f)
-        addHubCircle(p, c, 0.13f, 1f, 0.88f, 0.28f)
+        addHubCircle(p, c, 0.09f, 1f, 0.88f, 0.28f)
         gizmoPositions = floatBuffer(p.toFloatArray())
         gizmoColors = floatBuffer(c.toFloatArray())
 
@@ -227,7 +229,7 @@ class Renderer3D(
             val y1 = sin(a).toFloat() * 1.35f
             val x2 = cos(b).toFloat() * 1.35f
             val y2 = sin(b).toFloat() * 1.35f
-            addTubeSegment(rp, rc, 0f, y1, x1, 0f, y2, x2, 0.018f, 1f, 0.28f, 0.28f)
+            addTubeSegment(rp, rc, 0f, y1, x1, 0f, y2, x2, 0.012f, 1f, 0.28f, 0.28f)
             addTubeSegment(rp, rc, x1, 0f, y1, x2, 0f, y2, 0.026f, 0.28f, 1f, 0.42f)
             addTubeSegment(rp, rc, x1, y1, 0f, x2, y2, 0f, 0.026f, 0.30f, 0.58f, 1f)
         }
@@ -242,11 +244,11 @@ class Renderer3D(
         addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 1.62f, 0f, 0.026f, 0.25f, 1f, 0.42f)
         addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 0f, 1.62f, 0.026f, 0.28f, 0.55f, 1f)
         // Godot-style square axis grips at the end of each scale axis.
-        addBox(sp, sc, 1.78f, 0f, 0f, 0.105f, 1f, 0.22f, 0.22f)
+        addBox(sp, sc, 1.78f, 0f, 0f, 0.075f, 1f, 0.22f, 0.22f)
         addBox(sp, sc, 0f, 1.78f, 0f, 0.105f, 0.25f, 1f, 0.42f)
         addBox(sp, sc, 0f, 0f, 1.78f, 0.105f, 0.28f, 0.55f, 1f)
         // Center cube is the uniform-scale handle.
-        addBox(sp, sc, 0f, 0f, 0f, 0.12f, 1f, 0.88f, 0.28f)
+        addBox(sp, sc, 0f, 0f, 0f, 0.09f, 1f, 0.88f, 0.28f)
         scalePositions = floatBuffer(sp.toFloatArray())
         scaleColors = floatBuffer(sc.toFloatArray())
     }

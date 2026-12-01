@@ -22,7 +22,8 @@ object GizmoAxisPicker {
     fun hitTest(
         camera: Camera3D, centerX: Float, centerY: Float, centerZ: Float,
         x: Float, y: Float, width: Int, height: Int, rotationMode: Boolean,
-        scaleMode: Boolean = false
+        scaleMode: Boolean = false,
+        gizmoScaleOverride: Float? = null
     ): AxisHit? {
         if (width <= 0 || height <= 0) return null
         val s = camera.snapshot()
@@ -39,7 +40,7 @@ object GizmoAxisPicker {
         Matrix.perspectiveM(projection, 0, 45f, width.toFloat() / height, 0.1f, 100f)
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
 
-        val gizmoScale = (s.distance * 0.24f).coerceIn(0.7f, 6f)
+        val gizmoScale = gizmoScaleOverride ?: (s.distance * 0.24f).coerceIn(0.7f, 6f)
         val length = 1.8f * gizmoScale
         val origin = project(vp, centerX, centerY, centerZ, width, height) ?: return null
 

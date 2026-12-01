@@ -39,5 +39,6 @@ data class SceneObject(
     val primitive: PrimitiveMesh = PrimitiveMesh.CUBE,
     val transform: Transform3D = Transform3D(),
     val selectable: Boolean = true,
-    val visible: Boolean = true
+    val visible: Boolean = true,
+    val parentId: String? = null
 )

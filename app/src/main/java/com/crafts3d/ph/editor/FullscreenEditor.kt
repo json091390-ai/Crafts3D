@@ -20,6 +20,7 @@ import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
+import com.crafts3d.ph.scene.tree.SceneTree
 
 class FullscreenEditor(context: Context) : FrameLayout(context) {
     private val camera = Camera3D()
@@ -31,6 +32,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
     private lateinit var selectionLabel: TextView
+    private lateinit var sceneTree: SceneTree
     private var menuExpanded = false
     private var globalAxis = true
 
@@ -61,6 +63,12 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
         addView(buildTransformToolbar(), topRightParams())
         addView(shapeLibrary, shapeLibraryParams())
+        sceneTree = SceneTree(context, scene).apply { visibility = View.GONE }
+        addView(sceneTree, sceneTreeParams())
+        addView(iconButton("☷", "Scene Tree") {
+            sceneTree.visibility = if (sceneTree.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            sceneTree.refresh()
+        }, sceneTreeIconParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
         addView(buildHint(), bottomCenterParams())
@@ -148,6 +156,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         val selected = scene.selectedObject()
         selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
         selectionLabel.text = selected?.let { "Selected: ${it.name}" } ?: ""
+        if (::sceneTree.isInitialized) sceneTree.refresh()
     }
 
     private fun buildHint(): View {
@@ -165,7 +174,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         return TextView(context).apply {
             text = symbol
             contentDescription = description
-            textSize = 16f
+            textSize = 13f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             isClickable = true
@@ -198,6 +207,17 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private fun shapeLibraryParams() = LayoutParams(dp(210), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(62), dp(12), 0)
+    }
+
+
+    private fun sceneTreeParams() = LayoutParams(dp(196), LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(12), dp(100), 0, 0)
+    }
+
+    private fun sceneTreeIconParams() = LayoutParams(dp(32), dp(32)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(12), dp(62), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {

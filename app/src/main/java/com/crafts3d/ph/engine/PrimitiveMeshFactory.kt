@@ -45,8 +45,8 @@ object PrimitiveMeshFactory {
     }
 
     private fun addSphere(p: MutableList<Float>, c: MutableList<Float>) {
-        val rings = 18
-        val segments = 28
+        val rings = 48
+        val segments = 72
         for (r in 0 until rings) {
             val lat0 = -PI / 2.0 + PI * r / rings
             val lat1 = -PI / 2.0 + PI * (r + 1) / rings
@@ -57,8 +57,8 @@ object PrimitiveMeshFactory {
                 val b = spherePoint(lat1, lon0)
                 val d = spherePoint(lat0, lon1)
                 val e = spherePoint(lat1, lon1)
-                triangle(p, c, a, b, e, 0.28f, 0.58f, 0.88f)
-                triangle(p, c, a, e, d, 0.32f, 0.66f, 0.96f)
+                triangle(p, c, a, b, e, 0.30f, 0.62f, 0.92f)
+                triangle(p, c, a, e, d, 0.30f, 0.62f, 0.92f)
             }
         }
     }
@@ -70,14 +70,14 @@ object PrimitiveMeshFactory {
     )
 
     private fun addCylinder(p: MutableList<Float>, c: MutableList<Float>) {
-        val segments = 32
+        val segments = 96
         for (i in 0 until segments) {
             val a = 2.0 * PI * i / segments
             val b = 2.0 * PI * (i + 1) / segments
             val ax = cos(a).toFloat(); val az = sin(a).toFloat()
             val bx = cos(b).toFloat(); val bz = sin(b).toFloat()
-            triangle(p, c, floatArrayOf(ax,-1f,az), floatArrayOf(ax,1f,az), floatArrayOf(bx,1f,bz), 0.25f,0.54f,0.84f)
-            triangle(p, c, floatArrayOf(ax,-1f,az), floatArrayOf(bx,1f,bz), floatArrayOf(bx,-1f,bz), 0.29f,0.62f,0.94f)
+            triangle(p, c, floatArrayOf(ax,-1f,az), floatArrayOf(ax,1f,az), floatArrayOf(bx,1f,bz), 0.28f,0.60f,0.88f)
+            triangle(p, c, floatArrayOf(ax,-1f,az), floatArrayOf(bx,1f,bz), floatArrayOf(bx,-1f,bz), 0.28f,0.60f,0.88f)
             triangle(p, c, floatArrayOf(0f,1f,0f), floatArrayOf(bx,1f,bz), floatArrayOf(ax,1f,az), 0.38f,0.70f,0.98f)
             triangle(p, c, floatArrayOf(0f,-1f,0f), floatArrayOf(ax,-1f,az), floatArrayOf(bx,-1f,bz), 0.18f,0.42f,0.70f)
         }

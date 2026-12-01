@@ -54,6 +54,54 @@ class SceneManager {
         true
     }
 
+    fun toggleVisibility(id: String): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        objects[id] = current.copy(visible = !current.visible)
+        if (!objects[id]!!.visible && selectedObjectId == id) selectedObjectId = null
+        true
+    }
+
+    fun renameObject(id: String, name: String): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        val clean = name.trim()
+        if (clean.isEmpty()) return@synchronized false
+        objects[id] = current.copy(name = clean)
+        true
+    }
+
+    fun duplicateObject(id: String): SceneObject? = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized null
+        val duplicate = current.copy(id = java.util.UUID.randomUUID().toString(), name = "${current.name} Copy", parentId = current.parentId)
+        objects[duplicate.id] = duplicate
+        selectedObjectId = duplicate.id
+        duplicate
+    }
+
+    fun setParent(id: String, parentId: String?): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (parentId == id || (parentId != null && !objects.containsKey(parentId))) return@synchronized false
+        var ancestor = parentId
+        while (ancestor != null) {
+            if (ancestor == id) return@synchronized false
+            ancestor = objects[ancestor]?.parentId
+        }
+        objects[id] = current.copy(parentId = parentId)
+        true
+    }
+
+    fun removeSubtree(id: String): Boolean = synchronized(lock) {
+        if (!objects.containsKey(id)) return@synchronized false
+        val toRemove = mutableSetOf<String>()
+        fun collect(parent: String) {
+            toRemove.add(parent)
+            objects.values.filter { it.parentId == parent }.forEach { collect(it.id) }
+        }
+        collect(id)
+        toRemove.forEach { objects.remove(it) }
+        if (selectedObjectId in toRemove) selectedObjectId = null
+        true
+    }
+
     fun clearSelection() = synchronized(lock) {
         selectedObjectId = null
     }
