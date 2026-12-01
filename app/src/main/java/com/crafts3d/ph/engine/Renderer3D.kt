@@ -113,7 +113,8 @@ class Renderer3D(
         val mesh = primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
         // Plane is intentionally double-sided; keep back-face culling for other meshes.
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
-        drawGeometry(mesh.positions, mesh.colors, mesh.vertexCount, GLES30.GL_TRIANGLES)
+        val drawMode = if (item.primitive == PrimitiveMesh.PLANE) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
+        drawGeometry(mesh.positions, mesh.colors, mesh.vertexCount, drawMode)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         if (scene.selectedObjectId() == item.id) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
