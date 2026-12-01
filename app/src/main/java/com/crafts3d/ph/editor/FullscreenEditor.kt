@@ -140,7 +140,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     private fun buildHint(): View {
         return TextView(context).apply {
-            text = "1 finger: Orbit  •  2 fingers: Pan / Pinch Zoom  •  Tap object: Select"
+            text = "Orbit: 1 finger  •  Pan / Zoom: 2 fingers  •  Select Cube, then drag Move / Rotate / Scale"
             setTextColor(Color.rgb(188, 199, 216))
             textSize = 11f
             gravity = Gravity.CENTER
