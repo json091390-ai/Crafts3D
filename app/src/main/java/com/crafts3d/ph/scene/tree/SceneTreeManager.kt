@@ -42,9 +42,11 @@ class SceneTreeManager(private val scene: SceneManager) {
             val ancestors = entry.third
             val ancestorContinues = ancestors.map { ancestorId ->
                 val ancestor = byId[ancestorId]
-                val hasLaterSibling = ancestor != null && flat.drop(index + 1).any {
-                    it.first.parentId == ancestor.parentId && it.first.id != ancestorId
-                }
+                val hasLaterSibling = ancestor?.let { ancestorObject ->
+                    flat.drop(index + 1).any {
+                        it.first.parentId == ancestorObject.parentId && it.first.id != ancestorId
+                    }
+                } ?: false
                 val hasLaterDescendant = flat.drop(index + 1).any { ancestorId in it.third }
                 hasLaterSibling || hasLaterDescendant
             }
