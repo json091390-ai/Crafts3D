@@ -9,6 +9,8 @@ import android.view.View
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 
 class ShapeLibrary(
     context: Context,
@@ -33,17 +35,9 @@ class ShapeLibrary(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
         }, LayoutParams(0, dp(28), 1f))
-        header.addView(TextView(context).apply {
-            text = "×"
-            textSize = 19f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(210, 222, 239))
-            contentDescription = "Close Shape Library"
-            isClickable = true
-            isFocusable = true
-            background = rounded(Color.rgb(35, 49, 69), 8)
+        header.addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Shape Library").apply {
             setOnClickListener { visibility = View.GONE }
-        }, LayoutParams(dp(28), dp(28)))
+        }, LayoutParams(dp(32), dp(32)))
         addView(header)
 
         val grid = GridLayout(context).apply {
