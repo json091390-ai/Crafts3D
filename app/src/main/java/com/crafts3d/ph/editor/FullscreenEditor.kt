@@ -96,6 +96,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }, toolParams())
         transformMenu.addView(iconButton("🌐", "Global axis") {
             globalAxis = !globalAxis
+            renderer.setGlobalAxis(globalAxis)
         }, toolParams())
         transformMenu.addView(iconButton("↔", "Move tool") {
             renderer.setTransformMode(TransformMode.MOVE)
