@@ -272,7 +272,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setMargins(dp(68), dp(12), 0, 0)
     }
 
-    private fun sceneTreeParams() = LayoutParams(dp(196), LayoutParams.WRAP_CONTENT).apply {
+    private fun sceneTreeParams() = LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(64), 0, 0)
     }
