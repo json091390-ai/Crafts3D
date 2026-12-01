@@ -128,7 +128,7 @@ class Renderer3D(
         val p = item.transform.position
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
-        if (!globalAxis && transformMode != TransformMode.ROTATE) {
+        if (!globalAxis) {
             Matrix.rotateM(model, 0, item.transform.rotation.x, 1f, 0f, 0f)
             Matrix.rotateM(model, 0, item.transform.rotation.y, 0f, 1f, 0f)
             Matrix.rotateM(model, 0, item.transform.rotation.z, 0f, 0f, 1f)
