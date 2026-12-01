@@ -11,6 +11,7 @@ import kotlin.math.sin
 data class MeshData(
     val positions: FloatBuffer,
     val colors: FloatBuffer,
+    val normals: FloatBuffer,
     val vertexCount: Int
 )
 
@@ -25,7 +26,8 @@ object PrimitiveMeshFactory {
             PrimitiveMesh.PLANE -> addPlane(positions, colors)
             PrimitiveMesh.CONE -> addCone(positions, colors)
         }
-        return MeshData(floatBuffer(positions), floatBuffer(colors), positions.size / 3)
+        val normals = buildNormals(primitive, positions)
+        return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3)
     }
 
     private fun addCube(p: MutableList<Float>, c: MutableList<Float>) {
@@ -117,6 +119,50 @@ object PrimitiveMeshFactory {
     ) {
         p.addAll(a.toList()); p.addAll(b.toList()); p.addAll(d.toList())
         repeat(3) { c.addAll(listOf(red, green, blue)) }
+    }
+
+    private fun buildNormals(primitive: PrimitiveMesh, positions: List<Float>): List<Float> {
+        val result = ArrayList<Float>(positions.size)
+        fun normalize(x: Float, y: Float, z: Float): FloatArray {
+            val length = kotlin.math.sqrt(x * x + y * y + z * z).coerceAtLeast(0.000001f)
+            return floatArrayOf(x / length, y / length, z / length)
+        }
+        var i = 0
+        while (i < positions.size) {
+            val x = positions[i]
+            val y = positions[i + 1]
+            val z = positions[i + 2]
+            val n = when (primitive) {
+                PrimitiveMesh.SPHERE -> normalize(x, y, z)
+                PrimitiveMesh.PLANE -> floatArrayOf(0f, 1f, 0f)
+                PrimitiveMesh.CYLINDER -> {
+                    if (kotlin.math.abs(y) > 0.999f && kotlin.math.abs(x) < 0.0001f && kotlin.math.abs(z) < 0.0001f)
+                        floatArrayOf(0f, if (y > 0f) 1f else -1f, 0f)
+                    else if (kotlin.math.abs(y) > 0.999f && (i / 9) % 4 >= 2)
+                        floatArrayOf(0f, if (y > 0f) 1f else -1f, 0f)
+                    else normalize(x, 0f, z)
+                }
+                PrimitiveMesh.CONE -> {
+                    if (y < -0.999f && kotlin.math.abs(x) < 0.0001f && kotlin.math.abs(z) < 0.0001f)
+                        floatArrayOf(0f, -1f, 0f)
+                    else if (y < -0.999f && (i / 9) % 2 == 1)
+                        floatArrayOf(0f, -1f, 0f)
+                    else normalize(x, 0.5f, z)
+                }
+                PrimitiveMesh.CUBE -> {
+                    val ax = positions[i + 3] - x
+                    val ay = positions[i + 4] - y
+                    val az = positions[i + 5] - z
+                    val bx = positions[i + 6] - x
+                    val by = positions[i + 7] - y
+                    val bz = positions[i + 8] - z
+                    normalize(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
+                }
+            }
+            result.add(n[0]); result.add(n[1]); result.add(n[2])
+            i += 3
+        }
+        return result
     }
 
     private fun floatBuffer(values: List<Float>): FloatBuffer =
