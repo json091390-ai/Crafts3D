@@ -18,6 +18,14 @@ class SceneTreeAdapter(
                 setPadding(renderer.dp(5 + item.depth * 11), 0, renderer.dp(3), 0)
                 background = renderer.rowBackground(item.selected)
             }
+            if (item.hasChildren) {
+                val disclosure = renderer.text("v", 13f)
+                disclosure.gravity = Gravity.CENTER
+                disclosure.setOnClickListener { manager.toggleExpanded(item.id); onChanged() }
+                row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
+            } else {
+                row.addView(android.view.View(context), LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
+            }
             val select = renderer.text((if (item.parentId != null) "↳ " else "") +
                 when (item.typeLabel) { "CHARACTER" -> "♙ "; "OBJECT" -> "▧ "; else -> "◆ " } + item.name)
             select.isSingleLine = true
