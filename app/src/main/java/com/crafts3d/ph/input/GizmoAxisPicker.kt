@@ -76,7 +76,7 @@ object GizmoAxisPicker {
                         if (distance < bestRingDistance) {
                             bestRingDistance = distance
                             val segmentLength = hypot(dx, dy).coerceAtLeast(0.001f)
-                            ringHit = AxisHit(axis, dx / segmentLength, dy / segmentLength, 0f)
+                            ringHit = AxisHit(axis, GizmoHandleType.ROTATION_RING, dx / segmentLength, dy / segmentLength, 0f)
                         }
                     }
                     previous = current
@@ -108,7 +108,7 @@ object GizmoAxisPicker {
             val distance = hypot(x - (origin.first + ux * along), y - (origin.second + uy * along))
             if (distance < bestDistance) {
                 bestDistance = distance
-                best = AxisHit(axis, ux, uy, length / projectedLength)
+                best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength)
             }
         }
         return best
