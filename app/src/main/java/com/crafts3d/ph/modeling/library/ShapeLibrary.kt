@@ -36,7 +36,7 @@ class ShapeLibrary(
             setTextColor(Color.WHITE)
         }, LayoutParams(0, dp(28), 1f))
         header.addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Shape Library").apply {
-            setOnClickListener { visibility = View.GONE }
+            setOnClickListener { this@ShapeLibrary.visibility = View.GONE }
         }, LayoutParams(dp(32), dp(32)))
         addView(header)
 
