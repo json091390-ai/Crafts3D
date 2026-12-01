@@ -156,5 +156,5 @@ class GlossyIconView(
     }
 
     private fun dp(value: Float) = value * density
-    private fun dp(value: Int) = value * density
+    private fun dp(value: Int): Int = (value * density).toInt()
 }
