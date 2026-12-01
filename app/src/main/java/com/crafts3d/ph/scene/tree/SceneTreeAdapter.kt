@@ -92,15 +92,17 @@ class SceneTreeAdapter(
                 }
             } else renderer.text(" ", 12f)
 
-            if (item.depth > 0) {
-                row.addView(
-                    SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues, item.isLastSibling),
-                    LinearLayout.LayoutParams(renderer.dp(item.depth * 12), renderer.dp(30))
-                )
-            } else {
-                row.addView(View(context), LinearLayout.LayoutParams(0, renderer.dp(28)))
+            val rowLead = SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues, item.isLastSibling).apply {
+                addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(30)))
+                val objectGlyph = when (item.typeLabel) {
+                    "GROUP" -> GlossyIcon.GROUP
+                    "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
+                    else -> GlossyIcon.TRANSFORM
+                }
+                addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
+                    LinearLayout.LayoutParams(renderer.dp(20), renderer.dp(30)))
             }
-            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28)))
+            row.addView(rowLead, LinearLayout.LayoutParams(renderer.dp(item.depth * 12 + 44), renderer.dp(30)))
 
             val select = renderer.text(item.name, 11f).apply {
                 isSingleLine = true
@@ -158,7 +160,7 @@ private class SceneTreeConnectorView(
     private val depth: Int,
     private val ancestorContinues: List<Boolean>,
     private val isLastSibling: Boolean
-) : View(context) {
+) : LinearLayout(context) {
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(91, 116, 143)
         style = Paint.Style.STROKE
@@ -166,8 +168,16 @@ private class SceneTreeConnectorView(
         strokeCap = Paint.Cap.SQUARE
     }
 
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setWillNotDraw(false)
+        setPadding(renderer.dp(depth * 12), 0, 0, 0)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (depth <= 0) return
         val unit = renderer.dp(12).toFloat()
         val centerY = height / 2f
         for (ancestorIndex in 0 until (depth - 1)) {
@@ -180,6 +190,8 @@ private class SceneTreeConnectorView(
         val parentTrunkX = if (depth == 1) currentTrunkX else unit * (depth - 1.5f)
         canvas.drawLine(currentTrunkX, 0f, currentTrunkX, centerY, linePaint)
         if (!isLastSibling) canvas.drawLine(currentTrunkX, centerY, currentTrunkX, height.toFloat(), linePaint)
-        canvas.drawLine(parentTrunkX, centerY, width.toFloat(), centerY, linePaint)
+        // End the branch at the center of the object-type icon.
+        val objectIconCenterX = unit * depth + renderer.dp(34)
+        canvas.drawLine(parentTrunkX, centerY, objectIconCenterX, centerY, linePaint)
     }
 }
