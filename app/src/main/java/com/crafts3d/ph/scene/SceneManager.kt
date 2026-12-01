@@ -12,7 +12,7 @@ class SceneManager {
     private var selectedObjectId: String? = null
 
     fun addGroup(name: String = "Group"): SceneObject? = synchronized(lock) {
-        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = false)
+        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = true)
         objects[group.id] = group
         group
     }
@@ -237,7 +237,20 @@ class SceneManager {
             if (ancestor == id) return false
             ancestor = objects[ancestor]?.parentId
         }
-        return true
+        val current = objects[id] ?: return false
+        if (current.parentId == parentId) return true
+        val oldWorld = composeWorldMatrixLocked(id, mutableSetOf()) ?: return false
+        val parentWorld = if (parentId == null) {
+            FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        } else {
+            composeWorldMatrixLocked(parentId, mutableSetOf()) ?: return false
+        }
+        val inverseParent = FloatArray(16)
+        if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return false
+        val localMatrix = FloatArray(16)
+        Matrix.multiplyMM(localMatrix, 0, inverseParent, 0, oldWorld, 0)
+        // Reject a drop before it is highlighted as valid if exact TRS preservation is impossible.
+        return decomposeTrs(localMatrix) != null
     }
 
     fun removeSubtree(id: String): Boolean = synchronized(lock) {
