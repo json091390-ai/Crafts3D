@@ -176,8 +176,7 @@ private class SceneTreeConnectorView(
                 canvas.drawLine(x, 0f, x, height.toFloat(), linePaint)
             }
         }
-        val branchX = unit * (depth - 0.5f)
-        val branchStart = unit * (depth - 1.5f)
+        val branchStart = unit * (depth - 0.5f)
         canvas.drawLine(branchStart, 0f, branchStart, centerY, linePaint)
         if (!isLastSibling) canvas.drawLine(branchStart, centerY, branchStart, height.toFloat(), linePaint)
         canvas.drawLine(branchStart, centerY, width.toFloat(), centerY, linePaint)
