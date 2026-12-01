@@ -1,5 +1,7 @@
 package com.crafts3d.ph.scene
 
+import android.opengl.Matrix
+
 /**
  * Thread-safe scene registry and selection owner.
  * Rendering and input layers can observe snapshots without owning scene state.
@@ -10,7 +12,7 @@ class SceneManager {
     private var selectedObjectId: String? = null
 
     fun addGroup(name: String = "Group"): SceneObject? = synchronized(lock) {
-        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = false)
+        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = true)
         objects[group.id] = group
         group
     }
@@ -113,11 +115,157 @@ class SceneManager {
         canSetParentLocked(id, parentId)
     }
 
+    /**
+     * Returns the composed world matrix (parent * local) for an object.
+     * A fresh array is returned so callers cannot mutate scene state.
+     */
+    fun worldMatrix(id: String): FloatArray? = synchronized(lock) {
+        composeWorldMatrixLocked(id, mutableSetOf())?.copyOf()
+    }
+
+    /** Best-fit world-space TRS for UI/gizmo placement; rendering always uses the exact composed matrix. */
+    fun worldTransform(id: String): Transform3D? = synchronized(lock) {
+        val matrix = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized null
+        decomposeTrs(matrix, rejectShear = false)
+    }
+
+    /** Apply world-axis rotation/scale while preserving the selected object's world position. */
+    fun updateWorldRotation(id: String, rotation: Vector3): Boolean =
+        updateWorldTrs(id) { it.copy(rotation = rotation) }
+
+    fun updateWorldScale(id: String, scale: Vector3): Boolean =
+        updateWorldTrs(id) { it.copy(scale = scale) }
+
+    private fun updateWorldTrs(id: String, update: (Transform3D) -> Transform3D): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (current.locked) return@synchronized false
+        val currentWorldMatrix = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized false
+        val currentWorld = decomposeTrs(currentWorldMatrix) ?: return@synchronized false
+        val desiredWorldMatrix = transformMatrix(update(currentWorld))
+        val parentId = current.parentId
+        val parentWorld = if (parentId == null) {
+            FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        } else {
+            composeWorldMatrixLocked(parentId, mutableSetOf()) ?: return@synchronized false
+        }
+        val inverseParent = FloatArray(16)
+        if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return@synchronized false
+        val localMatrix = FloatArray(16)
+        Matrix.multiplyMM(localMatrix, 0, inverseParent, 0, desiredWorldMatrix, 0)
+        val localTransform = decomposeTrs(localMatrix) ?: return@synchronized false
+        objects[id] = current.copy(transform = localTransform)
+        true
+    }
+
+    private fun transformMatrix(transform: Transform3D): FloatArray {
+        val matrix = FloatArray(16)
+        Matrix.setIdentityM(matrix, 0)
+        Matrix.translateM(matrix, 0, transform.position.x, transform.position.y, transform.position.z)
+        Matrix.rotateM(matrix, 0, transform.rotation.x, 1f, 0f, 0f)
+        Matrix.rotateM(matrix, 0, transform.rotation.y, 0f, 1f, 0f)
+        Matrix.rotateM(matrix, 0, transform.rotation.z, 0f, 0f, 1f)
+        Matrix.scaleM(matrix, 0, transform.scale.x, transform.scale.y, transform.scale.z)
+        return matrix
+    }
+
+    /** Apply a world-space position while keeping the object's local rotation and scale. */
+    fun updateWorldPosition(id: String, worldPosition: Vector3): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (current.locked) return@synchronized false
+        val parentId = current.parentId
+        if (parentId == null) {
+            objects[id] = current.copy(transform = current.transform.copy(position = worldPosition))
+            return@synchronized true
+        }
+        val parentWorld = composeWorldMatrixLocked(parentId, mutableSetOf()) ?: return@synchronized false
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, parentWorld, 0)) return@synchronized false
+        val local = FloatArray(4)
+        Matrix.multiplyMV(local, 0, inverse, 0, floatArrayOf(worldPosition.x, worldPosition.y, worldPosition.z, 1f), 0)
+        if (kotlin.math.abs(local[3]) < 0.000001f) return@synchronized false
+        val position = Vector3(local[0] / local[3], local[1] / local[3], local[2] / local[3])
+        objects[id] = current.copy(transform = current.transform.copy(position = position))
+        true
+    }
+
     fun setParent(id: String, parentId: String?): Boolean = synchronized(lock) {
         if (!canSetParentLocked(id, parentId)) return@synchronized false
         val current = objects[id] ?: return@synchronized false
-        objects[id] = current.copy(parentId = parentId)
+        if (current.parentId == parentId) return@synchronized true
+
+        // Keep the existing world matrix unchanged when changing hierarchy.
+        val oldWorld = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized false
+        val parentWorld = if (parentId == null) {
+            FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        } else {
+            composeWorldMatrixLocked(parentId, mutableSetOf()) ?: return@synchronized false
+        }
+        val inverseParent = FloatArray(16)
+        if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return@synchronized false
+        val newLocalMatrix = FloatArray(16)
+        Matrix.multiplyMM(newLocalMatrix, 0, inverseParent, 0, oldWorld, 0)
+        // TRS cannot represent shear. Fail closed rather than silently changing the world pose.
+        val newLocalTransform = decomposeTrs(newLocalMatrix) ?: return@synchronized false
+        objects[id] = current.copy(parentId = parentId, transform = newLocalTransform)
         true
+    }
+
+    private fun composeWorldMatrixLocked(id: String, visiting: MutableSet<String>): FloatArray? {
+        if (!visiting.add(id)) return null
+        val item = objects[id] ?: return null
+        val local = FloatArray(16)
+        Matrix.setIdentityM(local, 0)
+        val t = item.transform
+        Matrix.translateM(local, 0, t.position.x, t.position.y, t.position.z)
+        Matrix.rotateM(local, 0, t.rotation.x, 1f, 0f, 0f)
+        Matrix.rotateM(local, 0, t.rotation.y, 0f, 1f, 0f)
+        Matrix.rotateM(local, 0, t.rotation.z, 0f, 0f, 1f)
+        Matrix.scaleM(local, 0, t.scale.x, t.scale.y, t.scale.z)
+        val parentId = item.parentId ?: return local
+        val parent = composeWorldMatrixLocked(parentId, visiting) ?: return null
+        val world = FloatArray(16)
+        Matrix.multiplyMM(world, 0, parent, 0, local, 0)
+        return world
+    }
+
+    /** Decomposes a column-major affine matrix; rejects shear and singular scale. */
+    private fun decomposeTrs(matrix: FloatArray, rejectShear: Boolean = true): Transform3D? {
+        val sx = kotlin.math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1] + matrix[2] * matrix[2])
+        val sy = kotlin.math.sqrt(matrix[4] * matrix[4] + matrix[5] * matrix[5] + matrix[6] * matrix[6])
+        val sz = kotlin.math.sqrt(matrix[8] * matrix[8] + matrix[9] * matrix[9] + matrix[10] * matrix[10])
+        if (sx < 0.000001f || sy < 0.000001f || sz < 0.000001f) return null
+        val x0 = matrix[0] / sx; val x1 = matrix[1] / sx; val x2 = matrix[2] / sx
+        val y0 = matrix[4] / sy; val y1 = matrix[5] / sy; val y2 = matrix[6] / sy
+        val z0 = matrix[8] / sz; val z1 = matrix[9] / sz; val z2 = matrix[10] / sz
+        val shearXY = x0 * y0 + x1 * y1 + x2 * y2
+        val shearXZ = x0 * z0 + x1 * z1 + x2 * z2
+        val shearYZ = y0 * z0 + y1 * z1 + y2 * z2
+        if (rejectShear && maxOf(kotlin.math.abs(shearXY), kotlin.math.abs(shearXZ), kotlin.math.abs(shearYZ)) > 0.001f) return null
+        val determinant = x0 * (y1 * z2 - y2 * z1) - y0 * (x1 * z2 - x2 * z1) + z0 * (x1 * y2 - x2 * y1)
+        val signedSx = if (determinant < 0f) -sx else sx
+        val r00 = matrix[0] / signedSx
+        val r01 = matrix[4] / sy
+        val r02 = matrix[8] / sz
+        val r12 = matrix[9] / sz
+        val r22 = matrix[10] / sz
+        val r02Clamped = r02.coerceIn(-1f, 1f)
+        val ry = kotlin.math.asin(r02Clamped)
+        val cy = kotlin.math.cos(ry)
+        val rx: Float
+        val rz: Float
+        if (kotlin.math.abs(cy) > 0.0001f) {
+            rx = kotlin.math.atan2(-r12, r22)
+            rz = kotlin.math.atan2(-r01, r00)
+        } else {
+            rx = kotlin.math.atan2(matrix[6] / sy, matrix[5] / sy)
+            rz = 0f
+        }
+        val degrees = (180.0 / Math.PI).toFloat()
+        return Transform3D(
+            position = Vector3(matrix[12], matrix[13], matrix[14]),
+            rotation = Vector3(rx * degrees, ry * degrees, rz * degrees),
+            scale = Vector3(signedSx, sy, sz)
+        )
     }
 
     private fun canSetParentLocked(id: String, parentId: String?): Boolean {
@@ -128,7 +276,20 @@ class SceneManager {
             if (ancestor == id) return false
             ancestor = objects[ancestor]?.parentId
         }
-        return true
+        val current = objects[id] ?: return false
+        if (current.parentId == parentId) return true
+        val oldWorld = composeWorldMatrixLocked(id, mutableSetOf()) ?: return false
+        val parentWorld = if (parentId == null) {
+            FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        } else {
+            composeWorldMatrixLocked(parentId, mutableSetOf()) ?: return false
+        }
+        val inverseParent = FloatArray(16)
+        if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return false
+        val localMatrix = FloatArray(16)
+        Matrix.multiplyMM(localMatrix, 0, inverseParent, 0, oldWorld, 0)
+        // Reject a drop before it is highlighted as valid if exact TRS preservation is impossible.
+        return decomposeTrs(localMatrix) != null
     }
 
     fun removeSubtree(id: String): Boolean = synchronized(lock) {

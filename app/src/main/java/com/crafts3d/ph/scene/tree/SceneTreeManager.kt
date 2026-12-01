@@ -13,21 +13,50 @@ class SceneTreeManager(private val scene: SceneManager) {
         val all = scene.allObjects()
         val selected = scene.selectedObjectId()
         val parentIds = all.mapNotNull { it.parentId }.toSet()
-        val visibleIds = if (searchQuery.isBlank()) null else all.filter { it.name.contains(searchQuery, ignoreCase = true) }.map { it.id }.toSet()
+        val visibleIds = if (searchQuery.isBlank()) null else all
+            .filter { it.name.contains(searchQuery, ignoreCase = true) }
+            .map { it.id }.toSet()
         val byParent = all.groupBy { it.parentId }
-        val result = mutableListOf<SceneTreeItem>()
+        val byId = all.associateBy { it.id }
+        val flat = mutableListOf<Triple<SceneObject, Int, List<String>>>()
         val visited = mutableSetOf<String>()
-        fun append(parent: String?, depth: Int) {
+
+        fun append(parent: String?, depth: Int, ancestors: List<String>) {
             byParent[parent].orEmpty().forEach { item ->
                 if (!visited.add(item.id)) return@forEach
-                if (visibleIds == null || item.id in visibleIds || hasMatchingDescendant(item.id, byParent, visibleIds)) result += SceneTreeItem(item.id, item.name, item.type.name, item.parentId, item.visible, item.locked, item.id == selected, depth, item.id in parentIds)
-                if (item.id !in collapsedIds) append(item.id, depth + 1)
+                if (visibleIds == null || item.id in visibleIds ||
+                    hasMatchingDescendant(item.id, byParent, visibleIds)
+                ) {
+                    flat += Triple(item, depth, ancestors)
+                }
+                if (item.id !in collapsedIds) {
+                    append(item.id, depth + 1, ancestors + item.id)
+                }
             }
         }
-        append(null, 0)
-        // Do not append unvisited descendants as root rows: they may be hidden
-        // intentionally because one of their ancestors is collapsed.
-        return result
+        append(null, 0, emptyList())
+
+        return flat.mapIndexed { index, entry ->
+            val item = entry.first
+            val depth = entry.second
+            val ancestors = entry.third
+            val ancestorContinues = ancestors.map { ancestorId ->
+                val ancestor = byId[ancestorId]
+                val hasLaterSibling = ancestor?.let { ancestorObject ->
+                    flat.drop(index + 1).any {
+                        it.first.parentId == ancestorObject.parentId && it.first.id != ancestorId
+                    }
+                } ?: false
+                val hasLaterDescendant = flat.drop(index + 1).any { ancestorId in it.third }
+                hasLaterSibling || hasLaterDescendant
+            }
+            SceneTreeItem(
+                item.id, item.name, item.type.name, item.parentId,
+                item.visible, item.locked, item.id == selected, depth,
+                item.id in parentIds, ancestorContinues,
+                !flat.drop(index + 1).any { it.first.parentId == item.parentId }
+            )
+        }
     }
     private fun hasMatchingDescendant(id: String, byParent: Map<String?, List<SceneObject>>, matches: Set<String>): Boolean =
         byParent[id].orEmpty().any { it.id in matches || hasMatchingDescendant(it.id, byParent, matches) }

@@ -3,6 +3,8 @@ package com.crafts3d.ph.scene.tree
 import android.app.AlertDialog
 import android.content.ClipData
 import android.view.DragEvent
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -46,7 +48,7 @@ class SceneTreeAdapter(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(renderer.dp(3 + item.depth * 9), 0, renderer.dp(1), 0)
+                setPadding(0, 0, renderer.dp(1), 0)
                 background = renderer.rowBackground(item.selected)
                 tag = item.id
                 isLongClickable = true
@@ -90,7 +92,17 @@ class SceneTreeAdapter(
                 }
             } else renderer.text(" ", 12f)
 
-            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28)))
+            val rowLead = SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues, item.isLastSibling).apply {
+                addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(30)))
+                val objectGlyph = when (item.typeLabel) {
+                    "GROUP" -> GlossyIcon.GROUP
+                    "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
+                    else -> GlossyIcon.TRANSFORM
+                }
+                addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
+                    LinearLayout.LayoutParams(renderer.dp(20), renderer.dp(30)))
+            }
+            row.addView(rowLead, LinearLayout.LayoutParams(renderer.dp(item.depth * 12 + 44), renderer.dp(30)))
 
             val select = renderer.text(item.name, 11f).apply {
                 isSingleLine = true
@@ -137,7 +149,49 @@ class SceneTreeAdapter(
             actionIcon(GlossyIcon.COPY, "Copy object") { manager.duplicate(item.id) }
             actionIcon(GlossyIcon.DELETE, "Delete object") { manager.delete(item.id) }
 
-            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)).apply { bottomMargin = renderer.dp(2) })
+            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)))
         }
+    }
+}
+
+private class SceneTreeConnectorView(
+    context: android.content.Context,
+    private val renderer: SceneTreeRenderer,
+    private val depth: Int,
+    private val ancestorContinues: List<Boolean>,
+    private val isLastSibling: Boolean
+) : LinearLayout(context) {
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(91, 116, 143)
+        style = Paint.Style.STROKE
+        strokeWidth = renderer.dp(1).toFloat()
+        strokeCap = Paint.Cap.SQUARE
+    }
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setWillNotDraw(false)
+        setPadding(renderer.dp(depth * 12), 0, 0, 0)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (depth <= 0) return
+        val unit = renderer.dp(12).toFloat()
+        val centerY = height / 2f
+        for (ancestorIndex in 0 until (depth - 1)) {
+            if (ancestorContinues.getOrNull(ancestorIndex) == true) {
+                val x = unit * (ancestorIndex + 0.5f)
+                canvas.drawLine(x, 0f, x, height.toFloat(), linePaint)
+            }
+        }
+        val currentTrunkX = unit * (depth - 0.5f)
+        val parentTrunkX = if (depth == 1) currentTrunkX else unit * (depth - 1.5f)
+        canvas.drawLine(currentTrunkX, 0f, currentTrunkX, centerY, linePaint)
+        if (!isLastSibling) canvas.drawLine(currentTrunkX, centerY, currentTrunkX, height.toFloat(), linePaint)
+        // End the branch at the center of the object-type icon.
+        val objectIconCenterX = unit * depth + renderer.dp(34)
+        canvas.drawLine(parentTrunkX, centerY, objectIconCenterX, centerY, linePaint)
     }
 }

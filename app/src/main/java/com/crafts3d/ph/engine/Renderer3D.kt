@@ -110,13 +110,8 @@ class Renderer3D(
     }
 
     private fun drawSceneObject(item: SceneObject) {
-        val t = item.transform
-        Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, t.position.x, t.position.y, t.position.z)
-        Matrix.rotateM(model, 0, t.rotation.x, 1f, 0f, 0f)
-        Matrix.rotateM(model, 0, t.rotation.y, 0f, 1f, 0f)
-        Matrix.rotateM(model, 0, t.rotation.z, 0f, 0f, 1f)
-        Matrix.scaleM(model, 0, t.scale.x, t.scale.y, t.scale.z)
+        val world = scene.worldMatrix(item.id) ?: return
+        System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
         val mesh = primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
         // Plane is intentionally double-sided; keep back-face culling for other meshes.
@@ -133,15 +128,16 @@ class Renderer3D(
 
     private fun drawGizmo(item: SceneObject) {
         if (transformMode == TransformMode.SELECT) return
-        val p = item.transform.position
+        val world = scene.worldTransform(item.id) ?: return
+        val p = world.position
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
         if (!globalAxis) {
-            Matrix.rotateM(model, 0, item.transform.rotation.x, 1f, 0f, 0f)
-            Matrix.rotateM(model, 0, item.transform.rotation.y, 0f, 1f, 0f)
-            Matrix.rotateM(model, 0, item.transform.rotation.z, 0f, 0f, 1f)
+            Matrix.rotateM(model, 0, world.rotation.x, 1f, 0f, 0f)
+            Matrix.rotateM(model, 0, world.rotation.y, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, world.rotation.z, 0f, 0f, 1f)
         }
-        val objectScale = maxOf(kotlin.math.abs(item.transform.scale.x), kotlin.math.abs(item.transform.scale.y), kotlin.math.abs(item.transform.scale.z)).coerceAtLeast(0.05f)
+        val objectScale = maxOf(kotlin.math.abs(world.scale.x), kotlin.math.abs(world.scale.y), kotlin.math.abs(world.scale.z)).coerceAtLeast(0.05f)
         // Arrow tips extend just beyond the selected object's half-size.
         val gizmoSize = objectScale * 0.62f
         Matrix.scaleM(model, 0, gizmoSize, gizmoSize, gizmoSize)

@@ -34,6 +34,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private lateinit var transformMenu: LinearLayout
     private lateinit var selectionLabel: TextView
     private lateinit var sceneTree: SceneTree
+    private lateinit var transformInspector: TransformInspector
     private var menuExpanded = false
     private var globalAxis = true
 
@@ -64,11 +65,24 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         addView(buildTransformToolbar(), topRightParams())
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
-        sceneTree = SceneTree(context, scene) { syncCameraFocusToSelection() }.apply { visibility = View.GONE }
+        transformInspector = TransformInspector(context, scene) {
+            syncCameraFocusToSelection()
+            refreshSelectionState()
+        }.apply { visibility = View.GONE }
+        addView(transformInspector, transformInspectorParams())
+        sceneTree = SceneTree(context, scene) {
+            syncCameraFocusToSelection()
+            refreshSelectionState()
+        }.apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(iconButton("☷", "Scene Tree") {
-            sceneTree.visibility = if (sceneTree.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            sceneTree.refresh()
+            val opening = sceneTree.visibility != View.VISIBLE
+            sceneTree.visibility = if (opening) View.VISIBLE else View.GONE
+            if (opening) {
+                shapeLibrary.visibility = View.GONE
+                transformInspector.visibility = View.GONE
+                sceneTree.refresh()
+            }
         }, sceneTreeIconParams())
         // The viewport itself must be a drop target. A parent FrameLayout alone
         // does not receive DROP when the full-screen GLSurfaceView is underneath it.
@@ -96,8 +110,22 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
         setOnDragListener(viewportDropListener)
         glView.setOnDragListener(viewportDropListener)
+        addView(iconButton("✣", "Transform Inspector") {
+            val opening = transformInspector.visibility != View.VISIBLE
+            transformInspector.visibility = if (opening) View.VISIBLE else View.GONE
+            if (opening) {
+                sceneTree.visibility = View.GONE
+                shapeLibrary.visibility = View.GONE
+                transformInspector.refresh()
+            }
+        }, transformInspectorIconParams())
         addView(iconButton("⬡", "Shape Library") {
-            shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            val opening = shapeLibrary.visibility != View.VISIBLE
+            shapeLibrary.visibility = if (opening) View.VISIBLE else View.GONE
+            if (opening) {
+                sceneTree.visibility = View.GONE
+                transformInspector.visibility = View.GONE
+            }
         }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
@@ -177,7 +205,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         // Deselecting must not reset the camera to the grid origin.
         // Only a real selection change updates the persistent orbit target.
         val selected = scene.selectedObject() ?: return
-        val center = selected.transform.position
+        val center = scene.worldTransform(selected.id)?.position ?: selected.transform.position
         camera.setOrbitTarget(center.x, center.y, center.z)
     }
 
@@ -186,6 +214,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
         selectionLabel.text = selected?.let { "Selected: ${it.name}" } ?: ""
         if (::sceneTree.isInitialized) sceneTree.refresh()
+        if (::transformInspector.isInitialized) transformInspector.refresh()
     }
 
     private fun buildHint(): View {
@@ -203,6 +232,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         val icon = when (description) {
             "Scene Tree" -> GlossyIcon.SCENE_TREE
             "Shape Library" -> GlossyIcon.SHAPE_LIBRARY
+            "Transform Inspector" -> GlossyIcon.TRANSFORM
             "Reset camera" -> GlossyIcon.CAMERA_RESET
             "Select tool" -> GlossyIcon.SELECT
             "Global axis" -> GlossyIcon.GLOBAL_AXIS
@@ -234,23 +264,36 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     private fun shapeLibraryParams() = LayoutParams(dp(190), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(52), dp(58), 0, 0)
+        setMargins(dp(124), dp(64), 0, 0)
     }
 
-    private fun shapeLibraryIconParams() = LayoutParams(dp(32), dp(32)).apply {
+    private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(58), 0, 0)
+        setMargins(dp(124), dp(12), 0, 0)
     }
 
-
-    private fun sceneTreeParams() = LayoutParams(dp(196), LayoutParams.WRAP_CONTENT).apply {
+    private fun sceneTreeParams() = LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(142), 0, 0)
+        setMargins(dp(12), dp(64), 0, 0)
     }
 
-    private fun sceneTreeIconParams() = LayoutParams(dp(32), dp(32)).apply {
+    private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(102), 0, 0)
+        setMargins(dp(12), dp(12), 0, 0)
+    }
+
+    private fun transformInspectorParams(): LayoutParams {
+        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val panelWidthDp = (screenWidthDp - 68 - 12).coerceAtMost(224).coerceAtLeast(120)
+        return LayoutParams(dp(panelWidthDp), LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setMargins(dp(68), dp(64), 0, 0)
+        }
+    }
+
+    private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(68), dp(12), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
