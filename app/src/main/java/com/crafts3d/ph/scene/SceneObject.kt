@@ -1,0 +1,34 @@
+package com.crafts3d.ph.scene
+
+import java.util.UUID
+
+/**
+ * A transformable item in the 3D scene.
+ * Shapes, imported objects and characters share this common scene representation.
+ */
+enum class SceneObjectType {
+    SHAPE,
+    OBJECT,
+    CHARACTER
+}
+
+data class Vector3(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val z: Float = 0f
+)
+
+data class Transform3D(
+    val position: Vector3 = Vector3(),
+    val rotation: Vector3 = Vector3(),
+    val scale: Vector3 = Vector3(1f, 1f, 1f)
+)
+
+data class SceneObject(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val type: SceneObjectType,
+    val transform: Transform3D = Transform3D(),
+    val selectable: Boolean = true,
+    val visible: Boolean = true
+)
