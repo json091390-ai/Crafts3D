@@ -12,6 +12,14 @@ enum class SceneObjectType {
     CHARACTER
 }
 
+enum class PrimitiveMesh {
+    CUBE,
+    SPHERE,
+    CYLINDER,
+    PLANE,
+    CONE
+}
+
 data class Vector3(
     val x: Float = 0f,
     val y: Float = 0f,
@@ -28,6 +36,7 @@ data class SceneObject(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val type: SceneObjectType,
+    val primitive: PrimitiveMesh = PrimitiveMesh.CUBE,
     val transform: Transform3D = Transform3D(),
     val selectable: Boolean = true,
     val visible: Boolean = true
