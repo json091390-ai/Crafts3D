@@ -88,8 +88,12 @@ object PrimitiveMeshFactory {
         val b = floatArrayOf(1f, 0f, -1f)
         val d = floatArrayOf(-1f, 0f, 1f)
         val e = floatArrayOf(1f, 0f, 1f)
-        triangle(p, c, a, e, b, 0.35f,0.67f,0.94f)
-        triangle(p, c, a, d, e, 0.30f,0.58f,0.86f)
+        // Both triangles share one exact color to eliminate the visible diagonal seam.
+        val planeRed = 0.32f
+        val planeGreen = 0.62f
+        val planeBlue = 0.90f
+        triangle(p, c, a, e, b, planeRed, planeGreen, planeBlue)
+        triangle(p, c, a, d, e, planeRed, planeGreen, planeBlue)
     }
 
     private fun addCone(p: MutableList<Float>, c: MutableList<Float>) {
