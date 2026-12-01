@@ -35,6 +35,8 @@ class Renderer3D(
     private lateinit var rotateColors: FloatBuffer
     private lateinit var scalePositions: FloatBuffer
     private lateinit var scaleColors: FloatBuffer
+    private lateinit var selectionPositions: FloatBuffer
+    private lateinit var selectionColors: FloatBuffer
     private var gridVertexCount = 0
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -59,6 +61,7 @@ class Renderer3D(
         buildGrid()
         buildCube()
         buildGizmo()
+        buildSelectionOutline()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -102,6 +105,11 @@ class Renderer3D(
         Matrix.scaleM(model, 0, t.scale.x, t.scale.y, t.scale.z)
         setMvp(model)
         drawGeometry(cubePositions, cubeColors, 36, GLES30.GL_TRIANGLES)
+        if (scene.selectedObjectId() == item.id) {
+            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            drawGeometry(selectionPositions, selectionColors, 24, GLES30.GL_LINES)
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        }
     }
 
     private fun drawGizmo(item: SceneObject) {
@@ -216,6 +224,32 @@ class Renderer3D(
         addLine(sp, sc, -0.15f, 0f, 1.65f, 0.15f, 0f, 1.95f, 0.28f, 0.55f, 1f)
         scalePositions = floatBuffer(sp.toFloatArray())
         scaleColors = floatBuffer(sc.toFloatArray())
+    }
+
+    private fun buildSelectionOutline() {
+        val p = ArrayList<Float>()
+        val c = ArrayList<Float>()
+        val lo = -1.035f
+        val hi = 1.035f
+        val color = floatArrayOf(1f, 0.78f, 0.18f)
+        val corners = arrayOf(
+            floatArrayOf(lo,lo,lo), floatArrayOf(hi,lo,lo),
+            floatArrayOf(hi,hi,lo), floatArrayOf(lo,hi,lo),
+            floatArrayOf(lo,lo,hi), floatArrayOf(hi,lo,hi),
+            floatArrayOf(hi,hi,hi), floatArrayOf(lo,hi,hi)
+        )
+        val edges = arrayOf(
+            intArrayOf(0,1), intArrayOf(1,2), intArrayOf(2,3), intArrayOf(3,0),
+            intArrayOf(4,5), intArrayOf(5,6), intArrayOf(6,7), intArrayOf(7,4),
+            intArrayOf(0,4), intArrayOf(1,5), intArrayOf(2,6), intArrayOf(3,7)
+        )
+        edges.forEach { edge ->
+            val a = corners[edge[0]]
+            val b = corners[edge[1]]
+            addLine(p, c, a[0], a[1], a[2], b[0], b[1], b[2], color[0], color[1], color[2])
+        }
+        selectionPositions = floatBuffer(p.toFloatArray())
+        selectionColors = floatBuffer(c.toFloatArray())
     }
 
     private fun addLine(
