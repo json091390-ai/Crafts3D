@@ -222,7 +222,7 @@ class CameraInputController(
 
         var hitId: String? = null
         var nearest = Float.POSITIVE_INFINITY
-        scene.allObjects().filter { it.visible && it.selectable }.forEach { item ->
+        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.selectable && !it.locked }.forEach { item ->
             val p = item.transform.position
             val s = item.transform.scale
             val distance = intersectAabb(
