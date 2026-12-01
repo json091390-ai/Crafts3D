@@ -8,13 +8,22 @@ import android.widget.TextView
 
 class SceneTreeRenderer(private val context: Context) {
     fun panelBackground() = GradientDrawable().apply {
-        setColor(Color.argb(238, 17, 24, 38))
-        cornerRadius = dp(10).toFloat()
-        setStroke(dp(1), Color.argb(70, 150, 175, 210))
+        setColor(Color.argb(242, 13, 20, 33))
+        cornerRadius = dp(12).toFloat()
+        setStroke(dp(1), Color.argb(38, 120, 165, 215))
     }
     fun rowBackground(selected: Boolean) = GradientDrawable().apply {
-        setColor(if (selected) Color.argb(220, 35, 91, 160) else Color.argb(0, 0, 0, 0))
+        setColor(if (selected) Color.argb(210, 20, 95, 145) else Color.argb(22, 95, 125, 165))
         cornerRadius = dp(6).toFloat()
+    }
+    fun actionBackground() = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+            setColor(Color.argb(220, 20, 120, 175)); cornerRadius = dp(7).toFloat()
+            setStroke(dp(1), Color.rgb(70, 210, 255))
+        })
+        addState(intArrayOf(), GradientDrawable().apply {
+            setColor(Color.argb(0, 0, 0, 0)); cornerRadius = dp(7).toFloat()
+        })
     }
     fun dragTargetBackground(valid: Boolean) = GradientDrawable().apply {
         setColor(if (valid) Color.argb(235, 28, 112, 72) else Color.argb(235, 150, 48, 48))

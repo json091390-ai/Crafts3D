@@ -36,11 +36,29 @@ class SceneManager {
     }
 
     fun selectedObject(): SceneObject? = synchronized(lock) {
-        selectedObjectId?.let(objects::get)
+        selectedObjectId?.let { id -> objects[id]?.takeIf { isEffectivelyVisibleLocked(id) } }
     }
 
     fun selectedObjectId(): String? = synchronized(lock) {
         selectedObjectId
+    }
+
+    /** A child is renderable only when it and every ancestor are visible. */
+    fun isEffectivelyVisible(id: String): Boolean = synchronized(lock) {
+        isEffectivelyVisibleLocked(id)
+    }
+
+    private fun isEffectivelyVisibleLocked(id: String): Boolean {
+        var current = objects[id] ?: return false
+        if (!current.visible) return false
+        val visited = mutableSetOf<String>()
+        while (current.parentId != null) {
+            val parentId = current.parentId ?: break
+            if (!visited.add(parentId)) return false
+            current = objects[parentId] ?: return false
+            if (!current.visible) return false
+        }
+        return true
     }
 
     fun selectObject(id: String?): Boolean = synchronized(lock) {
@@ -49,7 +67,7 @@ class SceneManager {
             return@synchronized true
         }
         val candidate = objects[id] ?: return@synchronized false
-        if (!candidate.selectable || !candidate.visible || candidate.locked) return@synchronized false
+        if (!candidate.selectable || !isEffectivelyVisibleLocked(id) || candidate.locked) return@synchronized false
         selectedObjectId = id
         true
     }

@@ -84,16 +84,17 @@ object PrimitiveMeshFactory {
     }
 
     private fun addPlane(p: MutableList<Float>, c: MutableList<Float>) {
-        val a = floatArrayOf(-1f, 0f, -1f)
-        val b = floatArrayOf(1f, 0f, -1f)
-        val d = floatArrayOf(-1f, 0f, 1f)
-        val e = floatArrayOf(1f, 0f, 1f)
-        // Both triangles share one exact color to eliminate the visible diagonal seam.
-        val planeRed = 0.32f
-        val planeGreen = 0.62f
-        val planeBlue = 0.90f
-        triangle(p, c, a, e, b, planeRed, planeGreen, planeBlue)
-        triangle(p, c, a, d, e, planeRed, planeGreen, planeBlue)
+        // A single four-vertex triangle strip removes the duplicated diagonal edge.
+        // Vertex order produces upward-facing triangles; Renderer3D disables culling
+        // for this primitive so the reverse face remains visible during orbit.
+        val vertices = arrayOf(
+            floatArrayOf(-1f, 0f, -1f),
+            floatArrayOf(-1f, 0f, 1f),
+            floatArrayOf(1f, 0f, -1f),
+            floatArrayOf(1f, 0f, 1f)
+        )
+        vertices.forEach { p.addAll(it.toList()) }
+        repeat(4) { c.addAll(listOf(0.32f, 0.62f, 0.90f)) }
     }
 
     private fun addCone(p: MutableList<Float>, c: MutableList<Float>) {

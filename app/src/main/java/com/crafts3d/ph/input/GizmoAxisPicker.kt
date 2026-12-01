@@ -46,7 +46,9 @@ object GizmoAxisPicker {
 
         // Center/free-transform handle has priority when the user taps its hub.
         val centerDistance = hypot(x - origin.first, y - origin.second)
-        if (centerDistance <= 19f) {
+        // In scale mode, axis grips must win over the center handle. At zoomed-out
+        // distances the old 19px center hitbox swallowed the visible axis squares.
+        if (!scaleMode && centerDistance <= 19f) {
             return AxisHit(null, GizmoHandleType.CENTER, 0f, 0f, 0f)
         }
 
@@ -122,6 +124,9 @@ object GizmoAxisPicker {
                 bestDistance = distance
                 best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength)
             }
+        }
+        if (scaleMode && centerDistance <= 10f) {
+            return AxisHit(null, GizmoHandleType.CENTER, 0f, 0f, 0f)
         }
         return best
     }

@@ -6,6 +6,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.Toast
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 
 class SceneTreeAdapter(
     private val context: android.content.Context,
@@ -90,16 +92,19 @@ class SceneTreeAdapter(
                 }
             }
 
-            val disclosure = renderer.text(if (item.hasChildren) "⌄" else " ", 12f)
-            disclosure.gravity = Gravity.CENTER
-            disclosure.setOnClickListener {
-                if (item.hasChildren) {
-                    manager.toggleExpanded(item.id)
-                    onChanged()
+            val disclosure: View = if (item.hasChildren) {
+                GlossyIconView(context, GlossyIcon.COLLAPSE, "Expand or collapse ${item.name}").apply {
+                    rotation = if (manager.isExpanded(item.id)) 0f else 180f
+                    setOnClickListener {
+                        manager.toggleExpanded(item.id)
+                        onChanged()
+                    }
+                    setOnLongClickListener { row.performLongClick() }
                 }
+            } else {
+                renderer.text(" ", 12f)
             }
-            disclosure.setOnLongClickListener { row.performLongClick() }
-            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(22), renderer.dp(32)))
+            row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
 
             val select = renderer.text(
                 (if (item.parentId != null) "↳ " else "") +
@@ -120,14 +125,18 @@ class SceneTreeAdapter(
             row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(30), 1f))
 
             fun actionIcon(symbol: String, description: String, action: () -> Unit) {
-                val icon = renderer.text(symbol, 13f)
-                icon.gravity = Gravity.CENTER
-                icon.contentDescription = description
+                val glyph = when (description) {
+                    "Toggle visibility" -> if (item.visible) GlossyIcon.EYE else GlossyIcon.EYE_OFF
+                    "Lock or unlock" -> if (item.locked) GlossyIcon.LOCK else GlossyIcon.UNLOCK
+                    "Copy object" -> GlossyIcon.COPY
+                    else -> GlossyIcon.DELETE
+                }
+                val icon = GlossyIconView(context, glyph, description)
                 icon.setOnClickListener {
                     action()
                     onChanged()
                 }
-                row.addView(icon, LinearLayout.LayoutParams(renderer.dp(28), renderer.dp(32)))
+                row.addView(icon, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
             }
             actionIcon(if (item.visible) "◉" else "○", "Toggle visibility") {
                 manager.toggleVisibility(item.id)

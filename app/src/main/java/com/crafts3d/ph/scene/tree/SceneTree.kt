@@ -10,6 +10,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 
 class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
     private val manager = SceneTreeManager(scene)
@@ -28,12 +30,15 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
         val title = renderer.text("SCENE TREE", 11f).apply { setTypeface(null, Typeface.BOLD) }
         header.addView(title, LayoutParams(0, renderer.dp(30), 1f))
         fun headerAction(symbol: String, description: String, action: () -> Unit) {
-            val control = renderer.text(symbol, 13f).apply {
-                gravity = Gravity.CENTER
-                contentDescription = description
+            val glyph = when (description) {
+                "Search objects" -> GlossyIcon.SEARCH
+                "Add object" -> GlossyIcon.ADD
+                else -> GlossyIcon.GROUP
+            }
+            val control = GlossyIconView(context, glyph, description).apply {
                 setOnClickListener { action() }
             }
-            header.addView(control, LayoutParams(renderer.dp(28), renderer.dp(30)))
+            header.addView(control, LayoutParams(renderer.dp(32), renderer.dp(32)))
         }
         headerAction("⌕", "Search objects") {
             val search = EditText(context).apply {
@@ -55,21 +60,21 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
         }
         headerAction("+", "Add object") { manager.addCube(); refresh() }
         headerAction("▱+", "Add group") { manager.addGroup(); refresh() }
-        val collapse = renderer.text("⌄", 16f).apply {
-            gravity = Gravity.CENTER
+        val collapse = GlossyIconView(context, GlossyIcon.COLLAPSE, "Collapse Scene Tree").apply {
             setOnClickListener {
                 expanded = !expanded
                 rows.visibility = if (expanded) View.VISIBLE else View.GONE
-                text = if (expanded) "⌄" else "›"
+                rotation = if (expanded) 0f else 180f
+                contentDescription = if (expanded) "Collapse Scene Tree" else "Expand Scene Tree"
             }
         }
-        header.addView(collapse, LayoutParams(renderer.dp(24), renderer.dp(30)))
+        header.addView(collapse, LayoutParams(renderer.dp(32), renderer.dp(32)))
         addView(header)
 
         val scroll = ScrollView(context)
         rows.orientation = VERTICAL
         scroll.addView(rows)
-        addView(scroll, LayoutParams(-1, renderer.dp(210)))
+        addView(scroll, LayoutParams(-1, renderer.dp(170)))
         refresh()
     }
 
