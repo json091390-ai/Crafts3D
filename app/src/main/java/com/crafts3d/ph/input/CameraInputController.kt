@@ -59,7 +59,8 @@ class CameraInputController(
                         selectedAtDown.transform.position.y,
                         selectedAtDown.transform.position.z,
                         event.x, event.y, viewportWidth, viewportHeight,
-                        rotationMode = transformMode == TransformMode.ROTATE
+                        rotationMode = transformMode == TransformMode.ROTATE,
+                        scaleMode = transformMode == TransformMode.SCALE
                     )
                 else null
             }
