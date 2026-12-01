@@ -9,6 +9,12 @@ class SceneManager {
     private val objects = LinkedHashMap<String, SceneObject>()
     private var selectedObjectId: String? = null
 
+    fun addGroup(name: String = "Group"): SceneObject? = synchronized(lock) {
+        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = false)
+        objects[group.id] = group
+        group
+    }
+
     fun addObject(sceneObject: SceneObject): Boolean = synchronized(lock) {
         if (objects.containsKey(sceneObject.id)) return@synchronized false
         objects[sceneObject.id] = sceneObject
@@ -43,14 +49,22 @@ class SceneManager {
             return@synchronized true
         }
         val candidate = objects[id] ?: return@synchronized false
-        if (!candidate.selectable || !candidate.visible) return@synchronized false
+        if (!candidate.selectable || !candidate.visible || candidate.locked) return@synchronized false
         selectedObjectId = id
         true
     }
 
     fun updateTransform(id: String, transform: Transform3D): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
+        if (current.locked) return@synchronized false
         objects[id] = current.copy(transform = transform)
+        true
+    }
+
+    fun toggleLock(id: String): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        objects[id] = current.copy(locked = !current.locked)
+        if (objects[id]!!.locked && selectedObjectId == id) selectedObjectId = null
         true
     }
 

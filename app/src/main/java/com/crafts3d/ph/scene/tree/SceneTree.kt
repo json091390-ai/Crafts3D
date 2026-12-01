@@ -2,8 +2,11 @@ package com.crafts3d.ph.scene.tree
 
 import android.content.Context
 import android.graphics.Typeface
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.crafts3d.ph.scene.SceneManager
@@ -17,9 +20,41 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
         orientation = VERTICAL
         setPadding(renderer.dp(7), renderer.dp(6), renderer.dp(7), renderer.dp(6))
         background = renderer.panelBackground()
-        val header = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val title = renderer.text("SCENE TREE", 11f).apply { setTypeface(null, Typeface.BOLD) }
         header.addView(title, LayoutParams(0, renderer.dp(30), 1f))
+        fun headerAction(symbol: String, description: String, action: () -> Unit) {
+            val control = renderer.text(symbol, 13f).apply {
+                gravity = Gravity.CENTER
+                contentDescription = description
+                setOnClickListener { action() }
+            }
+            header.addView(control, LayoutParams(renderer.dp(28), renderer.dp(30)))
+        }
+        headerAction("⌕", "Search objects") {
+            val search = EditText(context).apply {
+                hint = "Search objects"
+                textSize = 12f
+                setSingleLine(true)
+                setTextColor(android.graphics.Color.WHITE)
+                setHintTextColor(android.graphics.Color.LTGRAY)
+                background = renderer.rowBackground(false)
+            }
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Search Scene Tree")
+                .setView(search)
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Apply") { _, _ ->
+                    manager.setSearchQuery(search.text.toString())
+                    refresh()
+                }.show()
+        }
+        headerAction("+", "Add object") { manager.addCube(); refresh() }
+        headerAction("▱+", "Add group") { manager.addGroup(); refresh() }
         val collapse = renderer.text("⌄", 16f).apply {
             gravity = Gravity.CENTER
             setOnClickListener {
@@ -28,14 +63,16 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
                 text = if (expanded) "⌄" else "›"
             }
         }
-        header.addView(collapse, LayoutParams(renderer.dp(28), renderer.dp(30)))
+        header.addView(collapse, LayoutParams(renderer.dp(24), renderer.dp(30)))
         addView(header)
+
         val scroll = ScrollView(context)
         rows.orientation = VERTICAL
         scroll.addView(rows)
         addView(scroll, LayoutParams(-1, renderer.dp(210)))
         refresh()
     }
+
     fun refresh() {
         rows.removeAllViews()
         rows.addView(SceneTreeAdapter(context, manager, renderer) { refresh() }.buildRows())

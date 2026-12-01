@@ -138,19 +138,27 @@ class CameraInputController(
                                     objectTransformed = true
                                 }
                                 TransformMode.SCALE -> {
-                                    val factor = kotlin.math.exp(-dy * 0.004f).coerceIn(0.1f, 10f)
-                                    val scale = when (axisHit?.takeIf { it.type == GizmoHandleType.AXIS }?.axis) {
-                                        GizmoAxis.X -> t.scale.copy(x = (t.scale.x * factor).coerceIn(0.05f, 20f))
-                                        GizmoAxis.Y -> t.scale.copy(y = (t.scale.y * factor).coerceIn(0.05f, 20f))
-                                        GizmoAxis.Z -> t.scale.copy(z = (t.scale.z * factor).coerceIn(0.05f, 20f))
-                                        null -> Vector3(
-                                            (t.scale.x * factor).coerceIn(0.05f, 20f),
-                                            (t.scale.y * factor).coerceIn(0.05f, 20f),
-                                            (t.scale.z * factor).coerceIn(0.05f, 20f)
+                                    // Axis handles affect exactly one component. Uniform scaling is
+                                    // reserved for an explicit CENTER hit; a missed hit must do nothing.
+                                    val factor = kotlin.math.exp(-dy * 0.006f).coerceIn(0.1f, 10f)
+                                    val scale = when (axisHit?.type) {
+                                        GizmoHandleType.AXIS -> when (axisHit.axis) {
+                                            GizmoAxis.X -> t.scale.copy(x = (t.scale.x * factor).coerceIn(0.01f, 20f))
+                                            GizmoAxis.Y -> t.scale.copy(y = (t.scale.y * factor).coerceIn(0.01f, 20f))
+                                            GizmoAxis.Z -> t.scale.copy(z = (t.scale.z * factor).coerceIn(0.01f, 20f))
+                                            null -> null
+                                        }
+                                        GizmoHandleType.CENTER -> Vector3(
+                                            (t.scale.x * factor).coerceIn(0.01f, 20f),
+                                            (t.scale.y * factor).coerceIn(0.01f, 20f),
+                                            (t.scale.z * factor).coerceIn(0.01f, 20f)
                                         )
+                                        else -> null
                                     }
-                                    scene.updateTransform(selected.id, t.copy(scale = scale))
-                                    objectTransformed = true
+                                    if (scale != null) {
+                                        scene.updateTransform(selected.id, t.copy(scale = scale))
+                                        objectTransformed = true
+                                    }
                                 }
                                 TransformMode.SELECT -> camera.orbit(dx, dy)
                             }

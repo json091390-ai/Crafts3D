@@ -9,7 +9,8 @@ import java.util.UUID
 enum class SceneObjectType {
     SHAPE,
     OBJECT,
-    CHARACTER
+    CHARACTER,
+    GROUP
 }
 
 enum class PrimitiveMesh {
@@ -40,5 +41,6 @@ data class SceneObject(
     val transform: Transform3D = Transform3D(),
     val selectable: Boolean = true,
     val visible: Boolean = true,
+    val locked: Boolean = false,
     val parentId: String? = null
 )
