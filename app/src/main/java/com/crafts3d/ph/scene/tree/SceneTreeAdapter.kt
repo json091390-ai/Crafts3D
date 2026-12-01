@@ -92,7 +92,7 @@ class SceneTreeAdapter(
                 }
             } else renderer.text(" ", 12f)
 
-            val rowLead = SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues, item.isLastSibling).apply {
+            val rowLead = SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues).apply {
                 addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(30)))
                 val objectGlyph = when (item.typeLabel) {
                     "GROUP" -> GlossyIcon.GROUP
@@ -158,8 +158,7 @@ private class SceneTreeConnectorView(
     context: android.content.Context,
     private val renderer: SceneTreeRenderer,
     private val depth: Int,
-    private val ancestorContinues: List<Boolean>,
-    private val isLastSibling: Boolean
+    private val ancestorContinues: List<Boolean>
 ) : LinearLayout(context) {
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.rgb(91, 116, 143)
@@ -195,7 +194,9 @@ private class SceneTreeConnectorView(
         val currentTrunkX = unit * (depth - 0.5f)
         val parentTrunkX = if (depth == 1) currentTrunkX else unit * (depth - 1.5f)
         canvas.drawLine(currentTrunkX, 0f, currentTrunkX, centerY, linePaint)
-        if (!isLastSibling) canvas.drawLine(currentTrunkX, centerY, currentTrunkX, height.toFloat(), linePaint)
+        if (ancestorContinues.lastOrNull() == true) {
+            canvas.drawLine(currentTrunkX, centerY, currentTrunkX, height.toFloat(), linePaint)
+        }
         // End the branch at the center of the object-type icon.
         val objectIconCenterX = unit * depth + renderer.dp(34)
         canvas.drawLine(parentTrunkX, centerY, objectIconCenterX, centerY, linePaint)

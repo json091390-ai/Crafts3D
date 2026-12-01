@@ -16,6 +16,7 @@ class SceneTreeManagerTest {
     fun nestedBranchesKeepCorrectConnectorMetadata() {
         val scene = SceneManager()
         val mother = scene.addGroup("Mother")!!
+        val rootSibling = scene.addGroup("Root Sibling")!!
         val childA = scene.addGroup("Child A")!!
         val childB = scene.addGroup("Child B")!!
         val shapeA = SceneObject(name = "Cube A", type = SceneObjectType.SHAPE)
@@ -44,7 +45,10 @@ class SceneTreeManagerTest {
         assertTrue(childARow.ancestorContinues.single())
         assertTrue(shapeARow.ancestorContinues[0])
         assertFalse(shapeARow.ancestorContinues[1])
-        assertFalse(shapeBRow.ancestorContinues[0])
+        assertTrue(childBRow.ancestorContinues.single())
+        assertTrue(shapeBRow.ancestorContinues[0])
+        assertFalse(shapeBRow.ancestorContinues[1])
+        assertEquals(0, items.single { it.id == rootSibling.id }.depth)
     }
 
     @Test
