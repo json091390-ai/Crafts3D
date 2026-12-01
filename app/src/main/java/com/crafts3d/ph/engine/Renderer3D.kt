@@ -122,6 +122,8 @@ class Renderer3D(
             Matrix.rotateM(model, 0, item.transform.rotation.y, 0f, 1f, 0f)
             Matrix.rotateM(model, 0, item.transform.rotation.z, 0f, 0f, 1f)
         }
+        val gizmoSize = (camera.snapshot().distance * 0.24f).coerceIn(0.7f, 6f)
+        Matrix.scaleM(model, 0, gizmoSize, gizmoSize, gizmoSize)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         when (transformMode) {
@@ -193,9 +195,16 @@ class Renderer3D(
     private fun buildGizmo() {
         val p = ArrayList<Float>()
         val c = ArrayList<Float>()
+        // Main XYZ shafts and arrow tips, matching the familiar 3D-editor axis convention.
         addLine(p, c, 0f, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.22f, 0.22f)
+        addLine(p, c, 1.8f, 0f, 0f, 1.52f, 0.14f, 0f, 1f, 0.22f, 0.22f)
+        addLine(p, c, 1.8f, 0f, 0f, 1.52f, -0.14f, 0f, 1f, 0.22f, 0.22f)
         addLine(p, c, 0f, 0f, 0f, 0f, 1.8f, 0f, 0.25f, 1f, 0.42f)
+        addLine(p, c, 0f, 1.8f, 0f, 0.14f, 1.52f, 0f, 0.25f, 1f, 0.42f)
+        addLine(p, c, 0f, 1.8f, 0f, -0.14f, 1.52f, 0f, 0.25f, 1f, 0.42f)
         addLine(p, c, 0f, 0f, 0f, 0f, 0f, 1.8f, 0.28f, 0.55f, 1f)
+        addLine(p, c, 0f, 0f, 1.8f, 0.14f, 0f, 1.52f, 0.28f, 0.55f, 1f)
+        addLine(p, c, 0f, 0f, 1.8f, -0.14f, 0f, 1.52f, 0.28f, 0.55f, 1f)
         gizmoPositions = floatBuffer(p.toFloatArray())
         gizmoColors = floatBuffer(c.toFloatArray())
 
