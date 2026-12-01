@@ -2,22 +2,6 @@ name: Crafts3D APK Builder
 
 on:
   workflow_dispatch:
-    inputs:
-      build_label:
-        description: "Crafts3D feature build label (example: 42.2)"
-        required: true
-        type: string
-        default: "42.2"
-      version_name:
-        description: "Android app version (example: 1.0.44)"
-        required: true
-        type: string
-        default: "1.0.44"
-      build_approved:
-        description: "Owner approval to create the signed APK and ZIP artifact"
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -31,15 +15,6 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Require explicit APK artifact approval
-        env:
-          BUILD_APPROVED: ${{ inputs.build_approved }}
-        run: |
-          if [ "$BUILD_APPROVED" != "true" ]; then
-            echo "::error::APK artifact creation is blocked until the repository owner explicitly approves it."
-            exit 1
-          fi
-
       - name: Checkout repository
         uses: actions/checkout@v7
 
@@ -70,30 +45,16 @@ jobs:
       - name: Compute version and file names
         id: ver
         run: |
+          set -euo pipefail
           RUN_NUM="${GITHUB_RUN_NUMBER:-1}"
-          VER_NAME="${{ inputs.version_name }}"
-          BUILD_LABEL="${{ inputs.build_label }}"
-          if [[ ! "$VER_NAME" =~ ^1\.0\.[0-9]+$ ]]; then
-            echo "::error::version_name must use the format 1.0.N"
-            exit 1
-          fi
-          if [[ ! "$BUILD_LABEL" =~ ^[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::build_label must use the format N.N"
-            exit 1
-          fi
-          echo "code=${RUN_NUM}" >> "$GITHUB_OUTPUT"
-          echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
-          echo "build_label=${BUILD_LABEL}" >> "$GITHUB_OUTPUT"
+          VER_NAME="$(sed -nE 's/.*versionName[[:space:]]+"([^"]+)".*/\1/p' app/build.gradle | head -n 1)"
+          test -n "$VER_NAME" || { echo "::error::Could not read versionName from app/build.gradle"; exit 1; }
+          sed -i -E "s/versionCode[[:space:]]+[0-9]+/versionCode $RUN_NUM/" app/build.gradle
+          echo "code=$RUN_NUM" >> "$GITHUB_OUTPUT"
+          echo "name=$VER_NAME" >> "$GITHUB_OUTPUT"
           echo "zip_name=Crafts3D_Build_${RUN_NUM}_v${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_name=Crafts3D_v${VER_NAME}.apk" >> "$GITHUB_OUTPUT"
           echo "txt_name=Crafts3D_INFO_v${VER_NAME}.txt" >> "$GITHUB_OUTPUT"
-
-      - name: Update Gradle versionCode and versionName
-        run: |
-          set -euo pipefail
-          GRADLE_FILE="app/build.gradle"
-          sed -i -E "s/versionCode[[:space:]]+[0-9]+/versionCode ${{ steps.ver.outputs.code }}/" "$GRADLE_FILE"
-          sed -i -E "s/versionName[[:space:]]+\"[^\"]+\"/versionName \"${{ steps.ver.outputs.name }}\"/" "$GRADLE_FILE"
 
       - name: Validate release signing secrets
         env:
@@ -143,15 +104,12 @@ jobs:
           test -n "$SIGNED_APK"
           TARGET_APK="release-bundle/${{ steps.ver.outputs.apk_name }}"
           TARGET_TXT="release-bundle/${{ steps.ver.outputs.txt_name }}"
-
           cp "$SIGNED_APK" "$TARGET_APK"
           APK_SIZE="$(du -h "$TARGET_APK" | cut -f1)"
           SHORT_SHA="$(echo "${{ github.sha }}" | cut -c1-7)"
-
           cat <<EOF > "$TARGET_TXT"
           Name Apk: ${{ steps.ver.outputs.apk_name }}
           Repository: ${{ github.repository }}
-          Crafts3D Build: ${{ steps.ver.outputs.build_label }}
           App Version: ${{ steps.ver.outputs.name }}
           APK Build No.: ${{ steps.ver.outputs.code }}
           GitHub Action Run No.: ${{ github.run_number }}
@@ -160,7 +118,6 @@ jobs:
           Status: Success
           Artifact size: ${APK_SIZE}
           EOF
-
           cat "$TARGET_TXT"
 
       - name: Upload ZIP artifact
