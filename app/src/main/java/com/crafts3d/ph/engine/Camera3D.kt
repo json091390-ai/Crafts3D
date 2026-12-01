@@ -50,7 +50,7 @@ class Camera3D {
 
     @Synchronized
     fun pan(deltaX: Float, deltaY: Float) {
-        val scale = distance * 0.0018f
+        val scale = distance * 0.0011f
         val yawRadians = Math.toRadians(yaw.toDouble())
         val pitchRadians = Math.toRadians(pitch.toDouble())
         val rightX = cos(yawRadians).toFloat()
@@ -71,7 +71,7 @@ class Camera3D {
     }
 
     private companion object {
-        const val ORBIT_DEGREES_PER_PIXEL = 0.12f
+        const val ORBIT_DEGREES_PER_PIXEL = 0.07f
         const val MIN_DISTANCE = 2.5f
         const val MAX_DISTANCE = 24f
     }

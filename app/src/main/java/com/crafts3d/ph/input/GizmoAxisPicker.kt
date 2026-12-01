@@ -21,7 +21,8 @@ data class AxisHit(
 object GizmoAxisPicker {
     fun hitTest(
         camera: Camera3D, centerX: Float, centerY: Float, centerZ: Float,
-        x: Float, y: Float, width: Int, height: Int, rotationMode: Boolean
+        x: Float, y: Float, width: Int, height: Int, rotationMode: Boolean,
+        scaleMode: Boolean = false
     ): AxisHit? {
         if (width <= 0 || height <= 0) return null
         val s = camera.snapshot()
@@ -98,6 +99,15 @@ object GizmoAxisPicker {
                 vp, centerX + direction[0] * length, centerY + direction[1] * length,
                 centerZ + direction[2] * length, width, height
             ) ?: continue
+            // Square scale grips are centered at the axis endpoints; prioritize them over the shaft.
+            if (scaleMode) {
+                val gripDistance = hypot(x - end.first, y - end.second)
+                if (gripDistance <= 22f && (best == null || gripDistance < bestDistance)) {
+                    bestDistance = gripDistance
+                    best = AxisHit(axis, GizmoHandleType.AXIS, 0f, 0f, length / hypot(end.first-origin.first, end.second-origin.second).coerceAtLeast(0.001f))
+                    continue
+                }
+            }
             val dx = end.first - origin.first
             val dy = end.second - origin.second
             val projectedLength = hypot(dx, dy).coerceAtLeast(0.001f)

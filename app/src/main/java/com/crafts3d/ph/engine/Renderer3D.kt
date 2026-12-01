@@ -199,11 +199,11 @@ class Renderer3D(
         val c = ArrayList<Float>()
 
         // Move shafts and arrowheads.
-        addTubeSegment(p, c, 0f, 0f, 0f, 1.58f, 0f, 0f, 0.045f, 1f, 0.22f, 0.22f)
+        addTubeSegment(p, c, 0f, 0f, 0f, 1.58f, 0f, 0f, 0.026f, 1f, 0.22f, 0.22f)
         addCone(p, c, 1.8f, 0f, 0f, 1f, 0f, 0f, 0.15f, 0.28f, 1f, 0.22f, 0.22f)
-        addTubeSegment(p, c, 0f, 0f, 0f, 0f, 1.58f, 0f, 0.045f, 0.25f, 1f, 0.42f)
+        addTubeSegment(p, c, 0f, 0f, 0f, 0f, 1.58f, 0f, 0.026f, 0.25f, 1f, 0.42f)
         addCone(p, c, 0f, 1.8f, 0f, 0f, 1f, 0f, 0.15f, 0.28f, 0.25f, 1f, 0.42f)
-        addTubeSegment(p, c, 0f, 0f, 0f, 0f, 0f, 1.58f, 0.045f, 0.28f, 0.55f, 1f)
+        addTubeSegment(p, c, 0f, 0f, 0f, 0f, 0f, 1.58f, 0.026f, 0.28f, 0.55f, 1f)
         addCone(p, c, 0f, 0f, 1.8f, 0f, 0f, 1f, 0.15f, 0.28f, 0.28f, 0.55f, 1f)
         addHubCircle(p, c, 0.13f, 1f, 0.88f, 0.28f)
         gizmoPositions = floatBuffer(p.toFloatArray())
@@ -220,7 +220,7 @@ class Renderer3D(
             val y1 = sin(a).toFloat() * 1.35f
             val x2 = cos(b).toFloat() * 1.35f
             val y2 = sin(b).toFloat() * 1.35f
-            addTubeSegment(rp, rc, 0f, y1, x1, 0f, y2, x2, 0.026f, 1f, 0.28f, 0.28f)
+            addTubeSegment(rp, rc, 0f, y1, x1, 0f, y2, x2, 0.018f, 1f, 0.28f, 0.28f)
             addTubeSegment(rp, rc, x1, 0f, y1, x2, 0f, y2, 0.026f, 0.28f, 1f, 0.42f)
             addTubeSegment(rp, rc, x1, y1, 0f, x2, y2, 0f, 0.026f, 0.30f, 0.58f, 1f)
         }
@@ -231,13 +231,15 @@ class Renderer3D(
         // Scale axes and end grips are thicker so they remain visible while zoomed out.
         val sp = ArrayList<Float>()
         val sc = ArrayList<Float>()
-        addTubeSegment(sp, sc, 0f, 0f, 0f, 1.62f, 0f, 0f, 0.045f, 1f, 0.22f, 0.22f)
-        addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 1.62f, 0f, 0.045f, 0.25f, 1f, 0.42f)
-        addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 0f, 1.62f, 0.045f, 0.28f, 0.55f, 1f)
-        addTubeSegment(sp, sc, 1.65f, -0.16f, 0f, 1.95f, 0.16f, 0f, 0.055f, 1f, 0.22f, 0.22f)
-        addTubeSegment(sp, sc, -0.16f, 1.65f, 0f, 0.16f, 1.95f, 0f, 0.055f, 0.25f, 1f, 0.42f)
-        addTubeSegment(sp, sc, -0.16f, 0f, 1.65f, 0.16f, 0f, 1.95f, 0.055f, 0.28f, 0.55f, 1f)
-        addHubCircle(sp, sc, 0.13f, 1f, 0.88f, 0.28f)
+        addTubeSegment(sp, sc, 0f, 0f, 0f, 1.62f, 0f, 0f, 0.026f, 1f, 0.22f, 0.22f)
+        addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 1.62f, 0f, 0.026f, 0.25f, 1f, 0.42f)
+        addTubeSegment(sp, sc, 0f, 0f, 0f, 0f, 0f, 1.62f, 0.026f, 0.28f, 0.55f, 1f)
+        // Godot-style square axis grips at the end of each scale axis.
+        addBox(sp, sc, 1.78f, 0f, 0f, 0.105f, 1f, 0.22f, 0.22f)
+        addBox(sp, sc, 0f, 1.78f, 0f, 0.105f, 0.25f, 1f, 0.42f)
+        addBox(sp, sc, 0f, 0f, 1.78f, 0.105f, 0.28f, 0.55f, 1f)
+        // Center cube is the uniform-scale handle.
+        addBox(sp, sc, 0f, 0f, 0f, 0.12f, 1f, 0.88f, 0.28f)
         scalePositions = floatBuffer(sp.toFloatArray())
         scaleColors = floatBuffer(sc.toFloatArray())
     }
@@ -266,6 +268,28 @@ class Renderer3D(
         }
         selectionPositions = floatBuffer(p.toFloatArray())
         selectionColors = floatBuffer(c.toFloatArray())
+    }
+
+    private fun addBox(
+        positions: MutableList<Float>, colors: MutableList<Float>,
+        cx: Float, cy: Float, cz: Float, half: Float,
+        red: Float, green: Float, blue: Float
+    ) {
+        val v = arrayOf(
+            floatArrayOf(cx-half,cy-half,cz-half), floatArrayOf(cx+half,cy-half,cz-half),
+            floatArrayOf(cx+half,cy+half,cz-half), floatArrayOf(cx-half,cy+half,cz-half),
+            floatArrayOf(cx-half,cy-half,cz+half), floatArrayOf(cx+half,cy-half,cz+half),
+            floatArrayOf(cx+half,cy+half,cz+half), floatArrayOf(cx-half,cy+half,cz+half)
+        )
+        val faces = arrayOf(
+            intArrayOf(0,1,2,0,2,3), intArrayOf(4,6,5,4,7,6),
+            intArrayOf(0,4,5,0,5,1), intArrayOf(3,2,6,3,6,7),
+            intArrayOf(1,5,6,1,6,2), intArrayOf(0,3,7,0,7,4)
+        )
+        faces.forEach { face ->
+            for (index in face) positions.addAll(v[index].toList())
+            repeat(6) { colors.addAll(listOf(red, green, blue)) }
+        }
     }
 
     private fun addHubCircle(

@@ -29,6 +29,8 @@ class CameraInputController(
     private var globalAxis = true
     private var activeAxis: AxisHit? = null
     private var objectTransformed = false
+    // Once a multi-touch gesture starts, never reinterpret the remaining finger as orbit.
+    private var multiTouchGesture = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -47,6 +49,7 @@ class CameraInputController(
                 downX = event.x
                 downY = event.y
                 moved = false
+                multiTouchGesture = false
                 objectTransformed = false
                 val selectedAtDown = scene.selectedObject()
                 activeAxis = if (selectedAtDown != null && transformMode != TransformMode.SELECT)
@@ -56,12 +59,14 @@ class CameraInputController(
                         selectedAtDown.transform.position.y,
                         selectedAtDown.transform.position.z,
                         event.x, event.y, viewportWidth, viewportHeight,
-                        rotationMode = transformMode == TransformMode.ROTATE
+                        rotationMode = transformMode == TransformMode.ROTATE,
+                        scaleMode = transformMode == TransformMode.SCALE
                     )
                 else null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
+                multiTouchGesture = true
                 if (event.pointerCount >= 2) {
                     lastPinchDistance = pointerDistance(event)
                     val midpoint = pointerMidpoint(event)
@@ -82,7 +87,7 @@ class CameraInputController(
                     lastPinchDistance = distance
                     lastMidX = midpoint.first
                     lastMidY = midpoint.second
-                } else {
+                } else if (!multiTouchGesture) {
                     val dx = event.x - lastX
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
@@ -102,7 +107,7 @@ class CameraInputController(
                                         }
                                         scene.updateTransform(selected.id, t.copy(position = position))
                                         objectTransformed = true
-                                    } else {
+                                    } else if (axisHit?.type == GizmoHandleType.CENTER) {
                                         val state = camera.snapshot()
                                         val amount = state.distance * 0.002f
                                         val yaw = Math.toRadians(state.yaw.toDouble())
@@ -118,21 +123,21 @@ class CameraInputController(
                                 }
                                 TransformMode.ROTATE -> {
                                     val amount = if (axisHit?.type == GizmoHandleType.ROTATION_RING) {
-                                        (dx - dy) * 0.5f
+                                        (dx - dy) * 0.22f
                                     } else {
-                                        (dx + dy) * 0.25f
+                                        (dx + dy) * 0.12f
                                     }
                                     val rotation = when (axisHit?.takeIf { it.type == GizmoHandleType.ROTATION_RING }?.axis) {
                                         GizmoAxis.X -> t.rotation.copy(x = t.rotation.x + amount)
                                         GizmoAxis.Y -> t.rotation.copy(y = t.rotation.y + amount)
                                         GizmoAxis.Z -> t.rotation.copy(z = t.rotation.z + amount)
-                                        null -> t.rotation.copy(x = t.rotation.x + dy * 0.5f, y = t.rotation.y + dx * 0.5f)
+                                        null -> t.rotation.copy(x = t.rotation.x + dy * 0.22f, y = t.rotation.y + dx * 0.22f)
                                     }
                                     scene.updateTransform(selected.id, t.copy(rotation = rotation))
                                     objectTransformed = true
                                 }
                                 TransformMode.SCALE -> {
-                                    val factor = kotlin.math.exp(-dy * 0.01f).coerceIn(0.1f, 10f)
+                                    val factor = kotlin.math.exp(-dy * 0.004f).coerceIn(0.1f, 10f)
                                     val scale = when (axisHit?.takeIf { it.type == GizmoHandleType.AXIS }?.axis) {
                                         GizmoAxis.X -> t.scale.copy(x = (t.scale.x * factor).coerceIn(0.05f, 20f))
                                         GizmoAxis.Y -> t.scale.copy(y = (t.scale.y * factor).coerceIn(0.05f, 20f))
@@ -275,11 +280,12 @@ class CameraInputController(
         lastMidX = 0f
         lastMidY = 0f
         moved = false
+        multiTouchGesture = false
         activeAxis = null
     }
 
     private companion object {
-        const val ZOOM_SENSITIVITY = 0.012f
+        const val ZOOM_SENSITIVITY = 0.007f
         const val TAP_SLOP = 12f
     }
 }
