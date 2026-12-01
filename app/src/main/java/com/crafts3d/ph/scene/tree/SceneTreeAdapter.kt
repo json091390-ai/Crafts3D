@@ -147,7 +147,7 @@ class SceneTreeAdapter(
             actionIcon(GlossyIcon.COPY, "Copy object") { manager.duplicate(item.id) }
             actionIcon(GlossyIcon.DELETE, "Delete object") { manager.delete(item.id) }
 
-            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)).apply { bottomMargin = renderer.dp(2) })
+            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)))
         }
     }
 }
