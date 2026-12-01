@@ -43,14 +43,22 @@ class SceneManager {
             return@synchronized true
         }
         val candidate = objects[id] ?: return@synchronized false
-        if (!candidate.selectable || !candidate.visible) return@synchronized false
+        if (!candidate.selectable || !candidate.visible || candidate.locked) return@synchronized false
         selectedObjectId = id
         true
     }
 
     fun updateTransform(id: String, transform: Transform3D): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
+        if (current.locked) return@synchronized false
         objects[id] = current.copy(transform = transform)
+        true
+    }
+
+    fun toggleLock(id: String): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        objects[id] = current.copy(locked = !current.locked)
+        if (objects[id]!!.locked && selectedObjectId == id) selectedObjectId = null
         true
     }
 
