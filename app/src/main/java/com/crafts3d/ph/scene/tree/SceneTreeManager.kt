@@ -8,6 +8,7 @@ class SceneTreeManager(private val scene: SceneManager) {
     private var searchQuery: String = ""
     fun setSearchQuery(value: String) { searchQuery = value.trim() }
     fun toggleExpanded(id: String) { if (!collapsedIds.add(id)) collapsedIds.remove(id) }
+    fun isExpanded(id: String): Boolean = id !in collapsedIds
     fun items(): List<SceneTreeItem> {
         val all = scene.allObjects()
         val selected = scene.selectedObjectId()
