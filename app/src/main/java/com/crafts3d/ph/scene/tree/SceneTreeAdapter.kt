@@ -3,6 +3,8 @@ package com.crafts3d.ph.scene.tree
 import android.app.AlertDialog
 import android.content.ClipData
 import android.view.DragEvent
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -46,7 +48,7 @@ class SceneTreeAdapter(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(renderer.dp(3 + item.depth * 9), 0, renderer.dp(1), 0)
+                setPadding(0, 0, renderer.dp(1), 0)
                 background = renderer.rowBackground(item.selected)
                 tag = item.id
                 isLongClickable = true
@@ -90,6 +92,14 @@ class SceneTreeAdapter(
                 }
             } else renderer.text(" ", 12f)
 
+            if (item.depth > 0) {
+                row.addView(
+                    SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues, item.isLastSibling),
+                    LinearLayout.LayoutParams(renderer.dp(item.depth * 12), renderer.dp(30))
+                )
+            } else {
+                row.addView(View(context), LinearLayout.LayoutParams(0, renderer.dp(28)))
+            }
             row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28)))
 
             val select = renderer.text(item.name, 11f).apply {
@@ -139,5 +149,37 @@ class SceneTreeAdapter(
 
             addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)).apply { bottomMargin = renderer.dp(2) })
         }
+    }
+}
+
+private class SceneTreeConnectorView(
+    context: android.content.Context,
+    private val renderer: SceneTreeRenderer,
+    private val depth: Int,
+    private val ancestorContinues: List<Boolean>,
+    private val isLastSibling: Boolean
+) : View(context) {
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(91, 116, 143)
+        style = Paint.Style.STROKE
+        strokeWidth = renderer.dp(1).toFloat()
+        strokeCap = Paint.Cap.SQUARE
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val unit = renderer.dp(12).toFloat()
+        val centerY = height / 2f
+        for (ancestorIndex in 0 until (depth - 1)) {
+            if (ancestorContinues.getOrNull(ancestorIndex) == true) {
+                val x = unit * (ancestorIndex + 0.5f)
+                canvas.drawLine(x, 0f, x, height.toFloat(), linePaint)
+            }
+        }
+        val branchX = unit * (depth - 0.5f)
+        val branchStart = unit * (depth - 1.5f)
+        canvas.drawLine(branchStart, 0f, branchStart, centerY, linePaint)
+        if (!isLastSibling) canvas.drawLine(branchStart, centerY, branchStart, height.toFloat(), linePaint)
+        canvas.drawLine(branchStart, centerY, width.toFloat(), centerY, linePaint)
     }
 }
