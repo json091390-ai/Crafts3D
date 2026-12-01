@@ -92,15 +92,17 @@ class SceneTreeAdapter(
                 }
             }
 
-            val disclosure = renderer.text(if (item.hasChildren) "⌄" else " ", 12f)
-            disclosure.gravity = Gravity.CENTER
-            disclosure.setOnClickListener {
-                if (item.hasChildren) {
-                    manager.toggleExpanded(item.id)
-                    onChanged()
+            val disclosure: View = if (item.hasChildren) {
+                GlossyIconView(context, GlossyIcon.COLLAPSE, "Expand or collapse ${item.name}").apply {
+                    setOnClickListener {
+                        manager.toggleExpanded(item.id)
+                        onChanged()
+                    }
+                    setOnLongClickListener { row.performLongClick() }
                 }
+            } else {
+                renderer.text(" ", 12f)
             }
-            disclosure.setOnLongClickListener { row.performLongClick() }
             row.addView(disclosure, LinearLayout.LayoutParams(renderer.dp(22), renderer.dp(32)))
 
             val select = renderer.text(
