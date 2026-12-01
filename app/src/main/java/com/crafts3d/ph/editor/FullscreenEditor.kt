@@ -75,7 +75,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
         val reset = iconButton("⌖", "Reset camera") { camera.reset() }
         bar.addView(title, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
-        bar.addView(reset, LinearLayout.LayoutParams(dp(44), dp(44)))
+        bar.addView(reset, LinearLayout.LayoutParams(dp(52), dp(52)))
         return bar
     }
 
@@ -132,10 +132,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         val selected = scene.selectedObject()
         selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
         selectionLabel.text = selected?.let { "Selected: ${it.name}" } ?: ""
-        if (selected != null) {
-            val p = selected.transform.position
-            camera.setOrbitTarget(p.x, p.y, p.z)
-        }
     }
 
     private fun buildHint(): View {
@@ -153,7 +149,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         return TextView(context).apply {
             text = symbol
             contentDescription = description
-            textSize = 21f
+            textSize = 28f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             isClickable = true
