@@ -106,7 +106,7 @@ class TransformInspector(
             }
             val input = EditText(context).apply {
                 textSize = 11f
-                singleLine = true
+                setSingleLine(true)
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
                 setHintTextColor(Color.GRAY)
