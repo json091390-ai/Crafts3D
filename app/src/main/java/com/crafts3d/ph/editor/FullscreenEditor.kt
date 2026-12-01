@@ -199,7 +199,11 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
-            background = roundedBackground(Color.rgb(39, 53, 74), 12)
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), roundedBackground(Color.rgb(20, 105, 150), 12))
+                addState(intArrayOf(android.R.attr.state_focused), roundedBackground(Color.rgb(31, 78, 116), 12))
+                addState(intArrayOf(), roundedBackground(Color.rgb(39, 53, 74), 12))
+            }
             setOnClickListener { action() }
         }
     }
@@ -237,12 +241,12 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     private fun sceneTreeParams() = LayoutParams(dp(196), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(104), 0, 0)
+        setMargins(dp(12), dp(142), 0, 0)
     }
 
     private fun sceneTreeIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(62), 0, 0)
+        setMargins(dp(12), dp(102), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
