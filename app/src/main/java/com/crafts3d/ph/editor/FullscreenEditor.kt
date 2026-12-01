@@ -66,7 +66,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
         transformInspector = TransformInspector(context, scene) {
-            syncCameraFocusToSelection()
+            // Keep the camera fixed while numeric Location values move the selected shape.
             refreshSelectionState()
         }.apply { visibility = View.GONE }
         addView(transformInspector, transformInspectorParams())
