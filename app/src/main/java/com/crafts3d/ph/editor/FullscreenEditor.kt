@@ -21,6 +21,8 @@ import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 
 class FullscreenEditor(context: Context) : FrameLayout(context) {
     private val camera = Camera3D()
@@ -70,10 +72,15 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             sceneTree.visibility = if (sceneTree.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             sceneTree.refresh()
         }, sceneTreeIconParams())
-        setOnDragListener { _, event ->
+        // The viewport itself must be a drop target. A parent FrameLayout alone
+        // does not receive DROP when the full-screen GLSurfaceView is underneath it.
+        val viewportDropListener = View.OnDragListener { _, event ->
             when (event.action) {
                 android.view.DragEvent.ACTION_DRAG_STARTED ->
                     event.clipDescription?.hasMimeType("text/plain") == true
+                android.view.DragEvent.ACTION_DRAG_ENTERED,
+                android.view.DragEvent.ACTION_DRAG_LOCATION,
+                android.view.DragEvent.ACTION_DRAG_EXITED -> true
                 android.view.DragEvent.ACTION_DROP -> {
                     val draggedId = event.clipData?.takeIf { it.itemCount > 0 }
                         ?.getItemAt(0)?.text?.toString()
@@ -89,6 +96,8 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
                 else -> true
             }
         }
+        setOnDragListener(viewportDropListener)
+        glView.setOnDragListener(viewportDropListener)
         addView(iconButton("⬡", "Shape Library") {
             shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }, shapeLibraryIconParams())
@@ -191,19 +200,18 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     }
 
     private fun iconButton(symbol: String, description: String, action: () -> Unit): View {
-        return TextView(context).apply {
-            text = symbol
-            contentDescription = description
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_pressed), roundedBackground(Color.rgb(20, 105, 150), 12))
-                addState(intArrayOf(android.R.attr.state_focused), roundedBackground(Color.rgb(31, 78, 116), 12))
-                addState(intArrayOf(), roundedBackground(Color.rgb(39, 53, 74), 12))
-            }
+        val icon = when (description) {
+            "Scene Tree" -> GlossyIcon.SCENE_TREE
+            "Shape Library" -> GlossyIcon.SHAPE_LIBRARY
+            "Reset camera" -> GlossyIcon.CAMERA_RESET
+            "Select tool" -> GlossyIcon.SELECT
+            "Global axis" -> GlossyIcon.GLOBAL_AXIS
+            "Move tool" -> GlossyIcon.MOVE
+            "Rotate tool" -> GlossyIcon.ROTATE
+            "Scale tool" -> GlossyIcon.SCALE
+            else -> GlossyIcon.TRANSFORM
+        }
+        return GlossyIconView(context, icon, description).apply {
             setOnClickListener { action() }
         }
     }
