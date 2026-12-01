@@ -62,6 +62,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             }
         }
         addView(buildTransformToolbar(), topRightParams())
+        shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
         sceneTree = SceneTree(context, scene).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
@@ -69,6 +70,28 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             sceneTree.visibility = if (sceneTree.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             sceneTree.refresh()
         }, sceneTreeIconParams())
+        setOnDragListener { _, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DRAG_STARTED ->
+                    event.clipDescription?.hasMimeType("text/plain") == true
+                android.view.DragEvent.ACTION_DROP -> {
+                    val draggedId = event.clipData?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.text?.toString()
+                    val success = draggedId != null && scene.setParent(draggedId, null)
+                    android.widget.Toast.makeText(
+                        context,
+                        if (success) "Object unparented to Scene Tree root" else "Could not unparent object",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    if (success) refreshSelectionState()
+                    true
+                }
+                else -> true
+            }
+        }
+        addView(iconButton("⬡", "Shape Library") {
+            shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
         addView(buildHint(), bottomCenterParams())
@@ -134,9 +157,6 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             cameraInput.setTransformMode(TransformMode.SCALE)
         }, toolParams())
         wrapper.addView(transformMenu)
-        wrapper.addView(iconButton("⬡", "Shape Library") {
-            shapeLibrary.visibility = if (shapeLibrary.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }, toolParams())
         wrapper.addView(iconButton("✣", "Transform tools") {
             menuExpanded = !menuExpanded
             transformMenu.visibility = if (menuExpanded) View.VISIBLE else View.GONE
@@ -204,15 +224,20 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setMargins(0, dp(12), dp(12), 0)
     }
 
-    private fun shapeLibraryParams() = LayoutParams(dp(210), LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.END
-        setMargins(0, dp(62), dp(12), 0)
+    private fun shapeLibraryParams() = LayoutParams(dp(190), LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(52), dp(58), 0, 0)
+    }
+
+    private fun shapeLibraryIconParams() = LayoutParams(dp(32), dp(32)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(12), dp(58), 0, 0)
     }
 
 
     private fun sceneTreeParams() = LayoutParams(dp(196), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(100), 0, 0)
+        setMargins(dp(12), dp(104), 0, 0)
     }
 
     private fun sceneTreeIconParams() = LayoutParams(dp(32), dp(32)).apply {
