@@ -191,10 +191,10 @@ class CameraInputController(
                                                 val requested = (scaleBase.y * factor).coerceIn(0.01f, 20f)
                                                 if (selected.primitive == com.crafts3d.ph.scene.PrimitiveMesh.SPHERE) {
                                                     val minThickness = maxOf(abs(scaleBase.x), abs(scaleBase.z), 0.01f) * 0.18f
-                                                    t.scale.copy(y = maxOf(requested, minThickness))
-                                                } else t.scale.copy(y = requested)
+                                                    scaleBase.copy(y = maxOf(requested, minThickness))
+                                                } else scaleBase.copy(y = requested)
                                             }
-                                            GizmoAxis.Z -> t.scale.copy(z = (scaleBase.z * factor).coerceIn(0.01f, 20f))
+                                            GizmoAxis.Z -> scaleBase.copy(z = (scaleBase.z * factor).coerceIn(0.01f, 20f))
                                             null -> null
                                         }
                                         GizmoHandleType.CENTER -> Vector3(
