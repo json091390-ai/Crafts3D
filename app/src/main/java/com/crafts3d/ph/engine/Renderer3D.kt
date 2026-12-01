@@ -127,7 +127,7 @@ class Renderer3D(
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         when (transformMode) {
-            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, 6, GLES30.GL_LINES)
+            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_LINES)
             TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_LINES)
             TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_LINES)
             TransformMode.SELECT -> Unit
