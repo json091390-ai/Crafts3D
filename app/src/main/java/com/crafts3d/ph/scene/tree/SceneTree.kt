@@ -39,7 +39,7 @@ class SceneTree(context: Context, scene: SceneManager) : LinearLayout(context) {
             val search = EditText(context).apply {
                 hint = "Search objects"
                 textSize = 12f
-                singleLine = true
+                setSingleLine(true)
                 setTextColor(android.graphics.Color.WHITE)
                 setHintTextColor(android.graphics.Color.LTGRAY)
                 background = renderer.rowBackground(false)
