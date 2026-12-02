@@ -115,10 +115,10 @@ class SceneManager {
     }
 
     /** Atomically replace triangle geometry and its matching editable polygon topology. */
-    fun updateMeshGeometry(id: String, positions: List<Float>, topology: MeshTopology): Boolean = synchronized(lock) {
+    fun updateMeshGeometry(id: String, positions: List<Float>, topology: MeshTopology, smoothSurface: Boolean = false): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions) || !topology.isValid()) return@synchronized false
-        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = topology)
+        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = topology, smoothSurface = smoothSurface)
         true
     }
 
