@@ -11,7 +11,9 @@ data class MeshFace(val vertices: List<Int>)
 data class MeshTopology(
     val vertices: List<Vector3>,
     val edges: List<MeshEdge>,
-    val faces: List<MeshFace>
+    val faces: List<MeshFace>,
+    /** Original face boundaries created by extrusion; rendered as a through-visible cut overlay. */
+    val cutEdges: List<MeshEdge> = emptyList()
 ) {
     fun isValid(): Boolean {
         if (vertices.size < 3 || vertices.size > MAX_VERTICES ||
@@ -25,6 +27,10 @@ data class MeshTopology(
             val high = maxOf(edge.a, edge.b)
             val key = (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
             if (!edgeKeys.add(key)) return false
+        }
+        for (edge in cutEdges) {
+            if (edge.a !in vertices.indices || edge.b !in vertices.indices || edge.a == edge.b) return false
+            if (edges.none { (it.a == edge.a && it.b == edge.b) || (it.a == edge.b && it.b == edge.a) }) return false
         }
         for (face in faces) {
             if (face.vertices.size < 3 || face.vertices.distinct().size != face.vertices.size ||

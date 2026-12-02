@@ -73,6 +73,12 @@ object TopologyAwareFaceExtrude {
 
         val vertices=topology.vertices+moved
         val edges=topology.edges.toMutableList()
+        val cutEdges=topology.cutEdges.toMutableList()
+        fun addCutEdge(x:Int,y:Int) {
+            if(cutEdges.none { (it.a==x&&it.b==y)||(it.a==y&&it.b==x) }) cutEdges += MeshEdge(x,y)
+        }
+        // The four edges around the original face are the extrusion cut plane.
+        for(i in 0..3) addCutEdge(face.vertices[i], face.vertices[(i+1)%4])
         fun addEdge(x:Int,y:Int) {
             if(edges.none { (it.a==x&&it.b==y)||(it.a==y&&it.b==x) }) edges += MeshEdge(x,y)
         }
@@ -88,7 +94,7 @@ object TopologyAwareFaceExtrude {
             val n=(i+1)%4
             faces += MeshFace(listOf(ids[i],ids[n],movedIds[n],movedIds[i]))
         }
-        val updated=MeshTopology(vertices,edges,faces)
+        val updated=MeshTopology(vertices,edges,faces,cutEdges)
         if(!updated.isValid()) return null
         val cap=FloatArray(12)
         moved.forEachIndexed { i,p -> cap[i*3]=p.x; cap[i*3+1]=p.y; cap[i*3+2]=p.z }

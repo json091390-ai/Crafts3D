@@ -195,6 +195,27 @@ class Renderer3D(
                 drawGeometry(floatBuffer(edgeValues), floatBuffer(edgeColors), edgeValues.size / 3, GLES30.GL_LINES)
                 GLES30.glDepthFunc(GLES30.GL_LESS)
             }
+            // Extrusion cut boundaries are a separate overlay: visible from either
+            // side of the mesh and retained after later extrusions / project reloads.
+            val cutValues = item.meshTopology?.let { meshTopology ->
+                meshTopology.cutEdges.takeIf { it.isNotEmpty() }?.let { cuts ->
+                buildList {
+                    cuts.forEach { edge ->
+                        val a = meshTopology.vertices[edge.a]
+                        val b = meshTopology.vertices[edge.b]
+                        add(a.x); add(a.y); add(a.z)
+                        add(b.x); add(b.y); add(b.z)
+                    }
+                }.toFloatArray()
+                }
+            }
+            if (cutValues != null && cutValues.isNotEmpty()) {
+                val cutColors = FloatArray(cutValues.size) { 0.002f }
+                GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                GLES30.glLineWidth(2.5f)
+                drawGeometry(floatBuffer(cutValues), floatBuffer(cutColors), cutValues.size / 3, GLES30.GL_LINES)
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            }
         }
         if (scene.selectedObjectId() == item.id) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)

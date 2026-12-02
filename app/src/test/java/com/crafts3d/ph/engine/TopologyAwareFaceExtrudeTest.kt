@@ -29,7 +29,25 @@ class TopologyAwareFaceExtrudeTest {
         assertEquals(10,result.topology.faces.size)
         assertEquals(20*9,result.positions.size)
         assertEquals(12,result.extrudedFace.size)
+        assertEquals(4,result.topology.cutEdges.size)
         assertEquals(1.5f,result.extrudedFace[2],0.0001f)
+        // Both triangles of each side wall must be coplanar (same normal).
+        for (wall in 0..3) {
+            val start = result.positions.size - 72 + wall * 18
+            val first = triangleNormal(result.positions, start)
+            val second = triangleNormal(result.positions, start + 9)
+            assertEquals(first[0], second[0], 0.0001f)
+            assertEquals(first[1], second[1], 0.0001f)
+            assertEquals(first[2], second[2], 0.0001f)
+        }
+    }
+
+    private fun triangleNormal(values: FloatArray, start: Int): FloatArray {
+        val ax=values[start+3]-values[start]; val ay=values[start+4]-values[start+1]; val az=values[start+5]-values[start+2]
+        val bx=values[start+6]-values[start]; val by=values[start+7]-values[start+1]; val bz=values[start+8]-values[start+2]
+        val nx=ay*bz-az*by; val ny=az*bx-ax*bz; val nz=ax*by-ay*bx
+        val length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+        return floatArrayOf(nx/length,ny/length,nz/length)
     }
 
     private fun facePositions(topology: com.crafts3d.ph.scene.MeshTopology, faceIndex: Int): FloatArray {
@@ -69,17 +87,20 @@ class TopologyAwareFaceExtrudeTest {
             result!!
             positions = result.positions
             topology = result.topology
-            // The four edges at the original cut plane must remain in the
-            // authoritative topology so Renderer3D can draw the black outline.
+            // Original perimeter is retained separately for the through-visible cut overlay.
             for (i in 0..3) {
                 val a = faceIds[i]
                 val b = faceIds[(i + 1) % 4]
                 assertTrue(topology.edges.any {
                     (it.a == a && it.b == b) || (it.a == b && it.b == a)
                 })
+                assertTrue(topology.cutEdges.any {
+                    (it.a == a && it.b == b) || (it.a == b && it.b == a)
+                })
             }
         }
         assertTrue(topology.isValid())
+        assertEquals(12, topology.cutEdges.size)
     }
 
     @Test fun rejectsAmbiguousOrUnsupportedFaceWithoutChangingMesh() {
