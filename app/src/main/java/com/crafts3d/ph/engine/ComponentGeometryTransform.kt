@@ -101,7 +101,7 @@ object ComponentGeometryTransform {
 
         fun apply(x: Float, y: Float, z: Float): FloatArray? {
             val p = operation(x, y, z, pivotX, pivotY, pivotZ)
-            return p.takeIf { it.size == 3 && it.all(Float::isFinite) }
+            return p.takeIf { it.size == 3 && it.all { value -> value.isFinite() } }
         }
 
         for (i in updatedMesh.indices step 3) {
@@ -125,19 +125,21 @@ object ComponentGeometryTransform {
             updatedSelection[i + 2] = p[2]
         }
 
-        val updatedTopology = topology?.let { source ->
+        val updatedTopology = if (topology == null) null else {
             var topologyChanged = false
-            val vertices = source.vertices.map { vertex ->
-                if (!matches(vertex.x, vertex.y, vertex.z)) vertex
-                else {
+            val vertices = ArrayList<Vector3>(topology.vertices.size)
+            for (vertex in topology.vertices) {
+                if (!matches(vertex.x, vertex.y, vertex.z)) {
+                    vertices += vertex
+                } else {
                     val p = apply(vertex.x, vertex.y, vertex.z) ?: return null
                     topologyChanged = true
-                    Vector3(p[0], p[1], p[2])
+                    vertices += Vector3(p[0], p[1], p[2])
                 }
             }
             // Do not commit mismatched triangle/topology geometry.
             if (!topologyChanged) return null
-            source.copy(vertices = vertices).takeIf { it.isValid() } ?: return null
+            topology.copy(vertices = vertices).takeIf { it.isValid() } ?: return null
         }
         return ComponentGeometryResult(updatedMesh, updatedSelection, updatedTopology)
     }
