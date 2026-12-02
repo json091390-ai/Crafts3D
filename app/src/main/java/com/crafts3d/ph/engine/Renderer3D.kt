@@ -56,6 +56,7 @@ class Renderer3D(
     private var viewportHeight = 1
     private var cachedSelectionVersion = -1L
     private var componentPositions: FloatBuffer? = null
+    private var componentColors: FloatBuffer? = null
     private var componentVertexCount = 0
     private var componentDrawMode = GLES30.GL_POINTS
 
@@ -129,22 +130,23 @@ class Renderer3D(
                 MeshSelectionMode.EDGE -> GLES30.GL_LINES
                 MeshSelectionMode.FACE -> GLES30.GL_LINE_LOOP
             }
+            val color = when (selection.mode) {
+                MeshSelectionMode.VERTEX -> floatArrayOf(1f, 0.92f, 0.18f)
+                MeshSelectionMode.EDGE -> floatArrayOf(0.18f, 0.95f, 0.82f)
+                MeshSelectionMode.FACE -> floatArrayOf(1f, 0.58f, 0.16f)
+            }
+            componentColors = floatBuffer(FloatArray(componentVertexCount * 3) { index -> color[index % 3] })
             cachedSelectionVersion = version
         }
         val buffer = componentPositions ?: return
+        val colors = componentColors ?: return
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glLineWidth(4f)
         GLES30.glPointSize(18f)
-        val color = when (selection.mode) {
-            MeshSelectionMode.VERTEX -> floatArrayOf(1f, 0.92f, 0.18f)
-            MeshSelectionMode.EDGE -> floatArrayOf(0.18f, 0.95f, 0.82f)
-            MeshSelectionMode.FACE -> floatArrayOf(1f, 0.58f, 0.16f)
-        }
-        val colors = FloatArray(componentVertexCount * 3) { index -> color[index % 3] }
-        drawGeometry(buffer, floatBuffer(colors), componentVertexCount, componentDrawMode)
+        drawGeometry(buffer, colors, componentVertexCount, componentDrawMode)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
