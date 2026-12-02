@@ -174,7 +174,11 @@ class Renderer3D(
             if (edgeValues != null && edgeValues.isNotEmpty()) {
                 val edgeColors = FloatArray(edgeValues.size) { 0.012f }
                 GLES30.glLineWidth(2f)
+                // Lines lie on the same surface as the triangles; LEQUAL avoids
+                // depth rejection from equal-depth rasterization without exposing back edges.
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL)
                 drawGeometry(floatBuffer(edgeValues), floatBuffer(edgeColors), edgeValues.size / 3, GLES30.GL_LINES)
+                GLES30.glDepthFunc(GLES30.GL_LESS)
             }
         }
         if (scene.selectedObjectId() == item.id) {
