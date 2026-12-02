@@ -31,29 +31,43 @@ object PrimitiveMeshFactory {
         return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3)
     }
 
-    /** Build indexed-topology triangles with shared, averaged vertex normals. */
+    /** Build indexed-topology triangles with area-weighted, shared vertex normals. */
     fun createFromTopology(topology: com.crafts3d.ph.scene.MeshTopology): MeshData {
         require(topology.isValid())
         val accumulated = Array(topology.vertices.size) { FloatArray(3) }
+
+        // Triangulate each polygon as a fan and accumulate each triangle's
+        // area-weighted normal only into the three vertices it actually uses.
         topology.faces.forEach { face ->
             val ids = face.vertices
-            val a = topology.vertices[ids[0]]
-            val b = topology.vertices[ids[1]]
-            val c = topology.vertices[ids[2]]
-            val abx = b.x - a.x; val aby = b.y - a.y; val abz = b.z - a.z
-            val acx = c.x - a.x; val acy = c.y - a.y; val acz = c.z - a.z
-            val nx = aby * acz - abz * acy
-            val ny = abz * acx - abx * acz
-            val nz = abx * acy - aby * acx
-            ids.forEach { vertex ->
-                accumulated[vertex][0] += nx
-                accumulated[vertex][1] += ny
-                accumulated[vertex][2] += nz
+            val origin = topology.vertices[ids[0]]
+            for (index in 1 until ids.lastIndex) {
+                val b = topology.vertices[ids[index]]
+                val c = topology.vertices[ids[index + 1]]
+                val abx = b.x - origin.x
+                val aby = b.y - origin.y
+                val abz = b.z - origin.z
+                val acx = c.x - origin.x
+                val acy = c.y - origin.y
+                val acz = c.z - origin.z
+                val nx = aby * acz - abz * acy
+                val ny = abz * acx - abx * acz
+                val nz = abx * acy - aby * acx
+                listOf(ids[0], ids[index], ids[index + 1]).forEach { vertex ->
+                    accumulated[vertex][0] += nx
+                    accumulated[vertex][1] += ny
+                    accumulated[vertex][2] += nz
+                }
             }
         }
+
         val normals = accumulated.map { n ->
-            val length = kotlin.math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).coerceAtLeast(0.000001f)
-            floatArrayOf(n[0] / length, n[1] / length, n[2] / length)
+            val length = kotlin.math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+            if (length > 0.000001f) {
+                floatArrayOf(n[0] / length, n[1] / length, n[2] / length)
+            } else {
+                floatArrayOf(0f, 1f, 0f)
+            }
         }
         val positions = ArrayList<Float>()
         val expandedNormals = ArrayList<Float>()
