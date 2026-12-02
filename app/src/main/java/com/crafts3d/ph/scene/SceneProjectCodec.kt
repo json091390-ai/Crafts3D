@@ -128,28 +128,30 @@ object SceneProjectCodec {
         return JSONObject().put("vertices", vertices).put("edges", edges).put("faces", faces)
     }
 
-    private fun readTopology(value: JSONObject): MeshTopology? = try {
-        val verticesJson = value.getJSONArray("vertices")
-        val edgesJson = value.getJSONArray("edges")
-        val facesJson = value.getJSONArray("faces")
-        if (verticesJson.length() !in 3..MeshTopology.MAX_VERTICES ||
-            edgesJson.length() > MeshTopology.MAX_EDGES ||
-            facesJson.length() !in 1..MeshTopology.MAX_FACES
-        ) return null
-        val vertices = List(verticesJson.length()) { readVector(verticesJson.getJSONObject(it)) }
-        val edges = List(edgesJson.length()) { index ->
-            val edge = edgesJson.getJSONArray(index)
-            if (edge.length() != 2) return null
-            MeshEdge(edge.getInt(0), edge.getInt(1))
+    private fun readTopology(value: JSONObject): MeshTopology? {
+        return try {
+            val verticesJson = value.getJSONArray("vertices")
+            val edgesJson = value.getJSONArray("edges")
+            val facesJson = value.getJSONArray("faces")
+            if (verticesJson.length() !in 3..MeshTopology.MAX_VERTICES ||
+                edgesJson.length() > MeshTopology.MAX_EDGES ||
+                facesJson.length() !in 1..MeshTopology.MAX_FACES
+            ) return null
+            val vertices = List(verticesJson.length()) { readVector(verticesJson.getJSONObject(it)) }
+            val edges = List(edgesJson.length()) { index ->
+                val edge = edgesJson.getJSONArray(index)
+                if (edge.length() != 2) return null
+                MeshEdge(edge.getInt(0), edge.getInt(1))
+            }
+            val faces = List(facesJson.length()) { index ->
+                val face = facesJson.getJSONArray(index)
+                if (face.length() < 3 || face.length() > vertices.size) return null
+                MeshFace(List(face.length()) { face.getInt(it) })
+            }
+            MeshTopology(vertices, edges, faces).takeIf { it.isValid() }
+        } catch (_: Exception) {
+            null
         }
-        val faces = List(facesJson.length()) { index ->
-            val face = facesJson.getJSONArray(index)
-            if (face.length() < 3 || face.length() > vertices.size) return null
-            MeshFace(List(face.length()) { face.getInt(it) })
-        }
-        MeshTopology(vertices, edges, faces).takeIf { it.isValid() }
-    } catch (_: Exception) {
-        null
     }
 
     private fun vectorJson(value: Vector3) = JSONObject()
