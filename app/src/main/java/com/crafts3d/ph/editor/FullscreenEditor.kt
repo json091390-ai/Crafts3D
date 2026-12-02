@@ -54,7 +54,19 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private val cameraInput = CameraInputController(camera, scene, meshSelectionState)
+    private var inwardGizmoStartPercent = 50
+    private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
+        post {
+            if (inwardPreview == null) {
+                inwardGizmoStartPercent = inwardScalePercent
+                beginInwardPreview()
+            }
+            inwardScalePercent = (inwardGizmoStartPercent + (inwardDeltaPixels * 0.5f).toInt())
+                .coerceIn(1, 100)
+            updateInwardPreview(inwardScalePercent)
+            if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+        }
+    }
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
@@ -568,7 +580,7 @@ class FullscreenEditor(
                 val depthSlider = SeekBar(context).apply {
                     max = 100
                     progress = inwardScalePercent
-                    contentDescription = "Live Inward Scale preview"
+                    contentDescription = "Live Inward Scale preview; also drag the selected face normal axis on the 3D gizmo"
                     setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                         override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                             inwardScalePercent = progress.coerceIn(1, 100)
@@ -600,8 +612,8 @@ class FullscreenEditor(
                 addDivider()
             }
             if (inwardPreview == null) {
-                addIcon(GlossyIcon.EXTRUDE, "Preview inward movement by dragging the Inward Scale slider") {
-                    Toast.makeText(context, "Drag the IN slider to preview both faces", Toast.LENGTH_SHORT).show()
+                addIcon(GlossyIcon.EXTRUDE, "Drag the Scale Gizmo axis aligned with the locked faces to move both inward") {
+                    Toast.makeText(context, "Drag the Scale Gizmo axis aligned with the locked faces, or use the IN slider", Toast.LENGTH_SHORT).show()
                 }
             }
         }
