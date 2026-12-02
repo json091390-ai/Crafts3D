@@ -405,6 +405,43 @@ class SceneManager {
     private fun isFiniteVector(value: Vector3): Boolean =
         value.x.isFinite() && value.y.isFinite() && value.z.isFinite()
 
+    /**
+     * Replaces the complete scene only after validating the incoming project and
+     * every object reference. A failed validation leaves the current scene intact.
+     */
+    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>): Boolean =
+        synchronized(lock) {
+            if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
+            if (restoredObjects.map { it.id }.distinct().size != restoredObjects.size) return@synchronized false
+            val incoming = restoredObjects.associateBy { it.id }
+            if (incoming.size != restoredObjects.size) return@synchronized false
+
+            for (item in restoredObjects) {
+                if (item.id.isBlank() || item.name.isBlank() ||
+                    item.projectId != identity.id ||
+                    !isValidTransform(item.transform) ||
+                    item.parentId == item.id ||
+                    (item.parentId != null && !incoming.containsKey(item.parentId))
+                ) return@synchronized false
+            }
+
+            // Reject cycles and malformed ancestry before committing the replacement.
+            for (item in restoredObjects) {
+                val visited = mutableSetOf<String>()
+                var parentId = item.parentId
+                while (parentId != null) {
+                    if (!visited.add(parentId)) return@synchronized false
+                    parentId = incoming[parentId]?.parentId ?: break
+                }
+            }
+
+            objects.clear()
+            restoredObjects.forEach { objects[it.id] = it }
+            projectIdentity = identity.copy(name = identity.name.trim())
+            selectedObjectId = null
+            true
+        }
+
     fun clearSelection() = synchronized(lock) {
         selectedObjectId = null
     }
