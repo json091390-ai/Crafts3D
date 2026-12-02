@@ -218,7 +218,8 @@ class Renderer3D(
                 GLES30.glDisable(GLES30.GL_DEPTH_TEST)
                 GLES30.glLineWidth(2.5f)
                 drawGeometry(floatBuffer(cutValues), floatBuffer(cutColors), cutValues.size / 3, GLES30.GL_LINES)
-                GLES30.glLineWidth(1f)
+                // Restore the standard mesh-wireframe width for subsequent overlays.
+                GLES30.glLineWidth(2f)
                 GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             }
         }
