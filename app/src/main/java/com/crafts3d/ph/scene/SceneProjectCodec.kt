@@ -10,7 +10,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 2
+    const val CURRENT_SCHEMA_VERSION = 3
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -40,7 +40,8 @@ object SceneProjectCodec {
                     .put("position", vectorJson(transform.position))
                     .put("rotation", vectorJson(transform.rotation))
                     .put("scale", vectorJson(transform.scale)))
-                .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL))
+                .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
+                .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -87,7 +88,12 @@ object SceneProjectCodec {
                 meshPositions = item.optJSONArray("meshPositions")?.let { values ->
                     if (values.length() < 9 || values.length() % 9 != 0 || values.length() > 900000) return null
                     List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
-                }
+                },
+                meshTopology = if (item.has("meshTopology") && !item.isNull("meshTopology")) {
+                    readTopology(item.optJSONObject("meshTopology") ?: return null)?.also {
+                        if (!it.isValid()) return null
+                    } ?: return null
+                } else null
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
@@ -106,6 +112,44 @@ object SceneProjectCodec {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun topologyJson(topology: MeshTopology): JSONObject {
+        require(topology.isValid())
+        val vertices = JSONArray().apply {
+            topology.vertices.forEach { put(vectorJson(it)) }
+        }
+        val edges = JSONArray().apply {
+            topology.edges.forEach { edge -> put(JSONArray().put(edge.a).put(edge.b)) }
+        }
+        val faces = JSONArray().apply {
+            topology.faces.forEach { face -> put(JSONArray().apply { face.vertices.forEach { put(it) } }) }
+        }
+        return JSONObject().put("vertices", vertices).put("edges", edges).put("faces", faces)
+    }
+
+    private fun readTopology(value: JSONObject): MeshTopology? = try {
+        val verticesJson = value.getJSONArray("vertices")
+        val edgesJson = value.getJSONArray("edges")
+        val facesJson = value.getJSONArray("faces")
+        if (verticesJson.length() !in 3..MeshTopology.MAX_VERTICES ||
+            edgesJson.length() > MeshTopology.MAX_EDGES ||
+            facesJson.length() !in 1..MeshTopology.MAX_FACES
+        ) return null
+        val vertices = List(verticesJson.length()) { readVector(verticesJson.getJSONObject(it)) }
+        val edges = List(edgesJson.length()) { index ->
+            val edge = edgesJson.getJSONArray(index)
+            if (edge.length() != 2) return null
+            MeshEdge(edge.getInt(0), edge.getInt(1))
+        }
+        val faces = List(facesJson.length()) { index ->
+            val face = facesJson.getJSONArray(index)
+            if (face.length() < 3 || face.length() > vertices.size) return null
+            MeshFace(List(face.length()) { face.getInt(it) })
+        }
+        MeshTopology(vertices, edges, faces).takeIf { it.isValid() }
+    } catch (_: Exception) {
+        null
     }
 
     private fun vectorJson(value: Vector3) = JSONObject()
