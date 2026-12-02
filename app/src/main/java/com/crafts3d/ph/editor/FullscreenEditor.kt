@@ -22,6 +22,7 @@ import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
+import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
@@ -625,6 +626,23 @@ class FullscreenEditor(
             Toast.makeText(context, "Extrude requires supported polygon topology", Toast.LENGTH_SHORT).show()
             return
         }
+        val pair = meshSelectionState.facePairSnapshot()
+        if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
+            pair.objectId == item.id && pair.firstFace != null && pair.secondFace != null
+        ) {
+            val result = TopologyAwareTwoSidedExtrude.extrude(
+                source, topology, pair.firstFace, pair.secondFace, 0.25f
+            )
+            if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+                Toast.makeText(context, "Two-sided inward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                return
+            }
+            meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+            meshSelectionState.select(item.id, result.firstFace)
+            Toast.makeText(context, "Both faces moved inward", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val result = TopologyAwareFaceExtrude.extrude(source, topology, selection.positions, 0.5f)
         if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
             Toast.makeText(context, "Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
