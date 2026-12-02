@@ -17,6 +17,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
+import com.crafts3d.ph.engine.MeshComponentSelectionState
+import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.input.CameraInputController
@@ -30,8 +32,6 @@ import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
-enum class MeshSelectionMode(val label: String) { VERTEX("Vertex"), EDGE("Edge"), FACE("Face") }
-
 class FullscreenEditor(
     context: Context,
     private val onSaveRequested: (String) -> Unit = {},
@@ -39,9 +39,10 @@ class FullscreenEditor(
 ) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
-    private val renderer = Renderer3D(camera, scene)
+    private val meshSelectionState = MeshComponentSelectionState()
+    private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private val cameraInput = CameraInputController(camera, scene)
+    private val cameraInput = CameraInputController(camera, scene, meshSelectionState)
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
@@ -52,7 +53,6 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private var menuExpanded = false
     private var globalAxis = true
-    private var meshSelectionMode = MeshSelectionMode.VERTEX
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
 
     init {
@@ -404,7 +404,7 @@ class FullscreenEditor(
         modes.forEach { (mode, icon) ->
             val button = GlossyIconView(context, icon, "${mode.label} selection").apply {
                 setOnClickListener {
-                    meshSelectionMode = mode
+                    meshSelectionState.setMode(mode)
                     refreshMeshSelectionToolbar()
                 }
             }
@@ -416,7 +416,7 @@ class FullscreenEditor(
 
     private fun refreshMeshSelectionToolbar() {
         meshModeButtons.forEach { (mode, button) ->
-            button.isSelected = mode == meshSelectionMode
+            button.isSelected = mode == meshSelectionState.mode()
             button.invalidate()
         }
     }
