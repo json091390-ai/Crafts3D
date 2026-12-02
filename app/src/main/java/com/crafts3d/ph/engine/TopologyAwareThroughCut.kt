@@ -133,6 +133,23 @@ object TopologyAwareThroughCut {
         return best?.takeIf { bestScore.isFinite() }
     }
 
+    private fun hasOnlyNonDegenerateTriangles(source: FloatArray): Boolean {
+        for (offset in source.indices step 9) {
+            val ax = source[offset + 3] - source[offset]
+            val ay = source[offset + 4] - source[offset + 1]
+            val az = source[offset + 5] - source[offset + 2]
+            val bx = source[offset + 6] - source[offset]
+            val by = source[offset + 7] - source[offset + 1]
+            val bz = source[offset + 8] - source[offset + 2]
+            val nx = ay * bz - az * by
+            val ny = az * bx - ax * bz
+            val nz = ax * by - ay * bx
+            val areaTwice = sqrt(nx * nx + ny * ny + nz * nz)
+            if (!areaTwice.isFinite() || areaTwice <= 0.00001f) return false
+        }
+        return true
+    }
+
     fun cutThrough(
         source: FloatArray,
         topology: MeshTopology,
@@ -142,7 +159,9 @@ object TopologyAwareThroughCut {
         if (!topology.isValid() || source.size < 18 || source.size % 9 != 0 ||
             source.any { !it.isFinite() } ||
             firstSelectedFace.size != 12 || secondSelectedFace.size != 12 ||
-            firstSelectedFace.any { !it.isFinite() } || secondSelectedFace.any { !it.isFinite() }
+            firstSelectedFace.any { !it.isFinite() } || secondSelectedFace.any { !it.isFinite() } ||
+            !hasOnlyNonDegenerateTriangles(source) ||
+            !MeshTopologyIntegrity.inspect(topology).isValidClosedSurface
         ) return null
 
         val firstIndex = findFaceIndex(topology, firstSelectedFace)
@@ -275,7 +294,7 @@ object TopologyAwareThroughCut {
             cutEdges = cutEdges,
             subdivisionEdges = topology.subdivisionEdges
         )
-        if (!updated.isValid()) return null
+        if (!MeshTopologyIntegrity.inspect(updated).isValidClosedSurface) return null
 
         return Result(
             positions = output.toFloatArray(),
