@@ -2,6 +2,7 @@ package com.crafts3d.ph.engine
 
 import com.crafts3d.ph.scene.PrimitiveMesh
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,10 +49,10 @@ class TopologyAwareLoopCutTest {
         result.topology.faces.forEach { face ->
             val diagonalA = face.vertices[0]
             val diagonalB = face.vertices[2]
-            assertTrue(result.topology.edges.any { edge ->
+            assertFalse(result.topology.edges.any { edge ->
                 (edge.a == diagonalA && edge.b == diagonalB) ||
                     (edge.a == diagonalB && edge.b == diagonalA)
-            } || face.vertices.size != 4)
+            })
         }
     }
 
