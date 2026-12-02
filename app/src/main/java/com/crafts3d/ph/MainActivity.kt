@@ -3,11 +3,28 @@ package com.crafts3d.ph
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.crafts3d.ph.editor.FullscreenEditor
 
 class MainActivity : AppCompatActivity() {
     private lateinit var editor: FullscreenEditor
+
+    private val createProjectDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/x-crafts3d")
+    ) { uri ->
+        if (uri != null && ::editor.isInitialized) {
+            editor.saveProjectTo(uri, contentResolver)
+        }
+    }
+
+    private val openProjectDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && ::editor.isInitialized) {
+            editor.loadProjectFrom(uri, contentResolver)
+        }
+    }
 
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,7 +38,11 @@ class MainActivity : AppCompatActivity() {
                 or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             )
-        editor = FullscreenEditor(this)
+        editor = FullscreenEditor(
+            context = this,
+            onSaveRequested = { fileName -> createProjectDocument.launch(fileName) },
+            onLoadRequested = { openProjectDocument.launch(arrayOf("*/*")) }
+        )
         setContentView(editor)
     }
 
