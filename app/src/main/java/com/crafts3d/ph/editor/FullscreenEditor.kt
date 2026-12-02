@@ -153,7 +153,7 @@ class FullscreenEditor(
             return
         }
         val safeName = scene.projectIdentity().name
-            .replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
             .ifBlank { "Untitled Project" }
         onSaveRequested("$safeName.crafts3d")
     }
