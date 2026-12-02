@@ -8,6 +8,7 @@ import com.crafts3d.ph.engine.ComponentGeometryTransform
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
+import com.crafts3d.ph.engine.QuadFacePicker
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.PrimitiveMesh
