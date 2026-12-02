@@ -54,7 +54,7 @@ object GizmoAxisPicker {
         val centerDistance = hypot(x - origin.first, y - origin.second)
         // In scale mode, axis grips must win over the center handle. At zoomed-out
         // distances the old 19px center hitbox swallowed the visible axis squares.
-        if (!scaleMode && centerDistance <= 19f) {
+        if (!rotationMode && !scaleMode && centerDistance <= 19f) {
             return AxisHit(null, GizmoHandleType.CENTER, 0f, 0f, 0f)
         }
 

@@ -11,6 +11,9 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+internal fun rotationDragDegrees(dx: Float, dy: Float, screenUnitX: Float, screenUnitY: Float): Float =
+    -(dx * screenUnitX + dy * screenUnitY) * 0.22f
+
 class CameraInputController(
     private val camera: Camera3D,
     private val scene: SceneManager
@@ -160,21 +163,20 @@ class CameraInputController(
                                     }
                                 }
                                 TransformMode.ROTATE -> {
-                                    val rotationBase = if (globalAxis) world.rotation else t.rotation
-                                    val amount = if (axisHit?.type == GizmoHandleType.ROTATION_RING) {
-                                        (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * 0.22f
-                                    } else {
-                                        (dx + dy) * 0.12f
+                                    // Rotation is axis-handle-only: a miss or center touch must never
+                                    // fall back to free screen-space rotation.
+                                    if (axisHit?.type == GizmoHandleType.ROTATION_RING && axisHit.axis != null) {
+                                        val rotationBase = if (globalAxis) world.rotation else t.rotation
+                                        val amount = rotationDragDegrees(dx, dy, axisHit.screenUnitX, axisHit.screenUnitY)
+                                        val rotation = when (axisHit.axis) {
+                                            GizmoAxis.X -> rotationBase.copy(x = rotationBase.x + amount)
+                                            GizmoAxis.Y -> rotationBase.copy(y = rotationBase.y + amount)
+                                            GizmoAxis.Z -> rotationBase.copy(z = rotationBase.z + amount)
+                                        }
+                                        if (globalAxis) scene.updateWorldRotation(selected.id, rotation)
+                                        else scene.updateTransform(selected.id, t.copy(rotation = rotation))
+                                        objectTransformed = true
                                     }
-                                    val rotation = when (axisHit?.takeIf { it.type == GizmoHandleType.ROTATION_RING }?.axis) {
-                                        GizmoAxis.X -> rotationBase.copy(x = rotationBase.x + amount)
-                                        GizmoAxis.Y -> rotationBase.copy(y = rotationBase.y + amount)
-                                        GizmoAxis.Z -> rotationBase.copy(z = rotationBase.z + amount)
-                                        null -> rotationBase.copy(x = rotationBase.x + dy * 0.22f, y = rotationBase.y + dx * 0.22f)
-                                    }
-                                    if (globalAxis) scene.updateWorldRotation(selected.id, rotation)
-                                    else scene.updateTransform(selected.id, t.copy(rotation = rotation))
-                                    objectTransformed = true
                                 }
                                 TransformMode.SCALE -> {
                                     val scaleBase = if (globalAxis) world.scale else t.scale
