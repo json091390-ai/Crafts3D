@@ -26,7 +26,8 @@ internal fun rotationDragDegrees(dx: Float, dy: Float, screenUnitX: Float, scree
 class CameraInputController(
     private val camera: Camera3D,
     private val scene: SceneManager,
-    private val meshSelection: MeshComponentSelectionState
+    private val meshSelection: MeshComponentSelectionState,
+    private val onPairedScaleDrag: ((Float) -> Unit)? = null
 ) {
     private var lastX = 0f
     private var lastY = 0f
@@ -48,6 +49,7 @@ class CameraInputController(
     private var objectTransformed = false
     // Once a multi-touch gesture starts, never reinterpret the remaining finger as orbit.
     private var multiTouchGesture = false
+    private var pairedScaleDragAccumulation = 0f
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -68,6 +70,7 @@ class CameraInputController(
                 moved = false
                 multiTouchGesture = false
                 objectTransformed = false
+                pairedScaleDragAccumulation = 0f
                 hasLastMidpoint = false
                 pendingPanX = 0f
                 pendingPanY = 0f
@@ -241,16 +244,47 @@ class CameraInputController(
                                     }
                                     if (scale != null) {
                                         val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
-                                        if (component != null) {
+                                        val pair = meshSelection.facePairSnapshot()
+                                        val pairedFaceEdit = pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
+                                            pair.objectId == selected.id && pair.firstFace != null && pair.secondFace != null &&
+                                            component?.mode == MeshSelectionMode.FACE
+                                        if (pairedFaceEdit) {
+                                            if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
+                                                val face = pair.firstFace!!
+                                                val ax = face[3] - face[0]
+                                                val ay = face[4] - face[1]
+                                                val az = face[5] - face[2]
+                                                val bx = face[6] - face[0]
+                                                val by = face[7] - face[1]
+                                                val bz = face[8] - face[2]
+                                                val nx = ay * bz - az * by
+                                                val ny = az * bx - ax * bz
+                                                val nz = ax * by - ay * bx
+                                                val normalLength = sqrt(nx * nx + ny * ny + nz * nz)
+                                                if (normalLength > 0.0001f) {
+                                                    val alignment = (
+                                                        nx * axisHit.worldAxisX + ny * axisHit.worldAxisY + nz * axisHit.worldAxisZ
+                                                    ) / normalLength
+                                                    if (abs(alignment) >= 0.65f) {
+                                                        val inwardDelta = -(dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) *
+                                                            if (alignment >= 0f) 1f else -1f
+                                                        pairedScaleDragAccumulation += inwardDelta
+                                                        onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
+                                                        objectTransformed = true
+                                                    }
+                                                }
+                                            }
+                                        } else if (component != null) {
                                             val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
                                             val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
                                             val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
                                             scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
+                                            objectTransformed = true
                                         } else {
                                             if (globalAxis) scene.updateWorldScale(selected.id, scale)
                                             else scene.updateTransform(selected.id, t.copy(scale = scale))
+                                            objectTransformed = true
                                         }
-                                        objectTransformed = true
                                     }
                                 }
                                 TransformMode.SELECT -> camera.orbit(dx, dy)
@@ -645,6 +679,7 @@ class CameraInputController(
         moved = false
         multiTouchGesture = false
         activeAxis = null
+        pairedScaleDragAccumulation = 0f
     }
 
     private enum class PanAxis { HORIZONTAL, VERTICAL }
