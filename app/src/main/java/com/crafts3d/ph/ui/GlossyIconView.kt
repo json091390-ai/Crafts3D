@@ -15,7 +15,8 @@ import kotlin.math.min
 enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
-    MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN
+    MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
+    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -60,7 +61,7 @@ class GlossyIconView(
         val x = width / 2f
         val y = height / 2f
         val u = min(width, height) * 0.13636f
-        paint.color = if (isPressed) Color.WHITE else iconColor
+        paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
             GlossyIcon.MENU -> {
@@ -162,6 +163,29 @@ class GlossyIconView(
             }
             GlossyIcon.CHEVRON_DOWN -> {
                 canvas.drawLine(x-u*.58f,y-u*.18f,x,y+u*.4f,paint); canvas.drawLine(x,y+u*.4f,x+u*.58f,y-u*.18f,paint)
+            }
+            GlossyIcon.VERTEX_SELECT -> {
+                canvas.drawLine(x-u*.72f,y+u*.55f,x,y-u*.62f,paint)
+                canvas.drawLine(x,y-u*.62f,x+u*.72f,y+u*.55f,paint)
+                canvas.drawLine(x-u*.72f,y+u*.55f,x+u*.72f,y+u*.55f,paint)
+                canvas.drawCircle(x-u*.72f,y+u*.55f,u*.16f,paint)
+                canvas.drawCircle(x,y-u*.62f,u*.16f,paint)
+                canvas.drawCircle(x+u*.72f,y+u*.55f,u*.16f,paint)
+            }
+            GlossyIcon.EDGE_SELECT -> {
+                canvas.drawLine(x-u*.72f,y+u*.55f,x,y-u*.62f,paint)
+                canvas.drawLine(x,y-u*.62f,x+u*.72f,y+u*.55f,paint)
+                canvas.drawLine(x-u*.72f,y+u*.55f,x+u*.72f,y+u*.55f,paint)
+                canvas.drawCircle(x,y-u*.62f,u*.13f,paint)
+            }
+            GlossyIcon.FACE_SELECT -> {
+                path.reset(); path.moveTo(x,y-u*.68f); path.lineTo(x+u*.72f,y-u*.18f)
+                path.lineTo(x+u*.72f,y+u*.55f); path.lineTo(x,y+u*.82f)
+                path.lineTo(x-u*.72f,y+u*.55f); path.lineTo(x-u*.72f,y-u*.18f); path.close()
+                canvas.drawPath(path,paint)
+                canvas.drawLine(x,y-u*.68f,x,y+u*.82f,paint)
+                canvas.drawLine(x-u*.72f,y-u*.18f,x,y+u*.16f,paint)
+                canvas.drawLine(x+u*.72f,y-u*.18f,x,y+u*.16f,paint)
             }
             GlossyIcon.EDIT -> {
                 path.reset(); path.moveTo(x-u*.55f,y+u*.62f); path.lineTo(x-u*.42f,y+u*.1f)
