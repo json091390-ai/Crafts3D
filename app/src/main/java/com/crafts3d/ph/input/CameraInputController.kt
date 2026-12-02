@@ -423,49 +423,31 @@ class CameraInputController(
                 floatArrayOf(*edge.first, *edge.second)
             }
             MeshSelectionMode.FACE -> {
-                // Resolve the hit triangle against persistent polygon topology.
-                // Triangle ordinals cannot be grouped in pairs after an extrusion,
-                // because the edited triangle list contains surviving faces, a new
-                // cap and wall triangles in a different order.
+                // Resolve the actual ray hit against the authoritative quad faces.
+                // Do not fall back to the render triangle: doing so exposes the
+                // internal triangulation diagonal as a false editable face.
                 val topology = item.meshTopology ?: if (item.meshPositions == null)
                     MeshTopologyFactory.create(item.primitive) else null
-                // Resolve triangle corners to the nearest persistent topology
-                // vertices with a bounded tolerance, then match by vertex IDs.
-                // This avoids brittle exact-float / triangle-ordinal assumptions.
-                val hitPoints = listOf(a, b, c)
-                val hitVertexIds = topology?.let { meshTopology ->
-                    hitPoints.map { point ->
-                        meshTopology.vertices.indices.minByOrNull { index ->
-                            val candidate = meshTopology.vertices[index]
-                            val dx = candidate.x - point[0]
-                            val dy = candidate.y - point[1]
-                            val dz = candidate.z - point[2]
-                            dx*dx + dy*dy + dz*dz
-                        }?.takeIf { index ->
-                            val candidate = meshTopology.vertices[index]
-                            val dx = candidate.x - point[0]
-                            val dy = candidate.y - point[1]
-                            val dz = candidate.z - point[2]
-                            dx*dx + dy*dy + dz*dz <= 0.000001f
-                        }
+                if (topology == null) {
+                    tri
+                } else {
+                    val polygon = QuadFacePicker.resolve(
+                        topology,
+                        Vector3(hit[0], hit[1], hit[2])
+                    )
+                    if (polygon == null) {
+                        meshSelection.clear()
+                        return
                     }
-                }
-                val polygon = if (hitVertexIds != null && hitVertexIds.all { it != null } &&
-                    hitVertexIds.filterNotNull().distinct().size == 3) {
-                    topology?.faces?.firstOrNull { face ->
-                        face.vertices.size == 4 && hitVertexIds.filterNotNull().all { it in face.vertices }
-                    }
-                } else null
-                if (polygon != null) {
-                    FloatArray(12).also { output ->
+                    FloatArray(polygon.vertices.size * 3).also { output ->
                         polygon.vertices.forEachIndexed { index, vertexIndex ->
-                            val p = topology!!.vertices[vertexIndex]
+                            val p = topology.vertices[vertexIndex]
                             output[index * 3] = p.x
                             output[index * 3 + 1] = p.y
                             output[index * 3 + 2] = p.z
                         }
                     }
-                } else tri
+                }
             }
         }
         meshSelection.select(objectId, chosen)
