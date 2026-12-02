@@ -328,14 +328,16 @@ class CameraInputController(
         }
         var nearestDistance = Float.POSITIVE_INFINITY
         var nearestTriangle: FloatArray? = null
+        var nearestTriangleOrdinal = -1
         var nearestHit: FloatArray? = null
-        triangles.forEach { triangle ->
+        triangles.forEachIndexed { triangleOrdinal, triangle ->
             val a = vertex(vertices, triangle[0])
             val b = vertex(vertices, triangle[1])
             val c = vertex(vertices, triangle[2])
             val distance = intersectTriangle(origin, direction, a, b, c) ?: return@forEach
             if (distance < nearestDistance) {
                 nearestDistance = distance
+                nearestTriangleOrdinal = triangleOrdinal
                 nearestTriangle = floatArrayOf(
                     a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2]
                 )
@@ -355,7 +357,17 @@ class CameraInputController(
         val chosen = when (meshSelection.mode()) {
             MeshSelectionMode.VERTEX -> listOf(a, b, c).minByOrNull { distanceSquared(it, hit) }!!
             MeshSelectionMode.EDGE -> {
-                val edges = listOf(a to b, b to c, c to a)
+                val edges = if (item.primitive == PrimitiveMesh.CUBE) {
+                    // Cube quads are stored as two triangles. Exclude the internal triangulation diagonal.
+                    val faceStart = (nearestTriangleOrdinal / 2) * 6
+                    val q0 = vertex(vertices, faceStart)
+                    val q1 = vertex(vertices, faceStart + 1)
+                    val q2 = vertex(vertices, faceStart + 2)
+                    val q3 = vertex(vertices, faceStart + 5)
+                    listOf(q0 to q1, q1 to q2, q2 to q3, q3 to q0)
+                } else {
+                    listOf(a to b, b to c, c to a)
+                }
                 val edge = edges.minByOrNull { distanceToSegmentSquared(hit, it.first, it.second) }!!
                 floatArrayOf(*edge.first, *edge.second)
             }
