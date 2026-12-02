@@ -273,16 +273,17 @@ class FullscreenEditor(
     }
 
     private fun projectMenuIcon(): View =
-        projectActionButton("☰", "Project Menu") {
-            val opening = projectMenu.visibility != View.VISIBLE
-            projectMenu.visibility = if (opening) View.VISIBLE else View.GONE
-            if (opening) {
-                sceneTree.visibility = View.GONE
-                transformInspector.visibility = View.GONE
-                shapeLibrary.visibility = View.GONE
+        GlossyIconView(context, GlossyIcon.MENU, "Project Menu").apply {
+            setOnClickListener {
+                val opening = projectMenu.visibility != View.VISIBLE
+                projectMenu.visibility = if (opening) View.VISIBLE else View.GONE
+                if (opening) {
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                }
             }
-        }.also { view ->
-            view.layoutParams = projectMenuIconParams()
+            layoutParams = projectMenuIconParams()
         }
 
     private fun projectActionButton(label: String, description: String, action: () -> Unit): TextView =
@@ -410,7 +411,7 @@ class FullscreenEditor(
         }
     }
 
-    private fun toolParams() = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+    private fun toolParams() = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
         bottomMargin = dp(4)
     }
 
