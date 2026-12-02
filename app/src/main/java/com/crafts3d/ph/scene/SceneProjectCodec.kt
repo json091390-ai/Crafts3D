@@ -10,7 +10,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 1
+    const val CURRENT_SCHEMA_VERSION = 2
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -39,7 +39,8 @@ object SceneProjectCodec {
                 .put("transform", JSONObject()
                     .put("position", vectorJson(transform.position))
                     .put("rotation", vectorJson(transform.rotation))
-                    .put("scale", vectorJson(transform.scale))))
+                    .put("scale", vectorJson(transform.scale)))
+                .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -50,7 +51,7 @@ object SceneProjectCodec {
         return try {
         val root = JSONObject(source)
         if (root.getString("format") != "crafts3d" ||
-            root.getInt("schemaVersion") != CURRENT_SCHEMA_VERSION
+            root.getInt("schemaVersion") !in 1..CURRENT_SCHEMA_VERSION
         ) return null
 
         val project = root.getJSONObject("project")
@@ -82,7 +83,11 @@ object SceneProjectCodec {
                 visible = item.getBoolean("visible"),
                 locked = item.getBoolean("locked"),
                 parentId = if (parent == null || parent === JSONObject.NULL) null else parent as String,
-                projectId = projectId
+                projectId = projectId,
+                meshPositions = item.optJSONArray("meshPositions")?.let { values ->
+                    if (values.length() < 9 || values.length() % 9 != 0 || values.length() > 900000) return null
+                    List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
+                }
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
