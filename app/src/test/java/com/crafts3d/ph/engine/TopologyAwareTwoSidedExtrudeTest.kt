@@ -56,6 +56,54 @@ class TopologyAwareTwoSidedExtrudeTest {
         assertEquals(-0.1f, result.secondFace[2], 0.0001f)
     }
 
+
+    @Test
+    fun extrudedTopologyRemainsClosedManifoldWithNoDegenerateTriangles() {
+        val result = TopologyAwareTwoSidedExtrude.extrude(
+            source, topology, face(1), face(0), 0.25f
+        )!!
+        val edgeUse = mutableMapOf<Pair<Int, Int>, Int>()
+        result.topology.faces.forEach { polygon ->
+            assertTrue(polygon.vertices.size >= 3)
+            polygon.vertices.indices.forEach { index ->
+                val a = polygon.vertices[index]
+                val b = polygon.vertices[(index + 1) % polygon.vertices.size]
+                val key = if (a < b) a to b else b to a
+                edgeUse[key] = (edgeUse[key] ?: 0) + 1
+            }
+        }
+        assertTrue("Every edge must belong to exactly two faces", edgeUse.values.all { it == 2 })
+        assertEquals(result.topology.edges.size, edgeUse.size)
+
+        for (offset in result.positions.indices step 9) {
+            val ax = result.positions[offset + 3] - result.positions[offset]
+            val ay = result.positions[offset + 4] - result.positions[offset + 1]
+            val az = result.positions[offset + 5] - result.positions[offset + 2]
+            val bx = result.positions[offset + 6] - result.positions[offset]
+            val by = result.positions[offset + 7] - result.positions[offset + 1]
+            val bz = result.positions[offset + 8] - result.positions[offset + 2]
+            val nx = ay * bz - az * by
+            val ny = az * bx - ax * bz
+            val nz = ax * by - ay * bx
+            val areaTwice = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+            assertTrue("Triangle at float offset $offset must have non-zero area", areaTwice > 0.00001f)
+        }
+    }
+
+    @Test
+    fun bothExtrusionBoundaryLoopsRemainPermanentCutEdges() {
+        val result = TopologyAwareTwoSidedExtrude.extrude(
+            source, topology, face(1), face(0), 0.25f
+        )!!
+        assertEquals(16, result.topology.cutEdges.size)
+        assertTrue(result.topology.cutEdges.all { edge ->
+            result.topology.edges.any { candidate ->
+                (candidate.a == edge.a && candidate.b == edge.b) ||
+                    (candidate.a == edge.b && candidate.b == edge.a)
+            }
+        })
+    }
+
     @Test
     fun rejectsAdjacentFacesAndDuplicateFacePair() {
         assertNull(TopologyAwareTwoSidedExtrude.extrude(
