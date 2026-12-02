@@ -31,6 +31,50 @@ object PrimitiveMeshFactory {
         return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3)
     }
 
+    /** Build indexed-topology triangles with shared, averaged vertex normals. */
+    fun createFromTopology(topology: com.crafts3d.ph.scene.MeshTopology): MeshData {
+        require(topology.isValid())
+        val accumulated = Array(topology.vertices.size) { FloatArray(3) }
+        topology.faces.forEach { face ->
+            val ids = face.vertices
+            val a = topology.vertices[ids[0]]
+            val b = topology.vertices[ids[1]]
+            val c = topology.vertices[ids[2]]
+            val abx = b.x - a.x; val aby = b.y - a.y; val abz = b.z - a.z
+            val acx = c.x - a.x; val acy = c.y - a.y; val acz = c.z - a.z
+            val nx = aby * acz - abz * acy
+            val ny = abz * acx - abx * acz
+            val nz = abx * acy - aby * acx
+            ids.forEach { vertex ->
+                accumulated[vertex][0] += nx
+                accumulated[vertex][1] += ny
+                accumulated[vertex][2] += nz
+            }
+        }
+        val normals = accumulated.map { n ->
+            val length = kotlin.math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).coerceAtLeast(0.000001f)
+            floatArrayOf(n[0] / length, n[1] / length, n[2] / length)
+        }
+        val positions = ArrayList<Float>()
+        val expandedNormals = ArrayList<Float>()
+        topology.faces.forEach { face ->
+            val ids = face.vertices
+            for (index in 1 until ids.lastIndex) {
+                listOf(ids[0], ids[index], ids[index + 1]).forEach { id ->
+                    val p = topology.vertices[id]
+                    positions.add(p.x); positions.add(p.y); positions.add(p.z)
+                    val n = normals[id]
+                    expandedNormals.add(n[0]); expandedNormals.add(n[1]); expandedNormals.add(n[2])
+                }
+            }
+        }
+        require(positions.isNotEmpty() && positions.size <= 900_000)
+        val colors = FloatArray(positions.size) { index ->
+            when (index % 3) { 0 -> 0.30f; 1 -> 0.62f; else -> 0.90f }
+        }
+        return MeshData(floatBuffer(positions), floatBuffer(colors.toList()), floatBuffer(expandedNormals), positions.size / 3)
+    }
+
     fun create(primitive: PrimitiveMesh): MeshData {
         val positions = ArrayList<Float>()
         val colors = ArrayList<Float>()
