@@ -36,7 +36,7 @@ class MeshComponentSelectionState {
         val expected = when (currentMode) {
             MeshSelectionMode.VERTEX -> 3
             MeshSelectionMode.EDGE -> 6
-            MeshSelectionMode.FACE -> 9
+            MeshSelectionMode.FACE -> if (positions.size == 9 || positions.size == 12) positions.size else -1
         }
         if (objectId.isBlank() || positions.size != expected || positions.any { !it.isFinite() }) {
             current = null
