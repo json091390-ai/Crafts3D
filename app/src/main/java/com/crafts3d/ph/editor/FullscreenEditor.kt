@@ -24,6 +24,7 @@ import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
+import com.crafts3d.ph.engine.PairedInwardDepth
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
@@ -658,7 +659,7 @@ class FullscreenEditor(
         if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
             pair.objectId == item.id && pair.firstFace != null && pair.secondFace != null
         ) {
-            val requestedDepth = pairedInwardDepth(pair.firstFace, pair.secondFace)
+            val requestedDepth = PairedInwardDepth.calculate(pair.firstFace, pair.secondFace, inwardScalePercent)
             if (requestedDepth == null) {
                 Toast.makeText(context, "Cannot calculate a safe inward scale depth", Toast.LENGTH_SHORT).show()
                 return
@@ -683,23 +684,6 @@ class FullscreenEditor(
         }
         meshSelectionState.select(item.id, result.extrudedFace)
         Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
-    }
-
-    /** Calculate the paired-face safe inward depth in local mesh units. */
-    private fun pairedInwardDepth(firstFace: FloatArray, secondFace: FloatArray): Float? {
-        if (firstFace.size != 12 || secondFace.size != 12) return null
-        fun center(face: FloatArray): FloatArray = FloatArray(3) { axis ->
-            (0 until 4).sumOf { face[it * 3 + axis].toDouble() }.toFloat() / 4f
-        }
-        val first = center(firstFace)
-        val second = center(secondFace)
-        val dx = second[0] - first[0]
-        val dy = second[1] - first[1]
-        val dz = second[2] - first[2]
-        val distance = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-        if (!distance.isFinite() || distance <= 0.0001f) return null
-        val safeDepth = distance * 0.45f
-        return (safeDepth * inwardScalePercent.coerceIn(1, 100) / 100f).coerceAtLeast(0.0001f)
     }
 
     private fun refreshMeshSelectionToolbar() {
