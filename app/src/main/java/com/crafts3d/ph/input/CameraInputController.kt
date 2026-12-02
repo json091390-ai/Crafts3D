@@ -295,11 +295,12 @@ class CameraInputController(
                 hitId = item.id
             }
         }
-        scene.selectObject(hitId)
-        if (hitId == null) {
+        val selectedHitId = hitId
+        scene.selectObject(selectedHitId)
+        if (selectedHitId == null) {
             meshSelection.clear()
         } else {
-            selectMeshComponent(hitId, eye, direction)
+            selectMeshComponent(selectedHitId, eye, direction)
         }
     }
 
