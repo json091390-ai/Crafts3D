@@ -41,7 +41,8 @@ object SceneProjectCodec {
                     .put("rotation", vectorJson(transform.rotation))
                     .put("scale", vectorJson(transform.scale)))
                 .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
-                .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL))
+                .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
+                .put("materialColor", item.materialColor ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -93,7 +94,8 @@ object SceneProjectCodec {
                     readTopology(item.optJSONObject("meshTopology") ?: return null)?.also {
                         if (!it.isValid()) return null
                     } ?: return null
-                } else null
+                } else null,
+                materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
