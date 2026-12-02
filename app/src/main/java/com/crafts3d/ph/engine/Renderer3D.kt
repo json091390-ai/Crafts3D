@@ -145,7 +145,6 @@ class Renderer3D(
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glLineWidth(4f)
-        GLES30.glPointSize(18f)
         drawGeometry(buffer, colors, componentVertexCount, componentDrawMode)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
@@ -536,6 +535,7 @@ class Renderer3D(
             void main() {
                 vec4 worldPosition = uModel * vec4(aPosition, 1.0);
                 gl_Position = uMvp * vec4(aPosition, 1.0);
+                gl_PointSize = 18.0;
                 vColor = aColor;
                 vWorldPosition = worldPosition.xyz;
                 vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);
