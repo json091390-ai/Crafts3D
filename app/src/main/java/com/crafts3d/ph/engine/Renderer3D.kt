@@ -130,11 +130,8 @@ class Renderer3D(
                 MeshSelectionMode.EDGE -> GLES30.GL_LINES
                 MeshSelectionMode.FACE -> GLES30.GL_LINE_LOOP
             }
-            val color = when (selection.mode) {
-                MeshSelectionMode.VERTEX -> floatArrayOf(1f, 0.92f, 0.18f)
-                MeshSelectionMode.EDGE -> floatArrayOf(0.18f, 0.95f, 0.82f)
-                MeshSelectionMode.FACE -> floatArrayOf(1f, 0.58f, 0.16f)
-            }
+            // Keep one consistent light-pink selection color across Vertex, Edge and Face.
+            val color = floatArrayOf(1f, 0.72f, 0.84f)
             componentColors = floatBuffer(FloatArray(componentVertexCount * 3) { index -> color[index % 3] })
             cachedSelectionVersion = version
         }
