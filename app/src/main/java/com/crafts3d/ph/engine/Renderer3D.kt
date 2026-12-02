@@ -211,16 +211,18 @@ class Renderer3D(
             }
             if (cutValues != null && cutValues.isNotEmpty()) {
                 // Permanent extrusion boundaries are unlit pure-black lines.
-                // Draw without depth testing so front/back cut rings remain visible
-                // during orbit and after selection changes; this pass is independent
-                // of the transient pink component-selection overlay.
+                // Keep depth testing enabled so front-facing solid surfaces occlude
+                // recessed and back-side boundaries instead of showing them X-ray style.
+                // GL_LEQUAL plus the fill polygon offset keeps coplanar surface edges
+                // readable without disabling occlusion for lines inside the volume.
                 val cutColors = FloatArray(cutValues.size) { 0f }
-                GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL)
                 GLES30.glLineWidth(2.5f)
                 drawGeometry(floatBuffer(cutValues), floatBuffer(cutColors), cutValues.size / 3, GLES30.GL_LINES)
-                // Restore the standard mesh-wireframe width for subsequent overlays.
+                // Restore renderer defaults for later draw passes.
                 GLES30.glLineWidth(2f)
-                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthFunc(GLES30.GL_LESS)
             }
         }
         if (scene.selectedObjectId() == item.id) {
