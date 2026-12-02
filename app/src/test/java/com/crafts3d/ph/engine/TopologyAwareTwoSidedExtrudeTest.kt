@@ -172,4 +172,25 @@ class TopologyAwareTwoSidedExtrudeTest {
         assertEquals(0, report.degenerateFaces)
     }
 
+
+    @Test
+    fun pairedExtrudeFailsClosedForInvalidTopologyAndDegenerateRenderTriangles() {
+        val first = face(1)
+        val second = face(0)
+        val open = topology.copy(faces = topology.faces.dropLast(1))
+        assertNull(TopologyAwareTwoSidedExtrude.extrude(source, open, first, second, 0.25f))
+
+        val reversedFaces = topology.faces.toMutableList()
+        reversedFaces[0] = com.crafts3d.ph.scene.MeshFace(reversedFaces[0].vertices.reversed())
+        val reversed = topology.copy(faces = reversedFaces)
+        assertNull(TopologyAwareTwoSidedExtrude.extrude(source, reversed, first, second, 0.25f))
+
+        val degenerateSource = source.copyOf().also {
+            it[3] = it[0]
+            it[4] = it[1]
+            it[5] = it[2]
+        }
+        assertNull(TopologyAwareTwoSidedExtrude.extrude(degenerateSource, topology, first, second, 0.25f))
+    }
+
 }
