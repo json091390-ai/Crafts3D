@@ -158,7 +158,11 @@ class FullscreenEditorToolbarTest {
             assertEquals(View.GONE, panel(editor, "viewportHint").visibility)
             val row = panelView.getChildAt(0) as android.widget.LinearLayout
             assertEquals(android.widget.LinearLayout.HORIZONTAL, row.orientation)
-            assertTrue(findByDescription(panelView, "Selected Object") != null)
+            val selectedObject = findByDescription(panelView, "Selected Object")
+            assertTrue("Selected Object mode should be present", selectedObject != null)
+            assertTrue("Subdivide Tools group should be present", findByDescription(panelView, "Subdivide Tools") != null)
+            assertTrue("Select All must belong to Subdivide Tools", findByDescription(panelView, "Select All — Subdivide Tools") != null)
+            assertTrue("Whole-shape Subdivide action should be present", findByDescription(panelView, "Subdivide selected shape") != null)
             val faceSection = findByDescription(panelView, "Face Selected")
             assertTrue("Face Selected section should be present", faceSection != null)
 
@@ -167,7 +171,8 @@ class FullscreenEditorToolbarTest {
             assertTrue(findByDescription(panelView, "Edge selection") != null)
             assertTrue(findByDescription(panelView, "Face selection") != null)
             assertTrue(findByDescription(panelView, "Extrude selected face") != null)
-            assertTrue(findByDescription(panelView, "Face Subdivide — not available yet") != null)
+            assertTrue("Select All for whole-shape subdivision must not appear in Face Selected mode",
+                findByDescription(panelView, "Select All — Subdivide Tools") == null)
             assertTrue(findByDescription(panelView, "Smooth — not available yet") != null)
 
             val vertex = findByDescription(panelView, "Vertex selection")!!
