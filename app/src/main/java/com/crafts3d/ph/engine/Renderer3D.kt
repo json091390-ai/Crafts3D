@@ -164,18 +164,27 @@ class Renderer3D(
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
         drawLitGeometry(mesh, drawMode)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
-        // Keep true mesh boundaries visible in black. Coplanar triangle diagonals
-        // are filtered by MeshEdgeExtractor, while hard edges between faces remain.
-        if (item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
-            val raw = FloatArray(mesh.positions.limit())
-            mesh.positions.position(0)
-            mesh.positions.get(raw)
-            val edgeValues = MeshEdgeExtractor.extract(raw)
+        // Explicit polygon edges are authoritative for edited meshes: this keeps
+        // quad boundaries visible and never renders the internal triangulation diagonal.
+        if (item.meshTopology != null || item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
+            val edgeValues = item.meshTopology?.let { topology ->
+                buildList {
+                    topology.edges.forEach { edge ->
+                        val a = topology.vertices[edge.a]
+                        val b = topology.vertices[edge.b]
+                        add(a.x); add(a.y); add(a.z)
+                        add(b.x); add(b.y); add(b.z)
+                    }
+                }.toFloatArray()
+            } ?: run {
+                val buffer = mesh.positions.duplicate()
+                val raw = FloatArray(buffer.remaining())
+                buffer.get(raw)
+                MeshEdgeExtractor.extract(raw)
+            }
             if (edgeValues != null && edgeValues.isNotEmpty()) {
                 val edgeColors = FloatArray(edgeValues.size) { 0.012f }
                 GLES30.glLineWidth(2f)
-                // Lines lie on the same surface as the triangles; LEQUAL avoids
-                // depth rejection from equal-depth rasterization without exposing back edges.
                 GLES30.glDepthFunc(GLES30.GL_LEQUAL)
                 drawGeometry(floatBuffer(edgeValues), floatBuffer(edgeColors), edgeValues.size / 3, GLES30.GL_LINES)
                 GLES30.glDepthFunc(GLES30.GL_LESS)
