@@ -191,10 +191,10 @@ object TopologyAwareThroughCut {
         }
         val firstInner = inset(firstPoints)
         val secondInner = inset(secondPoints)
-        if (firstInner.indices.any { index ->
-                triangleAreaTwice(firstInner[0], firstInner[1], firstInner[index]) <= 0.00001f ||
-                    triangleAreaTwice(secondInner[0], secondInner[1], secondInner[index]) <= 0.00001f
-            }
+        if (triangleAreaTwice(firstInner[0], firstInner[1], firstInner[2]) <= 0.00001f ||
+            triangleAreaTwice(firstInner[0], firstInner[2], firstInner[3]) <= 0.00001f ||
+            triangleAreaTwice(secondInner[0], secondInner[1], secondInner[2]) <= 0.00001f ||
+            triangleAreaTwice(secondInner[0], secondInner[2], secondInner[3]) <= 0.00001f
         ) return null
 
         val output = ArrayList<Float>(source.size + 180)
