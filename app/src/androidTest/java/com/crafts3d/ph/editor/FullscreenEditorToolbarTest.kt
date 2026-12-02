@@ -67,6 +67,41 @@ class FullscreenEditorToolbarTest {
         }
     }
 
+    private fun findByDescription(root: View, description: String): View? {
+        if (root.contentDescription == description) return root
+        if (root is android.view.ViewGroup) {
+            for (index in 0 until root.childCount) {
+                findByDescription(root.getChildAt(index), description)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    @Test
+    fun projectMenuSaveAndLoadControlsCallTheActivityCallbacks() {
+        var requestedFileName: String? = null
+        var loadRequests = 0
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val editor = FullscreenEditor(
+            context,
+            onSaveRequested = { requestedFileName = it },
+            onLoadRequested = { loadRequests++ }
+        )
+        icon(editor, "Project Menu").performClick()
+
+        val nameField = panel(editor, "projectNameInput") as android.widget.EditText
+        nameField.setText("Hero Character")
+        val saveButton = findByDescription(panel(editor, "projectMenu"), "Save project")
+        assertTrue("Save project control should exist", saveButton != null)
+        saveButton!!.performClick()
+        assertEquals("Hero Character.crafts3d", requestedFileName)
+
+        val loadButton = findByDescription(panel(editor, "projectMenu"), "Load project")
+        assertTrue("Load project control should exist", loadButton != null)
+        loadButton!!.performClick()
+        assertEquals(1, loadRequests)
+    }
+
     @Test
     fun openingToolbarPanelsClosesThePreviouslyOpenPanel() {
         val editor = editor()
