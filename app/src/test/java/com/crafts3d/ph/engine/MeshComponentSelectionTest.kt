@@ -61,6 +61,22 @@ class MeshComponentSelectionTest {
     }
 
     @Test
+    fun lockedPairCanRefreshItsFaceGeometryAfterExtrusion() {
+        val state = MeshComponentSelectionState()
+        state.recordFaceTap("cube", front)
+        state.recordFaceTap("cube", front)
+        state.recordFaceTap("cube", back)
+        val movedFront = front.copyOf().also { for (i in 2 until it.size step 3) it[i] -= 0.25f }
+        val movedBack = back.copyOf().also { for (i in 2 until it.size step 3) it[i] += 0.25f }
+
+        assertEquals(true, state.updateLockedFaceGeometry(movedFront, movedBack))
+        val refreshed = state.facePairSnapshot()
+        assertEquals(FacePairStage.PAIR_LOCKED, refreshed.stage)
+        assertEquals(movedFront.toList(), refreshed.firstFace!!.toList())
+        assertEquals(movedBack.toList(), refreshed.secondFace!!.toList())
+    }
+
+    @Test
     fun pairLockSurvivesSelectionModeChangesUntilExplicitUnlock() {
         val state = MeshComponentSelectionState()
         state.recordFaceTap("cube", front)
