@@ -164,7 +164,7 @@ class FullscreenEditor(
         val safeName = scene.projectIdentity().name
             .replace(Regex("""[\\/:*?"<>|]"""), "_")
             .ifBlank { "Untitled Project" }
-        onSaveRequested("$safeName.crafts3d")
+        onSaveRequested("$safeName.${SceneProjectCodec.FILE_EXTENSION}")
     }
 
     /** Ask the Activity to launch Android's SAF open-document picker. */
