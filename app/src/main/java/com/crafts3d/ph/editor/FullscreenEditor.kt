@@ -61,6 +61,8 @@ class FullscreenEditor(
     private var globalAxis = true
     private var editingModeExpanded = false
     private var faceSelectedSection = false
+    /** Object whose complete face set is armed for the Subdivide Tools action. */
+    private var subdivideSelectAllObjectId: String? = null
     private lateinit var editingModePanel: HorizontalScrollView
     private lateinit var editingToolsRow: LinearLayout
     private lateinit var editingModeToggle: GlossyIconView
@@ -471,7 +473,34 @@ class FullscreenEditor(
         }
         addDivider()
         if (!faceSelectedSection) {
-            addTextIcon("▦", "Subdivide selected object") { performObjectSubdivide() }
+            val toolsHeader = TextView(context).apply {
+                text = "SUBDIVIDE TOOLS"
+                textSize = 10f
+                setTextColor(Color.rgb(188, 199, 216))
+                gravity = Gravity.CENTER
+                contentDescription = "Subdivide Tools"
+                setPadding(dp(5), 0, dp(5), 0)
+            }
+            editingToolsRow.addView(toolsHeader, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+            val selectedId = scene.selectedObject()?.id
+            addIcon(
+                GlossyIcon.SELECT,
+                "Select All — Subdivide Tools",
+                selectedId != null && subdivideSelectAllObjectId == selectedId
+            ) {
+                val selected = scene.selectedObject()
+                if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
+                    subdivideSelectAllObjectId = null
+                    Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
+                } else {
+                    subdivideSelectAllObjectId = selected.id
+                    Toast.makeText(context, "All faces selected for Subdivide", Toast.LENGTH_SHORT).show()
+                }
+            }
+            val canSubdivide = selectedId != null && subdivideSelectAllObjectId == selectedId
+            addTextIcon("▦", "Subdivide selected shape", canSubdivide) {
+                performObjectSubdivide()
+            }
         } else {
             val modes = listOf(
                 MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
@@ -484,11 +513,7 @@ class FullscreenEditor(
                 }
             }
             addDivider()
-            addIcon(GlossyIcon.SELECT, "Select All (not implemented)") {
-                Toast.makeText(context, "Multi-component Select All is not implemented yet", Toast.LENGTH_SHORT).show()
-            }
             addTextIcon("EX", "Extrude selected face") { performFaceExtrude() }
-            addTextIcon("▦", "Face Subdivide — not available yet", false) {}
             addTextIcon("≈", "Smooth — not available yet", false) {}
         }
     }
@@ -501,6 +526,10 @@ class FullscreenEditor(
         }
         if (item.type == SceneObjectType.GROUP || item.locked) {
             Toast.makeText(context, "Selected object cannot be subdivided", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (subdivideSelectAllObjectId != item.id) {
+            Toast.makeText(context, "Tap Select All in Subdivide Tools first", Toast.LENGTH_SHORT).show()
             return
         }
         // Primitive topology is safe only before the object has been edited.
@@ -520,6 +549,7 @@ class FullscreenEditor(
             return
         }
         meshSelectionState.clear()
+        subdivideSelectAllObjectId = null
         Toast.makeText(context, "Object subdivided — 2 × 2 per face", Toast.LENGTH_SHORT).show()
     }
 
