@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -21,6 +22,7 @@ import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
+import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
@@ -57,6 +59,14 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private var menuExpanded = false
     private var globalAxis = true
+    private var editingModeExpanded = false
+    private var faceSelectedSection = false
+    /** Object whose complete face set is armed for the Subdivide Tools action. */
+    private var subdivideSelectAllObjectId: String? = null
+    private lateinit var editingModePanel: HorizontalScrollView
+    private lateinit var editingToolsRow: LinearLayout
+    private lateinit var editingModeToggle: GlossyIconView
+    private lateinit var viewportHint: View
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
 
     init {
@@ -156,9 +166,26 @@ class FullscreenEditor(
         }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
-        addView(buildHint(), bottomCenterParams())
-        addView(buildMeshSelectionToolbar(), meshSelectionToolbarParams())
-        refreshMeshSelectionToolbar()
+        viewportHint = buildHint()
+        addView(viewportHint, bottomCenterParams())
+        editingModePanel = buildEditingModePanel().apply { visibility = View.GONE }
+        addView(editingModePanel, editingModePanelParams())
+        editingModeToggle = GlossyIconView(context, GlossyIcon.EDIT, "Editing Mode").apply {
+            setOnClickListener {
+                editingModeExpanded = !editingModeExpanded
+                editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
+                viewportHint.visibility = if (editingModeExpanded) View.GONE else View.VISIBLE
+                if (editingModeExpanded) {
+                    projectMenu.visibility = View.GONE
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                    refreshEditingModePanel()
+                }
+                isSelected = editingModeExpanded
+            }
+        }
+        addView(editingModeToggle, editingModeToggleParams())
         refreshSelectionState()
     }
 
@@ -392,39 +419,143 @@ class FullscreenEditor(
     }
 
 
-    private fun buildMeshSelectionToolbar(): View {
-        val wrapper = LinearLayout(context).apply {
+    /** One floating Edit Mode icon opens the complete horizontally scrolling tool strip. */
+    private fun buildEditingModePanel(): HorizontalScrollView {
+        editingToolsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(4), dp(3), dp(4), dp(3))
-            background = roundedBackground(Color.argb(205, 17, 24, 38), 12)
-            contentDescription = "Mesh selection modes"
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(3), dp(5), dp(3))
         }
-        val modes = listOf(
-            MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
-            MeshSelectionMode.EDGE to GlossyIcon.EDGE_SELECT,
-            MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
-        )
-        modes.forEach { (mode, icon) ->
-            val button = GlossyIconView(context, icon, "${mode.label} selection").apply {
+        return HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            clipToPadding = false
+            background = roundedBackground(Color.argb(225, 17, 24, 38), 12)
+            addView(editingToolsRow, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            contentDescription = "Editing Mode System Panel"
+        }
+    }
+
+    private fun refreshEditingModePanel() {
+        editingToolsRow.removeAllViews()
+        meshModeButtons.clear()
+        fun addIcon(icon: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
+            val view = GlossyIconView(context, icon, description).apply {
+                isSelected = selected
+                setOnClickListener { action(); refreshEditingModePanel() }
+            }
+            editingToolsRow.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
+        fun addTextIcon(symbol: String, description: String, enabled: Boolean = true, action: () -> Unit) {
+            val view = TextView(context).apply {
+                text = symbol; textSize = 20f
+                setTextColor(if (enabled) Color.WHITE else Color.GRAY)
+                gravity = Gravity.CENTER; contentDescription = description
+                isClickable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.42f
+                background = roundedBackground(Color.argb(205, 28, 39, 58), 9)
                 setOnClickListener {
-                    meshSelectionState.setMode(mode)
-                    refreshMeshSelectionToolbar()
+                    if (enabled) {
+                        action()
+                        refreshEditingModePanel()
+                    }
                 }
             }
-            meshModeButtons[mode] = button
-            wrapper.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
+            editingToolsRow.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                marginStart = dp(2); marginEnd = dp(2)
+            })
         }
-        wrapper.addView(TextView(context).apply {
-            text = "EX"
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            contentDescription = "Extrude selected face"
-            setOnClickListener { performFaceExtrude() }
-            background = roundedBackground(Color.argb(220, 48, 83, 126), 9)
-        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
-        return wrapper
+        fun addDivider() {
+            val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
+            editingToolsRow.addView(divider, LinearLayout.LayoutParams(dp(1), dp(30)).apply {
+                marginStart = dp(5); marginEnd = dp(5)
+            })
+        }
+        addIcon(GlossyIcon.SELECT, "Selected Object", !faceSelectedSection) {
+            faceSelectedSection = false; meshSelectionState.clear()
+        }
+        addIcon(GlossyIcon.FACE_SELECT, "Face Selected", faceSelectedSection) {
+            faceSelectedSection = true; meshSelectionState.setMode(MeshSelectionMode.FACE)
+        }
+        addDivider()
+        if (!faceSelectedSection) {
+            val toolsHeader = TextView(context).apply {
+                text = "SUBDIVIDE TOOLS"
+                textSize = 10f
+                setTextColor(Color.rgb(188, 199, 216))
+                gravity = Gravity.CENTER
+                contentDescription = "Subdivide Tools"
+                setPadding(dp(5), 0, dp(5), 0)
+            }
+            editingToolsRow.addView(toolsHeader, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
+            val selectedId = scene.selectedObject()?.id
+            addIcon(
+                GlossyIcon.SELECT,
+                "Select All — Subdivide Tools",
+                selectedId != null && subdivideSelectAllObjectId == selectedId
+            ) {
+                val selected = scene.selectedObject()
+                if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
+                    subdivideSelectAllObjectId = null
+                    Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
+                } else {
+                    subdivideSelectAllObjectId = selected.id
+                    Toast.makeText(context, "All faces selected for Subdivide", Toast.LENGTH_SHORT).show()
+                }
+            }
+            val canSubdivide = selectedId != null && subdivideSelectAllObjectId == selectedId
+            addTextIcon("▦", "Subdivide selected shape", canSubdivide) {
+                performObjectSubdivide()
+            }
+        } else {
+            val modes = listOf(
+                MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
+                MeshSelectionMode.EDGE to GlossyIcon.EDGE_SELECT,
+                MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
+            )
+            modes.forEach { (mode, icon) ->
+                addIcon(icon, "${mode.label} selection", meshSelectionState.mode() == mode) {
+                    meshSelectionState.setMode(mode)
+                }
+            }
+            addDivider()
+            addTextIcon("EX", "Extrude selected face") { performFaceExtrude() }
+            addTextIcon("≈", "Smooth — not available yet", false) {}
+        }
+    }
+    /** Subdivide the complete selected object without requiring component selection. */
+    private fun performObjectSubdivide() {
+        val item = scene.selectedObject()
+        if (item == null) {
+            Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (item.type == SceneObjectType.GROUP || item.locked) {
+            Toast.makeText(context, "Selected object cannot be subdivided", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (subdivideSelectAllObjectId != item.id) {
+            Toast.makeText(context, "Tap Select All in Subdivide Tools first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Primitive topology is safe only before the object has been edited.
+        // Edited geometry must carry its own matching explicit topology.
+        val topology = item.meshTopology ?: if (item.meshPositions == null) {
+            MeshTopologyFactory.create(item.primitive)
+        } else {
+            null
+        }
+        if (topology == null) {
+            Toast.makeText(context, "Subdivide requires supported quad topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareSubdivide.subdivide(topology)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Subdivide failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.clear()
+        subdivideSelectAllObjectId = null
+        Toast.makeText(context, "Object subdivided — 2 × 2 per face", Toast.LENGTH_SHORT).show()
     }
 
     /** Extrude a selected quad only when render geometry and explicit topology agree. */
@@ -569,7 +700,12 @@ class FullscreenEditor(
         setMargins(dp(8), 0, dp(8), dp(62))
     }
 
-    private fun meshSelectionToolbarParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+    private fun editingModePanelParams() = LayoutParams(LayoutParams.MATCH_PARENT, dp(52)).apply {
+        gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        setMargins(dp(10), 0, dp(10), dp(62))
+    }
+
+    private fun editingModeToggleParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         setMargins(dp(8), 0, dp(8), dp(8))
     }
