@@ -17,6 +17,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
+import com.crafts3d.ph.engine.FaceExtrudeGeometry
+import com.crafts3d.ph.engine.PrimitiveMeshFactory
+import com.crafts3d.ph.engine.MeshTopologyFactory
+import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
@@ -411,7 +415,49 @@ class FullscreenEditor(
             meshModeButtons[mode] = button
             wrapper.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
+        wrapper.addView(TextView(context).apply {
+            text = "EX"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            contentDescription = "Extrude selected face"
+            setOnClickListener { performFaceExtrude() }
+            background = roundedBackground(Color.argb(220, 48, 83, 126), 9)
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
         return wrapper
+    }
+
+    /** Extrude a selected quad only when render geometry and explicit topology agree. */
+    private fun performFaceExtrude() {
+        val selection = meshSelectionState.snapshot()
+        if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
+            selection == null || selection.mode != MeshSelectionMode.FACE
+        ) {
+            Toast.makeText(context, "Select a face first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(selection.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshPositions?.toFloatArray() ?: run {
+            val generated = PrimitiveMeshFactory.create(item.primitive)
+            val buffer = generated.positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        if (topology == null) {
+            Toast.makeText(context, "Extrude requires supported polygon topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareFaceExtrude.extrude(source, topology, selection.positions, 0.5f)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.select(item.id, result.extrudedFace)
+        Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshMeshSelectionToolbar() {

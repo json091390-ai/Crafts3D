@@ -164,6 +164,32 @@ class Renderer3D(
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
         drawLitGeometry(mesh, drawMode)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
+        // Explicit polygon edges are authoritative for edited meshes: this keeps
+        // quad boundaries visible and never renders the internal triangulation diagonal.
+        if (item.meshTopology != null || item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
+            val edgeValues = item.meshTopology?.let { topology ->
+                buildList {
+                    topology.edges.forEach { edge ->
+                        val a = topology.vertices[edge.a]
+                        val b = topology.vertices[edge.b]
+                        add(a.x); add(a.y); add(a.z)
+                        add(b.x); add(b.y); add(b.z)
+                    }
+                }.toFloatArray()
+            } ?: run {
+                val buffer = mesh.positions.duplicate()
+                val raw = FloatArray(buffer.remaining())
+                buffer.get(raw)
+                MeshEdgeExtractor.extract(raw)
+            }
+            if (edgeValues != null && edgeValues.isNotEmpty()) {
+                val edgeColors = FloatArray(edgeValues.size) { 0.012f }
+                GLES30.glLineWidth(2f)
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+                drawGeometry(floatBuffer(edgeValues), floatBuffer(edgeColors), edgeValues.size / 3, GLES30.GL_LINES)
+                GLES30.glDepthFunc(GLES30.GL_LESS)
+            }
+        }
         if (scene.selectedObjectId() == item.id) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             drawGeometry(selectionPositions, selectionColors, 24, GLES30.GL_LINES)
