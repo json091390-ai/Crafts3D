@@ -173,7 +173,13 @@ class FullscreenEditor(
                 editingModeExpanded = !editingModeExpanded
                 editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
                 viewportHint.visibility = if (editingModeExpanded) View.GONE else View.VISIBLE
-                if (editingModeExpanded) refreshEditingModePanel()
+                if (editingModeExpanded) {
+                    projectMenu.visibility = View.GONE
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                    refreshEditingModePanel()
+                }
                 isSelected = editingModeExpanded
             }
         }
