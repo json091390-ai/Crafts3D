@@ -27,6 +27,7 @@ import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
 import com.crafts3d.ph.engine.TopologyAwareThroughCut
 import com.crafts3d.ph.engine.PairedInwardDepth
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
+import com.crafts3d.ph.engine.TopologyAwareLoopCut
 import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
@@ -520,9 +521,8 @@ class FullscreenEditor(
             addIcon(GlossyIcon.SMOOTH, "Smooth selected shape") {
                 performObjectSmooth()
             }
-            addIcon(GlossyIcon.LOOP_CUT, "Loop Cut — coming soon") {
-                // Placeholder only: intentionally does not modify mesh geometry.
-                Toast.makeText(context, "Loop Cut is not available yet", Toast.LENGTH_SHORT).show()
+            addIcon(GlossyIcon.LOOP_CUT, "Loop Cut is available in Face Mode") {
+                Toast.makeText(context, "Enter Face Mode and select a quad face first", Toast.LENGTH_SHORT).show()
             }
         } else {
             val modes = listOf(
@@ -536,6 +536,12 @@ class FullscreenEditor(
                 }
             }
             addDivider()
+            if (meshSelectionState.mode() == MeshSelectionMode.FACE && meshSelectionState.snapshot() != null) {
+                addIcon(GlossyIcon.LOOP_CUT, "Insert centered Loop Cut through connected quad faces") {
+                    performLoopCut()
+                }
+                addDivider()
+            }
             val pairStage = meshSelectionState.facePairSnapshot().stage
             addIcon(
                 GlossyIcon.SELECT,
@@ -752,6 +758,47 @@ class FullscreenEditor(
         meshSelectionState.clear()
         subdivideSelectAllObjectId = null
         Toast.makeText(context, "Object subdivided — 2 × 2 per face", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Insert a centered loop cut through the connected quad strip of the selected face. */
+    private fun performLoopCut() {
+        val selection = meshSelectionState.snapshot()
+        if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
+            selection == null || selection.mode != MeshSelectionMode.FACE || selection.positions.size != 12
+        ) {
+            Toast.makeText(context, "Select one quad face in Face Mode first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(selection.objectId)
+        if (item == null || item.locked || item.type == SceneObjectType.GROUP) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshPositions?.toFloatArray() ?: run {
+            val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        if (topology == null) {
+            Toast.makeText(context, "Loop Cut requires supported quad topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareLoopCut.cut(source, topology, selection.positions)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Loop Cut rejected — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.clear()
+        meshSelectionState.unlockFacePair()
+        Toast.makeText(
+            context,
+            "Loop Cut inserted through ${result.splitFaceCount} connected quad faces",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** Extrude a selected quad only when render geometry and explicit topology agree. */
