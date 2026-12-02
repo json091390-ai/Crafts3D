@@ -1,7 +1,5 @@
 package com.crafts3d.ph.engine
 
-import com.crafts3d.ph.scene.Vector3
-
 enum class MeshSelectionMode(val label: String) {
     VERTEX("Vertex"),
     EDGE("Edge"),
