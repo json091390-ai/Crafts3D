@@ -521,13 +521,9 @@ class FullscreenEditor(
             Toast.makeText(context, "Selected object cannot be smoothed", Toast.LENGTH_SHORT).show()
             return
         }
-        val topology = item.meshTopology ?: if (item.meshPositions == null) {
-            MeshTopologyFactory.create(item.primitive)
-        } else {
-            null
-        }
+        val topology = item.meshTopology
         if (topology == null) {
-            Toast.makeText(context, "Smooth requires supported editable topology — subdivide the shape first", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Subdivide the shape first, then use Smooth", Toast.LENGTH_SHORT).show()
             return
         }
         val result = TopologyAwareSmooth.smooth(topology)
