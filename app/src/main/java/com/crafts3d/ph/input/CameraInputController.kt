@@ -262,9 +262,24 @@ class CameraInputController(
                                                 val nz = ax * by - ay * bx
                                                 val normalLength = sqrt(nx * nx + ny * ny + nz * nz)
                                                 if (normalLength > 0.0001f) {
-                                                    val alignment = (
-                                                        nx * axisHit.worldAxisX + ny * axisHit.worldAxisY + nz * axisHit.worldAxisZ
-                                                    ) / normalLength
+                                                    val worldNormal = FloatArray(4)
+                                                    val worldMatrix = scene.worldMatrix(selected.id)
+                                                    if (worldMatrix != null) {
+                                                        Matrix.multiplyMV(
+                                                            worldNormal, 0, worldMatrix, 0,
+                                                            floatArrayOf(nx / normalLength, ny / normalLength, nz / normalLength, 0f), 0
+                                                        )
+                                                    }
+                                                    val worldNormalLength = sqrt(
+                                                        worldNormal[0] * worldNormal[0] +
+                                                            worldNormal[1] * worldNormal[1] +
+                                                            worldNormal[2] * worldNormal[2]
+                                                    )
+                                                    val alignment = if (worldNormalLength > 0.0001f) (
+                                                        worldNormal[0] * axisHit.worldAxisX +
+                                                            worldNormal[1] * axisHit.worldAxisY +
+                                                            worldNormal[2] * axisHit.worldAxisZ
+                                                    ) / worldNormalLength else 0f
                                                     if (abs(alignment) >= 0.65f) {
                                                         val inwardDelta = -(dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) *
                                                             if (alignment >= 0f) 1f else -1f
