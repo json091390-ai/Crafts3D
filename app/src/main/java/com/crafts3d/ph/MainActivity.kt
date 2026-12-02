@@ -6,12 +6,13 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.crafts3d.ph.editor.FullscreenEditor
+import com.crafts3d.ph.scene.SceneProjectCodec
 
 class MainActivity : AppCompatActivity() {
     private lateinit var editor: FullscreenEditor
 
     private val createProjectDocument = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("application/x-crafts3d")
+        ActivityResultContracts.CreateDocument(SceneProjectCodec.MIME_TYPE)
     ) { uri ->
         if (uri != null && ::editor.isInitialized) {
             editor.saveProjectTo(uri, contentResolver)

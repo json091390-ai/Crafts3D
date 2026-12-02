@@ -17,6 +17,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
+import com.crafts3d.ph.engine.MeshComponentSelectionState
+import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.input.CameraInputController
@@ -37,9 +39,10 @@ class FullscreenEditor(
 ) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
-    private val renderer = Renderer3D(camera, scene)
+    private val meshSelectionState = MeshComponentSelectionState()
+    private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private val cameraInput = CameraInputController(camera, scene)
+    private val cameraInput = CameraInputController(camera, scene, meshSelectionState)
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
@@ -50,6 +53,7 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private var menuExpanded = false
     private var globalAxis = true
+    private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
 
     init {
         setBackgroundColor(Color.rgb(9, 13, 22))
@@ -149,6 +153,8 @@ class FullscreenEditor(
         selectionLabel = buildSelectionLabel()
         addView(selectionLabel, bottomLeftParams())
         addView(buildHint(), bottomCenterParams())
+        addView(buildMeshSelectionToolbar(), meshSelectionToolbarParams())
+        refreshMeshSelectionToolbar()
         refreshSelectionState()
     }
 
@@ -164,7 +170,7 @@ class FullscreenEditor(
         val safeName = scene.projectIdentity().name
             .replace(Regex("""[\\/:*?"<>|]"""), "_")
             .ifBlank { "Untitled Project" }
-        onSaveRequested("$safeName.crafts3d")
+        onSaveRequested("$safeName.${SceneProjectCodec.FILE_EXTENSION}")
     }
 
     /** Ask the Activity to launch Android's SAF open-document picker. */
@@ -381,6 +387,40 @@ class FullscreenEditor(
         if (::transformInspector.isInitialized) transformInspector.refresh()
     }
 
+
+    private fun buildMeshSelectionToolbar(): View {
+        val wrapper = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            background = roundedBackground(Color.argb(205, 17, 24, 38), 12)
+            contentDescription = "Mesh selection modes"
+        }
+        val modes = listOf(
+            MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
+            MeshSelectionMode.EDGE to GlossyIcon.EDGE_SELECT,
+            MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
+        )
+        modes.forEach { (mode, icon) ->
+            val button = GlossyIconView(context, icon, "${mode.label} selection").apply {
+                setOnClickListener {
+                    meshSelectionState.setMode(mode)
+                    refreshMeshSelectionToolbar()
+                }
+            }
+            meshModeButtons[mode] = button
+            wrapper.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
+        return wrapper
+    }
+
+    private fun refreshMeshSelectionToolbar() {
+        meshModeButtons.forEach { (mode, button) ->
+            button.isSelected = mode == meshSelectionState.mode()
+            button.invalidate()
+        }
+    }
+
     private fun buildHint(): View {
         return TextView(context).apply {
             text = "Orbit: 1 finger  •  Pan / Zoom: 2 fingers  •  Tap Shape Library to add a 3D shape"
@@ -480,7 +520,12 @@ class FullscreenEditor(
 
     private fun bottomCenterParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        setMargins(dp(8), 0, dp(8), dp(10))
+        setMargins(dp(8), 0, dp(8), dp(62))
+    }
+
+    private fun meshSelectionToolbarParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        setMargins(dp(8), 0, dp(8), dp(8))
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

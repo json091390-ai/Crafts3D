@@ -1,8 +1,13 @@
 package com.crafts3d.ph.input
 
 import android.view.MotionEvent
+import android.opengl.Matrix
+import com.crafts3d.ph.engine.MeshComponentSelectionState
+import com.crafts3d.ph.engine.MeshSelectionMode
+import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.PrimitiveMesh
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.Vector3
 import kotlin.math.abs
@@ -16,7 +21,8 @@ internal fun rotationDragDegrees(dx: Float, dy: Float, screenUnitX: Float, scree
 
 class CameraInputController(
     private val camera: Camera3D,
-    private val scene: SceneManager
+    private val scene: SceneManager,
+    private val meshSelection: MeshComponentSelectionState
 ) {
     private var lastX = 0f
     private var lastY = 0f
@@ -289,7 +295,125 @@ class CameraInputController(
                 hitId = item.id
             }
         }
-        scene.selectObject(hitId)
+        val selectedHitId = hitId
+        scene.selectObject(selectedHitId)
+        if (selectedHitId == null) {
+            meshSelection.clear()
+        } else {
+            selectMeshComponent(selectedHitId, eye, direction)
+        }
+    }
+
+    /** Ray-pick the actual generated triangle mesh, then resolve the active component mode. */
+    private fun selectMeshComponent(objectId: String, worldOrigin: FloatArray, worldDirection: FloatArray) {
+        val item = scene.getObject(objectId) ?: run { meshSelection.clear(); return }
+        val world = scene.worldMatrix(objectId) ?: run { meshSelection.clear(); return }
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) { meshSelection.clear(); return }
+        val localOrigin4 = FloatArray(4)
+        val localDirection4 = FloatArray(4)
+        Matrix.multiplyMV(localOrigin4, 0, inverse, 0, floatArrayOf(worldOrigin[0], worldOrigin[1], worldOrigin[2], 1f), 0)
+        Matrix.multiplyMV(localDirection4, 0, inverse, 0, floatArrayOf(worldDirection[0], worldDirection[1], worldDirection[2], 0f), 0)
+        val origin = floatArrayOf(localOrigin4[0], localOrigin4[1], localOrigin4[2])
+        val direction = normalize(floatArrayOf(localDirection4[0], localDirection4[1], localDirection4[2]))
+        val mesh = PrimitiveMeshFactory.create(item.primitive)
+        val vertices = FloatArray(mesh.positions.limit())
+        mesh.positions.position(0)
+        mesh.positions.get(vertices)
+        val triangles = if (item.primitive == PrimitiveMesh.PLANE) {
+            listOf(intArrayOf(0, 1, 2), intArrayOf(2, 1, 3))
+        } else {
+            (vertices.indices step 9).mapNotNull { start ->
+                if (start + 8 < vertices.size) intArrayOf(start / 3, start / 3 + 1, start / 3 + 2) else null
+            }
+        }
+        var nearestDistance = Float.POSITIVE_INFINITY
+        var nearestTriangle: FloatArray? = null
+        var nearestTriangleOrdinal = -1
+        var nearestHit: FloatArray? = null
+        triangles.forEachIndexed { triangleOrdinal, triangle ->
+            val a = vertex(vertices, triangle[0])
+            val b = vertex(vertices, triangle[1])
+            val c = vertex(vertices, triangle[2])
+            val distance = intersectTriangle(origin, direction, a, b, c) ?: return@forEachIndexed
+            if (distance < nearestDistance) {
+                nearestDistance = distance
+                nearestTriangleOrdinal = triangleOrdinal
+                nearestTriangle = floatArrayOf(
+                    a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2]
+                )
+                nearestHit = floatArrayOf(
+                    origin[0] + direction[0] * distance,
+                    origin[1] + direction[1] * distance,
+                    origin[2] + direction[2] * distance
+                )
+            }
+        }
+        val tri = nearestTriangle
+        val hit = nearestHit
+        if (tri == null || hit == null) { meshSelection.clear(); return }
+        val a = tri.copyOfRange(0, 3)
+        val b = tri.copyOfRange(3, 6)
+        val c = tri.copyOfRange(6, 9)
+        val chosen = when (meshSelection.mode()) {
+            MeshSelectionMode.VERTEX -> listOf(a, b, c).minByOrNull { distanceSquared(it, hit) }!!
+            MeshSelectionMode.EDGE -> {
+                val edges = if (item.primitive == PrimitiveMesh.CUBE) {
+                    // Cube quads are stored as two triangles. Exclude the internal triangulation diagonal.
+                    val faceStart = (nearestTriangleOrdinal / 2) * 6
+                    val q0 = vertex(vertices, faceStart)
+                    val q1 = vertex(vertices, faceStart + 1)
+                    val q2 = vertex(vertices, faceStart + 2)
+                    val q3 = vertex(vertices, faceStart + 5)
+                    listOf(q0 to q1, q1 to q2, q2 to q3, q3 to q0)
+                } else {
+                    listOf(a to b, b to c, c to a)
+                }
+                val edge = edges.minByOrNull { distanceToSegmentSquared(hit, it.first, it.second) }!!
+                floatArrayOf(*edge.first, *edge.second)
+            }
+            MeshSelectionMode.FACE -> if (item.primitive == PrimitiveMesh.CUBE) {
+                val faceStart = (nearestTriangleOrdinal / 2) * 6
+                val q0 = vertex(vertices, faceStart)
+                val q1 = vertex(vertices, faceStart + 1)
+                val q2 = vertex(vertices, faceStart + 2)
+                val q3 = vertex(vertices, faceStart + 5)
+                floatArrayOf(*q0, *q1, *q2, *q3)
+            } else tri
+        }
+        meshSelection.select(objectId, chosen)
+    }
+
+    private fun vertex(values: FloatArray, index: Int) =
+        floatArrayOf(values[index * 3], values[index * 3 + 1], values[index * 3 + 2])
+
+    private fun intersectTriangle(origin: FloatArray, direction: FloatArray, a: FloatArray, b: FloatArray, c: FloatArray): Float? {
+        val edge1 = subtract(b, a)
+        val edge2 = subtract(c, a)
+        val p = cross(direction, edge2)
+        val determinant = dot(edge1, p)
+        if (abs(determinant) < 0.000001f) return null
+        val inverse = 1f / determinant
+        val t = subtract(origin, a)
+        val u = dot(t, p) * inverse
+        if (u < 0f || u > 1f) return null
+        val q = cross(t, edge1)
+        val v = dot(direction, q) * inverse
+        if (v < 0f || u + v > 1f) return null
+        val distance = dot(edge2, q) * inverse
+        return distance.takeIf { it >= 0f && it.isFinite() }
+    }
+
+    private fun subtract(a: FloatArray, b: FloatArray) = floatArrayOf(a[0]-b[0], a[1]-b[1], a[2]-b[2])
+    private fun dot(a: FloatArray, b: FloatArray) = a[0]*b[0] + a[1]*b[1] + a[2]*b[2]
+    private fun distanceSquared(a: FloatArray, b: FloatArray) = dot(subtract(a,b), subtract(a,b))
+
+    private fun distanceToSegmentSquared(point: FloatArray, start: FloatArray, end: FloatArray): Float {
+        val segment = subtract(end, start)
+        val lengthSquared = dot(segment, segment).coerceAtLeast(0.000001f)
+        val amount = (dot(subtract(point, start), segment) / lengthSquared).coerceIn(0f, 1f)
+        val closest = floatArrayOf(start[0]+segment[0]*amount, start[1]+segment[1]*amount, start[2]+segment[2]*amount)
+        return distanceSquared(point, closest)
     }
 
     private fun syncOrbitTargetToSelection() {

@@ -18,7 +18,8 @@ enum class TransformMode { SELECT, MOVE, ROTATE, SCALE }
 
 class Renderer3D(
     private val camera: Camera3D,
-    private val scene: SceneManager
+    private val scene: SceneManager,
+    private val meshSelection: MeshComponentSelectionState
 ) : GLSurfaceView.Renderer {
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
@@ -53,6 +54,11 @@ class Renderer3D(
     private val model = FloatArray(16)
     private var viewportWidth = 1
     private var viewportHeight = 1
+    private var cachedSelectionVersion = -1L
+    private var componentPositions: FloatBuffer? = null
+    private var componentColors: FloatBuffer? = null
+    private var componentVertexCount = 0
+    private var componentDrawMode = GLES30.GL_POINTS
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
@@ -106,8 +112,43 @@ class Renderer3D(
         scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP }.forEach { item ->
             drawSceneObject(item)
         }
+        drawMeshComponentSelection()
         if (selected != null) drawGizmo(selected)
     }
+
+    /** Draw the selected vertex, edge, or face directly on the selected primitive. */
+    private fun drawMeshComponentSelection() {
+        val selection = meshSelection.snapshot() ?: return
+        val item = scene.getObject(selection.objectId) ?: return
+        if (!scene.isEffectivelyVisible(item.id) || scene.selectedObjectId() != item.id) return
+        val version = meshSelection.version()
+        if (version != cachedSelectionVersion) {
+            componentPositions = floatBuffer(selection.positions)
+            componentVertexCount = selection.positions.size / 3
+            componentDrawMode = when (selection.mode) {
+                MeshSelectionMode.VERTEX -> GLES30.GL_POINTS
+                MeshSelectionMode.EDGE -> GLES30.GL_LINES
+                MeshSelectionMode.FACE -> GLES30.GL_LINE_LOOP
+            }
+            val color = when (selection.mode) {
+                MeshSelectionMode.VERTEX -> floatArrayOf(1f, 0.92f, 0.18f)
+                MeshSelectionMode.EDGE -> floatArrayOf(0.18f, 0.95f, 0.82f)
+                MeshSelectionMode.FACE -> floatArrayOf(1f, 0.58f, 0.16f)
+            }
+            componentColors = floatBuffer(FloatArray(componentVertexCount * 3) { index -> color[index % 3] })
+            cachedSelectionVersion = version
+        }
+        val buffer = componentPositions ?: return
+        val colors = componentColors ?: return
+        val world = scene.worldMatrix(item.id) ?: return
+        System.arraycopy(world, 0, model, 0, 16)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glLineWidth(4f)
+        drawGeometry(buffer, colors, componentVertexCount, componentDrawMode)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
 
     private fun drawSceneObject(item: SceneObject) {
         val world = scene.worldMatrix(item.id) ?: return
@@ -494,6 +535,7 @@ class Renderer3D(
             void main() {
                 vec4 worldPosition = uModel * vec4(aPosition, 1.0);
                 gl_Position = uMvp * vec4(aPosition, 1.0);
+                gl_PointSize = 18.0;
                 vColor = aColor;
                 vWorldPosition = worldPosition.xyz;
                 vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);

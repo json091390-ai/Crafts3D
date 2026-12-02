@@ -7,6 +7,7 @@ import android.widget.FrameLayout
 import android.view.ViewGroup
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.crafts3d.ph.scene.SceneProjectCodec
 import com.crafts3d.ph.ui.GlossyIconView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,7 +104,7 @@ class FullscreenEditorToolbarTest {
             val saveButton = findByDescription(panel(editor, "projectMenu"), "Save project")
             assertTrue("Save project control should exist", saveButton != null)
             saveButton!!.performClick()
-            assertEquals("Hero Character.crafts3d", requestedFileName)
+            assertEquals("Hero Character.c3d", requestedFileName)
 
             val loadButton = findByDescription(panel(editor, "projectMenu"), "Load project")
             assertTrue("Load project control should exist", loadButton != null)
