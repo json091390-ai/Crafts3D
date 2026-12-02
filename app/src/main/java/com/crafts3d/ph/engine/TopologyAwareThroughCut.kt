@@ -103,16 +103,32 @@ object TopologyAwareThroughCut {
         return starts.takeIf { covered == selectedKeys }
     }
 
-    /** Find a cyclic or reverse-cyclic corner correspondence; arbitrary vertex crossing is rejected. */
-    private fun correspondence(first: List<Vector3>, second: List<Vector3>): List<Int>? {
+    /**
+     * Match corners by tangential distance only. The axial gap between opposing faces
+     * is identical for every corner on parallel faces, so full 3D distance can tie and
+     * accidentally choose a crossed/diagonal correspondence.
+     */
+    private fun correspondence(
+        first: List<Vector3>,
+        second: List<Vector3>,
+        axis: Vector3
+    ): List<Int>? {
         var best: List<Int>? = null
         var bestScore = Double.POSITIVE_INFINITY
-        for (direction in listOf(1, -1)) {
+        for (orientation in listOf(1, -1)) {
             for (start in 0..3) {
-                val candidate = (0..3).map { index -> Math.floorMod(start + direction * index, 4) }
+                val candidate = (0..3).map { index ->
+                    Math.floorMod(start + orientation * index, 4)
+                }
                 val score = (0..3).sumOf { index ->
                     val delta = subtract(first[index], second[candidate[index]])
-                    dot(delta, delta).toDouble()
+                    val axial = dot(delta, axis)
+                    val tangent = Vector3(
+                        delta.x - axis.x * axial,
+                        delta.y - axis.y * axial,
+                        delta.z - axis.z * axial
+                    )
+                    dot(tangent, tangent).toDouble()
                 }
                 if (score < bestScore) {
                     bestScore = score
@@ -120,7 +136,7 @@ object TopologyAwareThroughCut {
                 }
             }
         }
-        return best
+        return best?.takeIf { bestScore.isFinite() }
     }
 
     fun cutThrough(
@@ -160,7 +176,7 @@ object TopologyAwareThroughCut {
             dot(secondNormal, direction) < 0.80f
         ) return null
 
-        val mapping = correspondence(firstPoints, secondPoints) ?: return null
+        val mapping = correspondence(firstPoints, secondPoints, direction) ?: return null
         val firstCaps = findCapTriangles(source, firstPoints) ?: return null
         val secondCaps = findCapTriangles(source, secondPoints) ?: return null
         if ((firstCaps + secondCaps).distinct().size != 4) return null
