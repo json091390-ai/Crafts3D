@@ -19,6 +19,8 @@ import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
+import com.crafts3d.ph.engine.MeshTopologyFactory
+import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
@@ -425,7 +427,7 @@ class FullscreenEditor(
         return wrapper
     }
 
-    /** Extrude the currently selected quad face by a conservative 0.5 local units. */
+    /** Extrude a selected quad only when render geometry and explicit topology agree. */
     private fun performFaceExtrude() {
         val selection = meshSelectionState.snapshot()
         if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
@@ -441,13 +443,16 @@ class FullscreenEditor(
         }
         val source = item.meshPositions?.toFloatArray() ?: run {
             val generated = PrimitiveMeshFactory.create(item.primitive)
-            FloatArray(generated.positions.limit()).also { values ->
-                generated.positions.position(0)
-                generated.positions.get(values)
-            }
+            val buffer = generated.positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
         }
-        val result = FaceExtrudeGeometry.extrude(source, selection.positions, 0.5f)
-        if (result == null || !scene.updateMeshPositions(item.id, result.meshPositions.toList())) {
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        if (topology == null) {
+            Toast.makeText(context, "Extrude requires supported polygon topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareFaceExtrude.extrude(source, topology, selection.positions, 0.5f)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
             Toast.makeText(context, "Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
             return
         }
