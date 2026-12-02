@@ -70,7 +70,8 @@ class QuadFacePickerTest {
             previousCutEdges = topology.cutEdges.toSet()
         }
 
-        // All twelve original cube edges are retained as cumulative cut boundaries.
-        assertEquals(12, topology.cutEdges.size)
+        // Keep the 12 original cube edges plus 4 new cap-perimeter edges
+        // for each of the cube's 6 sequential face extrusions.
+        assertEquals(36, topology.cutEdges.size)
     }
 }

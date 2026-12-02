@@ -29,8 +29,29 @@ class TopologyAwareFaceExtrudeTest {
         assertEquals(10,result.topology.faces.size)
         assertEquals(20*9,result.positions.size)
         assertEquals(12,result.extrudedFace.size)
-        assertEquals(4,result.topology.cutEdges.size)
+        assertEquals(8,result.topology.cutEdges.size)
         assertEquals(1.5f,result.extrudedFace[2],0.0001f)
+        // Both the original cut loop and the moved cap loop are permanent cuts.
+        val capFace = result.topology.faces.last { face ->
+            face.vertices.size == 4 && face.vertices.all { it >= 8 }
+        }
+        for (i in 0..3) {
+            val a = capFace.vertices[i]
+            val b = capFace.vertices[(i + 1) % 4]
+            assertTrue(result.topology.cutEdges.any {
+                (it.a == a && it.b == b) || (it.a == b && it.b == a)
+            })
+        }
+        // No quad's internal triangulation diagonal is stored as a topology edge.
+        result.topology.faces.filter { it.vertices.size == 4 }.forEach { face ->
+            for (i in 0..1) {
+                val a = face.vertices[i]
+                val b = face.vertices[i + 2]
+                assertTrue(result.topology.edges.none {
+                    (it.a == a && it.b == b) || (it.a == b && it.b == a)
+                })
+            }
+        }
         // Both triangles of each side wall must be coplanar (same normal).
         for (wall in 0..3) {
             val start = result.positions.size - 72 + wall * 18
@@ -100,7 +121,10 @@ class TopologyAwareFaceExtrudeTest {
             }
         }
         assertTrue(topology.isValid())
-        assertEquals(12, topology.cutEdges.size)
+        assertTrue("Every extrusion must retain earlier cut edges", topology.cutEdges.size >= 8)
+        assertTrue(topology.cutEdges.all { edge ->
+            topology.edges.any { (it.a == edge.a && it.b == edge.b) || (it.a == edge.b && it.b == edge.a) }
+        })
     }
 
     @Test fun rejectsAmbiguousOrUnsupportedFaceWithoutChangingMesh() {

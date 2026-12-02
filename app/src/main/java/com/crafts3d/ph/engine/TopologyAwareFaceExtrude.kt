@@ -77,13 +77,20 @@ object TopologyAwareFaceExtrude {
         fun addCutEdge(x:Int,y:Int) {
             if(cutEdges.none { (it.a==x&&it.b==y)||(it.a==y&&it.b==x) }) cutEdges += MeshEdge(x,y)
         }
-        // The four edges around the original face are the extrusion cut plane.
-        for(i in 0..3) addCutEdge(face.vertices[i], face.vertices[(i+1)%4])
-        fun addEdge(x:Int,y:Int) {
-            if(edges.none { (it.a==x&&it.b==y)||(it.a==y&&it.b==x) }) edges += MeshEdge(x,y)
+        // Keep both permanent boundary loops: the original cut ring and the
+        // newly extruded cap ring. The four connecting edges remain regular
+        // topology edges and are rendered by the authoritative mesh wireframe.
+        for(i in 0..3) {
+            addCutEdge(face.vertices[i], face.vertices[(i+1)%4])
         }
         val ids=face.vertices
         val movedIds=(0..3).map { topology.vertices.size+it }
+        for(i in 0..3) {
+            addCutEdge(movedIds[i], movedIds[(i+1)%4])
+        }
+        fun addEdge(x:Int,y:Int) {
+            if(edges.none { (it.a==x&&it.b==y)||(it.a==y&&it.b==x) }) edges += MeshEdge(x,y)
+        }
         for(i in 0..3) {
             addEdge(ids[i],movedIds[i])
             addEdge(movedIds[i],movedIds[(i+1)%4])
