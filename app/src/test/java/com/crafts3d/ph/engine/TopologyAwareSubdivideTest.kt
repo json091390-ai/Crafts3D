@@ -21,7 +21,8 @@ class TopologyAwareSubdivideTest {
         assertEquals(26, result.topology.vertices.size)
         assertEquals(48, result.topology.edges.size)
         assertEquals(24, result.topology.faces.size)
-        assertEquals(24, result.topology.cutEdges.size)
+        assertTrue(result.topology.cutEdges.isEmpty())
+        assertEquals(24, result.topology.subdivisionEdges.size)
         assertEquals(24 * 18, result.positions.size)
 
         // Every resulting polygon remains a quad and every boundary has a topology edge.
