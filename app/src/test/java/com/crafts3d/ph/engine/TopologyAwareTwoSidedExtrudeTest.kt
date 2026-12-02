@@ -104,6 +104,52 @@ class TopologyAwareTwoSidedExtrudeTest {
         })
     }
 
+
+    @Test
+    fun inwardScalePercentageMapsToExpectedSafeDepth() {
+        val first = face(1)
+        val second = face(0)
+        assertEquals(0.45f, PairedInwardDepth.calculate(first, second, 50)!!, 0.0001f)
+        assertEquals(0.9f, PairedInwardDepth.calculate(first, second, 100)!!, 0.0001f)
+        assertEquals(0.009f, PairedInwardDepth.calculate(first, second, 1)!!, 0.0001f)
+    }
+
+    @Test
+    fun inwardScalePercentageIsClampedToOneThroughOneHundred() {
+        val first = face(1)
+        val second = face(0)
+        assertEquals(
+            PairedInwardDepth.calculate(first, second, 1)!!,
+            PairedInwardDepth.calculate(first, second, 0)!!,
+            0.000001f
+        )
+        assertEquals(
+            PairedInwardDepth.calculate(first, second, 100)!!,
+            PairedInwardDepth.calculate(first, second, 101)!!,
+            0.000001f
+        )
+    }
+
+    @Test
+    fun inwardScaleRejectsMalformedNonFiniteAndCoincidentFaces() {
+        val valid = face(1)
+        assertNull(PairedInwardDepth.calculate(FloatArray(9), valid, 50))
+        assertNull(PairedInwardDepth.calculate(valid, FloatArray(11), 50))
+        assertNull(PairedInwardDepth.calculate(valid.copyOf().also { it[0] = Float.NaN }, face(0), 50))
+        assertNull(PairedInwardDepth.calculate(valid, valid.copyOf(), 50))
+    }
+
+    @Test
+    fun inwardScaleNeverExceedsFortyFivePercentOfTheFaceGap() {
+        val first = face(1)
+        val second = face(0)
+        for (percent in listOf(1, 10, 25, 50, 75, 100, 150)) {
+            val depth = PairedInwardDepth.calculate(first, second, percent)!!
+            assertTrue("Depth must remain below the safe gap", depth <= 0.9f + 0.000001f)
+            assertTrue("Depth must remain positive", depth > 0f)
+        }
+    }
+
     @Test
     fun rejectsAdjacentFacesAndDuplicateFacePair() {
         assertNull(TopologyAwareTwoSidedExtrude.extrude(
