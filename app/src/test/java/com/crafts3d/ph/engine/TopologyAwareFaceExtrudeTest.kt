@@ -33,7 +33,7 @@ class TopologyAwareFaceExtrudeTest {
         assertEquals(1.5f,result.extrudedFace[2],0.0001f)
         // Both triangles of each side wall must be coplanar (same normal).
         for (wall in 0..3) {
-            val start = source.size - 72 + wall * 18
+            val start = result.positions.size - 72 + wall * 18
             val first = triangleNormal(result.positions, start)
             val second = triangleNormal(result.positions, start + 9)
             assertEquals(first[0], second[0], 0.0001f)
