@@ -26,6 +26,30 @@ class MeshComponentSelectionTest {
     }
 
     @Test
+    fun adjacentFaceIsRejectedAndPairRemainsArmed() {
+        val state = MeshComponentSelectionState()
+        val right = floatArrayOf(
+            1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f
+        )
+
+        state.recordFaceTap("cube", front)
+        state.recordFaceTap("cube", front.copyOf())
+        val result = state.recordFaceTap("cube", right)
+
+        assertEquals(FacePairStage.FIRST_FACE_ARMED, result.stage)
+        assertNull(result.secondFace)
+        assertEquals("That face is not opposite — pair remains armed", result.message)
+    }
+
+    @Test
+    fun triangleFaceCannotEnterQuadPairWorkflow() {
+        val state = MeshComponentSelectionState()
+        val triangle = floatArrayOf(0f, 0f, 1f, 1f, 0f, 1f, 0f, 1f, 1f)
+
+        assertEquals(FacePairStage.EMPTY, state.recordFaceTap("cube", triangle).stage)
+    }
+
+    @Test
     fun tappingDifferentFaceBeforeArmingRestartsFirstFaceSelection() {
         val state = MeshComponentSelectionState()
         state.recordFaceTap("cube", front)
