@@ -144,4 +144,38 @@ class FullscreenEditorToolbarTest {
             assertFalse(panels.any { it.visibility == View.VISIBLE })
         }
     }
+
+    @Test
+    fun editingModeOpensOneHorizontalContextualToolPanel() {
+        onMain {
+            val editor = editor()
+            val toggle = icon(editor, "Editing Mode")
+            val panel = panel(editor, "editingModePanel") as android.widget.HorizontalScrollView
+            assertEquals(View.GONE, panel.visibility)
+
+            toggle.performClick()
+            assertEquals(View.VISIBLE, panel.visibility)
+            assertEquals(View.GONE, panel(editor, "viewportHint").visibility)
+            val row = panel.getChildAt(0) as android.widget.LinearLayout
+            assertEquals(android.widget.LinearLayout.HORIZONTAL, row.orientation)
+            assertTrue(findByDescription(panel, "Selected Object") != null)
+            val faceSection = findByDescription(panel, "Face Selected")
+            assertTrue("Face Selected section should be present", faceSection != null)
+
+            faceSection!!.performClick()
+            assertTrue(findByDescription(panel, "Vertex selection") != null)
+            assertTrue(findByDescription(panel, "Edge selection") != null)
+            assertTrue(findByDescription(panel, "Face selection") != null)
+            assertTrue(findByDescription(panel, "Extrude selected face") != null)
+            assertTrue(findByDescription(panel, "Face Subdivide — not available yet") != null)
+            assertTrue(findByDescription(panel, "Smooth — not available yet") != null)
+
+            val vertex = findByDescription(panel, "Vertex selection")!!
+            assertEquals(dp(44), vertex.layoutParams.width)
+            assertEquals(dp(44), vertex.layoutParams.height)
+            toggle.performClick()
+            assertEquals(View.GONE, panel.visibility)
+        }
+    }
+
 }
