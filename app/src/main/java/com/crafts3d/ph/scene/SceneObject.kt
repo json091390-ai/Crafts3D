@@ -42,5 +42,7 @@ data class SceneObject(
     val selectable: Boolean = true,
     val visible: Boolean = true,
     val locked: Boolean = false,
-    val parentId: String? = null
+    val parentId: String? = null,
+    /** Project membership reference; SceneManager fills this for every registered object. */
+    val projectId: String? = null
 )
