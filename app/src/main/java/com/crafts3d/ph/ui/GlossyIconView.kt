@@ -11,7 +11,7 @@ import kotlin.math.min
 
 enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
-    SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
+    MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN
 }
 
@@ -44,10 +44,15 @@ class GlossyIconView(
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        val u = min(width, height) * 0.28f
+        val u = min(width, height) * 0.115f
         paint.color = if (isPressed) Color.WHITE else iconColor
         paint.strokeWidth = dp(1.8f)
         when (icon) {
+            GlossyIcon.MENU -> {
+                canvas.drawLine(x-u, y-u*.65f, x+u, y-u*.65f, paint)
+                canvas.drawLine(x-u, y, x+u, y, paint)
+                canvas.drawLine(x-u, y+u*.65f, x+u, y+u*.65f, paint)
+            }
             GlossyIcon.EYE, GlossyIcon.EYE_OFF -> {
                 path.reset()
                 path.moveTo(x-u,y); path.cubicTo(x-u*.55f,y-u*.78f,x+u*.55f,y-u*.78f,x+u,y)
