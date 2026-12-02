@@ -11,6 +11,8 @@ data class SceneProjectDocument(
 
 object SceneProjectCodec {
     const val CURRENT_SCHEMA_VERSION = 1
+    const val FILE_EXTENSION = "c3d"
+    const val MIME_TYPE = "application/x-c3d"
 
     fun encode(identity: ProjectIdentity, objects: List<SceneObject>): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
