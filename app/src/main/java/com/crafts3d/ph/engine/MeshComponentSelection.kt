@@ -183,9 +183,13 @@ private fun isOpposingFacePair(first: FloatArray, second: FloatArray): Boolean {
 }
 
 private fun faceIdentity(positions: FloatArray): List<Long> =
-    positions.toList().chunked(3).map { point ->
-        val x = kotlin.math.round(point[0] * 100_000f).toLong()
-        val y = kotlin.math.round(point[1] * 100_000f).toLong()
-        val z = kotlin.math.round(point[2] * 100_000f).toLong()
-        (x * 73856093L) xor (y * 19349663L) xor (z * 83492791L)
-    }.sorted()
+    positions.toList().chunked(3)
+        .map { point ->
+            listOf(
+                kotlin.math.round(point[0] * 100_000f).toLong(),
+                kotlin.math.round(point[1] * 100_000f).toLong(),
+                kotlin.math.round(point[2] * 100_000f).toLong()
+            )
+        }
+        .sortedWith(compareBy<List<Long>>({ it[0] }, { it[1] }, { it[2] }))
+        .flatten()
