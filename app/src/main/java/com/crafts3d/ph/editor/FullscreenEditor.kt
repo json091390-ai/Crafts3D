@@ -24,6 +24,7 @@ import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
+import com.crafts3d.ph.engine.TopologyAwareThroughCut
 import com.crafts3d.ph.engine.PairedInwardDepth
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.TopologyAwareSmooth
@@ -563,6 +564,10 @@ class FullscreenEditor(
                 }
                 editingToolsRow.addView(depthSlider, LinearLayout.LayoutParams(dp(104), dp(44)))
                 addDivider()
+                addIcon(GlossyIcon.LOOP_CUT, "Cut through between locked faces") {
+                    performThroughCut()
+                }
+                addDivider()
             }
             addIcon(GlossyIcon.EXTRUDE, "Apply Inward Scale to both locked faces") {
                 performFaceExtrude()
@@ -684,6 +689,42 @@ class FullscreenEditor(
         }
         meshSelectionState.select(item.id, result.extrudedFace)
         Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
+    private fun performThroughCut() {
+        val pair = meshSelectionState.facePairSnapshot()
+        if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
+            pair.firstFace == null || pair.secondFace == null
+        ) {
+            Toast.makeText(context, "Lock two opposing faces first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(pair.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshPositions?.toFloatArray() ?: run {
+            val generated = PrimitiveMeshFactory.create(item.primitive)
+            val buffer = generated.positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        if (topology == null) {
+            Toast.makeText(context, "Through Cut requires supported quad topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareThroughCut.cutThrough(
+            source, topology, pair.firstFace, pair.secondFace
+        )
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Through Cut failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.unlockFacePair()
+        meshSelectionState.clear()
+        Toast.makeText(context, "Through Cut created — tunnel is open", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshMeshSelectionToolbar() {
