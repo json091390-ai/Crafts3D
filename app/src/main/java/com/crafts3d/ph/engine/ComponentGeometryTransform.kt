@@ -62,7 +62,7 @@ object ComponentGeometryTransform {
         }
     }
 
-    private inline fun transform(
+    private fun transform(
         mesh: FloatArray,
         selected: FloatArray,
         operation: (Float, Float, Float, Float, Float, Float) -> FloatArray
