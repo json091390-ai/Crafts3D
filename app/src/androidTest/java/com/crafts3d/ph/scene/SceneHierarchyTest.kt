@@ -156,7 +156,7 @@ class SceneHierarchyTest {
         assertEquals(mother.id, scene.getObject(childParent.id)!!.parentId)
         assertEquals(childParent.id, scene.getObject(grandchildParent.id)!!.parentId)
         assertEquals(null, scene.getObject(independent.id)!!.parentId)
-        assertEquals(null, scene.getObject(independent.id)!!.projectId.let { null })
+        assertEquals(scene.projectIdentity().id, scene.getObject(independent.id)!!.projectId)
     }
 
     @Test
