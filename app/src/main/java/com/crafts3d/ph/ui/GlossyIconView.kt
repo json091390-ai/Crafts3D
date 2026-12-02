@@ -16,7 +16,7 @@ enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
-    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, SUBDIVIDE, SMOOTH, LOOP_CUT
+    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -209,6 +209,12 @@ class GlossyIconView(
                 canvas.drawRoundRect(RectF(x-u*.78f,y-u*.72f,x+u*.78f,y+u*.72f),dp(2f),dp(2f),paint)
                 canvas.drawLine(x-u*.24f,y-u*.72f,x-u*.24f,y+u*.72f,paint)
                 canvas.drawLine(x+u*.24f,y-u*.72f,x+u*.24f,y+u*.72f,paint)
+            }
+            GlossyIcon.EXTRUDE -> {
+                canvas.drawRect(RectF(x-u*.62f,y-u*.42f,x+u*.62f,y+u*.62f),paint)
+                canvas.drawLine(x,y-u*.42f,x,y-u*.88f,paint)
+                canvas.drawLine(x,y-u*.88f,x-u*.25f,y-u*.62f,paint)
+                canvas.drawLine(x,y-u*.88f,x+u*.25f,y-u*.62f,paint)
             }
         }
     }
