@@ -178,8 +178,8 @@ private fun isOpposingFacePair(first: FloatArray, second: FloatArray): Boolean {
     val secondNormal = faceNormal(second) ?: return false
     val direction = (faceCenter(second) - faceCenter(first)).normalized() ?: return false
     return firstNormal.dot(secondNormal) <= -0.80 &&
-        firstNormal.dot(direction) >= 0.80 &&
-        secondNormal.dot(direction) <= -0.80
+        firstNormal.dot(direction) <= -0.80 &&
+        secondNormal.dot(direction) >= 0.80
 }
 
 private fun faceIdentity(positions: FloatArray): List<Long> =
