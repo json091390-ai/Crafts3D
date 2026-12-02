@@ -580,10 +580,10 @@ class FullscreenEditor(
                 editingToolsRow.addView(depthSlider, LinearLayout.LayoutParams(dp(104), dp(44)))
                 addDivider()
                 if (inwardPreview != null) {
-                    addIcon(GlossyIcon.CHECK, "Confirm inward preview") {
+                    addIcon(GlossyIcon.SELECT, "Confirm inward preview") {
                         confirmInwardPreview()
                     }
-                    addIcon(GlossyIcon.CANCEL, "Cancel inward preview") {
+                    addIcon(GlossyIcon.CLOSE, "Cancel inward preview") {
                         cancelInwardPreview()
                     }
                 } else {
