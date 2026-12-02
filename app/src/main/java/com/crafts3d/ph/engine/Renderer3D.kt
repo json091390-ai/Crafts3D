@@ -210,10 +210,15 @@ class Renderer3D(
                 }
             }
             if (cutValues != null && cutValues.isNotEmpty()) {
-                val cutColors = FloatArray(cutValues.size) { 0.002f }
+                // Permanent extrusion boundaries are unlit pure-black lines.
+                // Draw without depth testing so front/back cut rings remain visible
+                // during orbit and after selection changes; this pass is independent
+                // of the transient pink component-selection overlay.
+                val cutColors = FloatArray(cutValues.size) { 0f }
                 GLES30.glDisable(GLES30.GL_DEPTH_TEST)
                 GLES30.glLineWidth(2.5f)
                 drawGeometry(floatBuffer(cutValues), floatBuffer(cutColors), cutValues.size / 3, GLES30.GL_LINES)
+                GLES30.glLineWidth(1f)
                 GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             }
         }
