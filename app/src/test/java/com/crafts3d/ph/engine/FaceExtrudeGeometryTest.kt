@@ -26,7 +26,7 @@ class FaceExtrudeGeometryTest {
         assertEquals(-1f, result.extrudedFace[1], 0.0001f)
         assertEquals(2f, result.extrudedFace[2], 0.0001f)
         assertEquals(1f, result.extrudedFace[3], 0.0001f)
-        assertEquals(1f, result.extrudedFace[4], 0.0001f)
+        assertEquals(-1f, result.extrudedFace[4], 0.0001f)
         assertEquals(2f, result.extrudedFace[5], 0.0001f)
     }
 
