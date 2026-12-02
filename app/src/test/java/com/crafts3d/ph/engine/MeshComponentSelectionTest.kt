@@ -1,0 +1,63 @@
+package com.crafts3d.ph.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class MeshComponentSelectionTest {
+    private val front = floatArrayOf(
+        -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f, 1f, -1f, 1f, 1f
+    )
+    private val back = floatArrayOf(
+        1f, -1f, -1f, -1f, -1f, -1f, -1f, 1f, -1f, 1f, 1f, -1f
+    )
+
+    @Test
+    fun requiresThreeTapsAndLocksOnlyADistinctOppositeFace() {
+        val state = MeshComponentSelectionState()
+
+        assertEquals(FacePairStage.FIRST_FACE_SELECTED, state.recordFaceTap("cube", front).stage)
+        assertEquals(FacePairStage.FIRST_FACE_ARMED, state.recordFaceTap("cube", front.copyOf()).stage)
+        val locked = state.recordFaceTap("cube", back)
+        assertEquals(FacePairStage.PAIR_LOCKED, locked.stage)
+        assertNotNull(locked.firstFace)
+        assertNotNull(locked.secondFace)
+    }
+
+    @Test
+    fun tappingDifferentFaceBeforeArmingRestartsFirstFaceSelection() {
+        val state = MeshComponentSelectionState()
+        state.recordFaceTap("cube", front)
+        val next = state.recordFaceTap("cube", back)
+
+        assertEquals(FacePairStage.FIRST_FACE_SELECTED, next.stage)
+        assertEquals(back.toList(), next.firstFace!!.toList())
+        assertNull(next.secondFace)
+    }
+
+    @Test
+    fun pairLockSurvivesSelectionModeChangesUntilExplicitUnlock() {
+        val state = MeshComponentSelectionState()
+        state.recordFaceTap("cube", front)
+        state.recordFaceTap("cube", front)
+        state.recordFaceTap("cube", back)
+
+        state.setMode(MeshSelectionMode.EDGE)
+        assertEquals(FacePairStage.PAIR_LOCKED, state.facePairSnapshot().stage)
+
+        state.unlockFacePair()
+        assertEquals(FacePairStage.EMPTY, state.facePairSnapshot().stage)
+    }
+
+    @Test
+    fun tappingAnotherObjectStartsANewPairSequence() {
+        val state = MeshComponentSelectionState()
+        state.recordFaceTap("cube", front)
+        state.recordFaceTap("cube", front)
+        val next = state.recordFaceTap("other", back)
+
+        assertEquals(FacePairStage.FIRST_FACE_SELECTED, next.stage)
+        assertEquals("other", next.objectId)
+    }
+}
