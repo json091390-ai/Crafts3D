@@ -3,6 +3,9 @@ package com.crafts3d.ph.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -36,8 +39,20 @@ class GlossyIconView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        minimumWidth = dp(32)
-        minimumHeight = dp(32)
+        // Keep a consistent 44dp touch target even when the icon is placed
+        // in compact toolbars or nested editor panels.
+        minimumWidth = dp(44)
+        minimumHeight = dp(44)
+        val rippleMask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(8f)
+            setColor(Color.WHITE)
+        }
+        background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(52, 215, 224, 238)),
+            null,
+            rippleMask
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
