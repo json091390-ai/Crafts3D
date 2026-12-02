@@ -426,44 +426,47 @@ class FullscreenEditor(
         setMargins(0, dp(12), dp(12), 0)
     }
 
-    private fun projectMenuParams() = LayoutParams(dp(252), LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(64), 0, 0)
+    private fun responsivePanelParams(
+        preferredLeftDp: Int,
+        preferredWidthDp: Int,
+        topDp: Int,
+        height: Int = LayoutParams.WRAP_CONTENT
+    ): LayoutParams {
+        val screenWidthDp =
+            (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val availableWidthDp = (screenWidthDp - 24).coerceAtLeast(1)
+        val panelWidthDp = preferredWidthDp.coerceAtMost(availableWidthDp)
+        val maxLeftDp = (screenWidthDp - panelWidthDp - 12).coerceAtLeast(12)
+        val leftDp = preferredLeftDp.coerceIn(12, maxLeftDp)
+        return LayoutParams(dp(panelWidthDp), height).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setMargins(dp(leftDp), dp(topDp), 0, 0)
+        }
     }
+
+    private fun projectMenuParams() = responsivePanelParams(12, 252, 64)
 
     private fun projectMenuIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
     }
 
-    private fun sceneTreeParams() = LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(68), dp(64), 0, 0)
-    }
+    private fun sceneTreeParams() = responsivePanelParams(68, 224, 64)
 
     private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(68), dp(12), 0, 0)
     }
 
-    private fun shapeLibraryParams() = LayoutParams(dp(190), LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(180), dp(64), 0, 0)
-    }
+    private fun shapeLibraryParams() = responsivePanelParams(180, 190, 64)
 
     private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(180), dp(12), 0, 0)
     }
 
-    private fun transformInspectorParams(): LayoutParams {
-        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = (screenWidthDp - 124 - 12).coerceAtMost(224).coerceAtLeast(120)
-        return LayoutParams(dp(panelWidthDp), dp(168)).apply {
-            gravity = Gravity.TOP or Gravity.START
-            setMargins(dp(124), dp(64), 0, 0)
-        }
-    }
+    private fun transformInspectorParams() =
+        responsivePanelParams(124, 224, 64, dp(168))
 
     private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
