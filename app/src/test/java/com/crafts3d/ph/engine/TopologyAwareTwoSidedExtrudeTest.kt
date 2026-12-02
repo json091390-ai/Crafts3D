@@ -159,4 +159,17 @@ class TopologyAwareTwoSidedExtrudeTest {
             source, topology, face(1), face(1), 0.25f
         ))
     }
+    @Test
+    fun inwardExtrudeHasConsistentFaceWindingAndNoDegeneratePolygons() {
+        val result = TopologyAwareTwoSidedExtrude.extrude(
+            source, topology, face(1), face(0), 0.25f
+        )!!
+        val report = MeshTopologyIntegrity.inspect(result.topology)
+        assertTrue("Extruded mesh must remain closed", report.closedManifold)
+        assertTrue("Adjacent faces must traverse shared edges in opposite directions", report.consistentWinding)
+        assertTrue("Extruded polygons must have non-zero area", report.nonDegenerateFaces)
+        assertEquals(0, report.windingConflicts)
+        assertEquals(0, report.degenerateFaces)
+    }
+
 }
