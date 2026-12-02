@@ -23,6 +23,7 @@ import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
+import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
@@ -439,6 +440,7 @@ class FullscreenEditor(
     private fun refreshEditingModePanel() {
         editingToolsRow.removeAllViews()
         meshModeButtons.clear()
+
         fun addIcon(icon: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
             val view = GlossyIconView(context, icon, description).apply {
                 isSelected = selected
@@ -446,47 +448,24 @@ class FullscreenEditor(
             }
             editingToolsRow.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
-        fun addTextIcon(symbol: String, description: String, enabled: Boolean = true, action: () -> Unit) {
-            val view = TextView(context).apply {
-                text = symbol; textSize = 20f
-                setTextColor(if (enabled) Color.WHITE else Color.GRAY)
-                gravity = Gravity.CENTER; contentDescription = description
-                isClickable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.42f
-                background = roundedBackground(Color.argb(205, 28, 39, 58), 9)
-                setOnClickListener {
-                    if (enabled) {
-                        action()
-                        refreshEditingModePanel()
-                    }
-                }
-            }
-            editingToolsRow.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+        fun addDivider() {
+            val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
+            editingToolsRow.addView(divider, LinearLayout.LayoutParams(dp(1), dp(28)).apply {
                 marginStart = dp(2); marginEnd = dp(2)
             })
         }
-        fun addDivider() {
-            val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
-            editingToolsRow.addView(divider, LinearLayout.LayoutParams(dp(1), dp(30)).apply {
-                marginStart = dp(5); marginEnd = dp(5)
-            })
-        }
+
         addIcon(GlossyIcon.SELECT, "Selected Object", !faceSelectedSection) {
-            faceSelectedSection = false; meshSelectionState.clear()
+            faceSelectedSection = false
+            meshSelectionState.clear()
         }
-        addIcon(GlossyIcon.FACE_SELECT, "Face Selected", faceSelectedSection) {
-            faceSelectedSection = true; meshSelectionState.setMode(MeshSelectionMode.FACE)
+        addIcon(GlossyIcon.FACE_SELECT, "Face Mode", faceSelectedSection) {
+            faceSelectedSection = true
+            meshSelectionState.setMode(MeshSelectionMode.FACE)
         }
         addDivider()
+
         if (!faceSelectedSection) {
-            val toolsHeader = TextView(context).apply {
-                text = "SUBDIVIDE TOOLS"
-                textSize = 10f
-                setTextColor(Color.rgb(188, 199, 216))
-                gravity = Gravity.CENTER
-                contentDescription = "Subdivide Tools"
-                setPadding(dp(5), 0, dp(5), 0)
-            }
-            editingToolsRow.addView(toolsHeader, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(44)))
             val selectedId = scene.selectedObject()?.id
             addIcon(
                 GlossyIcon.SELECT,
@@ -502,9 +481,16 @@ class FullscreenEditor(
                     Toast.makeText(context, "All faces selected for Subdivide", Toast.LENGTH_SHORT).show()
                 }
             }
-            val canSubdivide = selectedId != null && subdivideSelectAllObjectId == selectedId
-            addTextIcon("▦", "Subdivide selected shape", canSubdivide) {
-                performObjectSubdivide()
+            addIcon(GlossyIcon.SUBDIVIDE, "Subdivide selected shape") {
+                if (selectedId != null) performObjectSubdivide()
+                else Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
+            }
+            addIcon(GlossyIcon.SMOOTH, "Smooth selected shape") {
+                performObjectSmooth()
+            }
+            addIcon(GlossyIcon.LOOP_CUT, "Loop Cut — coming soon") {
+                // Placeholder only: intentionally does not modify mesh geometry.
+                Toast.makeText(context, "Loop Cut is not available yet", Toast.LENGTH_SHORT).show()
             }
         } else {
             val modes = listOf(
@@ -513,15 +499,46 @@ class FullscreenEditor(
                 MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
             )
             modes.forEach { (mode, icon) ->
-                addIcon(icon, "${mode.label} selection", meshSelectionState.mode() == mode) {
+                addIcon(icon, mode.label + " selection", meshSelectionState.mode() == mode) {
                     meshSelectionState.setMode(mode)
                 }
             }
             addDivider()
-            addTextIcon("EX", "Extrude selected face") { performFaceExtrude() }
-            addTextIcon("≈", "Smooth — not available yet", false) {}
+            addIcon(GlossyIcon.SUBDIVIDE, "Extrude selected face") {
+                performFaceExtrude()
+            }
         }
     }
+
+    /** Apply one topology-preserving vertex-smoothing pass to the whole selected object. */
+    private fun performObjectSmooth() {
+        val item = scene.selectedObject()
+        if (item == null) {
+            Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (item.type == SceneObjectType.GROUP || item.locked) {
+            Toast.makeText(context, "Selected object cannot be smoothed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val topology = item.meshTopology ?: if (item.meshPositions == null) {
+            MeshTopologyFactory.create(item.primitive)
+        } else {
+            null
+        }
+        if (topology == null) {
+            Toast.makeText(context, "Smooth requires supported editable topology — subdivide the shape first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareSmooth.smooth(topology)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Smooth failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.clear()
+        Toast.makeText(context, "Smooth applied — one vertex-smoothing pass", Toast.LENGTH_SHORT).show()
+    }
+
     /** Subdivide the complete selected object without requiring component selection. */
     private fun performObjectSubdivide() {
         val item = scene.selectedObject()
@@ -700,9 +717,13 @@ class FullscreenEditor(
         setMargins(dp(8), 0, dp(8), dp(62))
     }
 
-    private fun editingModePanelParams() = LayoutParams(LayoutParams.MATCH_PARENT, dp(52)).apply {
-        gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        setMargins(dp(10), 0, dp(10), dp(62))
+    private fun editingModePanelParams(): LayoutParams {
+        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val panelWidthDp = (screenWidthDp - 40).coerceAtLeast(180)
+        return LayoutParams(dp(panelWidthDp), dp(52)).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(20), 0, dp(20), dp(62))
+        }
     }
 
     private fun editingModeToggleParams() = LayoutParams(dp(44), dp(44)).apply {
