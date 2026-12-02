@@ -504,7 +504,7 @@ class FullscreenEditor(
                 }
             }
             addDivider()
-            addIcon(GlossyIcon.SUBDIVIDE, "Extrude selected face") {
+            addIcon(GlossyIcon.EXTRUDE, "Extrude selected face") {
                 performFaceExtrude()
             }
         }
