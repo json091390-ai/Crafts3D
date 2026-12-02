@@ -115,4 +115,25 @@ class TopologyAwareThroughCutTest {
         assertTrue("Post-extrusion tunnel faces must be non-degenerate", report.nonDegenerateFaces)
     }
 
+
+    @Test
+    fun throughCutFailsClosedForInvalidTopologyAndDegenerateRenderTriangles() {
+        val first = face(topology, 1)
+        val second = face(topology, 0)
+        val open = topology.copy(faces = topology.faces.dropLast(1))
+        assertNull(TopologyAwareThroughCut.cutThrough(source, open, first, second))
+
+        val reversedFaces = topology.faces.toMutableList()
+        reversedFaces[0] = com.crafts3d.ph.scene.MeshFace(reversedFaces[0].vertices.reversed())
+        val reversed = topology.copy(faces = reversedFaces)
+        assertNull(TopologyAwareThroughCut.cutThrough(source, reversed, first, second))
+
+        val degenerateSource = source.copyOf().also {
+            it[3] = it[0]
+            it[4] = it[1]
+            it[5] = it[2]
+        }
+        assertNull(TopologyAwareThroughCut.cutThrough(degenerateSource, topology, first, second))
+    }
+
 }
