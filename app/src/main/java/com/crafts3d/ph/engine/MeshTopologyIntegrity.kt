@@ -80,7 +80,7 @@ object MeshTopologyIntegrity {
 
         val topologyEdgeKeys = topology.edges.map { edgeKey(it.a, it.b) }.toSet()
         val boundaryEdges = uses.values.count { it.count == 1 }
-        val nonManifoldEdges = uses.values.count { it.count != 2 }
+        val nonManifoldEdges = uses.values.count { it.count > 2 }
         val windingConflicts = uses.values.count { it.count == 2 && it.directionBalance != 0 }
         val closed = boundaryEdges == 0 && nonManifoldEdges == 0 &&
             topologyEdgeKeys.size == uses.size && topologyEdgeKeys == uses.keys
