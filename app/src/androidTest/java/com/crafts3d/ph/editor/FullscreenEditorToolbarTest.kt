@@ -20,6 +20,10 @@ class FullscreenEditorToolbarTest {
         return (value * density + 0.5f).toInt()
     }
 
+    private fun onMain(block: () -> Unit) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
+    }
+
     private fun editor(): FullscreenEditor {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         return FullscreenEditor(context)
@@ -39,96 +43,103 @@ class FullscreenEditorToolbarTest {
 
     @Test
     fun floatingToolbarUses44DpTargetsInTheSpecifiedHorizontalOrder() {
-        val editor = editor()
-        val width = editor.resources.displayMetrics.widthPixels
-        val height = dp(220)
-        editor.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
-        )
-        editor.layout(0, 0, width, height)
-
-        val orderedIcons = listOf(
-            icon(editor, "Project Menu"),
-            icon(editor, "Scene Tree"),
-            icon(editor, "Transform Inspector"),
-            icon(editor, "Shape Library")
-        )
-        val expectedLefts = listOf(12, 60, 108, 156).map(::dp)
-
-        orderedIcons.forEachIndexed { index, view ->
-            val params = view.layoutParams as FrameLayout.LayoutParams
-            assertEquals("Icon touch width", dp(44), params.width)
-            assertEquals("Icon touch height", dp(44), params.height)
-            assertEquals("Icon minimum width", dp(44), view.minimumWidth)
-            assertEquals("Icon minimum height", dp(44), view.minimumHeight)
-            assertEquals("Toolbar order/spacing", expectedLefts[index], view.left)
-            assertTrue("Toolbar icon must remain inside viewport", view.right <= editor.width)
-        }
-    }
-
-    private fun findByDescription(root: View, description: String): View? {
-        if (root.contentDescription == description) return root
-        if (root is android.view.ViewGroup) {
-            for (index in 0 until root.childCount) {
-                findByDescription(root.getChildAt(index), description)?.let { return it }
+        onMain {
+            val editor = editor()
+            val width = editor.resources.displayMetrics.widthPixels
+            val height = dp(220)
+            editor.measure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+            )
+            editor.layout(0, 0, width, height)
+    
+            val orderedIcons = listOf(
+                icon(editor, "Project Menu"),
+                icon(editor, "Scene Tree"),
+                icon(editor, "Transform Inspector"),
+                icon(editor, "Shape Library")
+            )
+            val expectedLefts = listOf(12, 60, 108, 156).map(::dp)
+    
+            orderedIcons.forEachIndexed { index, view ->
+                val params = view.layoutParams as FrameLayout.LayoutParams
+                assertEquals("Icon touch width", dp(44), params.width)
+                assertEquals("Icon touch height", dp(44), params.height)
+                assertEquals("Icon minimum width", dp(44), view.minimumWidth)
+                assertEquals("Icon minimum height", dp(44), view.minimumHeight)
+                assertEquals("Toolbar order/spacing", expectedLefts[index], view.left)
+                assertTrue("Toolbar icon must remain inside viewport", view.right <= editor.width)
             }
         }
-        return null
+    
+        private fun findByDescription(root: View, description: String): View? {
+            if (root.contentDescription == description) return root
+            if (root is android.view.ViewGroup) {
+                for (index in 0 until root.childCount) {
+                    findByDescription(root.getChildAt(index), description)?.let { return it }
+                }
+            }
+            return null
+        }
     }
 
     @Test
     fun projectMenuSaveAndLoadControlsCallTheActivityCallbacks() {
-        var requestedFileName: String? = null
-        var loadRequests = 0
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val editor = FullscreenEditor(
-            context,
-            onSaveRequested = { requestedFileName = it },
-            onLoadRequested = { loadRequests++ }
-        )
-        icon(editor, "Project Menu").performClick()
-
-        val nameField = panel(editor, "projectNameInput") as android.widget.EditText
-        nameField.setText("Hero Character")
-        val saveButton = findByDescription(panel(editor, "projectMenu"), "Save project")
-        assertTrue("Save project control should exist", saveButton != null)
-        saveButton!!.performClick()
-        assertEquals("Hero Character.crafts3d", requestedFileName)
-
-        val loadButton = findByDescription(panel(editor, "projectMenu"), "Load project")
-        assertTrue("Load project control should exist", loadButton != null)
-        loadButton!!.performClick()
-        assertEquals(1, loadRequests)
+        onMain {
+            var requestedFileName: String? = null
+            var loadRequests = 0
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val editor = FullscreenEditor(
+                context,
+                onSaveRequested = { requestedFileName = it },
+                onLoadRequested = { loadRequests++ }
+            )
+            icon(editor, "Project Menu").performClick()
+    
+            val nameField = panel(editor, "projectNameInput") as android.widget.EditText
+            nameField.setText("Hero Character")
+            val saveButton = findByDescription(panel(editor, "projectMenu"), "Save project")
+            assertTrue("Save project control should exist", saveButton != null)
+            saveButton!!.performClick()
+            assertEquals("Hero Character.crafts3d", requestedFileName)
+    
+            val loadButton = findByDescription(panel(editor, "projectMenu"), "Load project")
+            assertTrue("Load project control should exist", loadButton != null)
+            loadButton!!.performClick()
+            assertEquals(1, loadRequests)
+        }
     }
 
     @Test
     fun openingToolbarPanelsClosesThePreviouslyOpenPanel() {
-        val editor = editor()
-        val projectMenu = panel(editor, "projectMenu")
-        val sceneTree = panel(editor, "sceneTree")
-        val transformInspector = panel(editor, "transformInspector")
-        val shapeLibrary = panel(editor, "shapeLibrary")
-        val panels = listOf(projectMenu, sceneTree, transformInspector, shapeLibrary)
-        panels.forEach { assertEquals(View.GONE, it.visibility) }
-
-        icon(editor, "Project Menu").performClick()
-        assertEquals(View.VISIBLE, projectMenu.visibility)
-        assertTrue(panels.drop(1).all { it.visibility == View.GONE })
-
-        icon(editor, "Scene Tree").performClick()
-        assertEquals(View.VISIBLE, sceneTree.visibility)
-        assertTrue(panels.filter { it !== sceneTree }.all { it.visibility == View.GONE })
-
-        icon(editor, "Transform Inspector").performClick()
-        assertEquals(View.VISIBLE, transformInspector.visibility)
-        assertTrue(panels.filter { it !== transformInspector }.all { it.visibility == View.GONE })
-
-        icon(editor, "Shape Library").performClick()
-        assertEquals(View.VISIBLE, shapeLibrary.visibility)
-        assertTrue(panels.filter { it !== shapeLibrary }.all { it.visibility == View.GONE })
-
-        icon(editor, "Shape Library").performClick()
-        assertFalse(panels.any { it.visibility == View.VISIBLE })
+        onMain {
+            val editor = editor()
+            val projectMenu = panel(editor, "projectMenu")
+            val sceneTree = panel(editor, "sceneTree")
+            val transformInspector = panel(editor, "transformInspector")
+            val shapeLibrary = panel(editor, "shapeLibrary")
+            val panels = listOf(projectMenu, sceneTree, transformInspector, shapeLibrary)
+            panels.forEach { assertEquals(View.GONE, it.visibility) }
+    
+            icon(editor, "Project Menu").performClick()
+            assertEquals(View.VISIBLE, projectMenu.visibility)
+            assertTrue(panels.drop(1).all { it.visibility == View.GONE })
+    
+            icon(editor, "Scene Tree").performClick()
+            assertEquals(View.VISIBLE, sceneTree.visibility)
+            assertTrue(panels.filter { it !== sceneTree }.all { it.visibility == View.GONE })
+    
+            icon(editor, "Transform Inspector").performClick()
+            assertEquals(View.VISIBLE, transformInspector.visibility)
+            assertTrue(panels.filter { it !== transformInspector }.all { it.visibility == View.GONE })
+    
+            icon(editor, "Shape Library").performClick()
+            assertEquals(View.VISIBLE, shapeLibrary.visibility)
+            assertTrue(panels.filter { it !== shapeLibrary }.all { it.visibility == View.GONE })
+    
+            icon(editor, "Shape Library").performClick()
+            assertFalse(panels.any { it.visibility == View.VISIBLE })
+        }
     }
+
 }
