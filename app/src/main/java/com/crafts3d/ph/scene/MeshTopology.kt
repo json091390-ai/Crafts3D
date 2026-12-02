@@ -13,7 +13,9 @@ data class MeshTopology(
     val edges: List<MeshEdge>,
     val faces: List<MeshFace>,
     /** Permanent black boundary overlay retained across topology edits; depth occlusion is handled by the renderer. */
-    val cutEdges: List<MeshEdge> = emptyList()
+    val cutEdges: List<MeshEdge> = emptyList(),
+    /** Temporary subdivision grid overlay; hidden when smoothSurface is enabled. */
+    val subdivisionEdges: List<MeshEdge> = emptyList()
 ) {
     fun isValid(): Boolean {
         if (vertices.size < 3 || vertices.size > MAX_VERTICES ||
@@ -28,7 +30,7 @@ data class MeshTopology(
             val key = (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
             if (!edgeKeys.add(key)) return false
         }
-        for (edge in cutEdges) {
+        for (edge in cutEdges + subdivisionEdges) {
             if (edge.a !in vertices.indices || edge.b !in vertices.indices || edge.a == edge.b) return false
             if (edges.none { (it.a == edge.a && it.b == edge.b) || (it.a == edge.b && it.b == edge.a) }) return false
         }
