@@ -26,17 +26,30 @@ class SceneProjectTopologyCodecTest {
         return MeshTopology(vertices,edgePairs.map{MeshEdge(it.first,it.second)},faces)
     }
 
-    @Test fun schemaThreeRoundTripsExplicitTopology() {
+    @Test fun currentSchemaRoundTripsExplicitTopology() {
         val identity=ProjectIdentity.create("Topology Test")
         val item=SceneObject(name="Cube",type=SceneObjectType.SHAPE,projectId=identity.id,meshTopology=cubeTopology())
         val decoded=SceneProjectCodec.decode(SceneProjectCodec.encode(identity,listOf(item)))
         assertNotNull(decoded)
-        assertEquals(3,JSONObject(SceneProjectCodec.encode(identity,listOf(item))).getInt("schemaVersion"))
+        assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(SceneProjectCodec.encode(identity,listOf(item))).getInt("schemaVersion"))
         assertEquals(cubeTopology(),decoded!!.objects.single().meshTopology)
         val withCut = cubeTopology().copy(cutEdges = listOf(MeshEdge(4,5), MeshEdge(5,6), MeshEdge(6,7), MeshEdge(7,4)))
         val cutItem = item.copy(meshTopology = withCut)
         val cutDecoded = SceneProjectCodec.decode(SceneProjectCodec.encode(identity,listOf(cutItem)))
         assertEquals(withCut, cutDecoded!!.objects.single().meshTopology)
+    }
+
+    @Test fun schemaThreeWithExplicitTopologyRemainsLoadable() {
+        val identity = ProjectIdentity.create("Schema Three")
+        val item = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id, meshTopology = cubeTopology())
+        val json = JSONObject(SceneProjectCodec.encode(identity, listOf(item)))
+        json.put("schemaVersion", 3)
+        json.getJSONArray("objects").getJSONObject(0).remove("smoothSurface")
+
+        val decoded = SceneProjectCodec.decode(json.toString())
+        assertNotNull(decoded)
+        assertEquals(cubeTopology(), decoded!!.objects.single().meshTopology)
+        assertEquals(false, decoded.objects.single().smoothSurface)
     }
 
     @Test fun schemaTwoWithoutTopologyRemainsLoadable() {

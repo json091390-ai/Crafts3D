@@ -50,5 +50,7 @@ data class SceneObject(
     /** Explicit polygon connectivity; null for legacy triangle-only meshes. */
     val meshTopology: MeshTopology? = null,
     /** Optional per-object material color; null preserves legacy primitive palette. */
-    val materialColor: Int? = null
+    val materialColor: Int? = null,
+    /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
+    val smoothSurface: Boolean = false
 )

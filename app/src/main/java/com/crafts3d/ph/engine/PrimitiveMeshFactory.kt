@@ -31,6 +31,64 @@ object PrimitiveMeshFactory {
         return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3)
     }
 
+    /** Build indexed-topology triangles with area-weighted, shared vertex normals. */
+    fun createFromTopology(topology: com.crafts3d.ph.scene.MeshTopology): MeshData {
+        require(topology.isValid())
+        val accumulated = Array(topology.vertices.size) { FloatArray(3) }
+
+        // Triangulate each polygon as a fan and accumulate each triangle's
+        // area-weighted normal only into the three vertices it actually uses.
+        topology.faces.forEach { face ->
+            val ids = face.vertices
+            val origin = topology.vertices[ids[0]]
+            for (index in 1 until ids.lastIndex) {
+                val b = topology.vertices[ids[index]]
+                val c = topology.vertices[ids[index + 1]]
+                val abx = b.x - origin.x
+                val aby = b.y - origin.y
+                val abz = b.z - origin.z
+                val acx = c.x - origin.x
+                val acy = c.y - origin.y
+                val acz = c.z - origin.z
+                val nx = aby * acz - abz * acy
+                val ny = abz * acx - abx * acz
+                val nz = abx * acy - aby * acx
+                listOf(ids[0], ids[index], ids[index + 1]).forEach { vertex ->
+                    accumulated[vertex][0] += nx
+                    accumulated[vertex][1] += ny
+                    accumulated[vertex][2] += nz
+                }
+            }
+        }
+
+        val normals = accumulated.map { n ->
+            val length = kotlin.math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+            if (length > 0.000001f) {
+                floatArrayOf(n[0] / length, n[1] / length, n[2] / length)
+            } else {
+                floatArrayOf(0f, 1f, 0f)
+            }
+        }
+        val positions = ArrayList<Float>()
+        val expandedNormals = ArrayList<Float>()
+        topology.faces.forEach { face ->
+            val ids = face.vertices
+            for (index in 1 until ids.lastIndex) {
+                listOf(ids[0], ids[index], ids[index + 1]).forEach { id ->
+                    val p = topology.vertices[id]
+                    positions.add(p.x); positions.add(p.y); positions.add(p.z)
+                    val n = normals[id]
+                    expandedNormals.add(n[0]); expandedNormals.add(n[1]); expandedNormals.add(n[2])
+                }
+            }
+        }
+        require(positions.isNotEmpty() && positions.size <= 900_000)
+        val colors = FloatArray(positions.size) { index ->
+            when (index % 3) { 0 -> 0.30f; 1 -> 0.62f; else -> 0.90f }
+        }
+        return MeshData(floatBuffer(positions), floatBuffer(colors.toList()), floatBuffer(expandedNormals), positions.size / 3)
+    }
+
     fun create(primitive: PrimitiveMesh): MeshData {
         val positions = ArrayList<Float>()
         val colors = ArrayList<Float>()
