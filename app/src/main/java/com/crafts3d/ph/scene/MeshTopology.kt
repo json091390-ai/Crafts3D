@@ -12,7 +12,7 @@ data class MeshTopology(
     val vertices: List<Vector3>,
     val edges: List<MeshEdge>,
     val faces: List<MeshFace>,
-    /** Original face boundaries created by extrusion; rendered as a through-visible cut overlay. */
+    /** Permanent black boundary overlay retained across topology edits; depth occlusion is handled by the renderer. */
     val cutEdges: List<MeshEdge> = emptyList()
 ) {
     fun isValid(): Boolean {
