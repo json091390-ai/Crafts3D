@@ -414,7 +414,16 @@ class FullscreenEditor(
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
         selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
-        selectionLabel.text = selected?.let { "Selected: ${it.name}" } ?: ""
+        val pair = meshSelectionState.facePairSnapshot()
+        val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
+            when (pair.stage) {
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face 1 selected — tap again to arm"
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> " • Armed — tap opposite face"
+                com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> " • 2 faces LOCKED"
+                else -> ""
+            }
+        } else ""
+        selectionLabel.text = selected?.let { "Selected: ${it.name}$pairStatus" } ?: ""
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
     }
@@ -458,6 +467,7 @@ class FullscreenEditor(
         addIcon(GlossyIcon.SELECT, "Selected Object", !faceSelectedSection) {
             faceSelectedSection = false
             meshSelectionState.clear()
+            meshSelectionState.unlockFacePair()
         }
         addIcon(GlossyIcon.FACE_SELECT, "Face Mode", faceSelectedSection) {
             faceSelectedSection = true
@@ -504,6 +514,20 @@ class FullscreenEditor(
                 }
             }
             addDivider()
+            val pairStage = meshSelectionState.facePairSnapshot().stage
+            addIcon(
+                GlossyIcon.SELECT,
+                when (pairStage) {
+                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> "Face Pair: tap the same face again to arm"
+                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> "Face Pair: tap the opposite face to lock"
+                    com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> "Unlock paired faces"
+                    else -> "Face Pair: select a first face"
+                },
+                pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED
+            ) {
+                meshSelectionState.unlockFacePair()
+                Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
+            }
             addIcon(GlossyIcon.EXTRUDE, "Extrude selected face") {
                 performFaceExtrude()
             }
