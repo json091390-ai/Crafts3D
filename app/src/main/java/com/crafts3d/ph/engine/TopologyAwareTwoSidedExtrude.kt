@@ -75,6 +75,23 @@ object TopologyAwareTwoSidedExtrude {
         return if (length <= 0.0001f) null else Vector3(vector.x / length, vector.y / length, vector.z / length)
     }
 
+    private fun hasOnlyNonDegenerateTriangles(source: FloatArray): Boolean {
+        for (offset in source.indices step 9) {
+            val ax = source[offset + 3] - source[offset]
+            val ay = source[offset + 4] - source[offset + 1]
+            val az = source[offset + 5] - source[offset + 2]
+            val bx = source[offset + 6] - source[offset]
+            val by = source[offset + 7] - source[offset + 1]
+            val bz = source[offset + 8] - source[offset + 2]
+            val nx = ay * bz - az * by
+            val ny = az * bx - ax * bz
+            val nz = ax * by - ay * bx
+            val areaTwice = sqrt(nx * nx + ny * ny + nz * nz)
+            if (!areaTwice.isFinite() || areaTwice <= 0.00001f) return false
+        }
+        return true
+    }
+
     fun extrude(
         source: FloatArray,
         topology: MeshTopology,
@@ -86,7 +103,9 @@ object TopologyAwareTwoSidedExtrude {
             source.any { !it.isFinite() } ||
             firstSelectedFace.size != 12 || secondSelectedFace.size != 12 ||
             firstSelectedFace.any { !it.isFinite() } || secondSelectedFace.any { !it.isFinite() } ||
-            !requestedDepth.isFinite() || requestedDepth <= 0f
+            !requestedDepth.isFinite() || requestedDepth <= 0f ||
+            !hasOnlyNonDegenerateTriangles(source) ||
+            !MeshTopologyIntegrity.inspect(topology).isValidClosedSurface
         ) return null
 
         fun findFaceIndex(selected: FloatArray): Int {
@@ -223,7 +242,7 @@ object TopologyAwareTwoSidedExtrude {
             cutEdges = cutEdges,
             subdivisionEdges = topology.subdivisionEdges
         )
-        if (!updated.isValid()) return null
+        if (!MeshTopologyIntegrity.inspect(updated).isValidClosedSurface) return null
 
         return Result(
             positions = output.toFloatArray(),
