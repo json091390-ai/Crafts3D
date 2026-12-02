@@ -67,11 +67,11 @@ class SceneProjectCodecTest {
         assertEquals(positions, restored.objects.single().meshPositions)
 
         val legacy = encoded
-            .replace("\\"schemaVersion\\":2", "\\"schemaVersion\\":1")
-            .replace(",\\"meshPositions\\":null", "")
-            .replace(Regex(",\\"meshPositions\\":\\[[^]]*\\]"), "")
+            .replace("\"schemaVersion\":2", "\"schemaVersion\":1")
+            .replace(",\"meshPositions\":null", "")
+            .replace(Regex(",\"meshPositions\":\\[[^]]*\\]"), "")
         assertNotNull(SceneProjectCodec.decode(legacy))
-        assertNull(SceneProjectCodec.decode(encoded.replace("\\"schemaVersion\\":2", "\\"schemaVersion\\":999")))
+        assertNull(SceneProjectCodec.decode(encoded.replace("\"schemaVersion\":2", "\"schemaVersion\":999")))
     }
 
     @Test
