@@ -53,6 +53,7 @@ class SceneProjectCodecTest {
         assertNull(SceneProjectCodec.decode("not json"))
         assertNull(SceneProjectCodec.decode("""{"format":"crafts3d","schemaVersion":999}"""))
         val scene = SceneManager()
+        assertTrue(scene.addObject(SceneObject(name = "Cube", type = SceneObjectType.SHAPE)))
         val encoded = SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects())
         val mismatched = encoded.replace(scene.projectIdentity().id, "foreign-project")
         assertNull(SceneProjectCodec.decode(mismatched))
