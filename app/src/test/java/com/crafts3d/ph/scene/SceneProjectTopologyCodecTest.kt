@@ -33,6 +33,10 @@ class SceneProjectTopologyCodecTest {
         assertNotNull(decoded)
         assertEquals(3,JSONObject(SceneProjectCodec.encode(identity,listOf(item))).getInt("schemaVersion"))
         assertEquals(cubeTopology(),decoded!!.objects.single().meshTopology)
+        val withCut = cubeTopology().copy(cutEdges = listOf(MeshEdge(4,5), MeshEdge(5,6), MeshEdge(6,7), MeshEdge(7,4)))
+        val cutItem = item.copy(meshTopology = withCut)
+        val cutDecoded = SceneProjectCodec.decode(SceneProjectCodec.encode(identity,listOf(cutItem)))
+        assertEquals(withCut, cutDecoded!!.objects.single().meshTopology)
     }
 
     @Test fun schemaTwoWithoutTopologyRemainsLoadable() {
