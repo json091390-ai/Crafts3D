@@ -21,6 +21,7 @@ import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
+import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
@@ -416,6 +417,15 @@ class FullscreenEditor(
             wrapper.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         wrapper.addView(TextView(context).apply {
+            text = "▦"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            contentDescription = "Subdivide selected object"
+            setOnClickListener { performObjectSubdivide() }
+            background = roundedBackground(Color.argb(220, 48, 83, 126), 9)
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
+        wrapper.addView(TextView(context).apply {
             text = "EX"
             textSize = 11f
             setTextColor(Color.WHITE)
@@ -425,6 +435,37 @@ class FullscreenEditor(
             background = roundedBackground(Color.argb(220, 48, 83, 126), 9)
         }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
         return wrapper
+    }
+
+    /** Subdivide the complete selected object without requiring component selection. */
+    private fun performObjectSubdivide() {
+        val item = scene.selectedObject()
+        if (item == null) {
+            Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (item.type == SceneObjectType.GROUP || item.locked) {
+            Toast.makeText(context, "Selected object cannot be subdivided", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Primitive topology is safe only before the object has been edited.
+        // Edited geometry must carry its own matching explicit topology.
+        val topology = item.meshTopology ?: if (item.meshPositions == null) {
+            MeshTopologyFactory.create(item.primitive)
+        } else {
+            null
+        }
+        if (topology == null) {
+            Toast.makeText(context, "Subdivide requires supported quad topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareSubdivide.subdivide(topology)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Subdivide failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.clear()
+        Toast.makeText(context, "Object subdivided — 2 × 2 per face", Toast.LENGTH_SHORT).show()
     }
 
     /** Extrude a selected quad only when render geometry and explicit topology agree. */
