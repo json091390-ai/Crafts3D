@@ -197,15 +197,17 @@ class Renderer3D(
             }
             // Extrusion cut boundaries are a separate overlay: visible from either
             // side of the mesh and retained after later extrusions / project reloads.
-            val cutValues = item.meshTopology?.cutEdges?.takeIf { it.isNotEmpty() }?.let { cuts ->
+            val cutValues = item.meshTopology?.let { meshTopology ->
+                meshTopology.cutEdges.takeIf { it.isNotEmpty() }?.let { cuts ->
                 buildList {
                     cuts.forEach { edge ->
-                        val a = item.meshTopology.vertices[edge.a]
-                        val b = item.meshTopology.vertices[edge.b]
+                        val a = meshTopology.vertices[edge.a]
+                        val b = meshTopology.vertices[edge.b]
                         add(a.x); add(a.y); add(a.z)
                         add(b.x); add(b.y); add(b.z)
                     }
                 }.toFloatArray()
+                }
             }
             if (cutValues != null && cutValues.isNotEmpty()) {
                 val cutColors = FloatArray(cutValues.size) { 0.002f }
