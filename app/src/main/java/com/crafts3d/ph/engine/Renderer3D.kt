@@ -118,6 +118,7 @@ class Renderer3D(
             drawSceneObject(item)
         }
         drawMeshComponentSelection()
+        drawFacePairSelection()
         if (selected != null) drawGizmo(selected)
     }
 
@@ -151,6 +152,30 @@ class Renderer3D(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
+
+    /** Draws persistent pair-lock feedback without changing or exposing mesh geometry. */
+    private fun drawFacePairSelection() {
+        val pair = meshSelection.facePairSnapshot()
+        if (pair.stage == FacePairStage.EMPTY || pair.firstFace == null) return
+        val item = scene.getObject(pair.objectId) ?: return
+        if (!scene.isEffectivelyVisible(item.id) || scene.selectedObjectId() != item.id) return
+        val world = scene.worldMatrix(item.id) ?: return
+        System.arraycopy(world, 0, model, 0, 16)
+        setMvp(model)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glLineWidth(4f)
+        fun drawFace(points: FloatArray, color: FloatArray) {
+            val positions = floatBuffer(points)
+            val colors = floatBuffer(FloatArray(points.size) { color[it % 3] })
+            drawGeometry(positions, colors, points.size / 3, GLES30.GL_LINE_LOOP)
+        }
+        val firstColor = if (pair.stage == FacePairStage.PAIR_LOCKED)
+            floatArrayOf(0.18f, 0.95f, 0.75f) else floatArrayOf(1f, 0.72f, 0.24f)
+        drawFace(pair.firstFace, firstColor)
+        pair.secondFace?.let { drawFace(it, floatArrayOf(0.22f, 0.82f, 1f)) }
+        GLES30.glDepthFunc(GLES30.GL_LESS)
+    }
 
     private fun drawSceneObject(item: SceneObject) {
         val world = scene.worldMatrix(item.id) ?: return
