@@ -429,7 +429,7 @@ class FullscreenEditor(
             isFillViewport = false
             clipToPadding = false
             background = roundedBackground(Color.argb(225, 17, 24, 38), 12)
-            addView(editingToolsRow, HorizontalScrollView.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(editingToolsRow, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
             contentDescription = "Editing Mode System Panel"
         }
     }
