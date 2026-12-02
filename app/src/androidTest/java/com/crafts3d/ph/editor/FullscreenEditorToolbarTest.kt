@@ -159,18 +159,18 @@ class FullscreenEditorToolbarTest {
             val row = panelView.getChildAt(0) as android.widget.LinearLayout
             assertEquals(android.widget.LinearLayout.HORIZONTAL, row.orientation)
             assertTrue(findByDescription(panelView, "Selected Object") != null)
-            val faceSection = findByDescription(panel, "Face Selected")
+            val faceSection = findByDescription(panelView, "Face Selected")
             assertTrue("Face Selected section should be present", faceSection != null)
 
             faceSection!!.performClick()
-            assertTrue(findByDescription(panel, "Vertex selection") != null)
-            assertTrue(findByDescription(panel, "Edge selection") != null)
-            assertTrue(findByDescription(panel, "Face selection") != null)
-            assertTrue(findByDescription(panel, "Extrude selected face") != null)
-            assertTrue(findByDescription(panel, "Face Subdivide — not available yet") != null)
-            assertTrue(findByDescription(panel, "Smooth — not available yet") != null)
+            assertTrue(findByDescription(panelView, "Vertex selection") != null)
+            assertTrue(findByDescription(panelView, "Edge selection") != null)
+            assertTrue(findByDescription(panelView, "Face selection") != null)
+            assertTrue(findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue(findByDescription(panelView, "Face Subdivide — not available yet") != null)
+            assertTrue(findByDescription(panelView, "Smooth — not available yet") != null)
 
-            val vertex = findByDescription(panel, "Vertex selection")!!
+            val vertex = findByDescription(panelView, "Vertex selection")!!
             assertEquals(dp(44), vertex.layoutParams.width)
             assertEquals(dp(44), vertex.layoutParams.height)
             toggle.performClick()
