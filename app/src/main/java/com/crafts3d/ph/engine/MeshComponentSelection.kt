@@ -47,6 +47,21 @@ class MeshComponentSelectionState {
     }
 
     @Synchronized
+    fun translateSelected(delta: FloatArray): MeshComponentSelection? {
+        val selected = current ?: return null
+        if (delta.size != 3 || delta.any { !it.isFinite() }) return null
+        val moved = selected.positions.copyOf()
+        for (index in moved.indices step 3) {
+            moved[index] += delta[0]
+            moved[index + 1] += delta[1]
+            moved[index + 2] += delta[2]
+        }
+        current = selected.copy(positions = moved)
+        revision++
+        return current
+    }
+
+    @Synchronized
     fun clear() {
         if (current != null) {
             current = null
