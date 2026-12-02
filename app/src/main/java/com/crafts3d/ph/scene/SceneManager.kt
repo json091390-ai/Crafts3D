@@ -104,6 +104,14 @@ class SceneManager {
         true
     }
 
+    /** Replace an object's editable triangle-list geometry after validating the complete payload. */
+    fun updateMeshPositions(id: String, positions: List<Float>): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (current.locked || positions.size < 9 || positions.size % 9 != 0 || positions.size > 900000 || positions.any { !it.isFinite() }) return@synchronized false
+        objects[id] = current.copy(meshPositions = positions.toList())
+        true
+    }
+
     fun updateTransform(id: String, transform: Transform3D): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidTransform(transform)) return@synchronized false
