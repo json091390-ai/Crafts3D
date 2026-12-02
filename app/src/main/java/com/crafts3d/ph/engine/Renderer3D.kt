@@ -1,5 +1,6 @@
 package com.crafts3d.ph.engine
 
+import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -37,6 +38,8 @@ class Renderer3D(
     private lateinit var cubeColors: FloatBuffer
     private val primitiveMeshes = mutableMapOf<PrimitiveMesh, MeshData>()
     private val editedMeshes = mutableMapOf<String, Pair<List<Float>, MeshData>>()
+    private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
+    private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
     private lateinit var gizmoPositions: FloatBuffer
     private lateinit var gizmoColors: FloatBuffer
     private lateinit var rotatePositions: FloatBuffer
@@ -167,7 +170,9 @@ class Renderer3D(
         // depth testing instead of disappearing into z-fighting.
         GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glPolygonOffset(1f, 1f)
-        drawLitGeometry(mesh, drawMode)
+        val isSelected = scene.selectedObjectId() == item.id
+        val displayMesh = if (item.materialColor != null || isSelected) recolorMesh(item.id, mesh, item.materialColor, isSelected) else mesh
+        drawLitGeometry(displayMesh, drawMode)
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         // Explicit polygon edges are authoritative for edited meshes: this keeps
@@ -279,6 +284,32 @@ class Renderer3D(
     private fun setMvp(modelMatrix: FloatArray) {
         Matrix.multiplyMM(mvp, 0, viewProjection, 0, modelMatrix, 0)
         GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+    }
+
+    /** Applies a per-object base material and a cyan whole-object selection tint. */
+    private fun recolorMesh(id: String, source: MeshData, materialColor: Int?, selected: Boolean): MeshData {
+        val cached = recoloredMeshes[id]
+        if (cached != null && cached.source === source &&
+            cached.materialColor == materialColor && cached.selected == selected
+        ) return cached.result
+
+        val sourceColors = source.colors.duplicate().apply { position(0) }
+        val colors = FloatArray(source.vertexCount * 3)
+        val base = materialColor?.let {
+            floatArrayOf(Color.red(it) / 255f, Color.green(it) / 255f, Color.blue(it) / 255f)
+        }
+        val highlight = floatArrayOf(0x19 / 255f, 0xB5 / 255f, 0xFF / 255f)
+        val tint = if (selected) 0.38f else 0f
+        for (vertex in 0 until source.vertexCount) {
+            for (channel in 0..2) {
+                val original = base?.get(channel) ?: sourceColors.get()
+                colors[vertex * 3 + channel] =
+                    if (selected) original + (highlight[channel] - original) * tint else original
+            }
+        }
+        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
+        recoloredMeshes[id] = RecoloredMeshCache(source, materialColor, selected, result)
+        return result
     }
 
     private fun drawLitGeometry(mesh: MeshData, mode: Int) {
@@ -412,7 +443,7 @@ class Renderer3D(
         val c = ArrayList<Float>()
         val lo = -1.035f
         val hi = 1.035f
-        val color = floatArrayOf(1f, 0.78f, 0.18f)
+        val color = floatArrayOf(0x19 / 255f, 0xB5 / 255f, 0xFF / 255f)
         val corners = arrayOf(
             floatArrayOf(lo,lo,lo), floatArrayOf(hi,lo,lo),
             floatArrayOf(hi,hi,lo), floatArrayOf(lo,hi,lo),
