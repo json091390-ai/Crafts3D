@@ -404,17 +404,21 @@ class CameraInputController(
         val chosen = when (meshSelection.mode()) {
             MeshSelectionMode.VERTEX -> listOf(a, b, c).minByOrNull { distanceSquared(it, hit) }!!
             MeshSelectionMode.EDGE -> {
-                val edges = if (item.primitive == PrimitiveMesh.CUBE) {
-                    // Cube quads are stored as two triangles. Exclude the internal triangulation diagonal.
+                val topology = item.meshTopology ?: if (item.meshPositions == null)
+                    MeshTopologyFactory.create(item.primitive) else null
+                val edges = topology?.edges?.map { edge ->
+                    val start = topology.vertices[edge.a]
+                    val end = topology.vertices[edge.b]
+                    floatArrayOf(start.x,start.y,start.z) to floatArrayOf(end.x,end.y,end.z)
+                } ?: if (item.primitive == PrimitiveMesh.CUBE && item.meshPositions == null) {
+                    // Legacy unedited cube fallback; never infer face pairs for edited triangle lists.
                     val faceStart = (nearestTriangleOrdinal / 2) * 6
                     val q0 = vertex(vertices, faceStart)
                     val q1 = vertex(vertices, faceStart + 1)
                     val q2 = vertex(vertices, faceStart + 2)
                     val q3 = vertex(vertices, faceStart + 5)
                     listOf(q0 to q1, q1 to q2, q2 to q3, q3 to q0)
-                } else {
-                    listOf(a to b, b to c, c to a)
-                }
+                } else listOf(a to b, b to c, c to a)
                 val edge = edges.minByOrNull { distanceToSegmentSquared(hit, it.first, it.second) }!!
                 floatArrayOf(*edge.first, *edge.second)
             }
@@ -425,17 +429,33 @@ class CameraInputController(
                 // cap and wall triangles in a different order.
                 val topology = item.meshTopology ?: if (item.meshPositions == null)
                     MeshTopologyFactory.create(item.primitive) else null
+                // Resolve triangle corners to the nearest persistent topology
+                // vertices with a bounded tolerance, then match by vertex IDs.
+                // This avoids brittle exact-float / triangle-ordinal assumptions.
                 val hitPoints = listOf(a, b, c)
-                val polygon = topology?.faces?.firstOrNull { face ->
-                    face.vertices.size == 4 && hitPoints.all { point ->
-                        face.vertices.any { vertexIndex ->
-                            val p = topology.vertices[vertexIndex]
-                            abs(p.x - point[0]) < 0.0001f &&
-                                abs(p.y - point[1]) < 0.0001f &&
-                                abs(p.z - point[2]) < 0.0001f
+                val hitVertexIds = topology?.let { meshTopology ->
+                    hitPoints.map { point ->
+                        meshTopology.vertices.indices.minByOrNull { index ->
+                            val candidate = meshTopology.vertices[index]
+                            val dx = candidate.x - point[0]
+                            val dy = candidate.y - point[1]
+                            val dz = candidate.z - point[2]
+                            dx*dx + dy*dy + dz*dz
+                        }?.takeIf { index ->
+                            val candidate = meshTopology.vertices[index]
+                            val dx = candidate.x - point[0]
+                            val dy = candidate.y - point[1]
+                            val dz = candidate.z - point[2]
+                            dx*dx + dy*dy + dz*dz <= 0.000001f
                         }
                     }
                 }
+                val polygon = if (hitVertexIds != null && hitVertexIds.all { it != null } &&
+                    hitVertexIds.filterNotNull().distinct().size == 3) {
+                    topology?.faces?.firstOrNull { face ->
+                        face.vertices.size == 4 && hitVertexIds.filterNotNull().all { it in face.vertices }
+                    }
+                } else null
                 if (polygon != null) {
                     FloatArray(12).also { output ->
                         polygon.vertices.forEachIndexed { index, vertexIndex ->
