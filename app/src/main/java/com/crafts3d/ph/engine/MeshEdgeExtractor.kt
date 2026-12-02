@@ -50,7 +50,7 @@ object MeshEdgeExtractor {
                         first.normal[1]*other.normal[1] +
                         first.normal[2]*other.normal[2]
                     ) < coplanarDotThreshold
-                )
+                }
             }
             if (visible) {
                 val e=adjacent.first()
