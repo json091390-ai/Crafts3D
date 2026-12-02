@@ -32,6 +32,56 @@ class TopologyAwareFaceExtrudeTest {
         assertEquals(1.5f,result.extrudedFace[2],0.0001f)
     }
 
+    private fun facePositions(topology: com.crafts3d.ph.scene.MeshTopology, faceIndex: Int): FloatArray {
+        val face = topology.faces[faceIndex]
+        return FloatArray(face.vertices.size * 3).also { values ->
+            face.vertices.forEachIndexed { index, vertexIndex ->
+                val p = topology.vertices[vertexIndex]
+                values[index * 3] = p.x
+                values[index * 3 + 1] = p.y
+                values[index * 3 + 2] = p.z
+            }
+        }
+    }
+
+    @Test fun everyOriginalCubeFaceCanBeExtruded() {
+        val source = cubePositions()
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        for (faceIndex in topology.faces.indices) {
+            val result = TopologyAwareFaceExtrude.extrude(
+                source, topology, facePositions(topology, faceIndex), 0.5f
+            )
+            assertNotNull("Cube face $faceIndex should extrude", result)
+            assertTrue(result!!.topology.isValid())
+        }
+    }
+
+    @Test fun canExtrudeRemainingOriginalFacesAfterFirstExtrusionAndKeepsCutEdges() {
+        var positions = cubePositions()
+        var topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val originalFaceIds = topology.faces.map { it.vertices }.toList()
+        for (faceIds in originalFaceIds) {
+            val faceIndex = topology.faces.indexOfFirst { it.vertices == faceIds }
+            if (faceIndex < 0) continue
+            val selected = facePositions(topology, faceIndex)
+            val result = TopologyAwareFaceExtrude.extrude(positions, topology, selected, 0.25f)
+            assertNotNull("Original face $faceIds should remain extrudable", result)
+            result!!
+            positions = result.positions
+            topology = result.topology
+            // The four edges at the original cut plane must remain in the
+            // authoritative topology so Renderer3D can draw the black outline.
+            for (i in 0..3) {
+                val a = faceIds[i]
+                val b = faceIds[(i + 1) % 4]
+                assertTrue(topology.edges.any {
+                    (it.a == a && it.b == b) || (it.a == b && it.b == a)
+                })
+            }
+        }
+        assertTrue(topology.isValid())
+    }
+
     @Test fun rejectsAmbiguousOrUnsupportedFaceWithoutChangingMesh() {
         val source=cubePositions()
         val topology=MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
