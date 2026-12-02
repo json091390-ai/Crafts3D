@@ -164,6 +164,19 @@ class Renderer3D(
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
         drawLitGeometry(mesh, drawMode)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
+        // Keep true mesh boundaries visible in black. Coplanar triangle diagonals
+        // are filtered by MeshEdgeExtractor, while hard edges between faces remain.
+        if (item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
+            val raw = FloatArray(mesh.positions.limit())
+            mesh.positions.position(0)
+            mesh.positions.get(raw)
+            val edgeValues = MeshEdgeExtractor.extract(raw)
+            if (edgeValues != null && edgeValues.isNotEmpty()) {
+                val edgeColors = FloatArray(edgeValues.size) { 0.012f }
+                GLES30.glLineWidth(2f)
+                drawGeometry(floatBuffer(edgeValues), floatBuffer(edgeColors), edgeValues.size / 3, GLES30.GL_LINES)
+            }
+        }
         if (scene.selectedObjectId() == item.id) {
             GLES30.glDisable(GLES30.GL_DEPTH_TEST)
             drawGeometry(selectionPositions, selectionColors, 24, GLES30.GL_LINES)
