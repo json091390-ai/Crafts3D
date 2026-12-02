@@ -16,7 +16,7 @@ enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
-    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT
+    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -60,7 +60,7 @@ class GlossyIconView(
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        val u = min(width, height) * 0.13636f
+        val u = min(width, height) * 0.22727f
         paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
@@ -192,6 +192,29 @@ class GlossyIconView(
                 path.lineTo(x+u*.28f,y-u*.6f); path.lineTo(x+u*.62f,y-u*.26f)
                 path.lineTo(x-u*.08f,y+u*.44f); path.close(); canvas.drawPath(path,paint)
                 canvas.drawLine(x-u*.65f,y+u*.78f,x-u*.2f,y+u*.68f,paint)
+            }
+            GlossyIcon.SUBDIVIDE -> {
+                canvas.drawRect(RectF(x-u*.78f,y-u*.78f,x+u*.78f,y+u*.78f),paint)
+                canvas.drawLine(x,y-u*.78f,x,y+u*.78f,paint)
+                canvas.drawLine(x-u*.78f,y,x+u*.78f,y,paint)
+            }
+            GlossyIcon.SMOOTH -> {
+                path.reset()
+                path.moveTo(x-u*.82f,y+u*.38f)
+                path.cubicTo(x-u*.42f,y-u*.88f,x+u*.38f,y-u*.88f,x+u*.82f,y+u*.38f)
+                canvas.drawPath(path,paint)
+                canvas.drawLine(x-u*.82f,y+u*.62f,x+u*.82f,y+u*.62f,paint)
+            }
+            GlossyIcon.LOOP_CUT -> {
+                canvas.drawRoundRect(RectF(x-u*.78f,y-u*.72f,x+u*.78f,y+u*.72f),dp(2f),dp(2f),paint)
+                canvas.drawLine(x-u*.24f,y-u*.72f,x-u*.24f,y+u*.72f,paint)
+                canvas.drawLine(x+u*.24f,y-u*.72f,x+u*.24f,y+u*.72f,paint)
+            }
+            GlossyIcon.EXTRUDE -> {
+                canvas.drawRect(RectF(x-u*.62f,y-u*.42f,x+u*.62f,y+u*.62f),paint)
+                canvas.drawLine(x,y-u*.42f,x,y-u*.88f,paint)
+                canvas.drawLine(x,y-u*.88f,x-u*.25f,y-u*.62f,paint)
+                canvas.drawLine(x,y-u*.88f,x+u*.25f,y-u*.62f,paint)
             }
         }
     }

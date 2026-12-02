@@ -48,5 +48,7 @@ data class SceneObject(
     /** Optional triangle-list vertex positions in object-local space; null uses the primitive generator. */
     val meshPositions: List<Float>? = null,
     /** Explicit polygon connectivity; null for legacy triangle-only meshes. */
-    val meshTopology: MeshTopology? = null
+    val meshTopology: MeshTopology? = null,
+    /** Optional per-object material color; null preserves legacy primitive palette. */
+    val materialColor: Int? = null
 )

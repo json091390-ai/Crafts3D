@@ -11,7 +11,8 @@ class ShapeLibraryManager(private val scene: SceneManager) {
         val shape = SceneObject(
             name = name,
             type = SceneObjectType.SHAPE,
-            primitive = item.primitive
+            primitive = item.primitive,
+            materialColor = 0xFFD9DEE7.toInt()
         )
         if (!scene.addObject(shape)) return null
         scene.selectObject(shape.id)
