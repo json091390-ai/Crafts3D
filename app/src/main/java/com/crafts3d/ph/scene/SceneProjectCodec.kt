@@ -10,7 +10,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 3
+    const val CURRENT_SCHEMA_VERSION = 4
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -42,7 +42,8 @@ object SceneProjectCodec {
                     .put("scale", vectorJson(transform.scale)))
                 .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
-                .put("materialColor", item.materialColor ?: JSONObject.NULL))
+                .put("materialColor", item.materialColor ?: JSONObject.NULL)
+                .put("smoothSurface", item.smoothSurface))
         }
         root.put("objects", items)
         return root.toString()
@@ -95,7 +96,8 @@ object SceneProjectCodec {
                         if (!it.isValid()) return null
                     } ?: return null
                 } else null,
-                materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null
+                materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null,
+                smoothSurface = item.optBoolean("smoothSurface", false)
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
