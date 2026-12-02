@@ -30,6 +30,7 @@ class MeshTopologyIntegrityTest {
         val report = MeshTopologyIntegrity.inspect(open)
         assertFalse(report.closedManifold)
         assertTrue(report.boundaryEdges > 0)
+        assertEquals(0, report.nonManifoldEdges)
         assertFalse(report.isValidClosedSurface)
     }
 
