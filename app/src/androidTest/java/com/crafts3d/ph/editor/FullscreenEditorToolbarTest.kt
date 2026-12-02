@@ -150,15 +150,15 @@ class FullscreenEditorToolbarTest {
         onMain {
             val editor = editor()
             val toggle = icon(editor, "Editing Mode")
-            val panel = panel(editor, "editingModePanel") as android.widget.HorizontalScrollView
-            assertEquals(View.GONE, panel.visibility)
+            val panelView = panel(editor, "editingModePanel") as android.widget.HorizontalScrollView
+            assertEquals(View.GONE, panelView.visibility)
 
             toggle.performClick()
-            assertEquals(View.VISIBLE, panel.visibility)
+            assertEquals(View.VISIBLE, panelView.visibility)
             assertEquals(View.GONE, panel(editor, "viewportHint").visibility)
-            val row = panel.getChildAt(0) as android.widget.LinearLayout
+            val row = panelView.getChildAt(0) as android.widget.LinearLayout
             assertEquals(android.widget.LinearLayout.HORIZONTAL, row.orientation)
-            assertTrue(findByDescription(panel, "Selected Object") != null)
+            assertTrue(findByDescription(panelView, "Selected Object") != null)
             val faceSection = findByDescription(panel, "Face Selected")
             assertTrue("Face Selected section should be present", faceSection != null)
 
@@ -174,7 +174,7 @@ class FullscreenEditorToolbarTest {
             assertEquals(dp(44), vertex.layoutParams.width)
             assertEquals(dp(44), vertex.layoutParams.height)
             toggle.performClick()
-            assertEquals(View.GONE, panel.visibility)
+            assertEquals(View.GONE, panelView.visibility)
         }
     }
 
