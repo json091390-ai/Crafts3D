@@ -44,5 +44,7 @@ data class SceneObject(
     val locked: Boolean = false,
     val parentId: String? = null,
     /** Project membership reference; SceneManager fills this for every registered object. */
-    val projectId: String? = null
+    val projectId: String? = null,
+    /** Optional triangle-list vertex positions in object-local space; null uses the primitive generator. */
+    val meshPositions: List<Float>? = null
 )
