@@ -142,11 +142,8 @@ object TopologyAwareLoopCut {
                 val key = edgeKey(a, b)
                 val neighbor = adjacency[key].orEmpty().firstOrNull { it != task.faceIndex } ?: continue
                 if (neighbor in splitFaces) {
-                    if (splitVertices[key] != splitVertexForEdge(neighbor, topology, splitFaces, key, ids, edgeIndex, entryVertex, exitVertex)) {
-                        // The neighboring strip already crossed this edge; its shared split must match.
-                        val known = splitVertices[key]
-                        if (known == null) return null
-                    }
+                    // A previously processed neighbor must already have created the shared edge split.
+                    if (splitVertices[key] == null) return null
                 } else {
                     pending.addLast(Pending(neighbor, key, splitVertices[key] ?: return null))
                 }
@@ -226,32 +223,4 @@ object TopologyAwareLoopCut {
         return Result(render.toFloatArray(), updated, processedCount)
     }
 
-    // The split vertex is stored per undirected edge; this helper only confirms that
-    // a face already processed through another route has a split on the shared edge.
-    private fun splitVertexForEdge(
-        faceIndex: Int,
-        original: MeshTopology,
-        splitFaces: Map<Int, Pair<Int, Int>>,
-        edgeKey: Long,
-        currentIds: List<Int>,
-        currentEdgeIndex: Int,
-        currentEntry: Int,
-        currentExit: Int
-    ): Int? = splitFaces[faceIndex]?.let { pair ->
-        val face = original.faces[faceIndex]
-        face.vertices.indices.firstOrNull { i ->
-            val a = face.vertices[i]
-            val b = face.vertices[(i + 1) % 4]
-            val low = minOf(a, b); val high = maxOf(a, b)
-            ((low.toLong() shl 32) or (high.toLong() and 0xffffffffL)) == edgeKey
-        }?.let { edgeIndex ->
-            val a = face.vertices[edgeIndex]
-            val b = face.vertices[(edgeIndex + 1) % 4]
-            when {
-                a == currentIds[currentEdgeIndex] && b == currentIds[(currentEdgeIndex + 1) % 4] -> pair.first
-                b == currentIds[currentEdgeIndex] && a == currentIds[(currentEdgeIndex + 1) % 4] -> pair.first
-                else -> null
-            }
-        }
-    }
 }
