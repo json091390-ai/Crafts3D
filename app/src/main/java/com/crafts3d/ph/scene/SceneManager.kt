@@ -43,7 +43,8 @@ class SceneManager {
             (sceneObject.parentId != null && !objects.containsKey(sceneObject.parentId)) ||
             (sceneObject.projectId != null && sceneObject.projectId != projectIdentity.id) ||
             !isValidTransform(sceneObject.transform) ||
-            !isValidMeshPositions(sceneObject.meshPositions)
+            !isValidMeshPositions(sceneObject.meshPositions) ||
+            !isValidMeshTopology(sceneObject.meshTopology)
         ) return@synchronized false
         // Independent objects and hierarchy children are both linked to the active project.
         objects[sceneObject.id] = if (sceneObject.projectId == projectIdentity.id) {
@@ -109,7 +110,7 @@ class SceneManager {
     fun updateMeshPositions(id: String, positions: List<Float>): Boolean = synchronized(lock) {
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions)) return@synchronized false
-        objects[id] = current.copy(meshPositions = positions.toList())
+        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = null)
         true
     }
 
@@ -403,6 +404,9 @@ class SceneManager {
         return true
     }
 
+    private fun isValidMeshTopology(topology: MeshTopology?): Boolean =
+        topology == null || topology.isValid()
+
     private fun isValidMeshPositions(positions: List<Float>?): Boolean =
         positions == null || (
             positions.size >= 9 &&
@@ -438,6 +442,7 @@ class SceneManager {
                     item.projectId != identity.id ||
                     !isValidTransform(item.transform) ||
                     !isValidMeshPositions(item.meshPositions) ||
+                    !isValidMeshTopology(item.meshTopology) ||
                     item.parentId == item.id ||
                     (item.parentId != null && !incoming.containsKey(item.parentId))
                 ) return@synchronized false
