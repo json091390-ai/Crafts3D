@@ -44,7 +44,8 @@ object SceneProjectCodec {
     }
 
     /** Returns null for malformed, unsupported, or internally inconsistent files. */
-    fun decode(source: String): SceneProjectDocument? = try {
+    fun decode(source: String): SceneProjectDocument? {
+        return try {
         val root = JSONObject(source)
         if (root.getString("format") != "crafts3d" ||
             root.getInt("schemaVersion") != CURRENT_SCHEMA_VERSION
@@ -95,8 +96,9 @@ object SceneProjectCodec {
             }
         }
         SceneProjectDocument(identity, restored)
-    } catch (_: Exception) {
-        null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun vectorJson(value: Vector3) = JSONObject()
