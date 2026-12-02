@@ -527,7 +527,7 @@ class FullscreenEditor(
             return
         }
         val result = TopologyAwareSmooth.smooth(topology)
-        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology, smoothSurface = true)) {
             Toast.makeText(context, "Smooth failed — mesh was not changed", Toast.LENGTH_SHORT).show()
             return
         }
@@ -715,10 +715,10 @@ class FullscreenEditor(
 
     private fun editingModePanelParams(): LayoutParams {
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = (screenWidthDp - 40).coerceAtLeast(180)
+        val panelWidthDp = minOf(300, (screenWidthDp - 24).coerceAtLeast(180))
         return LayoutParams(dp(panelWidthDp), dp(52)).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            setMargins(dp(20), 0, dp(20), dp(62))
+            setMargins(dp(12), 0, dp(12), dp(62))
         }
     }
 
