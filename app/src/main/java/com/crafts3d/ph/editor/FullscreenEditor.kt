@@ -672,7 +672,7 @@ class FullscreenEditor(
             }
             meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
             meshSelectionState.select(item.id, result.firstFace)
-            Toast.makeText(context, "Both faces moved inward — ${" + "String.format(java.util.Locale.US, "%.3f", result.appliedDepth)" + "} units", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Both faces moved inward — ${String.format(java.util.Locale.US, "%.3f", result.appliedDepth)} units", Toast.LENGTH_SHORT).show()
             return
         }
 
