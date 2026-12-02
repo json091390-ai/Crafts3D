@@ -72,7 +72,7 @@ class FullscreenEditor(
 
     init {
         setBackgroundColor(Color.rgb(9, 13, 22))
-        scene.addObject(SceneObject(name = "Cube", type = SceneObjectType.SHAPE))
+        scene.addObject(SceneObject(name = "Cube", type = SceneObjectType.SHAPE, materialColor = 0xFFD9DEE7.toInt()))
         glView.apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
