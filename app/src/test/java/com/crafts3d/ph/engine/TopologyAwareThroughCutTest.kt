@@ -88,4 +88,31 @@ class TopologyAwareThroughCutTest {
         assertNull(TopologyAwareThroughCut.cutThrough(source, topology, face(topology, 1), face(topology, 1)))
         assertNull(TopologyAwareThroughCut.cutThrough(source, topology, FloatArray(9), face(topology, 0)))
     }
+    @Test
+    fun throughCutHasConsistentFaceWindingAndNoDegeneratePolygons() {
+        val result = TopologyAwareThroughCut.cutThrough(
+            source, topology, face(topology, 1), face(topology, 0)
+        )!!
+        val report = MeshTopologyIntegrity.inspect(result.topology)
+        assertTrue("Through-cut must remain a closed manifold", report.closedManifold)
+        assertTrue("Adjacent faces must traverse shared edges in opposite directions", report.consistentWinding)
+        assertTrue("All tunnel and ring faces must have non-zero area", report.nonDegenerateFaces)
+        assertEquals(0, report.windingConflicts)
+        assertEquals(0, report.degenerateFaces)
+    }
+
+    @Test
+    fun throughCutAfterInwardExtrudeHasConsistentWinding() {
+        val inward = TopologyAwareTwoSidedExtrude.extrude(
+            source, topology, face(topology, 1), face(topology, 0), 0.25f
+        )!!
+        val result = TopologyAwareThroughCut.cutThrough(
+            inward.positions, inward.topology, inward.firstFace, inward.secondFace
+        )!!
+        val report = MeshTopologyIntegrity.inspect(result.topology)
+        assertTrue("Post-extrusion tunnel must remain closed", report.closedManifold)
+        assertTrue("Post-extrusion tunnel winding must be consistent", report.consistentWinding)
+        assertTrue("Post-extrusion tunnel faces must be non-degenerate", report.nonDegenerateFaces)
+    }
+
 }
