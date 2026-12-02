@@ -442,7 +442,7 @@ class FullscreenEditor(
 
     private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(124), dp(12), 0, 0)
+        setMargins(dp(68), dp(12), 0, 0)
     }
 
     private fun shapeLibraryParams() = LayoutParams(dp(190), LayoutParams.WRAP_CONTENT).apply {
@@ -457,7 +457,7 @@ class FullscreenEditor(
 
     private fun transformInspectorParams(): LayoutParams {
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = (screenWidthDp - 68 - 12).coerceAtMost(224).coerceAtLeast(120)
+        val panelWidthDp = (screenWidthDp - 124 - 12).coerceAtMost(224).coerceAtLeast(120)
         return LayoutParams(dp(panelWidthDp), dp(168)).apply {
             gravity = Gravity.TOP or Gravity.START
             setMargins(dp(124), dp(64), 0, 0)
@@ -466,7 +466,7 @@ class FullscreenEditor(
 
     private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(68), dp(12), 0, 0)
+        setMargins(dp(124), dp(12), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
