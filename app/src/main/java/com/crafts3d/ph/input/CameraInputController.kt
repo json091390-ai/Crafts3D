@@ -3,6 +3,8 @@ package com.crafts3d.ph.input
 import android.view.MotionEvent
 import android.opengl.Matrix
 import com.crafts3d.ph.engine.MeshComponentSelectionState
+import com.crafts3d.ph.engine.ComponentAxis
+import com.crafts3d.ph.engine.ComponentGeometryTransform
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.Camera3D
@@ -71,7 +73,7 @@ class CameraInputController(
                 val selectedAtDown = scene.selectedObject()
                 val selectedWorld = selectedAtDown?.let { scene.worldTransform(it.id) }
                 val selectedComponent = selectedAtDown?.let { item ->
-                    meshSelection.snapshot()?.takeIf { transformMode == TransformMode.MOVE && it.objectId == item.id }
+                    meshSelection.snapshot()?.takeIf { transformMode != TransformMode.SELECT && it.objectId == item.id }
                 }
                 val gizmoCenter = if (selectedAtDown != null && selectedComponent != null)
                     componentWorldCenter(selectedAtDown.id, selectedComponent.positions)
@@ -190,15 +192,20 @@ class CameraInputController(
                                     // Rotation is axis-handle-only: a miss or center touch must never
                                     // fall back to free screen-space rotation.
                                     if (axisHit?.type == GizmoHandleType.ROTATION_RING && axisHit.axis != null) {
-                                        val rotationBase = if (globalAxis) world.rotation else t.rotation
+                                        val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
                                         val amount = rotationDragDegrees(dx, dy, axisHit.screenUnitX, axisHit.screenUnitY)
-                                        val rotation = when (axisHit.axis) {
-                                            GizmoAxis.X -> rotationBase.copy(x = rotationBase.x + amount)
-                                            GizmoAxis.Y -> rotationBase.copy(y = rotationBase.y + amount)
-                                            GizmoAxis.Z -> rotationBase.copy(z = rotationBase.z + amount)
+                                        if (component != null) {
+                                            rotateSelectedComponent(selected.id, component.mode, axisHit.axis, amount)
+                                        } else {
+                                            val rotationBase = if (globalAxis) world.rotation else t.rotation
+                                            val rotation = when (axisHit.axis) {
+                                                GizmoAxis.X -> rotationBase.copy(x = rotationBase.x + amount)
+                                                GizmoAxis.Y -> rotationBase.copy(y = rotationBase.y + amount)
+                                                GizmoAxis.Z -> rotationBase.copy(z = rotationBase.z + amount)
+                                            }
+                                            if (globalAxis) scene.updateWorldRotation(selected.id, rotation)
+                                            else scene.updateTransform(selected.id, t.copy(rotation = rotation))
                                         }
-                                        if (globalAxis) scene.updateWorldRotation(selected.id, rotation)
-                                        else scene.updateTransform(selected.id, t.copy(rotation = rotation))
                                         objectTransformed = true
                                     }
                                 }
@@ -231,8 +238,16 @@ class CameraInputController(
                                         else -> null
                                     }
                                     if (scale != null) {
-                                        if (globalAxis) scene.updateWorldScale(selected.id, scale)
-                                        else scene.updateTransform(selected.id, t.copy(scale = scale))
+                                        val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
+                                        if (component != null) {
+                                            val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                            val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                            val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                            scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
+                                        } else {
+                                            if (globalAxis) scene.updateWorldScale(selected.id, scale)
+                                            else scene.updateTransform(selected.id, t.copy(scale = scale))
+                                        }
                                         objectTransformed = true
                                     }
                                 }
@@ -471,6 +486,46 @@ class CameraInputController(
         }
         if (changed && scene.updateMeshPositions(objectId, values.toList())) {
             meshSelection.translateSelected(delta)
+        }
+    }
+
+    private fun componentMeshValues(item: com.crafts3d.ph.scene.SceneObject): FloatArray {
+        item.meshPositions?.let { return it.toFloatArray() }
+        val generated = PrimitiveMeshFactory.create(item.primitive)
+        val raw = FloatArray(generated.positions.limit())
+        generated.positions.position(0)
+        generated.positions.get(raw)
+        if (item.primitive == PrimitiveMesh.PLANE) {
+            val order = intArrayOf(0, 1, 2, 2, 1, 3)
+            return FloatArray(order.size * 3) { index -> raw[order[index / 3] * 3 + index % 3] }
+        }
+        return raw
+    }
+
+    private fun rotateSelectedComponent(objectId: String, mode: MeshSelectionMode, axis: GizmoAxis, degrees: Float) {
+        val selection = meshSelection.snapshot()?.takeIf { it.objectId == objectId } ?: return
+        val item = scene.getObject(objectId) ?: return
+        val componentAxis = when (axis) {
+            GizmoAxis.X -> ComponentAxis.X
+            GizmoAxis.Y -> ComponentAxis.Y
+            GizmoAxis.Z -> ComponentAxis.Z
+        }
+        val result = ComponentGeometryTransform.rotate(
+            componentMeshValues(item), selection.positions, componentAxis, degrees
+        ) ?: return
+        if (scene.updateMeshPositions(objectId, result.meshPositions.toList())) {
+            meshSelection.select(objectId, result.selectionPositions)
+        }
+    }
+
+    private fun scaleSelectedComponent(objectId: String, mode: MeshSelectionMode, sx: Float, sy: Float, sz: Float) {
+        val selection = meshSelection.snapshot()?.takeIf { it.objectId == objectId } ?: return
+        val item = scene.getObject(objectId) ?: return
+        val result = ComponentGeometryTransform.scale(
+            componentMeshValues(item), selection.positions, sx, sy, sz
+        ) ?: return
+        if (scene.updateMeshPositions(objectId, result.meshPositions.toList())) {
+            meshSelection.select(objectId, result.selectionPositions)
         }
     }
 

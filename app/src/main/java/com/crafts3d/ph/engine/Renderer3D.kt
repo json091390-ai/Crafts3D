@@ -176,7 +176,7 @@ class Renderer3D(
         val world = scene.worldTransform(item.id) ?: return
         var gizmoPosition = world.position
         val component = meshSelection.snapshot()?.takeIf {
-            transformMode == TransformMode.MOVE && it.objectId == item.id && scene.selectedObjectId() == item.id
+            transformMode != TransformMode.SELECT && it.objectId == item.id && scene.selectedObjectId() == item.id
         }
         if (component != null) {
             val local = component.positions
