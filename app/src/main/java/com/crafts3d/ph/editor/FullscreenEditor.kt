@@ -453,7 +453,12 @@ class FullscreenEditor(
                 gravity = Gravity.CENTER; contentDescription = description
                 isClickable = enabled; isEnabled = enabled; alpha = if (enabled) 1f else 0.42f
                 background = roundedBackground(Color.argb(205, 28, 39, 58), 9)
-                setOnClickListener { if (enabled) action() }
+                setOnClickListener {
+                    if (enabled) {
+                        action()
+                        refreshEditingModePanel()
+                    }
+                }
             }
             editingToolsRow.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginStart = dp(2); marginEnd = dp(2)
