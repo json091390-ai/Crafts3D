@@ -1,6 +1,10 @@
 package com.crafts3d.ph.editor
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
@@ -10,6 +14,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
@@ -17,13 +22,18 @@ import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
+import com.crafts3d.ph.scene.SceneProjectCodec
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
-class FullscreenEditor(context: Context) : FrameLayout(context) {
+class FullscreenEditor(
+    context: Context,
+    private val onSaveRequested: (String) -> Unit = {},
+    private val onLoadRequested: () -> Unit = {}
+) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
     private val renderer = Renderer3D(camera, scene)
@@ -135,6 +145,68 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     fun onResume() = glView.onResume()
     fun onPause() = glView.onPause()
+
+    /** Ask the Activity to launch Android's SAF create-document picker. */
+    fun requestSaveProject(projectName: String) {
+        if (!scene.renameProject(projectName)) {
+            Toast.makeText(context, "Project name cannot be empty", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val safeName = scene.projectIdentity().name
+            .replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+            .ifBlank { "Untitled Project" }
+        onSaveRequested("$safeName.crafts3d")
+    }
+
+    /** Ask the Activity to launch Android's SAF open-document picker. */
+    fun requestLoadProject() = onLoadRequested()
+
+    /** Serialize a stable scene snapshot and write it to the selected SAF URI. */
+    fun saveProjectTo(uri: Uri, resolver: ContentResolver) {
+        val identity = scene.projectIdentity()
+        val snapshot = scene.allObjects()
+        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot) }
+            .getOrElse {
+                Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
+                return
+            }
+        Thread {
+            val result = runCatching {
+                val output = resolver.openOutputStream(uri, "wt")
+                    ?: error("Unable to open destination")
+                output.bufferedWriter(Charsets.UTF_8).use { it.write(payload) }
+            }
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(
+                    context,
+                    if (result.isSuccess) "Project saved" else "Save failed",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }.start()
+    }
+
+    /** Decode and validate completely before replacing the live scene. */
+    fun loadProjectFrom(uri: Uri, resolver: ContentResolver) {
+        Thread {
+            val decoded = runCatching {
+                val input = resolver.openInputStream(uri) ?: error("Unable to open project")
+                val source = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                SceneProjectCodec.decode(source) ?: error("Invalid or unsupported Crafts3D project")
+            }
+            Handler(Looper.getMainLooper()).post {
+                val document = decoded.getOrNull()
+                val restored = document != null &&
+                    scene.replaceScene(document.identity, document.objects)
+                if (restored) refreshSelectionState()
+                Toast.makeText(
+                    context,
+                    if (restored) "Project loaded" else "Load failed — current scene was kept",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }.start()
+    }
 
     private fun buildTransformToolbar(): View {
         val wrapper = LinearLayout(context).apply {
