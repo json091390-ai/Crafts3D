@@ -56,16 +56,25 @@ class SceneProjectCodecTest {
             -1f, -1f, 0f,  1f, -1f, 0f,  1f, 1f, 0f,
             -1f, -1f, 0f,  1f, 1f, 0f,  -1f, 1f, 0f
         )
+        val topology = MeshTopology(
+            vertices = listOf(Vector3(-1f, -1f, 0f), Vector3(1f, -1f, 0f), Vector3(1f, 1f, 0f), Vector3(-1f, 1f, 0f)),
+            edges = listOf(MeshEdge(0, 1), MeshEdge(1, 2), MeshEdge(2, 3), MeshEdge(3, 0)),
+            faces = listOf(MeshFace(listOf(0, 1, 2, 3))),
+            cutEdges = listOf(MeshEdge(0, 1)),
+            subdivisionEdges = listOf(MeshEdge(2, 3))
+        )
         val shape = SceneObject(
             name = "Edited Plane",
             type = SceneObjectType.SHAPE,
             primitive = PrimitiveMesh.PLANE,
-            meshPositions = positions
+            meshPositions = positions,
+            meshTopology = topology
         )
         assertTrue(scene.addObject(shape))
         val encoded = SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects())
         val restored = SceneProjectCodec.decode(encoded)!!
         assertEquals(positions, restored.objects.single().meshPositions)
+        assertEquals(topology, restored.objects.single().meshTopology)
 
         val legacy = encoded
             .replace("\"schemaVersion\":2", "\"schemaVersion\":1")
