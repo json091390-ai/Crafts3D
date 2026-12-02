@@ -249,6 +249,28 @@ class Renderer3D(
                 }.toFloatArray()
                 }
             }
+            // Temporary subdivision grid is visible during ordinary editing,
+            // but disappears after Smooth. It is never mixed into permanent cuts.
+            val subdivisionValues = item.meshTopology?.takeIf { !item.smoothSurface }?.let { topology ->
+                topology.subdivisionEdges.takeIf { it.isNotEmpty() }?.let { edges ->
+                    buildList {
+                        edges.forEach { edge ->
+                            val a = topology.vertices[edge.a]
+                            val b = topology.vertices[edge.b]
+                            add(a.x); add(a.y); add(a.z)
+                            add(b.x); add(b.y); add(b.z)
+                        }
+                    }.toFloatArray()
+                }
+            }
+            if (subdivisionValues != null && subdivisionValues.isNotEmpty()) {
+                val gridColors = FloatArray(subdivisionValues.size) { 0.012f }
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+                GLES30.glLineWidth(2f)
+                drawGeometry(floatBuffer(subdivisionValues), floatBuffer(gridColors), subdivisionValues.size / 3, GLES30.GL_LINES)
+                GLES30.glDepthFunc(GLES30.GL_LESS)
+            }
             if (cutValues != null && cutValues.isNotEmpty()) {
                 // Permanent extrusion boundaries are unlit pure-black lines.
                 // Keep depth testing enabled so front-facing solid surfaces occlude
