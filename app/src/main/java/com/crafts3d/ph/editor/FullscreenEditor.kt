@@ -1,15 +1,21 @@
 package com.crafts3d.ph.editor
 
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
@@ -17,13 +23,18 @@ import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
+import com.crafts3d.ph.scene.SceneProjectCodec
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
-class FullscreenEditor(context: Context) : FrameLayout(context) {
+class FullscreenEditor(
+    context: Context,
+    private val onSaveRequested: (String) -> Unit = {},
+    private val onLoadRequested: () -> Unit = {}
+) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
     private val renderer = Renderer3D(camera, scene)
@@ -32,6 +43,8 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
+    private lateinit var projectMenu: LinearLayout
+    private lateinit var projectNameInput: EditText
     private lateinit var selectionLabel: TextView
     private lateinit var sceneTree: SceneTree
     private lateinit var transformInspector: TransformInspector
@@ -63,6 +76,8 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             }
         }
         addView(buildTransformToolbar(), topRightParams())
+        projectMenu = buildProjectMenuPanel().apply { visibility = View.GONE }
+        addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
         transformInspector = TransformInspector(context, scene) {
@@ -75,10 +90,12 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             refreshSelectionState()
         }.apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
+        addView(projectMenuIcon())
         addView(iconButton("☷", "Scene Tree") {
             val opening = sceneTree.visibility != View.VISIBLE
             sceneTree.visibility = if (opening) View.VISIBLE else View.GONE
             if (opening) {
+                projectMenu.visibility = View.GONE
                 shapeLibrary.visibility = View.GONE
                 transformInspector.visibility = View.GONE
                 sceneTree.refresh()
@@ -114,6 +131,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             val opening = transformInspector.visibility != View.VISIBLE
             transformInspector.visibility = if (opening) View.VISIBLE else View.GONE
             if (opening) {
+                projectMenu.visibility = View.GONE
                 sceneTree.visibility = View.GONE
                 shapeLibrary.visibility = View.GONE
                 transformInspector.refresh()
@@ -123,6 +141,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
             val opening = shapeLibrary.visibility != View.VISIBLE
             shapeLibrary.visibility = if (opening) View.VISIBLE else View.GONE
             if (opening) {
+                projectMenu.visibility = View.GONE
                 sceneTree.visibility = View.GONE
                 transformInspector.visibility = View.GONE
             }
@@ -135,6 +154,151 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
 
     fun onResume() = glView.onResume()
     fun onPause() = glView.onPause()
+
+    /** Ask the Activity to launch Android's SAF create-document picker. */
+    fun requestSaveProject(projectName: String) {
+        if (!scene.renameProject(projectName)) {
+            Toast.makeText(context, "Project name cannot be empty", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val safeName = scene.projectIdentity().name
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+            .ifBlank { "Untitled Project" }
+        onSaveRequested("$safeName.crafts3d")
+    }
+
+    /** Ask the Activity to launch Android's SAF open-document picker. */
+    fun requestLoadProject() = onLoadRequested()
+
+    /** Serialize a stable scene snapshot and write it to the selected SAF URI. */
+    fun saveProjectTo(uri: Uri, resolver: ContentResolver) {
+        val identity = scene.projectIdentity()
+        val snapshot = scene.allObjects()
+        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot) }
+            .getOrElse {
+                Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
+                return
+            }
+        Thread {
+            val result = runCatching {
+                val output = resolver.openOutputStream(uri, "wt")
+                    ?: error("Unable to open destination")
+                output.bufferedWriter(Charsets.UTF_8).use { it.write(payload) }
+            }
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(
+                    context,
+                    if (result.isSuccess) "Project saved" else "Save failed",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }.start()
+    }
+
+    /** Decode and validate completely before replacing the live scene. */
+    fun loadProjectFrom(uri: Uri, resolver: ContentResolver) {
+        Thread {
+            val decoded = runCatching {
+                val input = resolver.openInputStream(uri) ?: error("Unable to open project")
+                val source = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                SceneProjectCodec.decode(source) ?: error("Invalid or unsupported Crafts3D project")
+            }
+            Handler(Looper.getMainLooper()).post {
+                val document = decoded.getOrNull()
+                val restored = document != null &&
+                    scene.replaceScene(document.identity, document.objects)
+                if (restored) {
+                    projectNameInput.setText(document!!.identity.name)
+                    refreshSelectionState()
+                }
+                Toast.makeText(
+                    context,
+                    if (restored) "Project loaded" else "Load failed — current scene was kept",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }.start()
+    }
+
+
+    private fun buildProjectMenuPanel(): LinearLayout {
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = roundedBackground(Color.argb(235, 17, 24, 38), 12)
+        }
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(context).apply {
+            text = "Save & Load Project"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        header.addView(projectActionButton("⌄", "Collapse project menu") {
+            panel.visibility = View.GONE
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        panel.addView(header)
+
+        val saveRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        projectNameInput = EditText(context).apply {
+            setSingleLine(true)
+            setText("Untitled Project")
+            hint = "Project Name"
+            setHintTextColor(Color.LTGRAY)
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(dp(8), 0, dp(8), 0)
+            background = roundedBackground(Color.argb(180, 9, 13, 22), 8)
+        }
+        saveRow.addView(projectNameInput, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            marginEnd = dp(6)
+        })
+        saveRow.addView(projectActionButton("↓", "Save project") {
+            requestSaveProject(projectNameInput.text?.toString().orEmpty())
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        panel.addView(saveRow)
+
+        panel.addView(projectActionButton("LOAD PROJECT", "Load project") {
+            requestLoadProject()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+            topMargin = dp(6)
+        })
+        return panel
+    }
+
+    private fun projectMenuIcon(): View =
+        GlossyIconView(context, GlossyIcon.MENU, "Project Menu").apply {
+            setOnClickListener {
+                val opening = projectMenu.visibility != View.VISIBLE
+                projectMenu.visibility = if (opening) View.VISIBLE else View.GONE
+                if (opening) {
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                }
+            }
+            layoutParams = projectMenuIconParams()
+        }
+
+    private fun projectActionButton(label: String, description: String, action: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            contentDescription = description
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = if (label == "LOAD PROJECT") 11f else 19f
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = roundedBackground(Color.argb(205, 28, 39, 58), 9)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
 
     private fun buildTransformToolbar(): View {
         val wrapper = LinearLayout(context).apply {
@@ -247,7 +411,7 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         }
     }
 
-    private fun toolParams() = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+    private fun toolParams() = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
         bottomMargin = dp(4)
     }
 
@@ -262,38 +426,51 @@ class FullscreenEditor(context: Context) : FrameLayout(context) {
         setMargins(0, dp(12), dp(12), 0)
     }
 
-    private fun shapeLibraryParams() = LayoutParams(dp(190), LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(124), dp(64), 0, 0)
+    private fun responsivePanelParams(
+        preferredLeftDp: Int,
+        preferredWidthDp: Int,
+        topDp: Int,
+        height: Int = LayoutParams.WRAP_CONTENT
+    ): LayoutParams {
+        val screenWidthDp =
+            (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val availableWidthDp = (screenWidthDp - 24).coerceAtLeast(1)
+        val panelWidthDp = preferredWidthDp.coerceAtMost(availableWidthDp)
+        val maxLeftDp = (screenWidthDp - panelWidthDp - 12).coerceAtLeast(12)
+        val leftDp = preferredLeftDp.coerceIn(12, maxLeftDp)
+        return LayoutParams(dp(panelWidthDp), height).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setMargins(dp(leftDp), dp(topDp), 0, 0)
+        }
     }
 
-    private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(124), dp(12), 0, 0)
-    }
+    private fun projectMenuParams() = responsivePanelParams(12, 252, 64)
 
-    private fun sceneTreeParams() = LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(12), dp(64), 0, 0)
-    }
-
-    private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
+    private fun projectMenuIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
     }
 
-    private fun transformInspectorParams(): LayoutParams {
-        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = (screenWidthDp - 68 - 12).coerceAtMost(224).coerceAtLeast(120)
-        return LayoutParams(dp(panelWidthDp), dp(168)).apply {
-            gravity = Gravity.TOP or Gravity.START
-            setMargins(dp(68), dp(64), 0, 0)
-        }
+    private fun sceneTreeParams() = responsivePanelParams(60, 224, 64)
+
+    private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(60), dp(12), 0, 0)
     }
+
+    private fun shapeLibraryParams() = responsivePanelParams(156, 190, 64)
+
+    private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(156), dp(12), 0, 0)
+    }
+
+    private fun transformInspectorParams() =
+        responsivePanelParams(108, 224, 64, dp(168))
 
     private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(68), dp(12), 0, 0)
+        setMargins(dp(108), dp(12), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {

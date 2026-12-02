@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "audit/**"
+      - "feature/**"
   pull_request:
     branches:
       - main

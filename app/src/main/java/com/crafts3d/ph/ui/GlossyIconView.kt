@@ -3,6 +3,9 @@ package com.crafts3d.ph.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -11,7 +14,7 @@ import kotlin.math.min
 
 enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
-    SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
+    MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN
 }
 
@@ -36,18 +39,35 @@ class GlossyIconView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        minimumWidth = dp(32)
-        minimumHeight = dp(32)
+        // Keep a consistent 44dp touch target even when the icon is placed
+        // in compact toolbars or nested editor panels.
+        minimumWidth = dp(44)
+        minimumHeight = dp(44)
+        val rippleMask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(8f)
+            setColor(Color.WHITE)
+        }
+        background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(52, 215, 224, 238)),
+            null,
+            rippleMask
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        val u = min(width, height) * 0.28f
+        val u = min(width, height) * 0.093f
         paint.color = if (isPressed) Color.WHITE else iconColor
         paint.strokeWidth = dp(1.8f)
         when (icon) {
+            GlossyIcon.MENU -> {
+                canvas.drawLine(x-u, y-u*.65f, x+u, y-u*.65f, paint)
+                canvas.drawLine(x-u, y, x+u, y, paint)
+                canvas.drawLine(x-u, y+u*.65f, x+u, y+u*.65f, paint)
+            }
             GlossyIcon.EYE, GlossyIcon.EYE_OFF -> {
                 path.reset()
                 path.moveTo(x-u,y); path.cubicTo(x-u*.55f,y-u*.78f,x+u*.55f,y-u*.78f,x+u,y)

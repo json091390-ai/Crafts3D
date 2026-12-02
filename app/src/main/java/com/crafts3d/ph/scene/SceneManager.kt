@@ -10,9 +10,29 @@ class SceneManager {
     private val lock = Any()
     private val objects = LinkedHashMap<String, SceneObject>()
     private var selectedObjectId: String? = null
+    private var projectIdentity = ProjectIdentity()
+
+    /** Returns the stable identity and current display name of this scene's project. */
+    fun projectIdentity(): ProjectIdentity = synchronized(lock) { projectIdentity.copy() }
+
+    /** Renames the project without changing its unique identity. */
+    fun renameProject(name: String): Boolean = synchronized(lock) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return@synchronized false
+        projectIdentity = projectIdentity.copy(name = clean)
+        true
+    }
+
+    /** Assigns a project identity to the scene and links every registered object to it. */
+    fun setProjectIdentity(identity: ProjectIdentity): Boolean = synchronized(lock) {
+        if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
+        projectIdentity = identity.copy(name = identity.name.trim())
+        objects.replaceAll { _, item -> item.copy(projectId = projectIdentity.id) }
+        true
+    }
 
     fun addGroup(name: String = "Group"): SceneObject? = synchronized(lock) {
-        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = true)
+        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = true, projectId = projectIdentity.id)
         objects[group.id] = group
         group
     }
@@ -21,9 +41,15 @@ class SceneManager {
         if (objects.containsKey(sceneObject.id) ||
             sceneObject.parentId == sceneObject.id ||
             (sceneObject.parentId != null && !objects.containsKey(sceneObject.parentId)) ||
+            (sceneObject.projectId != null && sceneObject.projectId != projectIdentity.id) ||
             !isValidTransform(sceneObject.transform)
         ) return@synchronized false
-        objects[sceneObject.id] = sceneObject
+        // Independent objects and hierarchy children are both linked to the active project.
+        objects[sceneObject.id] = if (sceneObject.projectId == projectIdentity.id) {
+            sceneObject
+        } else {
+            sceneObject.copy(projectId = projectIdentity.id)
+        }
         true
     }
 
@@ -107,12 +133,55 @@ class SceneManager {
         true
     }
 
+    /**
+     * Deep-copies the selected object and every descendant.
+     * New IDs are generated for the entire copied subtree; internal parent links
+     * are remapped to the copied IDs. The copied root keeps the original root's
+     * external parent, while the original subtree remains untouched.
+     */
     fun duplicateObject(id: String): SceneObject? = synchronized(lock) {
-        val current = objects[id] ?: return@synchronized null
-        val duplicate = current.copy(id = java.util.UUID.randomUUID().toString(), name = "${current.name} Copy", parentId = current.parentId)
-        objects[duplicate.id] = duplicate
-        selectedObjectId = duplicate.id
-        duplicate
+        val root = objects[id] ?: return@synchronized null
+
+        val subtreeIds = mutableListOf<String>()
+        val pending = ArrayDeque<String>()
+        pending.addLast(id)
+        while (pending.isNotEmpty()) {
+            val currentId = pending.removeFirst()
+            if (currentId in subtreeIds) continue
+            val current = objects[currentId] ?: return@synchronized null
+            subtreeIds.add(currentId)
+            objects.values
+                .asSequence()
+                .filter { it.parentId == currentId }
+                .forEach { pending.addLast(it.id) }
+        }
+
+        // Allocate every replacement ID before copying so all internal references
+        // can be remapped consistently, including multiple hierarchy levels.
+        val idMap = subtreeIds.associateWith { java.util.UUID.randomUUID().toString() }
+        val copies = subtreeIds.map { originalId ->
+            val original = objects[originalId] ?: return@synchronized null
+            val copiedParentId = if (originalId == id) {
+                root.parentId
+            } else {
+                original.parentId?.let { idMap[it] } ?: return@synchronized null
+            }
+            original.copy(
+                id = idMap.getValue(originalId),
+                name = if (originalId == id) "${root.name} Copy" else original.name,
+                parentId = copiedParentId,
+                projectId = projectIdentity.id
+            )
+        }
+
+        // All validation is complete before mutating the registry.
+        if (copies.any { objects.containsKey(it.id) || it.projectId != projectIdentity.id }) {
+            return@synchronized null
+        }
+        copies.forEach { objects[it.id] = it }
+        val duplicateRoot = copies.first()
+        selectedObjectId = duplicateRoot.id
+        duplicateRoot
     }
 
     fun canSetParent(id: String, parentId: String?): Boolean = synchronized(lock) {
@@ -335,6 +404,43 @@ class SceneManager {
 
     private fun isFiniteVector(value: Vector3): Boolean =
         value.x.isFinite() && value.y.isFinite() && value.z.isFinite()
+
+    /**
+     * Replaces the complete scene only after validating the incoming project and
+     * every object reference. A failed validation leaves the current scene intact.
+     */
+    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>): Boolean =
+        synchronized(lock) {
+            if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
+            if (restoredObjects.map { it.id }.distinct().size != restoredObjects.size) return@synchronized false
+            val incoming = restoredObjects.associateBy { it.id }
+            if (incoming.size != restoredObjects.size) return@synchronized false
+
+            for (item in restoredObjects) {
+                if (item.id.isBlank() || item.name.isBlank() ||
+                    item.projectId != identity.id ||
+                    !isValidTransform(item.transform) ||
+                    item.parentId == item.id ||
+                    (item.parentId != null && !incoming.containsKey(item.parentId))
+                ) return@synchronized false
+            }
+
+            // Reject cycles and malformed ancestry before committing the replacement.
+            for (item in restoredObjects) {
+                val visited = mutableSetOf<String>()
+                var parentId = item.parentId
+                while (parentId != null) {
+                    if (!visited.add(parentId)) return@synchronized false
+                    parentId = incoming[parentId]?.parentId ?: break
+                }
+            }
+
+            objects.clear()
+            restoredObjects.forEach { objects[it.id] = it }
+            projectIdentity = identity.copy(name = identity.name.trim())
+            selectedObjectId = null
+            true
+        }
 
     fun clearSelection() = synchronized(lock) {
         selectedObjectId = null
