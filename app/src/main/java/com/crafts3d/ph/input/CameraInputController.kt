@@ -334,7 +334,7 @@ class CameraInputController(
             val a = vertex(vertices, triangle[0])
             val b = vertex(vertices, triangle[1])
             val c = vertex(vertices, triangle[2])
-            val distance = intersectTriangle(origin, direction, a, b, c) ?: return@forEach
+            val distance = intersectTriangle(origin, direction, a, b, c) ?: return@forEachIndexed
             if (distance < nearestDistance) {
                 nearestDistance = distance
                 nearestTriangleOrdinal = triangleOrdinal
