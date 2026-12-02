@@ -67,7 +67,7 @@ object TopologyAwareFaceExtrude {
         tri(moved,0,1,2); tri(moved,0,2,3)
         for(i in 0..3) {
             val n=(i+1)%4
-            tri(original,i,n,n+4)
+            tri(original+moved,i,n,n+4)
             tri(original+moved,i,n+4,i+4)
         }
 
