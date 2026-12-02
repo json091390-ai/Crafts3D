@@ -371,7 +371,14 @@ class CameraInputController(
                 val edge = edges.minByOrNull { distanceToSegmentSquared(hit, it.first, it.second) }!!
                 floatArrayOf(*edge.first, *edge.second)
             }
-            MeshSelectionMode.FACE -> tri
+            MeshSelectionMode.FACE -> if (item.primitive == PrimitiveMesh.CUBE) {
+                val faceStart = (nearestTriangleOrdinal / 2) * 6
+                val q0 = vertex(vertices, faceStart)
+                val q1 = vertex(vertices, faceStart + 1)
+                val q2 = vertex(vertices, faceStart + 2)
+                val q3 = vertex(vertices, faceStart + 5)
+                floatArrayOf(*q0, *q1, *q2, *q3)
+            } else tri
         }
         meshSelection.select(objectId, chosen)
     }
