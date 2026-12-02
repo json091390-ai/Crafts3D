@@ -166,6 +166,12 @@ class FullscreenEditor(
             }
         }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
+        meshSelectionState.setFacePairChangeListener {
+            post {
+                if (::selectionLabel.isInitialized) refreshSelectionState()
+                if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+            }
+        }
         addView(selectionLabel, bottomLeftParams())
         viewportHint = buildHint()
         addView(viewportHint, bottomCenterParams())
@@ -418,7 +424,7 @@ class FullscreenEditor(
         val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
             when (pair.stage) {
                 com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face 1 selected — tap again to arm"
-                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> " • Armed — tap opposite face"
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> " • ${pair.message ?: "Armed — tap opposite face"}"
                 com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> " • 2 faces LOCKED"
                 else -> ""
             }
