@@ -452,6 +452,9 @@ class CameraInputController(
             }
         }
         meshSelection.select(objectId, chosen)
+        if (meshSelection.mode() == MeshSelectionMode.FACE) {
+            meshSelection.recordFaceTap(objectId, chosen)
+        }
     }
 
     private fun componentWorldCenter(objectId: String, positions: FloatArray): Vector3? {
