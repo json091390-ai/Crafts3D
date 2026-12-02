@@ -17,6 +17,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
+import com.crafts3d.ph.engine.FaceExtrudeGeometry
+import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
@@ -411,7 +413,46 @@ class FullscreenEditor(
             meshModeButtons[mode] = button
             wrapper.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
+        wrapper.addView(TextView(context).apply {
+            text = "EX"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            contentDescription = "Extrude selected face"
+            setOnClickListener { performFaceExtrude() }
+            background = roundedBackground(Color.argb(220, 48, 83, 126), 9)
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(4) })
         return wrapper
+    }
+
+    /** Extrude the currently selected quad face by a conservative 0.5 local units. */
+    private fun performFaceExtrude() {
+        val selection = meshSelectionState.snapshot()
+        if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
+            selection == null || selection.mode != MeshSelectionMode.FACE
+        ) {
+            Toast.makeText(context, "Select a face first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(selection.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshPositions?.toFloatArray() ?: run {
+            val generated = PrimitiveMeshFactory.create(item.primitive)
+            FloatArray(generated.positions.limit()).also { values ->
+                generated.positions.position(0)
+                generated.positions.get(values)
+            }
+        }
+        val result = FaceExtrudeGeometry.extrude(source, selection.positions, 0.5f)
+        if (result == null || !scene.updateMeshPositions(item.id, result.meshPositions.toList())) {
+            Toast.makeText(context, "Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.select(item.id, result.extrudedFace)
+        Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshMeshSelectionToolbar() {
