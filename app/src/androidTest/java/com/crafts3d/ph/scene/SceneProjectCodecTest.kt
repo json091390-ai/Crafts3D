@@ -1,0 +1,82 @@
+package com.crafts3d.ph.scene
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SceneProjectCodecTest {
+    @Test
+    fun codecRoundTripsProjectIdentityObjectsAndHierarchy() {
+        val source = SceneManager()
+        val mother = source.addGroup("Mother")!!
+        val child = SceneObject(
+            name = "Cube",
+            type = SceneObjectType.SHAPE,
+            primitive = PrimitiveMesh.CUBE,
+            transform = Transform3D(
+                position = Vector3(1.25f, -2f, 3f),
+                rotation = Vector3(10f, 20f, 30f),
+                scale = Vector3(2f, 1.5f, 0.5f)
+            ),
+            visible = false,
+            locked = true
+        )
+        val independent = SceneObject(name = "Independent Sphere", type = SceneObjectType.SHAPE, primitive = PrimitiveMesh.SPHERE)
+        assertTrue(source.addObject(child))
+        assertTrue(source.addObject(independent))
+        assertTrue(source.setParent(child.id, mother.id))
+        assertTrue(source.renameProject("My Project"))
+
+        val encoded = SceneProjectCodec.encode(source.projectIdentity(), source.allObjects())
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+        val restored = decoded!!
+        assertEquals(source.projectIdentity(), restored.identity)
+        assertEquals(source.allObjects(), restored.objects)
+
+        val target = SceneManager()
+        assertTrue(target.replaceScene(restored.identity, restored.objects))
+        assertEquals(restored.identity, target.projectIdentity())
+        assertEquals(source.allObjects(), target.allObjects())
+        assertEquals(null, target.allObjects().first { it.id == independent.id }.parentId)
+        assertEquals(mother.id, target.getObject(child.id)!!.parentId)
+    }
+
+    @Test
+    fun malformedOrUnsupportedProjectFilesAreRejected() {
+        assertNull(SceneProjectCodec.decode("not json"))
+        assertNull(SceneProjectCodec.decode("""{"format":"crafts3d","schemaVersion":999}"""))
+        val scene = SceneManager()
+        val encoded = SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects())
+        val mismatched = encoded.replace(scene.projectIdentity().id, "foreign-project")
+        assertNull(SceneProjectCodec.decode(mismatched))
+    }
+
+    @Test
+    fun failedSceneReplacementDoesNotDestroyCurrentScene() {
+        val scene = SceneManager()
+        val existing = SceneObject(name = "Existing", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(existing))
+        val beforeIdentity = scene.projectIdentity()
+        val beforeObjects = scene.allObjects()
+
+        val foreignIdentity = ProjectIdentity.create("Foreign")
+        val invalid = SceneObject(
+            name = "Invalid",
+            type = SceneObjectType.SHAPE,
+            projectId = foreignIdentity.id,
+            parentId = "missing-parent"
+        )
+        assertFalse(scene.replaceScene(foreignIdentity, listOf(invalid)))
+
+        assertEquals(beforeIdentity, scene.projectIdentity())
+        assertEquals(beforeObjects, scene.allObjects())
+        assertNotNull(scene.getObject(existing.id))
+    }
+}
