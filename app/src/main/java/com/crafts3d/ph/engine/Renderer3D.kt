@@ -162,7 +162,13 @@ class Renderer3D(
         // Edited meshes are stored as triangle lists, including the plane.
         val drawMode = if (item.meshPositions == null && item.primitive == PrimitiveMesh.PLANE) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
+        // Bias filled surfaces slightly away from the camera so the topology
+        // wire overlay (including the original extrusion cut boundary) wins
+        // depth testing instead of disappearing into z-fighting.
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glPolygonOffset(1f, 1f)
         drawLitGeometry(mesh, drawMode)
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         // Explicit polygon edges are authoritative for edited meshes: this keeps
         // quad boundaries visible and never renders the internal triangulation diagonal.

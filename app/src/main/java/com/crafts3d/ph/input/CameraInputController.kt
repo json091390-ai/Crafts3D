@@ -7,6 +7,7 @@ import com.crafts3d.ph.engine.ComponentAxis
 import com.crafts3d.ph.engine.ComponentGeometryTransform
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
+import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.PrimitiveMesh
@@ -417,14 +418,35 @@ class CameraInputController(
                 val edge = edges.minByOrNull { distanceToSegmentSquared(hit, it.first, it.second) }!!
                 floatArrayOf(*edge.first, *edge.second)
             }
-            MeshSelectionMode.FACE -> if (item.primitive == PrimitiveMesh.CUBE) {
-                val faceStart = (nearestTriangleOrdinal / 2) * 6
-                val q0 = vertex(vertices, faceStart)
-                val q1 = vertex(vertices, faceStart + 1)
-                val q2 = vertex(vertices, faceStart + 2)
-                val q3 = vertex(vertices, faceStart + 5)
-                floatArrayOf(*q0, *q1, *q2, *q3)
-            } else tri
+            MeshSelectionMode.FACE -> {
+                // Resolve the hit triangle against persistent polygon topology.
+                // Triangle ordinals cannot be grouped in pairs after an extrusion,
+                // because the edited triangle list contains surviving faces, a new
+                // cap and wall triangles in a different order.
+                val topology = item.meshTopology ?: if (item.meshPositions == null)
+                    MeshTopologyFactory.create(item.primitive) else null
+                val hitPoints = listOf(a, b, c)
+                val polygon = topology?.faces?.firstOrNull { face ->
+                    face.vertices.size == 4 && hitPoints.all { point ->
+                        face.vertices.any { vertexIndex ->
+                            val p = topology.vertices[vertexIndex]
+                            abs(p.x - point[0]) < 0.0001f &&
+                                abs(p.y - point[1]) < 0.0001f &&
+                                abs(p.z - point[2]) < 0.0001f
+                        }
+                    }
+                }
+                if (polygon != null) {
+                    FloatArray(12).also { output ->
+                        polygon.vertices.forEachIndexed { index, vertexIndex ->
+                            val p = topology!!.vertices[vertexIndex]
+                            output[index * 3] = p.x
+                            output[index * 3 + 1] = p.y
+                            output[index * 3 + 2] = p.z
+                        }
+                    }
+                } else tri
+            }
         }
         meshSelection.select(objectId, chosen)
     }
