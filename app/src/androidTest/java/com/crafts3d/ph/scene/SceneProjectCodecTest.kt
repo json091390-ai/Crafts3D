@@ -25,7 +25,8 @@ class SceneProjectCodecTest {
                 scale = Vector3(2f, 1.5f, 0.5f)
             ),
             visible = false,
-            locked = true
+            locked = true,
+            materialColor = 0xFFD9DEE7.toInt()
         )
         val independent = SceneObject(name = "Independent Sphere", type = SceneObjectType.SHAPE, primitive = PrimitiveMesh.SPHERE)
         assertTrue(source.addObject(child))
