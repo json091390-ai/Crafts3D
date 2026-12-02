@@ -38,6 +38,7 @@ class Renderer3D(
     private lateinit var cubeColors: FloatBuffer
     private val primitiveMeshes = mutableMapOf<PrimitiveMesh, MeshData>()
     private val editedMeshes = mutableMapOf<String, Pair<List<Float>, MeshData>>()
+    private val smoothMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
     private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
     private lateinit var gizmoPositions: FloatBuffer
@@ -156,7 +157,12 @@ class Renderer3D(
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
         val mesh = if (item.smoothSurface && item.meshTopology != null) {
-            PrimitiveMeshFactory.createFromTopology(item.meshTopology)
+            val topology = item.meshTopology
+            val cached = smoothMeshes[item.id]
+            if (cached != null && cached.first == topology) cached.second
+            else PrimitiveMeshFactory.createFromTopology(topology).also {
+                smoothMeshes[item.id] = topology to it
+            }
         } else {
             item.meshPositions?.let { positions ->
                 val cached = editedMeshes[item.id]
