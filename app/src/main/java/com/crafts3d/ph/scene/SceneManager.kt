@@ -42,7 +42,8 @@ class SceneManager {
             sceneObject.parentId == sceneObject.id ||
             (sceneObject.parentId != null && !objects.containsKey(sceneObject.parentId)) ||
             (sceneObject.projectId != null && sceneObject.projectId != projectIdentity.id) ||
-            !isValidTransform(sceneObject.transform)
+            !isValidTransform(sceneObject.transform) ||
+            !isValidMeshPositions(sceneObject.meshPositions)
         ) return@synchronized false
         // Independent objects and hierarchy children are both linked to the active project.
         objects[sceneObject.id] = if (sceneObject.projectId == projectIdentity.id) {
@@ -101,6 +102,14 @@ class SceneManager {
         val candidate = objects[id] ?: return@synchronized false
         if (!candidate.selectable || !isEffectivelyVisibleLocked(id) || candidate.locked) return@synchronized false
         selectedObjectId = id
+        true
+    }
+
+    /** Replace an object's editable triangle-list geometry after validating the complete payload. */
+    fun updateMeshPositions(id: String, positions: List<Float>): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (current.locked || !isValidMeshPositions(positions)) return@synchronized false
+        objects[id] = current.copy(meshPositions = positions.toList())
         true
     }
 
@@ -394,6 +403,14 @@ class SceneManager {
         return true
     }
 
+    private fun isValidMeshPositions(positions: List<Float>?): Boolean =
+        positions == null || (
+            positions.size >= 9 &&
+                positions.size % 9 == 0 &&
+                positions.size <= 900000 &&
+                positions.all { it.isFinite() }
+        )
+
     private fun isValidTransform(transform: Transform3D): Boolean =
         isFiniteVector(transform.position) &&
             isFiniteVector(transform.rotation) &&
@@ -420,6 +437,7 @@ class SceneManager {
                 if (item.id.isBlank() || item.name.isBlank() ||
                     item.projectId != identity.id ||
                     !isValidTransform(item.transform) ||
+                    !isValidMeshPositions(item.meshPositions) ||
                     item.parentId == item.id ||
                     (item.parentId != null && !incoming.containsKey(item.parentId))
                 ) return@synchronized false

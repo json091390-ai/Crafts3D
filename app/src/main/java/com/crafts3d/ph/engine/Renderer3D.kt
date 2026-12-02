@@ -36,6 +36,7 @@ class Renderer3D(
     private lateinit var cubePositions: FloatBuffer
     private lateinit var cubeColors: FloatBuffer
     private val primitiveMeshes = mutableMapOf<PrimitiveMesh, MeshData>()
+    private val editedMeshes = mutableMapOf<String, Pair<List<Float>, MeshData>>()
     private lateinit var gizmoPositions: FloatBuffer
     private lateinit var gizmoColors: FloatBuffer
     private lateinit var rotatePositions: FloatBuffer
@@ -130,11 +131,8 @@ class Renderer3D(
                 MeshSelectionMode.EDGE -> GLES30.GL_LINES
                 MeshSelectionMode.FACE -> GLES30.GL_LINE_LOOP
             }
-            val color = when (selection.mode) {
-                MeshSelectionMode.VERTEX -> floatArrayOf(1f, 0.92f, 0.18f)
-                MeshSelectionMode.EDGE -> floatArrayOf(0.18f, 0.95f, 0.82f)
-                MeshSelectionMode.FACE -> floatArrayOf(1f, 0.58f, 0.16f)
-            }
+            // Keep one consistent light-pink selection color across Vertex, Edge and Face.
+            val color = floatArrayOf(1f, 0.72f, 0.84f)
             componentColors = floatBuffer(FloatArray(componentVertexCount * 3) { index -> color[index % 3] })
             cachedSelectionVersion = version
         }
@@ -154,10 +152,16 @@ class Renderer3D(
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
-        val mesh = primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
-        // Plane is intentionally double-sided; keep back-face culling for other meshes.
+        val mesh = item.meshPositions?.let { positions ->
+            val cached = editedMeshes[item.id]
+            if (cached != null && cached.first == positions) cached.second
+            else PrimitiveMeshFactory.createFromPositions(item.primitive, positions).also {
+                editedMeshes[item.id] = positions.toList() to it
+            }
+        } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
+        // Edited meshes are stored as triangle lists, including the plane.
+        val drawMode = if (item.meshPositions == null && item.primitive == PrimitiveMesh.PLANE) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
-        val drawMode = if (item.primitive == PrimitiveMesh.PLANE) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
         drawLitGeometry(mesh, drawMode)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         if (scene.selectedObjectId() == item.id) {
@@ -170,7 +174,25 @@ class Renderer3D(
     private fun drawGizmo(item: SceneObject) {
         if (transformMode == TransformMode.SELECT) return
         val world = scene.worldTransform(item.id) ?: return
-        val p = world.position
+        var gizmoPosition = world.position
+        val component = meshSelection.snapshot()?.takeIf {
+            transformMode == TransformMode.MOVE && it.objectId == item.id && scene.selectedObjectId() == item.id
+        }
+        if (component != null) {
+            val local = component.positions
+            val center = FloatArray(3)
+            val count = local.size / 3
+            for (index in local.indices step 3) {
+                center[0] += local[index] / count
+                center[1] += local[index + 1] / count
+                center[2] += local[index + 2] / count
+            }
+            val worldMatrix = scene.worldMatrix(item.id) ?: return
+            val worldCenter = FloatArray(4)
+            Matrix.multiplyMV(worldCenter, 0, worldMatrix, 0, floatArrayOf(center[0], center[1], center[2], 1f), 0)
+            gizmoPosition = com.crafts3d.ph.scene.Vector3(worldCenter[0], worldCenter[1], worldCenter[2])
+        }
+        val p = gizmoPosition
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
         if (!globalAxis) {

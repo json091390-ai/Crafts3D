@@ -49,6 +49,32 @@ class SceneProjectCodecTest {
     }
 
     @Test
+    fun editableMeshGeometryRoundTripsAndLegacySchemaV1StillLoads() {
+        val scene = SceneManager()
+        val positions = listOf(
+            -1f, -1f, 0f,  1f, -1f, 0f,  1f, 1f, 0f,
+            -1f, -1f, 0f,  1f, 1f, 0f,  -1f, 1f, 0f
+        )
+        val shape = SceneObject(
+            name = "Edited Plane",
+            type = SceneObjectType.SHAPE,
+            primitive = PrimitiveMesh.PLANE,
+            meshPositions = positions
+        )
+        assertTrue(scene.addObject(shape))
+        val encoded = SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects())
+        val restored = SceneProjectCodec.decode(encoded)!!
+        assertEquals(positions, restored.objects.single().meshPositions)
+
+        val legacy = encoded
+            .replace("\"schemaVersion\":2", "\"schemaVersion\":1")
+            .replace(",\"meshPositions\":null", "")
+            .replace(Regex(",\"meshPositions\":\\[[^]]*\\]"), "")
+        assertNotNull(SceneProjectCodec.decode(legacy))
+        assertNull(SceneProjectCodec.decode(encoded.replace("\"schemaVersion\":2", "\"schemaVersion\":999")))
+    }
+
+    @Test
     fun malformedOrUnsupportedProjectFilesAreRejected() {
         assertNull(SceneProjectCodec.decode("not json"))
         assertNull(SceneProjectCodec.decode("""{"format":"crafts3d","schemaVersion":999}"""))

@@ -16,6 +16,21 @@ data class MeshData(
 )
 
 object PrimitiveMeshFactory {
+    /** Build a lit mesh from persisted editable triangle-list positions. */
+    fun createFromPositions(primitive: PrimitiveMesh, values: List<Float>): MeshData {
+        require(values.size >= 9 && values.size % 9 == 0 && values.all { it.isFinite() })
+        val positions = values.toList()
+        val colors = List(positions.size) { index ->
+            when (index % 3) {
+                0 -> 0.30f
+                1 -> 0.62f
+                else -> 0.90f
+            }
+        }
+        val normals = buildNormals(primitive, positions)
+        return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3)
+    }
+
     fun create(primitive: PrimitiveMesh): MeshData {
         val positions = ArrayList<Float>()
         val colors = ArrayList<Float>()

@@ -70,12 +70,18 @@ class CameraInputController(
                 panAxis = null
                 val selectedAtDown = scene.selectedObject()
                 val selectedWorld = selectedAtDown?.let { scene.worldTransform(it.id) }
-                activeAxis = if (selectedAtDown != null && selectedWorld != null && transformMode != TransformMode.SELECT)
+                val selectedComponent = selectedAtDown?.let { item ->
+                    meshSelection.snapshot()?.takeIf { transformMode == TransformMode.MOVE && it.objectId == item.id }
+                }
+                val gizmoCenter = if (selectedAtDown != null && selectedComponent != null)
+                    componentWorldCenter(selectedAtDown.id, selectedComponent.positions)
+                else selectedWorld?.position
+                activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null && transformMode != TransformMode.SELECT)
                     GizmoAxisPicker.hitTest(
                         camera,
-                        selectedWorld.position.x,
-                        selectedWorld.position.y,
-                        selectedWorld.position.z,
+                        gizmoCenter.x,
+                        gizmoCenter.y,
+                        gizmoCenter.z,
                         event.x, event.y, viewportWidth, viewportHeight,
                         rotationMode = transformMode == TransformMode.ROTATE,
                         scaleMode = transformMode == TransformMode.SCALE,
@@ -145,7 +151,19 @@ class CameraInputController(
                             val axisHit = activeAxis
                             when (transformMode) {
                                 TransformMode.MOVE -> {
-                                    if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
+                                    val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
+                                    if (component != null) {
+                                        // Component editing owns the drag; never fall through to object translation.
+                                        if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
+                                            val amount = (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * axisHit.worldUnitsPerPixel
+                                            moveSelectedComponent(selected.id, floatArrayOf(
+                                                axisHit.worldAxisX * amount,
+                                                axisHit.worldAxisY * amount,
+                                                axisHit.worldAxisZ * amount
+                                            ))
+                                            objectTransformed = true
+                                        }
+                                    } else if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
                                         val amount = (dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) * axisHit.worldUnitsPerPixel
                                         val position = Vector3(
                                             world.position.x + axisHit.worldAxisX * amount,
@@ -285,10 +303,21 @@ class CameraInputController(
             val world = scene.worldTransform(item.id) ?: return@forEach
             val p = world.position
             val s = world.scale
+            val localBounds = item.meshPositions?.let { positions ->
+                floatArrayOf(
+                    positions.indices.filter { it % 3 == 0 }.maxOfOrNull { abs(positions[it]) } ?: 1f,
+                    positions.indices.filter { it % 3 == 1 }.maxOfOrNull { abs(positions[it]) } ?: 1f,
+                    positions.indices.filter { it % 3 == 2 }.maxOfOrNull { abs(positions[it]) } ?: 1f
+                )
+            } ?: floatArrayOf(1f, 1f, 1f)
             val distance = intersectAabb(
                 eye, direction,
                 floatArrayOf(p.x, p.y, p.z),
-                floatArrayOf(abs(s.x).coerceAtLeast(0.05f), abs(s.y).coerceAtLeast(0.05f), abs(s.z).coerceAtLeast(0.05f))
+                floatArrayOf(
+                    (abs(s.x) * localBounds[0]).coerceAtLeast(0.05f),
+                    (abs(s.y) * localBounds[1]).coerceAtLeast(0.05f),
+                    (abs(s.z) * localBounds[2]).coerceAtLeast(0.05f)
+                )
             )
             if (distance != null && distance < nearest) {
                 nearest = distance
@@ -316,11 +345,12 @@ class CameraInputController(
         Matrix.multiplyMV(localDirection4, 0, inverse, 0, floatArrayOf(worldDirection[0], worldDirection[1], worldDirection[2], 0f), 0)
         val origin = floatArrayOf(localOrigin4[0], localOrigin4[1], localOrigin4[2])
         val direction = normalize(floatArrayOf(localDirection4[0], localDirection4[1], localDirection4[2]))
-        val mesh = PrimitiveMeshFactory.create(item.primitive)
+        val mesh = item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
+            ?: PrimitiveMeshFactory.create(item.primitive)
         val vertices = FloatArray(mesh.positions.limit())
         mesh.positions.position(0)
         mesh.positions.get(vertices)
-        val triangles = if (item.primitive == PrimitiveMesh.PLANE) {
+        val triangles = if (item.meshPositions == null && item.primitive == PrimitiveMesh.PLANE) {
             listOf(intArrayOf(0, 1, 2), intArrayOf(2, 1, 3))
         } else {
             (vertices.indices step 9).mapNotNull { start ->
@@ -382,6 +412,66 @@ class CameraInputController(
             } else tri
         }
         meshSelection.select(objectId, chosen)
+    }
+
+    private fun componentWorldCenter(objectId: String, positions: FloatArray): Vector3? {
+        if (positions.size < 3) return null
+        val count = positions.size / 3
+        val local = FloatArray(3)
+        for (index in positions.indices step 3) {
+            local[0] += positions[index] / count
+            local[1] += positions[index + 1] / count
+            local[2] += positions[index + 2] / count
+        }
+        val world = scene.worldMatrix(objectId) ?: return null
+        val transformed = FloatArray(4)
+        Matrix.multiplyMV(transformed, 0, world, 0, floatArrayOf(local[0], local[1], local[2], 1f), 0)
+        if (kotlin.math.abs(transformed[3]) < 0.000001f) return null
+        return Vector3(transformed[0] / transformed[3], transformed[1] / transformed[3], transformed[2] / transformed[3])
+    }
+
+    /** Move every duplicated triangle-list vertex that belongs to the selected component. */
+    private fun moveSelectedComponent(objectId: String, worldDelta: FloatArray) {
+        val selection = meshSelection.snapshot()?.takeIf { it.objectId == objectId } ?: return
+        val world = scene.worldMatrix(objectId) ?: return
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return
+        val localDelta4 = FloatArray(4)
+        Matrix.multiplyMV(localDelta4, 0, inverse, 0, floatArrayOf(worldDelta[0], worldDelta[1], worldDelta[2], 0f), 0)
+        val delta = floatArrayOf(localDelta4[0], localDelta4[1], localDelta4[2])
+        if (delta.any { !it.isFinite() }) return
+
+        val item = scene.getObject(objectId) ?: return
+        val values = item.meshPositions?.toFloatArray() ?: run {
+            val generated = PrimitiveMeshFactory.create(item.primitive)
+            val raw = FloatArray(generated.positions.limit())
+            generated.positions.position(0)
+            generated.positions.get(raw)
+            if (item.primitive == PrimitiveMesh.PLANE) {
+                val order = intArrayOf(0, 1, 2, 2, 1, 3)
+                FloatArray(order.size * 3) { index -> raw[order[index / 3] * 3 + index % 3] }
+            } else raw
+        }
+        val selectedPoints = selection.positions.asList().chunked(3)
+        val epsilonSquared = 0.000001f
+        var changed = false
+        for (index in values.indices step 3) {
+            val match = selectedPoints.any { point ->
+                val dx = values[index] - point[0]
+                val dy = values[index + 1] - point[1]
+                val dz = values[index + 2] - point[2]
+                dx * dx + dy * dy + dz * dz <= epsilonSquared
+            }
+            if (match) {
+                values[index] += delta[0]
+                values[index + 1] += delta[1]
+                values[index + 2] += delta[2]
+                changed = true
+            }
+        }
+        if (changed && scene.updateMeshPositions(objectId, values.toList())) {
+            meshSelection.translateSelected(delta)
+        }
     }
 
     private fun vertex(values: FloatArray, index: Int) =
