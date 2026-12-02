@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
@@ -63,6 +64,8 @@ class FullscreenEditor(
     private var globalAxis = true
     private var editingModeExpanded = false
     private var faceSelectedSection = false
+    /** Percentage of the safe opposing-face gap used by the next paired inward operation. */
+    private var inwardScalePercent = 50
     /** Object whose complete face set is armed for the Subdivide Tools action. */
     private var subdivideSelectAllObjectId: String? = null
     private lateinit var editingModePanel: HorizontalScrollView
@@ -535,7 +538,32 @@ class FullscreenEditor(
                 meshSelectionState.unlockFacePair()
                 Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
             }
-            addIcon(GlossyIcon.EXTRUDE, "Extrude selected face") {
+            if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+                val depthLabel = TextView(context).apply {
+                    text = "IN $inwardScalePercent%"
+                    setTextColor(Color.rgb(220, 230, 245))
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    contentDescription = "Inward Scale percentage"
+                }
+                editingToolsRow.addView(depthLabel, LinearLayout.LayoutParams(dp(48), dp(44)))
+                val depthSlider = SeekBar(context).apply {
+                    max = 100
+                    progress = inwardScalePercent
+                    contentDescription = "Inward Scale depth"
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                            inwardScalePercent = progress.coerceIn(1, 100)
+                            depthLabel.text = "IN $inwardScalePercent%"
+                        }
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                    })
+                }
+                editingToolsRow.addView(depthSlider, LinearLayout.LayoutParams(dp(104), dp(44)))
+                addDivider()
+            }
+            addIcon(GlossyIcon.EXTRUDE, "Apply Inward Scale to both locked faces") {
                 performFaceExtrude()
             }
         }
@@ -630,8 +658,13 @@ class FullscreenEditor(
         if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
             pair.objectId == item.id && pair.firstFace != null && pair.secondFace != null
         ) {
+            val requestedDepth = pairedInwardDepth(pair.firstFace, pair.secondFace)
+            if (requestedDepth == null) {
+                Toast.makeText(context, "Cannot calculate a safe inward scale depth", Toast.LENGTH_SHORT).show()
+                return
+            }
             val result = TopologyAwareTwoSidedExtrude.extrude(
-                source, topology, pair.firstFace, pair.secondFace, 0.25f
+                source, topology, pair.firstFace, pair.secondFace, requestedDepth
             )
             if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
                 Toast.makeText(context, "Two-sided inward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
@@ -639,7 +672,7 @@ class FullscreenEditor(
             }
             meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
             meshSelectionState.select(item.id, result.firstFace)
-            Toast.makeText(context, "Both faces moved inward", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Both faces moved inward — ${" + "String.format(java.util.Locale.US, "%.3f", result.appliedDepth)" + "} units", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -650,6 +683,23 @@ class FullscreenEditor(
         }
         meshSelectionState.select(item.id, result.extrudedFace)
         Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Calculate the paired-face safe inward depth in local mesh units. */
+    private fun pairedInwardDepth(firstFace: FloatArray, secondFace: FloatArray): Float? {
+        if (firstFace.size != 12 || secondFace.size != 12) return null
+        fun center(face: FloatArray): FloatArray = FloatArray(3) { axis ->
+            (0 until 4).sumOf { face[it * 3 + axis].toDouble() }.toFloat() / 4f
+        }
+        val first = center(firstFace)
+        val second = center(secondFace)
+        val dx = second[0] - first[0]
+        val dy = second[1] - first[1]
+        val dz = second[2] - first[2]
+        val distance = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        if (!distance.isFinite() || distance <= 0.0001f) return null
+        val safeDepth = distance * 0.45f
+        return (safeDepth * inwardScalePercent.coerceIn(1, 100) / 100f).coerceAtLeast(0.0001f)
     }
 
     private fun refreshMeshSelectionToolbar() {
