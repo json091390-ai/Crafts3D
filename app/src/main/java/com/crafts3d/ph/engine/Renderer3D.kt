@@ -155,13 +155,17 @@ class Renderer3D(
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
-        val mesh = item.meshPositions?.let { positions ->
-            val cached = editedMeshes[item.id]
-            if (cached != null && cached.first == positions) cached.second
-            else PrimitiveMeshFactory.createFromPositions(item.primitive, positions).also {
-                editedMeshes[item.id] = positions.toList() to it
-            }
-        } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
+        val mesh = if (item.smoothSurface && item.meshTopology != null) {
+            PrimitiveMeshFactory.createFromTopology(item.meshTopology)
+        } else {
+            item.meshPositions?.let { positions ->
+                val cached = editedMeshes[item.id]
+                if (cached != null && cached.first == positions) cached.second
+                else PrimitiveMeshFactory.createFromPositions(item.primitive, positions).also {
+                    editedMeshes[item.id] = positions.toList() to it
+                }
+            } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
+        }
         // Edited meshes are stored as triangle lists, including the plane.
         val drawMode = if (item.meshPositions == null && item.primitive == PrimitiveMesh.PLANE) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
@@ -180,7 +184,7 @@ class Renderer3D(
         if (item.meshTopology != null || item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
             val edgeValues = item.meshTopology?.let { topology ->
                 buildList {
-                    topology.edges.forEach { edge ->
+                    if (!item.smoothSurface) topology.edges.forEach { edge ->
                         val a = topology.vertices[edge.a]
                         val b = topology.vertices[edge.b]
                         add(a.x); add(a.y); add(a.z)
