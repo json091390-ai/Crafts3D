@@ -492,7 +492,7 @@ class CameraInputController(
                 FloatArray(order.size * 3) { index -> raw[order[index / 3] * 3 + index % 3] }
             } else raw
         }
-        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        val topology = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
         val result = ComponentGeometryTransform.translate(values, selection.positions, delta, topology) ?: return
         val updated = if (result.meshTopology != null) {
             scene.updateMeshGeometry(objectId, result.meshPositions.toList(), result.meshTopology)
@@ -523,7 +523,7 @@ class CameraInputController(
             GizmoAxis.Y -> ComponentAxis.Y
             GizmoAxis.Z -> ComponentAxis.Z
         }
-        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        val topology = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
         val result = ComponentGeometryTransform.rotate(
             componentMeshValues(item), selection.positions, componentAxis, degrees, topology
         ) ?: return
@@ -538,7 +538,7 @@ class CameraInputController(
     private fun scaleSelectedComponent(objectId: String, mode: MeshSelectionMode, sx: Float, sy: Float, sz: Float) {
         val selection = meshSelection.snapshot()?.takeIf { it.objectId == objectId } ?: return
         val item = scene.getObject(objectId) ?: return
-        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        val topology = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
         val result = ComponentGeometryTransform.scale(
             componentMeshValues(item), selection.positions, sx, sy, sz, topology
         ) ?: return
