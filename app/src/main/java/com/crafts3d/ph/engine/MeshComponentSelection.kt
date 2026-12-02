@@ -66,6 +66,23 @@ class MeshComponentSelectionState {
         secondFace = facePair.secondFace?.copyOf()
     )
 
+    /** Refreshes the locked pair after a geometry operation moves both selected caps. */
+    @Synchronized
+    fun updateLockedFaceGeometry(firstFace: FloatArray, secondFace: FloatArray): Boolean {
+        if (facePair.stage != FacePairStage.PAIR_LOCKED ||
+            firstFace.size != 12 || secondFace.size != 12 ||
+            firstFace.any { !it.isFinite() } || secondFace.any { !it.isFinite() }
+        ) return false
+        facePair = facePair.copy(
+            firstFace = firstFace.copyOf(),
+            secondFace = secondFace.copyOf(),
+            message = "Opposing faces remain locked"
+        )
+        revision++
+        facePairListener?.invoke()
+        return true
+    }
+
     @Synchronized
     fun unlockFacePair() {
         facePair = FacePairSnapshot("", FacePairStage.EMPTY, null, null)
