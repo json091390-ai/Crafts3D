@@ -37,6 +37,6 @@ class TopologyAwareFaceExtrudeTest {
         val topology=MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
         assertNull(TopologyAwareFaceExtrude.extrude(source,topology,FloatArray(12),0.5f))
         assertNull(TopologyAwareFaceExtrude.extrude(source,topology,frontFace,Float.NaN))
-        assertNull(TopologyAwareFaceExtrude.extrude(source.copyOfRange(0,source.size-9),topology,frontFace,0.5f))
+        assertNull(TopologyAwareFaceExtrude.extrude(source.copyOfRange(9,source.size),topology,frontFace,0.5f))
     }
 }
