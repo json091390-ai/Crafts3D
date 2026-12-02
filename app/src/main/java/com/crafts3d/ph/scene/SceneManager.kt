@@ -10,9 +10,29 @@ class SceneManager {
     private val lock = Any()
     private val objects = LinkedHashMap<String, SceneObject>()
     private var selectedObjectId: String? = null
+    private var projectIdentity = ProjectIdentity()
+
+    /** Returns the stable identity and current display name of this scene's project. */
+    fun projectIdentity(): ProjectIdentity = synchronized(lock) { projectIdentity.copy() }
+
+    /** Renames the project without changing its unique identity. */
+    fun renameProject(name: String): Boolean = synchronized(lock) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return@synchronized false
+        projectIdentity = projectIdentity.copy(name = clean)
+        true
+    }
+
+    /** Assigns a project identity to the scene and links every registered object to it. */
+    fun setProjectIdentity(identity: ProjectIdentity): Boolean = synchronized(lock) {
+        if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
+        projectIdentity = identity.copy(name = identity.name.trim())
+        objects.replaceAll { _, item -> item.copy(projectId = projectIdentity.id) }
+        true
+    }
 
     fun addGroup(name: String = "Group"): SceneObject? = synchronized(lock) {
-        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = true)
+        val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = true, projectId = projectIdentity.id)
         objects[group.id] = group
         group
     }
@@ -21,9 +41,15 @@ class SceneManager {
         if (objects.containsKey(sceneObject.id) ||
             sceneObject.parentId == sceneObject.id ||
             (sceneObject.parentId != null && !objects.containsKey(sceneObject.parentId)) ||
+            (sceneObject.projectId != null && sceneObject.projectId != projectIdentity.id) ||
             !isValidTransform(sceneObject.transform)
         ) return@synchronized false
-        objects[sceneObject.id] = sceneObject
+        // Independent objects and hierarchy children are both linked to the active project.
+        objects[sceneObject.id] = if (sceneObject.projectId == projectIdentity.id) {
+            sceneObject
+        } else {
+            sceneObject.copy(projectId = projectIdentity.id)
+        }
         true
     }
 
