@@ -451,26 +451,26 @@ class FullscreenEditor(
         setMargins(dp(12), dp(12), 0, 0)
     }
 
-    private fun sceneTreeParams() = responsivePanelParams(68, 224, 64)
+    private fun sceneTreeParams() = responsivePanelParams(60, 224, 64)
 
     private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(68), dp(12), 0, 0)
+        setMargins(dp(60), dp(12), 0, 0)
     }
 
-    private fun shapeLibraryParams() = responsivePanelParams(180, 190, 64)
+    private fun shapeLibraryParams() = responsivePanelParams(156, 190, 64)
 
     private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(180), dp(12), 0, 0)
+        setMargins(dp(156), dp(12), 0, 0)
     }
 
     private fun transformInspectorParams() =
-        responsivePanelParams(124, 224, 64, dp(168))
+        responsivePanelParams(108, 224, 64, dp(168))
 
     private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(124), dp(12), 0, 0)
+        setMargins(dp(108), dp(12), 0, 0)
     }
 
     private fun bottomLeftParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
