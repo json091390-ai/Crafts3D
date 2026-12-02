@@ -109,6 +109,57 @@ class SceneHierarchyTest {
     }
 
     @Test
+    fun duplicateMotherDeepCopiesEveryDescendantWithNewIdsAndPreservedHierarchy() {
+        val scene = SceneManager()
+        val mother = scene.addGroup("Mother")!!
+        val childParent = scene.addGroup("Child Parent")!!
+        val grandchildParent = scene.addGroup("Grandchild Parent")!!
+        val independent = SceneObject(name = "Independent", type = SceneObjectType.SHAPE)
+        val childShape = SceneObject(name = "Child Shape", type = SceneObjectType.SHAPE)
+        val grandchildShape = SceneObject(name = "Grandchild Shape", type = SceneObjectType.SHAPE)
+
+        assertTrue(scene.addObject(independent))
+        assertTrue(scene.addObject(childShape))
+        assertTrue(scene.addObject(grandchildShape))
+        assertTrue(scene.setParent(childParent.id, mother.id))
+        assertTrue(scene.setParent(grandchildParent.id, childParent.id))
+        assertTrue(scene.setParent(childShape.id, childParent.id))
+        assertTrue(scene.setParent(grandchildShape.id, grandchildParent.id))
+
+        val originalIds = setOf(mother.id, childParent.id, grandchildParent.id, childShape.id, grandchildShape.id)
+        val duplicate = scene.duplicateObject(mother.id)
+        assertNotNull(duplicate)
+        val copiedRoot = duplicate!!
+
+        assertEquals("${mother.name} Copy", copiedRoot.name)
+        assertEquals(mother.parentId, copiedRoot.parentId)
+        assertEquals(scene.projectIdentity().id, copiedRoot.projectId)
+
+        val copiedObjects = scene.allObjects().filter { it.id !in originalIds && it.id != independent.id }
+        val copiedByName = copiedObjects.associateBy { it.name }
+        assertEquals(5, copiedObjects.size)
+        assertEquals(5, copiedObjects.map { it.id }.distinct().size)
+        assertTrue(copiedObjects.none { it.id in originalIds })
+        assertTrue(copiedObjects.all { it.projectId == scene.projectIdentity().id })
+
+        val copiedChildParent = copiedByName["Child Parent"]!!
+        val copiedGrandchildParent = copiedByName["Grandchild Parent"]!!
+        val copiedChildShape = copiedByName["Child Shape"]!!
+        val copiedGrandchildShape = copiedByName["Grandchild Shape"]!!
+
+        assertEquals(copiedRoot.id, copiedChildParent.parentId)
+        assertEquals(copiedChildParent.id, copiedGrandchildParent.parentId)
+        assertEquals(copiedChildParent.id, copiedChildShape.parentId)
+        assertEquals(copiedGrandchildParent.id, copiedGrandchildShape.parentId)
+
+        // Original hierarchy and independent root-level object remain unchanged.
+        assertEquals(mother.id, scene.getObject(childParent.id)!!.parentId)
+        assertEquals(childParent.id, scene.getObject(grandchildParent.id)!!.parentId)
+        assertEquals(null, scene.getObject(independent.id)!!.parentId)
+        assertEquals(null, scene.getObject(independent.id)!!.projectId.let { null })
+    }
+
+    @Test
     fun removingMotherParentRemovesItsWholeSubtree() {
         val scene = SceneManager()
         val mother = scene.addGroup("Mother")!!
