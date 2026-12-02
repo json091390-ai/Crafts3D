@@ -303,10 +303,21 @@ class CameraInputController(
             val world = scene.worldTransform(item.id) ?: return@forEach
             val p = world.position
             val s = world.scale
+            val localBounds = item.meshPositions?.let { positions ->
+                floatArrayOf(
+                    positions.indices.filter { it % 3 == 0 }.maxOfOrNull { abs(positions[it]) } ?: 1f,
+                    positions.indices.filter { it % 3 == 1 }.maxOfOrNull { abs(positions[it]) } ?: 1f,
+                    positions.indices.filter { it % 3 == 2 }.maxOfOrNull { abs(positions[it]) } ?: 1f
+                )
+            } ?: floatArrayOf(1f, 1f, 1f)
             val distance = intersectAabb(
                 eye, direction,
                 floatArrayOf(p.x, p.y, p.z),
-                floatArrayOf(abs(s.x).coerceAtLeast(0.05f), abs(s.y).coerceAtLeast(0.05f), abs(s.z).coerceAtLeast(0.05f))
+                floatArrayOf(
+                    (abs(s.x) * localBounds[0]).coerceAtLeast(0.05f),
+                    (abs(s.y) * localBounds[1]).coerceAtLeast(0.05f),
+                    (abs(s.z) * localBounds[2]).coerceAtLeast(0.05f)
+                )
             )
             if (distance != null && distance < nearest) {
                 nearest = distance
