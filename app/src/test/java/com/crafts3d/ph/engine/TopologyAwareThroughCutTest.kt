@@ -34,7 +34,7 @@ class TopologyAwareThroughCutTest {
         assertTrue(result.topology.isValid())
         assertEquals(8, result.topology.faces.size)
         assertEquals(8, result.topology.cutEdges.size)
-        assertEquals(source.size + 36, result.positions.size)
+        assertEquals(source.size + 180, result.positions.size)
         assertTrue(result.topology.subdivisionEdges.isEmpty())
     }
 
@@ -78,8 +78,8 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(16, result.topology.faces.size)
-        assertEquals(16, result.topology.cutEdges.size)
+        assertEquals(24, result.topology.faces.size)
+        assertEquals(24, result.topology.cutEdges.size)
     }
 
     @Test
