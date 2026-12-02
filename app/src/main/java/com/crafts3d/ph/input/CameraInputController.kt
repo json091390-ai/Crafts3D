@@ -492,26 +492,14 @@ class CameraInputController(
                 FloatArray(order.size * 3) { index -> raw[order[index / 3] * 3 + index % 3] }
             } else raw
         }
-        val selectedPoints = selection.positions.asList().chunked(3)
-        val epsilonSquared = 0.000001f
-        var changed = false
-        for (index in values.indices step 3) {
-            val match = selectedPoints.any { point ->
-                val dx = values[index] - point[0]
-                val dy = values[index + 1] - point[1]
-                val dz = values[index + 2] - point[2]
-                dx * dx + dy * dy + dz * dz <= epsilonSquared
-            }
-            if (match) {
-                values[index] += delta[0]
-                values[index + 1] += delta[1]
-                values[index + 2] += delta[2]
-                changed = true
-            }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        val result = ComponentGeometryTransform.translate(values, selection.positions, delta, topology) ?: return
+        val updated = if (result.meshTopology != null) {
+            scene.updateMeshGeometry(objectId, result.meshPositions.toList(), result.meshTopology)
+        } else {
+            scene.updateMeshPositions(objectId, result.meshPositions.toList())
         }
-        if (changed && scene.updateMeshPositions(objectId, values.toList())) {
-            meshSelection.translateSelected(delta)
-        }
+        if (updated) meshSelection.select(objectId, result.selectionPositions)
     }
 
     private fun componentMeshValues(item: com.crafts3d.ph.scene.SceneObject): FloatArray {
@@ -535,23 +523,31 @@ class CameraInputController(
             GizmoAxis.Y -> ComponentAxis.Y
             GizmoAxis.Z -> ComponentAxis.Z
         }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
         val result = ComponentGeometryTransform.rotate(
-            componentMeshValues(item), selection.positions, componentAxis, degrees
+            componentMeshValues(item), selection.positions, componentAxis, degrees, topology
         ) ?: return
-        if (scene.updateMeshPositions(objectId, result.meshPositions.toList())) {
-            meshSelection.select(objectId, result.selectionPositions)
+        val updated = if (result.meshTopology != null) {
+            scene.updateMeshGeometry(objectId, result.meshPositions.toList(), result.meshTopology)
+        } else {
+            scene.updateMeshPositions(objectId, result.meshPositions.toList())
         }
+        if (updated) meshSelection.select(objectId, result.selectionPositions)
     }
 
     private fun scaleSelectedComponent(objectId: String, mode: MeshSelectionMode, sx: Float, sy: Float, sz: Float) {
         val selection = meshSelection.snapshot()?.takeIf { it.objectId == objectId } ?: return
         val item = scene.getObject(objectId) ?: return
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
         val result = ComponentGeometryTransform.scale(
-            componentMeshValues(item), selection.positions, sx, sy, sz
+            componentMeshValues(item), selection.positions, sx, sy, sz, topology
         ) ?: return
-        if (scene.updateMeshPositions(objectId, result.meshPositions.toList())) {
-            meshSelection.select(objectId, result.selectionPositions)
+        val updated = if (result.meshTopology != null) {
+            scene.updateMeshGeometry(objectId, result.meshPositions.toList(), result.meshTopology)
+        } else {
+            scene.updateMeshPositions(objectId, result.meshPositions.toList())
         }
+        if (updated) meshSelection.select(objectId, result.selectionPositions)
     }
 
     private fun vertex(values: FloatArray, index: Int) =
