@@ -1,6 +1,7 @@
 name: Crafts3D Android Source Validation
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - "audit/**"
