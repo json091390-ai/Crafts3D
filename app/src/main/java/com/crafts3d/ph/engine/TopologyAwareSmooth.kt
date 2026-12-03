@@ -5,28 +5,19 @@ import com.crafts3d.ph.scene.Vector3
 import kotlin.math.sqrt
 
 /**
- * Subdivision-aware whole-object Taubin smoothing.
+ * Conservative whole-object Laplacian vertex smoothing.
  *
- * One Smooth action runs a lambda/mu pair for each recorded subdivision level,
- * up to six cycles. The positive/negative pair rounds the surface while
- * counteracting the volume shrinkage of ordinary Laplacian smoothing.
- * Connectivity, permanent cut edges and subdivision metadata are preserved.
- * Open boundaries are pinned so tunnel rims and outer borders cannot split.
+ * Connectivity, faces, edges and permanent cut edges are preserved. Boundary
+ * vertices are pinned; non-manifold and loose-edge meshes fail closed.
  */
 object TopologyAwareSmooth {
     data class Result(
         val positions: FloatArray,
-        val topology: MeshTopology,
-        val cyclesApplied: Int
+        val topology: MeshTopology
     )
 
-    fun smooth(
-        topology: MeshTopology,
-        factor: Float = 0.45f,
-        passes: Int = topology.subdivisionLevel
-    ): Result? {
+    fun smooth(topology: MeshTopology, factor: Float = 0.35f): Result? {
         if (!topology.isValid() || !factor.isFinite() || factor <= 0f || factor > 0.5f) return null
-        if (passes !in 1..8 || topology.subdivisionLevel < 1) return null
 
         val edgeUse = HashMap<Long, Int>()
         val adjacency = Array(topology.vertices.size) { linkedSetOf<Int>() }
@@ -51,9 +42,7 @@ object TopologyAwareSmooth {
                 edgeUse[edgeKey] = uses + 1
             }
         }
-        if (edgeUse.isEmpty() || edgeUse.values.any { it !in 1..2 } ||
-            adjacency.any { it.isEmpty() }
-        ) return null
+        if (edgeUse.isEmpty() || edgeUse.values.any { it !in 1..2 }) return null
 
         val boundaryVertices = HashSet<Int>()
         topology.edges.forEach { edge ->
@@ -63,52 +52,40 @@ object TopologyAwareSmooth {
             }
         }
 
-        fun laplacianStep(source: List<Vector3>, amount: Float): List<Vector3> =
-            source.mapIndexed { index, point ->
-                val neighbors = adjacency[index]
-                if (index in boundaryVertices || neighbors.isEmpty()) return@mapIndexed point
-                var x = 0f
-                var y = 0f
-                var z = 0f
-                neighbors.forEach { neighbor ->
-                    val value = source[neighbor]
-                    x += value.x
-                    y += value.y
-                    z += value.z
-                }
-                val count = neighbors.size.toFloat()
-                val averageX = x / count
-                val averageY = y / count
-                val averageZ = z / count
-                Vector3(
-                    point.x + (averageX - point.x) * amount,
-                    point.y + (averageY - point.y) * amount,
-                    point.z + (averageZ - point.z) * amount
-                )
+        val updatedVertices = topology.vertices.mapIndexed { index, point ->
+            val neighbors = adjacency[index]
+            if (index in boundaryVertices || neighbors.isEmpty()) return@mapIndexed point
+            var x = 0f
+            var y = 0f
+            var z = 0f
+            neighbors.forEach { neighbor ->
+                val value = topology.vertices[neighbor]
+                x += value.x
+                y += value.y
+                z += value.z
             }
-
-        var vertices = topology.vertices
-        // More subdivision levels provide more local samples, so use a matching
-        // number of gentle Taubin cycles rather than one aggressive displacement.
-        val cycles = passes.coerceAtMost(6)
-        repeat(cycles) {
-            vertices = laplacianStep(vertices, factor)
-            vertices = laplacianStep(vertices, -factor * 1.05f)
+            val count = neighbors.size.toFloat()
+            val averageX = x / count
+            val averageY = y / count
+            val averageZ = z / count
+            Vector3(
+                point.x + (averageX - point.x) * factor,
+                point.y + (averageY - point.y) * factor,
+                point.z + (averageZ - point.z) * factor
+            )
         }
-        if (vertices.any { !it.x.isFinite() || !it.y.isFinite() || !it.z.isFinite() }) return null
+        if (updatedVertices.any { !it.x.isFinite() || !it.y.isFinite() || !it.z.isFinite() }) return null
 
-        val updatedTopology = topology.copy(vertices = vertices)
+        val updatedTopology = topology.copy(vertices = updatedVertices)
         if (!updatedTopology.isValid()) return null
-        val integrity = MeshTopologyIntegrity.inspect(updatedTopology)
-        if (!integrity.nonDegenerateFaces || integrity.nonManifoldEdges > 0 || integrity.windingConflicts > 0) return null
 
         val positions = ArrayList<Float>()
         topology.faces.forEach { face ->
             val ids = face.vertices
             for (index in 1 until ids.lastIndex) {
-                val a = vertices[ids[0]]
-                val b = vertices[ids[index]]
-                val c = vertices[ids[index + 1]]
+                val a = updatedVertices[ids[0]]
+                val b = updatedVertices[ids[index]]
+                val c = updatedVertices[ids[index + 1]]
                 val abx = b.x - a.x
                 val aby = b.y - a.y
                 val abz = b.z - a.z
@@ -123,6 +100,6 @@ object TopologyAwareSmooth {
             }
         }
         if (positions.isEmpty() || positions.size > 900_000) return null
-        return Result(positions.toFloatArray(), updatedTopology, cycles)
+        return Result(positions.toFloatArray(), updatedTopology)
     }
 }
