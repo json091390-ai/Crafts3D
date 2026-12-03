@@ -48,6 +48,27 @@ class DualFaceWorkflowSequenceTest {
     private fun gap(first: FloatArray, second: FloatArray): Float =
         distance(center(first), center(second))
 
+    private fun selectedFaceIds(
+        topology: com.crafts3d.ph.scene.MeshTopology,
+        selected: FloatArray
+    ): Set<Int> {
+        val points = (0 until 12 step 3).map { offset ->
+            floatArrayOf(selected[offset], selected[offset + 1], selected[offset + 2])
+        }
+        val face = topology.faces.firstOrNull { candidate ->
+            candidate.vertices.size == 4 && candidate.vertices.all { vertexId ->
+                val point = topology.vertices[vertexId]
+                points.any { selectedPoint ->
+                    distance(
+                        floatArrayOf(point.x, point.y, point.z),
+                        selectedPoint
+                    ) <= 0.0001f
+                }
+            }
+        } ?: error("Selected cap face must exist in the second-outward baseline")
+        return face.vertices.toSet()
+    }
+
     private fun assertHealthy(topology: com.crafts3d.ph.scene.MeshTopology, stage: String) {
         val report = MeshTopologyIntegrity.inspect(topology)
         assertTrue("$stage: topology must remain closed", report.closedManifold)
@@ -107,19 +128,19 @@ class DualFaceWorkflowSequenceTest {
         val tunnelBaselineSecond = second.copyOf()
         val originalGap = gap(first, second)
 
-        // Step 4: inward Scale reaches/passes the opposite ends (100% = one full gap).
-        val fullTravel = PairedInwardDepth.calculate(first, second, 100)
-        assertNotNull("Full opposite-end travel must be available", fullTravel)
+        // Step 4: Scale-axis travel is user-controlled and is not capped at 200%.
+        // Simulate dragging well beyond the opposite ends (3.25x the original gap).
+        val requestedTravel = originalGap * 3.25f
         val inward = TopologyAwareTwoSidedExtrude.extrude(
-            positions, topology, first, second, fullTravel!!
+            positions, topology, first, second, requestedTravel
         )
-        assertNotNull("Both opposing caps should pass through the center", inward)
+        assertNotNull("Both opposing caps must pass through and beyond the opposite ends", inward)
         inward!!
         val firstTravel = distance(center(first), center(inward.firstFace))
         val secondTravel = distance(center(second), center(inward.secondFace))
-        assertEquals("First cap must travel one full gap", originalGap, firstTravel, 0.0001f)
-        assertEquals("Second cap must travel one full gap", originalGap, secondTravel, 0.0001f)
-        assertHealthy(inward.topology, "after full inward travel")
+        assertEquals("First cap must follow the full user-controlled travel", requestedTravel, firstTravel, 0.0001f)
+        assertEquals("Second cap must follow the full user-controlled travel", requestedTravel, secondTravel, 0.0001f)
+        assertHealthy(inward.topology, "after unbounded inward travel")
 
         // Step 5: Face Delete removes the caps and connects a clean through-tunnel.
         val cut = TopologyAwareThroughCut.cutThrough(
@@ -132,5 +153,11 @@ class DualFaceWorkflowSequenceTest {
         cut!!
         assertHealthy(cut.topology, "after Face Delete")
         assertTrue("Through-hole must retain permanent opening boundaries", cut.topology.cutEdges.isNotEmpty())
+        val removedFirstCapIds = selectedFaceIds(tunnelBaselineTopology, tunnelBaselineFirst)
+        val removedSecondCapIds = selectedFaceIds(tunnelBaselineTopology, tunnelBaselineSecond)
+        assertTrue("Face Delete must not leave the first solid cap blocking the opening",
+            cut.topology.faces.none { it.vertices.toSet() == removedFirstCapIds })
+        assertTrue("Face Delete must not leave the opposite solid cap blocking the opening",
+            cut.topology.faces.none { it.vertices.toSet() == removedSecondCapIds })
     }
 }
