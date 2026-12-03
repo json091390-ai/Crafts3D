@@ -4,6 +4,7 @@ import com.crafts3d.ph.scene.MeshEdge
 import com.crafts3d.ph.scene.MeshFace
 import com.crafts3d.ph.scene.MeshTopology
 import com.crafts3d.ph.scene.Vector3
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -103,7 +104,7 @@ object TopologyAwareTwoSidedExtrude {
             source.any { !it.isFinite() } ||
             firstSelectedFace.size != 12 || secondSelectedFace.size != 12 ||
             firstSelectedFace.any { !it.isFinite() } || secondSelectedFace.any { !it.isFinite() } ||
-            !requestedDepth.isFinite() || requestedDepth <= 0f ||
+            !requestedDepth.isFinite() || abs(requestedDepth) <= 0.0001f ||
             !hasOnlyNonDegenerateTriangles(source) ||
             !MeshTopologyIntegrity.inspect(topology).isValidClosedSurface
         ) return null
@@ -146,7 +147,7 @@ object TopologyAwareTwoSidedExtrude {
         // are allowed to pass through one another; Face Delete later rebuilds
         // the final tunnel from the saved pre-inward mesh baseline.
         val depth = requestedDepth
-        if (depth <= 0.0001f) return null
+        if (abs(depth) <= 0.0001f) return null
 
         fun moveInward(points: List<Vector3>, faceNormal: Vector3) = points.map { point ->
             Vector3(

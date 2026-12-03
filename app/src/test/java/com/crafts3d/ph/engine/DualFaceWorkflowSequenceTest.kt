@@ -69,6 +69,24 @@ class DualFaceWorkflowSequenceTest {
         return face.vertices.toSet()
     }
 
+    private fun assertWithinBounds(
+        reference: com.crafts3d.ph.scene.MeshTopology,
+        candidate: com.crafts3d.ph.scene.MeshTopology,
+        stage: String
+    ) {
+        val minX = reference.vertices.minOf { it.x } - 0.0002f
+        val minY = reference.vertices.minOf { it.y } - 0.0002f
+        val minZ = reference.vertices.minOf { it.z } - 0.0002f
+        val maxX = reference.vertices.maxOf { it.x } + 0.0002f
+        val maxY = reference.vertices.maxOf { it.y } + 0.0002f
+        val maxZ = reference.vertices.maxOf { it.z } + 0.0002f
+        candidate.vertices.forEach { point ->
+            assertTrue("$stage: x must stay within the original outer ends", point.x in minX..maxX)
+            assertTrue("$stage: y must stay within the original outer ends", point.y in minY..maxY)
+            assertTrue("$stage: z must stay within the original outer ends", point.z in minZ..maxZ)
+        }
+    }
+
     private fun assertHealthy(topology: com.crafts3d.ph.scene.MeshTopology, stage: String) {
         val report = MeshTopologyIntegrity.inspect(topology)
         assertTrue("$stage: topology must remain closed", report.closedManifold)
@@ -160,4 +178,97 @@ class DualFaceWorkflowSequenceTest {
         assertTrue("Face Delete must not leave the opposite solid cap blocking the opening",
             cut.topology.faces.none { it.vertices.toSet() == removedSecondCapIds })
     }
+    @Test
+    fun secondOutwardExtensionsRetractWithCapsAndDeleteUsesCleanPreSecondBaseline() {
+        var topology = initialTopology
+        var positions = initialPositions
+        var first = face(topology, 1)
+        var second = face(topology, 0)
+
+        val firstOutward = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+            positions, topology, first, second, 0.5f
+        )
+        assertNotNull(firstOutward)
+        firstOutward!!
+        topology = firstOutward.topology
+        positions = firstOutward.positions
+        first = firstOutward.firstFace
+        second = firstOutward.secondFace
+
+        val adjusted = ComponentGeometryTransform.scale(
+            positions, first + second, 1.05f, 1.05f, 1.05f, topology
+        )
+        assertNotNull(adjusted)
+        adjusted!!
+        topology = adjusted.meshTopology!!
+        positions = adjusted.meshPositions
+        first = adjusted.selectionPositions.copyOfRange(0, 12)
+        second = adjusted.selectionPositions.copyOfRange(12, 24)
+
+        // This is the clean geometry to which the second outward extensions attach.
+        val retractBasePositions = positions.copyOf()
+        val retractBaseTopology = topology
+        val retractBaseFirst = first.copyOf()
+        val retractBaseSecond = second.copyOf()
+
+        val secondOutward = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+            positions, topology, first, second, 0.5f
+        )
+        assertNotNull(secondOutward)
+        secondOutward!!
+        val outerGap = gap(secondOutward.firstFace, secondOutward.secondFace)
+
+        // At this travel both moving caps reach the opposite outer ends.
+        // The signed extrusion is measured from the pre-second-extrude roots,
+        // so the second outward walls are regenerated and pulled inward with them.
+        val requestedTravel = outerGap
+        val signedDepth = requestedTravel - secondOutward.appliedDepth
+        assertTrue("The pass-through target must lie beyond the opposite root faces", signedDepth > 0f)
+        val inward = TopologyAwareTwoSidedExtrude.extrude(
+            retractBasePositions,
+            retractBaseTopology,
+            retractBaseFirst,
+            retractBaseSecond,
+            signedDepth
+        )
+        assertNotNull("Both outward extensions must retract with their locked caps", inward)
+        inward!!
+        assertHealthy(inward.topology, "after extension retraction and pass-through")
+        assertWithinBounds(secondOutward.topology, inward.topology, "after extension retraction")
+        assertEquals(
+            "First moving cap must reach the opposite outward end",
+            requestedTravel,
+            distance(center(secondOutward.firstFace), center(inward.firstFace)),
+            0.0002f
+        )
+        assertEquals(
+            "Second moving cap must reach the opposite outward end",
+            requestedTravel,
+            distance(center(secondOutward.secondFace), center(inward.secondFace)),
+            0.0002f
+        )
+
+        // Face Delete is rebuilt from the pre-second-extrude mesh, so none of the
+        // second outward extension geometry survives the final through-hole.
+        val cut = TopologyAwareThroughCut.cutThrough(
+            retractBasePositions,
+            retractBaseTopology,
+            retractBaseFirst,
+            retractBaseSecond
+        )
+        assertNotNull("Face Delete should create a clear tunnel from the clean baseline", cut)
+        cut!!
+        assertHealthy(cut.topology, "after clean-baseline Face Delete")
+        assertWithinBounds(retractBaseTopology, cut.topology, "after Face Delete")
+        assertTrue("Permanent black cutting boundaries must remain", cut.topology.cutEdges.isNotEmpty())
+        assertTrue(
+            "First solid cap must be removed",
+            cut.topology.faces.none { it.vertices.toSet() == selectedFaceIds(retractBaseTopology, retractBaseFirst) }
+        )
+        assertTrue(
+            "Opposite solid cap must be removed",
+            cut.topology.faces.none { it.vertices.toSet() == selectedFaceIds(retractBaseTopology, retractBaseSecond) }
+        )
+    }
+
 }

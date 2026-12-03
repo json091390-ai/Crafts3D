@@ -60,8 +60,10 @@ class FullscreenEditor(
             // There is deliberately no center/200% clamp: the user decides when to stop.
             val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
             if (nextDepth.isFinite()) {
+                val wasDeleteReady = isFaceDeleteReady()
                 inwardTravelDepth = nextDepth
                 updateInwardPreview(nextDepth)
+                if (wasDeleteReady != isFaceDeleteReady()) refreshEditingModePanel()
             }
         }
     }
@@ -91,6 +93,12 @@ class FullscreenEditor(
         val originalSmoothSurface: Boolean,
         val originalFirstFace: FloatArray,
         val originalSecondFace: FloatArray,
+        /** Geometry immediately before the second outward extension was created. */
+        val retractBasePositions: List<Float>,
+        val retractBaseTopology: com.crafts3d.ph.scene.MeshTopology,
+        val retractBaseFirstFace: FloatArray,
+        val retractBaseSecondFace: FloatArray,
+        val secondOutwardDepth: Float,
         val result: TopologyAwareTwoSidedExtrude.Result? = null,
         val travelDepth: Float = 0f
     )
@@ -634,8 +642,7 @@ class FullscreenEditor(
                 inwardTravelDepth = 0f
                 Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
             }
-            if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
-                // Face Delete remains visible; it becomes actionable after the second outward Extrude.
+            if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED && isFaceDeleteReady()) {
                 addDivider()
                 addIcon(GlossyIcon.DELETE, "Face Delete — remove both caps and create a clear through-hole") {
                     performThroughCut()
@@ -655,46 +662,64 @@ class FullscreenEditor(
     private fun pairObjectIdForPanel(): String? = meshSelectionState.facePairSnapshot().objectId
 
     /**
-     * Rebuild the live inward preview from the immutable second-outward baseline.
-     * Scale-axis drag controls depth directly; Face Delete later commits a clean
-     * through-opening from the untouched baseline, not from intersecting preview walls.
+     * Rebuild the preview from the mesh before the second outward Extrude.
+     * The signed offset is travel minus the outward-extension length: negative
+     * values recreate the outward extension, zero retracts it to its root, and
+     * positive values pull the same cap and walls into and through the shape.
      */
     private fun updateInwardPreview(depth: Float) {
         val baseline = pairedTunnelReady ?: return
-        if (depth <= 0.0001f) {
+        val signedDepth = depth - baseline.secondOutwardDepth
+        if (kotlin.math.abs(signedDepth) <= 0.0001f) {
             val restored = scene.updateMeshGeometry(
                 baseline.objectId,
-                baseline.originalPositions,
-                baseline.originalTopology,
+                baseline.retractBasePositions,
+                baseline.retractBaseTopology,
                 smoothSurface = baseline.originalSmoothSurface
             )
             if (restored) {
                 meshSelectionState.updateLockedFaceGeometry(
-                    baseline.originalFirstFace,
-                    baseline.originalSecondFace
+                    baseline.retractBaseFirstFace,
+                    baseline.retractBaseSecondFace
                 )
-                meshSelectionState.select(baseline.objectId, baseline.originalFirstFace)
-                inwardPreview = null
+                meshSelectionState.select(baseline.objectId, baseline.retractBaseFirstFace)
+                inwardPreview = baseline.copy(result = null, travelDepth = depth)
             }
-            return
+        } else {
+            val result = TopologyAwareTwoSidedExtrude.extrude(
+                baseline.retractBasePositions.toFloatArray(),
+                baseline.retractBaseTopology,
+                baseline.retractBaseFirstFace,
+                baseline.retractBaseSecondFace,
+                signedDepth
+            ) ?: return
+            if (!scene.updateMeshGeometry(
+                    baseline.objectId,
+                    result.positions.toList(),
+                    result.topology,
+                    smoothSurface = baseline.originalSmoothSurface
+                )
+            ) return
+            inwardPreview = baseline.copy(result = result, travelDepth = depth)
+            meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+            meshSelectionState.select(baseline.objectId, result.firstFace)
         }
-        val result = TopologyAwareTwoSidedExtrude.extrude(
-            baseline.originalPositions.toFloatArray(),
-            baseline.originalTopology,
-            baseline.originalFirstFace,
-            baseline.originalSecondFace,
-            depth
-        ) ?: return
-        if (!scene.updateMeshGeometry(
-                baseline.objectId,
-                result.positions.toList(),
-                result.topology,
-                smoothSurface = baseline.originalSmoothSurface
-            )
-        ) return
-        inwardPreview = baseline.copy(result = result, travelDepth = depth)
-        meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
-        meshSelectionState.select(baseline.objectId, result.firstFace)
+    }
+
+    /** Face Delete is armed only after both moving caps reach the opposite outer ends. */
+    private fun isFaceDeleteReady(): Boolean {
+        val baseline = pairedTunnelReady ?: return false
+        val preview = inwardPreview ?: return false
+        if (pairedSecondOutwardExtrudeObjectId != baseline.objectId ||
+            kotlin.math.abs(preview.travelDepth - inwardTravelDepth) > 0.0001f
+        ) return false
+        val first = faceCenterForCut(baseline.originalFirstFace)
+        val second = faceCenterForCut(baseline.originalSecondFace)
+        val dx = first[0] - second[0]
+        val dy = first[1] - second[1]
+        val dz = first[2] - second[2]
+        val oppositeEndTravel = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        return oppositeEndTravel.isFinite() && inwardTravelDepth + 0.0001f >= oppositeEndTravel
     }
 
     /** Restore the second-outward baseline if the user unlocks the pair mid-drag. */
@@ -890,7 +915,12 @@ class FullscreenEditor(
                     originalTopology = result.topology,
                     originalSmoothSurface = item.smoothSurface,
                     originalFirstFace = result.firstFace.copyOf(),
-                    originalSecondFace = result.secondFace.copyOf()
+                    originalSecondFace = result.secondFace.copyOf(),
+                    retractBasePositions = source.toList(),
+                    retractBaseTopology = topology,
+                    retractBaseFirstFace = pair.firstFace.copyOf(),
+                    retractBaseSecondFace = pair.secondFace.copyOf(),
+                    secondOutwardDepth = result.appliedDepth
                 )
                 inwardTravelDepth = 0f
                 inwardPreview = null
@@ -930,9 +960,9 @@ class FullscreenEditor(
         val baseline = pairedTunnelReady
         if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
             baseline == null || baseline.objectId != pair.objectId ||
-            pairedSecondOutwardExtrudeObjectId != pair.objectId
+            pairedSecondOutwardExtrudeObjectId != pair.objectId || !isFaceDeleteReady()
         ) {
-            Toast.makeText(context, "Complete the second outward Extrude before Face Delete", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Pull both extensions through to the opposite ends before Face Delete", Toast.LENGTH_SHORT).show()
             return
         }
         val item = scene.getObject(pair.objectId)
@@ -941,13 +971,14 @@ class FullscreenEditor(
             return
         }
 
-        // Rebuild from the saved second-outward geometry. This removes both solid
-        // caps and replaces the opening with connected tunnel walls in one atomic operation.
+        // Commit the opening from the clean pre-second-extrude mesh. This discards
+        // the temporary second outward extensions entirely, removes both caps,
+        // and builds one connected tunnel with permanent cut boundaries.
         val result = TopologyAwareThroughCut.cutThrough(
-            baseline.originalPositions.toFloatArray(),
-            baseline.originalTopology,
-            baseline.originalFirstFace,
-            baseline.originalSecondFace
+            baseline.retractBasePositions.toFloatArray(),
+            baseline.retractBaseTopology,
+            baseline.retractBaseFirstFace,
+            baseline.retractBaseSecondFace
         )
         if (result == null || !scene.updateMeshGeometry(
                 item.id,
