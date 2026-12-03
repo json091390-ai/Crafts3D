@@ -170,11 +170,22 @@ class FullscreenEditorToolbarTest {
             assertTrue(findByDescription(panelView, "Vertex selection") != null)
             assertTrue(findByDescription(panelView, "Edge selection") != null)
             assertTrue(findByDescription(panelView, "Face selection") != null)
-            assertTrue(findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue("Extrude must always remain visible in Face Mode", findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue("Face Delete must always remain visible in Face Mode", findByDescription(panelView, "Face Delete — remove selected face or create a clear through-hole") != null)
+            // The two permanent actions remain present even when no face is selected.
+            val selectionField = FullscreenEditor::class.java.getDeclaredField("meshSelectionState")
+            selectionField.isAccessible = true
+            (selectionField.get(editor) as com.crafts3d.ph.engine.MeshComponentSelectionState).clear()
+            val refresh = FullscreenEditor::class.java.getDeclaredMethod("refreshEditingModePanel")
+            refresh.isAccessible = true
+            refresh.invoke(editor)
+            assertTrue("Extrude icon must not depend on a current face selection", findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue("Face Delete icon must not depend on a current face selection", findByDescription(panelView, "Face Delete — remove selected face or create a clear through-hole") != null)
             assertTrue("Temporary icon label should be visible", findByDescription(panelView, "Edit Mode label: Extrude") != null)
-            assertTrue("Select All for whole-shape subdivision must not appear in Face Selected mode",
-                findByDescription(panelView, "Select All — Subdivide Tools") == null)
-            assertTrue("Smooth stays in Selected Object mode", findByDescription(panelView, "Smooth selected shape") == null)
+            assertTrue("Select All stays visible in Face Mode", findByDescription(panelView, "Select All — Subdivide Tools") != null)
+            assertTrue("Subdivide stays visible in Face Mode", findByDescription(panelView, "Subdivide selected shape") != null)
+            assertTrue("Smooth stays visible in Face Mode", findByDescription(panelView, "Smooth selected shape") != null)
+            assertTrue("Loop Cut stays visible in Face Mode", findByDescription(panelView, "Insert centered Loop Cut through connected quad faces") != null)
 
             val vertex = findByDescription(panelView, "Vertex selection")!!
             assertEquals(dp(44), vertex.layoutParams.width)
