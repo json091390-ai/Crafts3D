@@ -13,7 +13,7 @@ import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
-import kotlin.math.sin
+
 
 enum class TransformMode { SELECT, MOVE, ROTATE, SCALE }
 
@@ -95,13 +95,30 @@ class Renderer3D(
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
-        Matrix.perspectiveM(projection, 0, 45f, viewportWidth.toFloat() / viewportHeight, 0.1f, 100f)
+
+    }
+
+    /** Dynamic near/far planes keep close and distant zooms inside the depth range. */
+    private fun updateProjectionForCameraDistance(distance: Float) {
+        val state = camera.snapshot()
+        val near = maxOf(0.00001f, distance * 0.0005f)
+        val sceneExtent = scene.allObjects()
+            .filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP }
+            .mapNotNull { item ->
+                val world = scene.worldTransform(item.id) ?: return@mapNotNull null
+                val dx = world.position.x - state.targetX
+                val dy = world.position.y - state.targetY
+                val dz = world.position.z - state.targetZ
+                val radius = maxOf(kotlin.math.abs(world.scale.x), kotlin.math.abs(world.scale.y), kotlin.math.abs(world.scale.z))
+                sqrt(dx * dx + dy * dy + dz * dz) + radius
+            }.maxOrNull() ?: 1f
+        val far = maxOf(near * 10_000f, distance + sceneExtent + 10f)
+        Matrix.perspectiveM(projection, 0, 45f, viewportWidth.toFloat() / viewportHeight, near, far)
     }
 
     override fun onDrawFrame(gl: GL10?) {
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        val state = camera.snapshot()
-        val yaw = Math.toRadians(state.yaw.toDouble())
+
         val pitch = Math.toRadians(state.pitch.toDouble())
         val horizontal = state.distance * cos(pitch).toFloat()
         val eyeX = state.targetX + horizontal * sin(yaw).toFloat()
@@ -295,9 +312,6 @@ class Renderer3D(
             }
         }
         if (scene.selectedObjectId() == item.id) {
-            GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-            drawGeometry(selectionPositions, selectionColors, 24, GLES30.GL_LINES)
-            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         }
     }
 
