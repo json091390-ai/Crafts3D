@@ -84,6 +84,7 @@ class FullscreenEditor(
     private var inwardScalePercent = 50
     /** True after the paired caps have completed their first outward Extrude. */
     private var pairedOutwardExtrudeObjectId: String? = null
+    private var pairedSecondOutwardExtrudeObjectId: String? = null
     /** Immutable outward-stage baseline retained until the final tunnel is committed. */
     private var pairedTunnelReady: InwardPreviewState? = null
     private data class InwardPreviewState(
@@ -129,7 +130,14 @@ class FullscreenEditor(
                 refreshSelectionState()
             }
         }
-        addView(buildTransformToolbar(), topRightParams())
+        editingModeToggle = buildEditingModeToggle()
+        val topToolbar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP or Gravity.END
+            addView(editingModeToggle, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(6) })
+            addView(buildTransformToolbar())
+        }
+        addView(topToolbar, topRightParams())
         projectMenu = buildProjectMenuPanel().apply { visibility = View.GONE }
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
@@ -216,24 +224,7 @@ class FullscreenEditor(
         addView(viewportHint, bottomCenterParams())
         editingModePanel = buildEditingModePanel().apply { visibility = View.GONE }
         addView(editingModePanel, editingModePanelParams())
-        editingModeToggle = GlossyIconView(context, GlossyIcon.EDIT, "Editing Mode").apply {
-            setOnClickListener {
-                editingModeExpanded = !editingModeExpanded
-                renderer.setEditingMode(editingModeExpanded)
-                glView.requestRender()
-                editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
-                viewportHint.visibility = if (editingModeExpanded) View.GONE else View.VISIBLE
-                if (editingModeExpanded) {
-                    projectMenu.visibility = View.GONE
-                    sceneTree.visibility = View.GONE
-                    transformInspector.visibility = View.GONE
-                    shapeLibrary.visibility = View.GONE
-                    refreshEditingModePanel()
-                }
-                isSelected = editingModeExpanded
-            }
-        }
-        addView(editingModeToggle, editingModeToggleParams())
+
         refreshSelectionState()
     }
 
@@ -477,6 +468,24 @@ class FullscreenEditor(
 
 
     /** One floating Edit Mode icon opens the complete horizontally scrolling tool strip. */
+    private fun buildEditingModeToggle() = GlossyIconView(context, GlossyIcon.EDIT, "Editing Mode").apply {
+        setOnClickListener {
+            editingModeExpanded = !editingModeExpanded
+            renderer.setEditingMode(editingModeExpanded)
+            glView.requestRender()
+            editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
+            viewportHint.visibility = if (editingModeExpanded) View.GONE else View.VISIBLE
+            if (editingModeExpanded) {
+                projectMenu.visibility = View.GONE
+                sceneTree.visibility = View.GONE
+                transformInspector.visibility = View.GONE
+                shapeLibrary.visibility = View.GONE
+                refreshEditingModePanel()
+            }
+            isSelected = editingModeExpanded
+        }
+    }
+
     private fun buildEditingModePanel(): HorizontalScrollView {
         editingToolsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -616,6 +625,8 @@ class FullscreenEditor(
                 if (inwardPreview != null) cancelInwardPreview()
                 meshSelectionState.unlockFacePair()
                 pairedOutwardExtrudeObjectId = null
+                pairedSecondOutwardExtrudeObjectId = null
+                cameraInput.setPairedScaleInwardEnabled(false)
                 pairedTunnelReady = null
                 inwardScalePercent = 50
                 Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
@@ -631,15 +642,15 @@ class FullscreenEditor(
                     addIcon(GlossyIcon.CLOSE, "Cancel inward pull") {
                         cancelInwardPreview()
                     }
-                } else if (pairedTunnelReady != null) {
-                    addIcon(GlossyIcon.DELETE, "Face Delete — create the clean through-tunnel") {
-                        performThroughCut()
-                    }
+                }
+                // Keep Face Delete visible for every locked pair; readiness is checked on tap.
+                addIcon(GlossyIcon.DELETE, "Face Delete — create the clean through-tunnel") {
+                    performThroughCut()
                 }
                 addDivider()
             }
             if (inwardPreview == null && pairedTunnelReady == null &&
-                pairedOutwardExtrudeObjectId != pairObjectIdForPanel()
+                pairedSecondOutwardExtrudeObjectId != pairObjectIdForPanel()
             ) {
                 addIcon(GlossyIcon.EXTRUDE, "Dual Face Outward Extrude") {
                     performFaceExtrude()
@@ -654,7 +665,7 @@ class FullscreenEditor(
     private fun beginInwardPreview() {
         if (inwardPreview != null || pairedTunnelReady != null) return
         val pair = meshSelectionState.facePairSnapshot()
-        if (pairedOutwardExtrudeObjectId != pair.objectId) return
+        if (pairedSecondOutwardExtrudeObjectId != pair.objectId) return
         if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
             pair.firstFace == null || pair.secondFace == null
         ) return
@@ -770,7 +781,7 @@ class FullscreenEditor(
             Toast.makeText(context, "Subdivide the shape first, then use Smooth", Toast.LENGTH_SHORT).show()
             return
         }
-        val result = TopologyAwareSmooth.smooth(topology, passes = 2)
+        val result = TopologyAwareSmooth.smooth(topology)
         if (result == null || !scene.updateMeshGeometry(
                 item.id,
                 result.positions.toList(),
@@ -782,7 +793,7 @@ class FullscreenEditor(
             return
         }
         meshSelectionState.clear()
-        Toast.makeText(context, "Smooth applied — ${result.passesApplied} controlled passes", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Smooth applied — 1 vertex pass", Toast.LENGTH_SHORT).show()
     }
 
     /** Subdivide the complete selected object without requiring component selection. */
@@ -900,37 +911,38 @@ class FullscreenEditor(
         ) {
             if (pairedOutwardExtrudeObjectId != item.id) pairedOutwardExtrudeObjectId = null
             if (pairedOutwardExtrudeObjectId == null) {
-                // This is a separate paired-face operation. The Build 66 single-face
-                // TopologyAwareFaceExtrude path below remains unchanged.
                 val result = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
                     source, topology, pair.firstFace, pair.secondFace, 0.5f
                 )
                 if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
-                    Toast.makeText(context, "Dual Face outward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "First dual-face outward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
                     return
                 }
                 pairedOutwardExtrudeObjectId = item.id
                 meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
                 meshSelectionState.select(item.id, result.firstFace)
-                Toast.makeText(context, "Both locked faces extruded outward", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "First outward Extrude complete — adjust both locked faces with Scale", Toast.LENGTH_SHORT).show()
                 return
             }
 
-            val requestedDepth = PairedInwardDepth.calculate(pair.firstFace, pair.secondFace, 100)
-            if (requestedDepth == null) {
-                Toast.makeText(context, "Cannot calculate a safe inward Extrude depth", Toast.LENGTH_SHORT).show()
+            if (pairedSecondOutwardExtrudeObjectId == null) {
+                val result = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+                    source, topology, pair.firstFace, pair.secondFace, 0.5f
+                )
+                if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+                    Toast.makeText(context, "Second dual-face outward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                pairedSecondOutwardExtrudeObjectId = item.id
+                meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+                meshSelectionState.select(item.id, result.firstFace)
+                cameraInput.setPairedScaleInwardEnabled(true)
+                Toast.makeText(context, "Second outward Extrude complete — use Scale Axis to pull both faces inward", Toast.LENGTH_SHORT).show()
+                refreshEditingModePanel()
                 return
             }
-            val result = TopologyAwareTwoSidedExtrude.extrude(
-                source, topology, pair.firstFace, pair.secondFace, requestedDepth
-            )
-            if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
-                Toast.makeText(context, "Dual Face inward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
-                return
-            }
-            meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
-            meshSelectionState.select(item.id, result.firstFace)
-            Toast.makeText(context, "Both locked faces moved inward — tap Extrude again to continue", Toast.LENGTH_SHORT).show()
+
+            Toast.makeText(context, "Use Scale Axis to finish the inward pass, then Face Delete", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -996,6 +1008,8 @@ class FullscreenEditor(
         meshSelectionState.unlockFacePair()
         meshSelectionState.clear()
         pairedOutwardExtrudeObjectId = null
+        pairedSecondOutwardExtrudeObjectId = null
+        cameraInput.setPairedScaleInwardEnabled(false)
         pairedTunnelReady = null
         inwardScalePercent = 50
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
@@ -1114,8 +1128,8 @@ class FullscreenEditor(
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         val panelWidthDp = minOf(300, (screenWidthDp - 24).coerceAtLeast(180))
         return LayoutParams(dp(panelWidthDp), dp(68)).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            setMargins(dp(12), 0, dp(12), dp(62))
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(12), dp(64), dp(12), 0)
         }
     }
 
