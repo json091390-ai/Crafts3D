@@ -257,23 +257,15 @@ class CameraInputController(
                                     }
                                     if (scale != null) {
                                         val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
-                                        val pair = meshSelection.facePairSnapshot()
                                         if (component != null) {
-                                            val pairedFaceAxisDrag = pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
-                                                pair.objectId == selected.id &&
-                                                axisHit?.type == GizmoHandleType.AXIS &&
-                                                axisHit.axis != null
-                                            if (pairedFaceAxisDrag) {
-                                                // Locked opposing faces use the same signed axis drag to
-                                                // move inward; the editor maps screen drag to travel depth.
-                                                pairedScaleDragAccumulation += axisDrag
-                                                onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
-                                            } else {
-                                                val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                                val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                                val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                                scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
-                                            }
+                                            // Scale always remains a true component transform, including
+                                            // a locked opposing-face pair. The pair is supplied as one
+                                            // combined selection by componentTransformPositions(), so
+                                            // X/Y/Z scale both faces together without invoking inward travel.
+                                            val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                            val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                            val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                            scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
                                             objectTransformed = true
                                         } else {
                                             if (globalAxis) scene.updateWorldScale(selected.id, scale)
