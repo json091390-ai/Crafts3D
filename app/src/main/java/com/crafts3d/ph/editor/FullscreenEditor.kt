@@ -655,7 +655,7 @@ class FullscreenEditor(
             }
             // Face Delete stays visible in Face Mode at its existing tool position.
             addDivider()
-            addIcon(GlossyIcon.DELETE, "Face Delete — remove both caps and create a clear through-hole") {
+            addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove both caps and create a clear through-hole") {
                 if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED && isFaceDeleteReady()) {
                     performThroughCut()
                 } else {
