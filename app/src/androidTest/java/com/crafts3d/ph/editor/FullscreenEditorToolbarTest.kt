@@ -171,9 +171,10 @@ class FullscreenEditorToolbarTest {
             assertTrue(findByDescription(panelView, "Edge selection") != null)
             assertTrue(findByDescription(panelView, "Face selection") != null)
             assertTrue(findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue("Temporary icon label should be visible", findByDescription(panelView, "Edit Mode label: Extrude") != null)
             assertTrue("Select All for whole-shape subdivision must not appear in Face Selected mode",
                 findByDescription(panelView, "Select All — Subdivide Tools") == null)
-            assertTrue(findByDescription(panelView, "Smooth — not available yet") != null)
+            assertTrue("Smooth stays in Selected Object mode", findByDescription(panelView, "Smooth selected shape") == null)
 
             val vertex = findByDescription(panelView, "Vertex selection")!!
             assertEquals(dp(44), vertex.layoutParams.width)
