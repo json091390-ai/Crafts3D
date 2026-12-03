@@ -63,7 +63,7 @@ class FullscreenEditor(
                 beginInwardPreview()
             }
             inwardScalePercent = (inwardGizmoStartPercent + (inwardDeltaPixels * 0.5f).toInt())
-                .coerceIn(1, 100)
+                .coerceIn(1, 200)
             updateInwardPreview(inwardScalePercent)
             if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
         }
@@ -708,7 +708,7 @@ class FullscreenEditor(
                 smoothSurface = baseline.originalSmoothSurface
             )
         ) return
-        inwardPreview = baseline.copy(result = result, travelPercent = percent.coerceIn(1, 100))
+        inwardPreview = baseline.copy(result = result, travelPercent = percent.coerceIn(1, 200))
     }
 
     /** Keep the last live preview as the object's committed editable geometry. */
@@ -720,8 +720,8 @@ class FullscreenEditor(
             Toast.makeText(context, "No valid inward preview to confirm", Toast.LENGTH_SHORT).show()
             return
         }
-        if (preview.travelPercent < 100) {
-            Toast.makeText(context, "Continue pulling both faces until they reach the opposite ends", Toast.LENGTH_SHORT).show()
+        if (preview.travelPercent < 200) {
+            Toast.makeText(context, "Continue pulling both faces past the center and beyond the opposite ends", Toast.LENGTH_SHORT).show()
             return
         }
         // Keep the untouched outward-stage mesh. Face Delete rebuilds the final
@@ -975,9 +975,9 @@ class FullscreenEditor(
         val baseline = pairedTunnelReady
         if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
             baseline == null || baseline.objectId != pair.objectId ||
-            baseline.travelPercent < 100
+            baseline.travelPercent < 200
         ) {
-            Toast.makeText(context, "Pull both locked faces to the opposite ends and confirm first", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Pull both locked faces through the center and beyond the opposite ends, then confirm", Toast.LENGTH_SHORT).show()
             return
         }
         val item = scene.getObject(pair.objectId)
