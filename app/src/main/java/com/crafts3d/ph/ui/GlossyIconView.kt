@@ -42,8 +42,7 @@ class GlossyIconView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        // Keep a consistent 44dp touch target even when the icon is placed
-        // in compact toolbars or nested editor panels.
+        // Default to a 44dp target; compact editor controls may opt into 36dp.
         minimumWidth = dp(minimumTouchTargetDp)
         minimumHeight = dp(minimumTouchTargetDp)
         val rippleMask = GradientDrawable().apply {
