@@ -61,7 +61,7 @@ class GlossyIconView(
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        
+        val u = graphicSizeDp?.let { dp(it / 2f) } ?: (min(width, height) * 0.22727f)
         paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
