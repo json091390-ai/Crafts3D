@@ -214,6 +214,10 @@ class FullscreenEditor(
                 // Any reset/new first-face selection starts a fresh paired Extrude cycle.
                 if (meshSelectionState.facePairSnapshot().stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
                     pairedOutwardExtrudeObjectId = null
+                    pairedSecondOutwardExtrudeObjectId = null
+                    cameraInput.setPairedScaleInwardEnabled(false)
+                    pairedTunnelReady = null
+                    inwardScalePercent = 50
                 }
                 if (::selectionLabel.isInitialized) refreshSelectionState()
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
