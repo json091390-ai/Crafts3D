@@ -216,7 +216,7 @@ object TopologyAwareSmooth {
     }
 
     private const val DEFAULT_FACTOR = 0.18f
-    private const val DEFAULT_PASSES = 1
+    private const val DEFAULT_PASSES = 2
     private const val CREASE_ANGLE_DEGREES = 35f
     private const val CREASE_PROTECTION = 0.82f
     private const val MIN_NORMAL_ALIGNMENT = 0.05f
