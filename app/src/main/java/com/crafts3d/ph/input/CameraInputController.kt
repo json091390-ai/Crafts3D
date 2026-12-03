@@ -250,17 +250,18 @@ class CameraInputController(
                                             component?.mode == MeshSelectionMode.FACE
                                         if (pairedFaceEdit) {
                                             if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
-                                                val inwardDelta = PairedFaceScaleDrag.inwardDelta(
-                                                    pair.firstFace!!,
-                                                    scene.worldMatrix(selected.id) ?: floatArrayOf(
-                                                        1f, 0f, 0f, 0f,
-                                                        0f, 1f, 0f, 0f,
-                                                        0f, 0f, 1f, 0f,
-                                                        0f, 0f, 0f, 1f
-                                                    ),
-                                                    axisHit.worldAxisX, axisHit.worldAxisY, axisHit.worldAxisZ,
-                                                    dx, dy, axisHit.screenUnitX, axisHit.screenUnitY
-                                                )
+                                                val worldMatrix = scene.worldMatrix(selected.id)
+                                                // Paired-face scaling must fail closed if the real world
+                                                // transform is unavailable; an identity fallback can apply
+                                                // an incorrect inward direction to transformed objects.
+                                                val inwardDelta = worldMatrix?.let {
+                                                    PairedFaceScaleDrag.inwardDelta(
+                                                        pair.firstFace!!,
+                                                        it,
+                                                        axisHit.worldAxisX, axisHit.worldAxisY, axisHit.worldAxisZ,
+                                                        dx, dy, axisHit.screenUnitX, axisHit.screenUnitY
+                                                    )
+                                                }
                                                 if (inwardDelta != null) {
                                                     pairedScaleDragAccumulation += inwardDelta
                                                     onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
