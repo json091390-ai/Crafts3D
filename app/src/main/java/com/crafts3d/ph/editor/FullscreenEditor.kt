@@ -569,33 +569,8 @@ class FullscreenEditor(
                 Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
             }
             if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
-                val depthLabel = TextView(context).apply {
-                    text = "IN $inwardScalePercent%"
-                    setTextColor(Color.rgb(220, 230, 245))
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    contentDescription = "Inward Scale percentage"
-                }
-                editingToolsRow.addView(depthLabel, LinearLayout.LayoutParams(dp(48), dp(44)))
-                val depthSlider = SeekBar(context).apply {
-                    max = 100
-                    progress = inwardScalePercent
-                    contentDescription = "Live Inward Scale preview; also drag the selected face normal axis on the 3D gizmo"
-                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                            inwardScalePercent = progress.coerceIn(1, 100)
-                            depthLabel.text = "IN $inwardScalePercent%"
-                            if (fromUser) updateInwardPreview(inwardScalePercent)
-                        }
-                        override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                            beginInwardPreview()
-                        }
-                        override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                            post { refreshEditingModePanel() }
-                        }
-                    })
-                }
-                editingToolsRow.addView(depthSlider, LinearLayout.LayoutParams(dp(104), dp(44)))
+                // Dual Face inward movement is controlled only by the paired Scale Gizmo.
+
                 addDivider()
                 if (inwardPreview != null) {
                     addIcon(GlossyIcon.SELECT, "Confirm inward preview") {
@@ -613,7 +588,7 @@ class FullscreenEditor(
             }
             if (inwardPreview == null) {
                 addIcon(GlossyIcon.EXTRUDE, "Drag the Scale Gizmo axis aligned with the locked faces to move both inward") {
-                    Toast.makeText(context, "Drag the Scale Gizmo axis aligned with the locked faces, or use the IN slider", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Drag the paired Scale Gizmo axis to move both locked faces inward", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -729,7 +704,7 @@ class FullscreenEditor(
             return
         }
         val topology = item.meshTopology
-        if (topology == null) {
+        if (topology == null || topology.subdivisionLevel < 1) {
             Toast.makeText(context, "Subdivide the shape first, then use Smooth", Toast.LENGTH_SHORT).show()
             return
         }
@@ -739,7 +714,11 @@ class FullscreenEditor(
             return
         }
         meshSelectionState.clear()
-        Toast.makeText(context, "Smooth applied — one vertex-smoothing pass", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            context,
+            "Smooth applied — ${result.cyclesApplied} subdivision-aware smoothing cycles",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** Subdivide the complete selected object without requiring component selection. */
