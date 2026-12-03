@@ -294,6 +294,41 @@ class Renderer3D(
         }
     }
 
+    private fun componentCenter(positions: FloatArray): com.crafts3d.ph.scene.Vector3? {
+        if (positions.size < 3) return null
+        val count = positions.size / 3
+        val center = FloatArray(3)
+        for (index in positions.indices step 3) {
+            center[0] += positions[index] / count
+            center[1] += positions[index + 1] / count
+            center[2] += positions[index + 2] / count
+        }
+        return com.crafts3d.ph.scene.Vector3(center[0], center[1], center[2])
+    }
+
+    /** Full mesh bounds keep the locked-pair Gizmo at the selected object's center. */
+    private fun selectedMeshBoundsCenter(item: SceneObject): com.crafts3d.ph.scene.Vector3? {
+        val positions = item.meshPositions?.toFloatArray() ?: run {
+            val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        if (positions.size < 3) return null
+        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+        for (index in positions.indices step 3) {
+            if (index + 2 >= positions.size) break
+            val x = positions[index]; val y = positions[index + 1]; val z = positions[index + 2]
+            if (!x.isFinite() || !y.isFinite() || !z.isFinite()) continue
+            minX = minOf(minX, x); minY = minOf(minY, y); minZ = minOf(minZ, z)
+            maxX = maxOf(maxX, x); maxY = maxOf(maxY, y); maxZ = maxOf(maxZ, z)
+        }
+        if (!minX.isFinite() || !minY.isFinite() || !minZ.isFinite() ||
+            !maxX.isFinite() || !maxY.isFinite() || !maxZ.isFinite()) return null
+        return com.crafts3d.ph.scene.Vector3(
+            (minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f
+        )
+    }
+
     private fun drawGizmo(item: SceneObject) {
         if (transformMode == TransformMode.SELECT) return
         val world = scene.worldTransform(item.id) ?: return
@@ -302,18 +337,21 @@ class Renderer3D(
             transformMode != TransformMode.SELECT && it.objectId == item.id && scene.selectedObjectId() == item.id
         }
         if (component != null) {
-            val local = component.positions
-            val center = FloatArray(3)
-            val count = local.size / 3
-            for (index in local.indices step 3) {
-                center[0] += local[index] / count
-                center[1] += local[index + 1] / count
-                center[2] += local[index + 2] / count
+            val pair = meshSelection.facePairSnapshot()
+            val pairedLock = pair.stage == FacePairStage.PAIR_LOCKED &&
+                pair.objectId == item.id && pair.firstFace != null && pair.secondFace != null
+            val localCenter = if (pairedLock) selectedMeshBoundsCenter(item)
+            else componentCenter(component.positions)
+            if (localCenter != null) {
+                val worldMatrix = scene.worldMatrix(item.id) ?: return
+                val worldCenter = FloatArray(4)
+                Matrix.multiplyMV(worldCenter, 0, worldMatrix, 0, floatArrayOf(localCenter.x, localCenter.y, localCenter.z, 1f), 0)
+                if (kotlin.math.abs(worldCenter[3]) > 0.000001f) {
+                    gizmoPosition = com.crafts3d.ph.scene.Vector3(
+                        worldCenter[0] / worldCenter[3], worldCenter[1] / worldCenter[3], worldCenter[2] / worldCenter[3]
+                    )
+                }
             }
-            val worldMatrix = scene.worldMatrix(item.id) ?: return
-            val worldCenter = FloatArray(4)
-            Matrix.multiplyMV(worldCenter, 0, worldMatrix, 0, floatArrayOf(center[0], center[1], center[2], 1f), 0)
-            gizmoPosition = com.crafts3d.ph.scene.Vector3(worldCenter[0], worldCenter[1], worldCenter[2])
         }
         val p = gizmoPosition
         Matrix.setIdentityM(model, 0)
