@@ -174,7 +174,8 @@ object TopologyAwareSubdivide {
             edges = edgeMap.values.toList(),
             faces = newFaces,
             cutEdges = cutMap.values.toList(),
-            subdivisionEdges = subdivisionMap.values.toList()
+            subdivisionEdges = subdivisionMap.values.toList(),
+            subdivisionLevel = (topology.subdivisionLevel + 1).coerceAtMost(8)
         )
         if (!updated.isValid()) return null
 

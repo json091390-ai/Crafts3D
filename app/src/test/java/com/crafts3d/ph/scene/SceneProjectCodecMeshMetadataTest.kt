@@ -23,7 +23,8 @@ class SceneProjectCodecMeshMetadataTest {
             ),
             faces = listOf(MeshFace(listOf(0, 1, 2, 3))),
             cutEdges = listOf(MeshEdge(0, 1)),
-            subdivisionEdges = listOf(MeshEdge(2, 3))
+            subdivisionEdges = listOf(MeshEdge(2, 3)),
+            subdivisionLevel = 2
         )
         val shape = SceneObject(
             name = "Editable Plane",
@@ -52,6 +53,7 @@ class SceneProjectCodecMeshMetadataTest {
         assertEquals(listOf(MeshEdge(0, 1)), restored.meshTopology!!.cutEdges)
         assertEquals(listOf(MeshEdge(2, 3)), restored.meshTopology!!.subdivisionEdges)
         assertTrue(restored.smoothSurface)
+        assertEquals(2, restored.meshTopology!!.subdivisionLevel)
     }
 
     @Test
@@ -63,12 +65,14 @@ class SceneProjectCodecMeshMetadataTest {
         val objects = root.getJSONArray("objects")
         val topology = objects.getJSONObject(0).getJSONObject("meshTopology")
         topology.remove("subdivisionEdges")
+        topology.remove("subdivisionLevel")
 
         val decoded = SceneProjectCodec.decode(root.toString())
         assertNotNull(decoded)
         val restoredTopology = decoded!!.objects.single().meshTopology
         assertNotNull(restoredTopology)
         assertTrue(restoredTopology!!.subdivisionEdges.isEmpty())
+        assertEquals(0, restoredTopology.subdivisionLevel)
         assertEquals(listOf(MeshEdge(0, 1)), restoredTopology.cutEdges)
     }
 }

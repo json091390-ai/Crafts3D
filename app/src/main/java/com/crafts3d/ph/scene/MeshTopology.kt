@@ -15,10 +15,12 @@ data class MeshTopology(
     /** Permanent black boundary overlay retained across topology edits; depth occlusion is handled by the renderer. */
     val cutEdges: List<MeshEdge> = emptyList(),
     /** Temporary subdivision grid overlay; hidden when smoothSurface is enabled. */
-    val subdivisionEdges: List<MeshEdge> = emptyList()
+    val subdivisionEdges: List<MeshEdge> = emptyList(),
+    /** Number of whole-mesh quad subdivision passes applied; drives adaptive Smooth quality. */
+    val subdivisionLevel: Int = 0
 ) {
     fun isValid(): Boolean {
-        if (vertices.size < 3 || vertices.size > MAX_VERTICES ||
+        if (subdivisionLevel !in 0..8 || vertices.size < 3 || vertices.size > MAX_VERTICES ||
             edges.size > MAX_EDGES || faces.isEmpty() || faces.size > MAX_FACES
         ) return false
         if (vertices.any { !it.x.isFinite() || !it.y.isFinite() || !it.z.isFinite() }) return false
