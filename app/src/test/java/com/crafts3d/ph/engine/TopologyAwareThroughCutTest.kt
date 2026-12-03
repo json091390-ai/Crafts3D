@@ -139,25 +139,26 @@ class TopologyAwareThroughCutTest {
 
     @Test
     fun throughCutUsesBeveledOpeningTransitionsInsteadOfFlatCoplanarFrames() {
-        val result = TopologyAwareThroughCut.cutThrough(
-            source, topology, face(topology, 1), face(topology, 0)
-        )!!
-        val firstOriginal = face(topology, 1)
-        val firstOriginalPoint = com.crafts3d.ph.scene.Vector3(
-            firstOriginal[0], firstOriginal[1], firstOriginal[2]
+        val first = face(topology, 1)
+        val second = face(topology, 0)
+        val result = TopologyAwareThroughCut.cutThrough(source, topology, first, second)!!
+        fun center(values: FloatArray) = com.crafts3d.ph.scene.Vector3(
+            (values[0] + values[3] + values[6] + values[9]) / 4f,
+            (values[1] + values[4] + values[7] + values[10]) / 4f,
+            (values[2] + values[5] + values[8] + values[11]) / 4f
         )
-        val firstOpeningPoint = com.crafts3d.ph.scene.Vector3(
-            result.firstOpening[0], result.firstOpening[1], result.firstOpening[2]
-        )
-        val axis = com.crafts3d.ph.scene.Vector3(
-            0f, 0f, 1f
-        )
-        val axialOffset = kotlin.math.abs(
-            (firstOpeningPoint.z - firstOriginalPoint.z) * axis.z
-        )
+        val a = center(first)
+        val b = center(second)
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val dz = b.z - a.z
+        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        val openingOffsetX = result.firstOpening[0] - first[0]
+        val openingOffsetY = result.firstOpening[1] - first[1]
+        val openingOffsetZ = result.firstOpening[2] - first[2]
+        val axialOffset = (openingOffsetX * dx + openingOffsetY * dy + openingOffsetZ * dz) / length
         assertTrue("Opening lip must be bevelled into the tunnel, not coplanar", axialOffset > 0.0001f)
-        assertTrue("Both original face caps must be removed", result.positions.size < source.size + 180)
+        assertEquals("Both caps are removed and bevel/tunnel walls replace them", source.size + 180, result.positions.size)
         assertTrue(MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
     }
-
 }
