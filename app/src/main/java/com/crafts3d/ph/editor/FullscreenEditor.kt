@@ -91,9 +91,14 @@ class FullscreenEditor(
         val originalSmoothSurface: Boolean,
         val originalFirstFace: FloatArray,
         val originalSecondFace: FloatArray,
-        val result: TopologyAwareTwoSidedExtrude.Result? = null,
+        val firstOutwardDepth: Float = 0f,
+        val secondOutwardDepth: Float = 0f,
+        val oppositeFaceDistance: Float = 0f,
+        val result: TopologyAwarePairedFaceRetraction.Result? = null,
         val travelDepth: Float = 0f
     )
+    /** Untouched mesh captured before the first outward stage. */
+    private var pairedSourceBaseline: InwardPreviewState? = null
     private var inwardPreview: InwardPreviewState? = null
     /** Object whose complete face set is armed for the Subdivide Tools action. */
     private var subdivideSelectAllObjectId: String? = null
@@ -115,7 +120,10 @@ class FullscreenEditor(
         glView.setOnTouchListener { view, event ->
             cameraInput.setViewportSize(view.width, view.height)
             val handled = cameraInput.onTouchEvent(event)
-            if (event.actionMasked == MotionEvent.ACTION_UP) refreshSelectionState()
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                refreshSelectionState()
+                if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+            }
             handled
         }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -219,6 +227,7 @@ class FullscreenEditor(
                     pairedOutwardExtrudeObjectId = null
                     pairedSecondOutwardExtrudeObjectId = null
                     cameraInput.setPairedScaleInwardEnabled(false)
+                    pairedSourceBaseline = null
                     pairedTunnelReady = null
                     inwardTravelDepth = 0f
                 }
@@ -530,7 +539,13 @@ class FullscreenEditor(
         editingToolsRow.removeAllViews()
         meshModeButtons.clear()
 
-        fun addIcon(icon: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
+        fun addIcon(
+            icon: GlossyIcon,
+            description: String,
+            selected: Boolean = false,
+            enabled: Boolean = true,
+            action: () -> Unit
+        ) {
             val shortLabel = when {
                 description.startsWith("Select All") -> "Select All"
                 description.startsWith("Selected Object") -> "Object"
@@ -568,11 +583,16 @@ class FullscreenEditor(
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 contentDescription = description
-                isClickable = true
-                isFocusable = true
+                isClickable = enabled
+                isFocusable = enabled
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.42f
                 addView(iconView, LinearLayout.LayoutParams(dp(36), dp(36)))
                 addView(label, LinearLayout.LayoutParams(dp(56), dp(12)))
-                setOnClickListener { action(); refreshEditingModePanel() }
+                setOnClickListener {
+                    if (enabled) action()
+                    refreshEditingModePanel()
+                }
             }
             editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(60), dp(52)))
         }
@@ -641,29 +661,23 @@ class FullscreenEditor(
                 }
                 addDivider()
             }
-            // Restore the normal Extrude action without reintroducing a Face Pair control
-            // or a separate Dual Face Outward Extrude button. The same action handles
-            // single-face extrusion and the two outward stages for a locked pair.
-            val pairSnapshot = meshSelectionState.facePairSnapshot()
-            if (meshSelectionState.snapshot() != null &&
-                inwardPreview == null && pairedTunnelReady == null &&
-                (pairSnapshot.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
-                    pairedSecondOutwardExtrudeObjectId != pairSnapshot.objectId)
-            ) {
-                addIcon(GlossyIcon.EXTRUDE, "Extrude selected face(s)") {
-                    performFaceExtrude()
-                }
-                addDivider()
-            }
-
-            // Face Delete remains its own clickable action.
+            // These two actions are permanent Face Mode controls. Their visibility
+            // never depends on selection or on the current paired-extrusion stage.
             addDivider()
-            addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove both caps and create a clear through-hole") {
-                if (pairedTunnelReady != null) {
-                    performThroughCut()
-                } else {
-                    Toast.makeText(context, "Complete the paired-face workflow before Face Delete", Toast.LENGTH_SHORT).show()
-                }
+            addIcon(GlossyIcon.EXTRUDE, "Extrude selected face") {
+                performFaceExtrude()
+            }
+            addDivider()
+            val canDeleteThroughCut = pairedTunnelReady?.let { baseline ->
+                inwardTravelDepth + 0.0001f >=
+                    baseline.firstOutwardDepth + baseline.secondOutwardDepth + baseline.oppositeFaceDistance
+            } == true
+            addIcon(
+                GlossyIcon.FACE_CUT,
+                "Face Delete — remove both caps and create a clear through-hole",
+                enabled = canDeleteThroughCut
+            ) {
+                performThroughCut()
             }
         }
     }
@@ -675,28 +689,13 @@ class FullscreenEditor(
      */
     private fun updateInwardPreview(depth: Float) {
         val baseline = pairedTunnelReady ?: return
-        if (depth <= 0.0001f) {
-            val restored = scene.updateMeshGeometry(
-                baseline.objectId,
-                baseline.originalPositions,
-                baseline.originalTopology,
-                smoothSurface = baseline.originalSmoothSurface
-            )
-            if (restored) {
-                meshSelectionState.updateLockedFaceGeometry(
-                    baseline.originalFirstFace,
-                    baseline.originalSecondFace
-                )
-                meshSelectionState.select(baseline.objectId, baseline.originalFirstFace)
-                inwardPreview = null
-            }
-            return
-        }
-        val result = TopologyAwareTwoSidedExtrude.extrude(
+        val result = TopologyAwarePairedFaceRetraction.rebuild(
             baseline.originalPositions.toFloatArray(),
             baseline.originalTopology,
             baseline.originalFirstFace,
             baseline.originalSecondFace,
+            baseline.firstOutwardDepth,
+            baseline.secondOutwardDepth,
             depth
         ) ?: return
         if (!scene.updateMeshGeometry(
@@ -706,29 +705,20 @@ class FullscreenEditor(
                 smoothSurface = baseline.originalSmoothSurface
             )
         ) return
-        inwardPreview = baseline.copy(result = result, travelDepth = depth)
         meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
         meshSelectionState.select(baseline.objectId, result.firstFace)
+        inwardPreview = if (depth <= 0.0001f) null else baseline.copy(
+            result = result,
+            travelDepth = depth
+        )
     }
 
-    /** Restore the second-outward baseline if the user unlocks the pair mid-drag. */
+    /** Restore the untouched two-stage outward state if the user unlocks mid-drag. */
     private fun cancelInwardPreview() {
-        val baseline = pairedTunnelReady ?: return
-        val restored = scene.updateMeshGeometry(
-            baseline.objectId,
-            baseline.originalPositions,
-            baseline.originalTopology,
-            smoothSurface = baseline.originalSmoothSurface
-        )
-        if (restored) {
-            meshSelectionState.updateLockedFaceGeometry(
-                baseline.originalFirstFace,
-                baseline.originalSecondFace
-            )
-            meshSelectionState.select(baseline.objectId, baseline.originalFirstFace)
-            inwardPreview = null
-            inwardTravelDepth = 0f
-        }
+        if (pairedTunnelReady == null) return
+        updateInwardPreview(0f)
+        inwardTravelDepth = 0f
+        inwardPreview = null
     }
 
     /** Apply one topology-preserving vertex-smoothing pass to the whole selected object. */
@@ -871,13 +861,24 @@ class FullscreenEditor(
         ) {
             if (pairedOutwardExtrudeObjectId != item.id) pairedOutwardExtrudeObjectId = null
             if (pairedOutwardExtrudeObjectId == null) {
+                // Capture the untouched source before either outward extension is created.
+                pairedSourceBaseline = InwardPreviewState(
+                    objectId = item.id,
+                    originalPositions = source.toList(),
+                    originalTopology = topology,
+                    originalSmoothSurface = item.smoothSurface,
+                    originalFirstFace = pair.firstFace.copyOf(),
+                    originalSecondFace = pair.secondFace.copyOf()
+                )
                 val result = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
                     source, topology, pair.firstFace, pair.secondFace, 0.5f
                 )
                 if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+                    pairedSourceBaseline = null
                     Toast.makeText(context, "First dual-face outward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
                     return
                 }
+                pairedSourceBaseline = pairedSourceBaseline?.copy(firstOutwardDepth = result.appliedDepth)
                 pairedOutwardExtrudeObjectId = item.id
                 meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
                 meshSelectionState.select(item.id, result.firstFace)
@@ -896,20 +897,27 @@ class FullscreenEditor(
                 pairedSecondOutwardExtrudeObjectId = item.id
                 meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
                 meshSelectionState.select(item.id, result.firstFace)
-                // Save the exact second-outward mesh. All live Scale-axis previews
-                // are rebuilt from this baseline so no temporary walls become permanent.
-                pairedTunnelReady = InwardPreviewState(
-                    objectId = item.id,
-                    originalPositions = result.positions.toList(),
-                    originalTopology = result.topology,
-                    originalSmoothSurface = item.smoothSurface,
-                    originalFirstFace = result.firstFace.copyOf(),
-                    originalSecondFace = result.secondFace.copyOf()
+                val sourceBaseline = pairedSourceBaseline
+                if (sourceBaseline == null) {
+                    Toast.makeText(context, "Paired source baseline missing — restart face pairing", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val firstCenter = faceCenterForCut(sourceBaseline.originalFirstFace)
+                val secondCenter = faceCenterForCut(sourceBaseline.originalSecondFace)
+                val dx = secondCenter[0] - firstCenter[0]
+                val dy = secondCenter[1] - firstCenter[1]
+                val dz = secondCenter[2] - firstCenter[2]
+                val oppositeDistance = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+                // Keep the untouched source plus both actual applied stage depths.
+                // The live inward preview can now retract these extensions in reverse order.
+                pairedTunnelReady = sourceBaseline.copy(
+                    secondOutwardDepth = result.appliedDepth,
+                    oppositeFaceDistance = oppositeDistance
                 )
                 inwardTravelDepth = 0f
                 inwardPreview = null
                 cameraInput.setPairedScaleInwardEnabled(true)
-                Toast.makeText(context, "Second outward Extrude complete — drag Scale X/Y/Z to move both faces inward; Face Delete when aligned", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Second outward Extrude complete — drag Scale X/Y/Z inward to retract both extensions, then continue to opposite ends", Toast.LENGTH_SHORT).show()
                 refreshEditingModePanel()
                 return
             }
@@ -955,8 +963,15 @@ class FullscreenEditor(
             return
         }
 
-        // Rebuild from the saved second-outward geometry. This removes both solid
-        // caps and replaces the opening with connected tunnel walls in one atomic operation.
+        val requiredTravel = baseline.firstOutwardDepth +
+            baseline.secondOutwardDepth + baseline.oppositeFaceDistance
+        if (inwardTravelDepth + 0.0001f < requiredTravel) {
+            Toast.makeText(context, "Pull both locked faces through to the opposite ends before Face Delete", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // Commit the opening from the untouched source mesh. This removes both
+        // original caps and all temporary outward/inward extension geometry.
         val result = TopologyAwareThroughCut.cutThrough(
             baseline.originalPositions.toFloatArray(),
             baseline.originalTopology,
@@ -978,8 +993,14 @@ class FullscreenEditor(
         pairedOutwardExtrudeObjectId = null
         pairedSecondOutwardExtrudeObjectId = null
         cameraInput.setPairedScaleInwardEnabled(false)
+        // A committed Face Delete completes the pending operation. Clear every
+        // preview/baseline flag so Select All + Subdivide works immediately.
+        inwardPreview = null
+        pairedSourceBaseline = null
         pairedTunnelReady = null
         inwardTravelDepth = 0f
+        subdivideSelectAllObjectId = null
+        refreshEditingModePanel()
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
     }
 
