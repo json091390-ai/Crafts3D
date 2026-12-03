@@ -170,7 +170,17 @@ class FullscreenEditorToolbarTest {
             assertTrue(findByDescription(panelView, "Vertex selection") != null)
             assertTrue(findByDescription(panelView, "Edge selection") != null)
             assertTrue(findByDescription(panelView, "Face selection") != null)
-            assertTrue(findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue("Extrude must always remain visible in Face Mode", findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue("Face Delete must always remain visible in Face Mode", findByDescription(panelView, "Face Delete — remove both caps and create a clear through-hole") != null)
+            // The two permanent actions remain present even when no face is selected.
+            val selectionField = FullscreenEditor::class.java.getDeclaredField("meshSelectionState")
+            selectionField.isAccessible = true
+            (selectionField.get(editor) as com.crafts3d.ph.engine.MeshComponentSelectionState).clear()
+            val refresh = FullscreenEditor::class.java.getDeclaredMethod("refreshEditingModePanel")
+            refresh.isAccessible = true
+            refresh.invoke(editor)
+            assertTrue("Extrude icon must not depend on a current face selection", findByDescription(panelView, "Extrude selected face") != null)
+            assertTrue("Face Delete icon must not depend on a current face selection", findByDescription(panelView, "Face Delete — remove both caps and create a clear through-hole") != null)
             assertTrue("Temporary icon label should be visible", findByDescription(panelView, "Edit Mode label: Extrude") != null)
             assertTrue("Select All for whole-shape subdivision must not appear in Face Selected mode",
                 findByDescription(panelView, "Select All — Subdivide Tools") == null)
