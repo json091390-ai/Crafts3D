@@ -633,46 +633,18 @@ class FullscreenEditor(
                 }
                 addDivider()
             }
-            val pairStage = meshSelectionState.facePairSnapshot().stage
-            addIcon(
-                GlossyIcon.SELECT,
-                when (pairStage) {
-                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> "Face Pair: tap the same face again to arm"
-                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> "Face Pair: tap the opposite face to lock"
-                    com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> "Unlock paired faces"
-                    else -> "Face Pair: select a first face"
-                },
-                pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED
-            ) {
-                if (inwardPreview != null) cancelInwardPreview()
-                meshSelectionState.unlockFacePair()
-                pairedOutwardExtrudeObjectId = null
-                pairedSecondOutwardExtrudeObjectId = null
-                cameraInput.setPairedScaleInwardEnabled(false)
-                pairedTunnelReady = null
-                inwardTravelDepth = 0f
-                Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
-            }
-            // Face Delete stays visible in Face Mode at its existing tool position.
+            // Face Delete is the only added Face Mode action here; it stays visible.
+            // Readiness and safe failure handling are owned by performThroughCut().
             addDivider()
             addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove both caps and create a clear through-hole") {
-                if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED && isFaceDeleteReady()) {
+                if (pairedTunnelReady != null) {
                     performThroughCut()
                 } else {
                     Toast.makeText(context, "Complete the paired-face workflow before Face Delete", Toast.LENGTH_SHORT).show()
                 }
             }
-            if (inwardPreview == null && pairedTunnelReady == null &&
-                pairedSecondOutwardExtrudeObjectId != pairObjectIdForPanel()
-            ) {
-                addIcon(GlossyIcon.EXTRUDE, "Dual Face Outward Extrude") {
-                    performFaceExtrude()
-                }
-            }
         }
     }
-
-    private fun pairObjectIdForPanel(): String? = meshSelectionState.facePairSnapshot().objectId
 
     /**
      * Rebuild the live inward preview from the immutable second-outward baseline.
