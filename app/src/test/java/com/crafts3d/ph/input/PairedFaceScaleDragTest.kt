@@ -51,7 +51,7 @@ class PairedFaceScaleDragTest {
             0f, 0f, 1f
         )
         val delta = PairedFaceScaleDrag.inwardDelta(
-            face, matrix, -1f, 4f, 0f, 0f, 8f, 0f, 1f
+            face, matrix, 4f, -1f, 0f, 0f, 8f, 0f, 1f
         )
         assertEquals(-8f, delta!!, 0.0001f)
     }
