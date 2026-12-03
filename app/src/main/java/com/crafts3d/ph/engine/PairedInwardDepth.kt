@@ -4,8 +4,8 @@ import kotlin.math.sqrt
 
 /**
  * Converts the paired inward Scale percentage into travel distance.
- * At 50% the opposing caps meet at the center; at 100% each cap reaches
- * the opposite end of the original opposing-face span. No midpoint clamp.
+ * At 50% the opposing caps meet at the center; at 100% they reach the
+ * opposite original ends; up to 200% allows visible pass-through beyond them.
  */
 object PairedInwardDepth {
     private const val MINIMUM_OPERATION_DEPTH = 0.0001f
@@ -27,7 +27,7 @@ object PairedInwardDepth {
         val distance = sqrt(dx * dx + dy * dy + dz * dz)
         if (!distance.isFinite() || distance <= MINIMUM_OPERATION_DEPTH) return null
 
-        val travelPercent = percent.coerceIn(1, 100)
+        val travelPercent = percent.coerceIn(1, 200)
         val requestedDepth = distance * travelPercent / 100.0
         if (!requestedDepth.isFinite() || requestedDepth <= MINIMUM_OPERATION_DEPTH) return null
         return requestedDepth.toFloat()

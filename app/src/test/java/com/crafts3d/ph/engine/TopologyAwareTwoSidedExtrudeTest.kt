@@ -46,14 +46,14 @@ class TopologyAwareTwoSidedExtrudeTest {
     @Test
     fun allowsOpposingCapsToReachAndCrossTheOriginalOppositeEnds() {
         val result = TopologyAwareTwoSidedExtrude.extrude(
-            source, topology, face(1), face(0), 2f
+            source, topology, face(1), face(0), 3f
         )
 
         assertNotNull(result)
         result!!
-        assertEquals(2f, result.appliedDepth, 0.0001f)
-        assertEquals(-1f, result.firstFace[2], 0.0001f)
-        assertEquals(1f, result.secondFace[2], 0.0001f)
+        assertEquals(3f, result.appliedDepth, 0.0001f)
+        assertEquals(-2f, result.firstFace[2], 0.0001f)
+        assertEquals(2f, result.secondFace[2], 0.0001f)
     }
 
 
@@ -115,7 +115,7 @@ class TopologyAwareTwoSidedExtrudeTest {
     }
 
     @Test
-    fun inwardScalePercentageIsClampedToOneThroughOneHundred() {
+    fun inwardScalePercentageIsClampedToOneThroughTwoHundred() {
         val first = face(1)
         val second = face(0)
         assertEquals(
@@ -124,8 +124,8 @@ class TopologyAwareTwoSidedExtrudeTest {
             0.000001f
         )
         assertEquals(
-            PairedInwardDepth.calculate(first, second, 100)!!,
-            PairedInwardDepth.calculate(first, second, 101)!!,
+            PairedInwardDepth.calculate(first, second, 200)!!,
+            PairedInwardDepth.calculate(first, second, 201)!!,
             0.000001f
         )
     }
@@ -143,12 +143,13 @@ class TopologyAwareTwoSidedExtrudeTest {
     fun inwardScaleCanReachTheOppositeEndWithoutMidpointClamp() {
         val first = face(1)
         val second = face(0)
-        for (percent in listOf(1, 10, 25, 50, 75, 100, 150)) {
+        for (percent in listOf(1, 10, 25, 50, 75, 100, 150, 200)) {
             val depth = PairedInwardDepth.calculate(first, second, percent)!!
             assertTrue("Travel must be positive", depth > 0f)
         }
         assertEquals(2f, PairedInwardDepth.calculate(first, second, 100)!!, 0.0001f)
-        assertEquals(2f, PairedInwardDepth.calculate(first, second, 150)!!, 0.0001f)
+        assertEquals(3f, PairedInwardDepth.calculate(first, second, 150)!!, 0.0001f)
+        assertEquals(4f, PairedInwardDepth.calculate(first, second, 200)!!, 0.0001f)
     }
 
     @Test
