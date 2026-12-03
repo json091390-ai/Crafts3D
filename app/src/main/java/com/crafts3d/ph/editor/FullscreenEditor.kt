@@ -720,8 +720,8 @@ class FullscreenEditor(
             Toast.makeText(context, "No valid inward preview to confirm", Toast.LENGTH_SHORT).show()
             return
         }
-        if (preview.travelPercent < 200) {
-            Toast.makeText(context, "Continue pulling both faces past the center and beyond the opposite ends", Toast.LENGTH_SHORT).show()
+        if (preview.travelPercent < 100) {
+            Toast.makeText(context, "Continue pulling both faces past the center until they reach the opposite ends", Toast.LENGTH_SHORT).show()
             return
         }
         // Keep the untouched outward-stage mesh. Face Delete rebuilds the final
@@ -975,9 +975,9 @@ class FullscreenEditor(
         val baseline = pairedTunnelReady
         if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
             baseline == null || baseline.objectId != pair.objectId ||
-            baseline.travelPercent < 200
+            baseline.travelPercent < 100
         ) {
-            Toast.makeText(context, "Pull both locked faces through the center and beyond the opposite ends, then confirm", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Pull both locked faces past the center to the opposite ends, then confirm", Toast.LENGTH_SHORT).show()
             return
         }
         val item = scene.getObject(pair.objectId)
