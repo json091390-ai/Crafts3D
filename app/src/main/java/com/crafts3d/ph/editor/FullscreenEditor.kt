@@ -57,13 +57,14 @@ class FullscreenEditor(
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
         post {
-            if (inwardPreview == null) beginInwardPreview()
             // Preserve sub-percent movement across touch events instead of rounding
             // every small finger delta independently and losing the remainder.
             val accumulatedPercent = inwardDeltaPixels * 0.5f + inwardScalePercentRemainder
             val wholePercent = accumulatedPercent.toInt()
             inwardScalePercentRemainder = accumulatedPercent - wholePercent
             if (wholePercent != 0) {
+                if (inwardPreview == null) beginInwardPreview()
+                if (inwardPreview == null) return@post
                 inwardScalePercent = (inwardScalePercent + wholePercent).coerceIn(1, 200)
                 updateInwardPreview(inwardScalePercent)
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
@@ -221,9 +222,7 @@ class FullscreenEditor(
                     cameraInput.setPairedScaleInwardEnabled(false)
                     pairedTunnelReady = null
                     inwardScalePercent = 50
-        inwardScalePercentRemainder = 0f
-            inwardScalePercentRemainder = 0f
-                inwardScalePercentRemainder = 0f
+                    inwardScalePercentRemainder = 0f
                 }
                 if (::selectionLabel.isInitialized) refreshSelectionState()
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
@@ -639,6 +638,7 @@ class FullscreenEditor(
                 cameraInput.setPairedScaleInwardEnabled(false)
                 pairedTunnelReady = null
                 inwardScalePercent = 50
+                inwardScalePercentRemainder = 0f
                 Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
             }
             if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
@@ -740,6 +740,7 @@ class FullscreenEditor(
         // tunnel from this baseline, not from intersecting temporary inward walls.
         pairedTunnelReady = preview
         cameraInput.setPairedScaleInwardEnabled(false)
+        inwardScalePercentRemainder = 0f
         meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
         meshSelectionState.select(preview.objectId, result.firstFace)
         inwardPreview = null
@@ -758,6 +759,7 @@ class FullscreenEditor(
         )
         if (restored) {
             inwardScalePercent = 50
+            inwardScalePercentRemainder = 0f
             pairedTunnelReady = null
             meshSelectionState.updateLockedFaceGeometry(
                 preview.originalFirstFace,
@@ -948,6 +950,8 @@ class FullscreenEditor(
                 meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
                 meshSelectionState.select(item.id, result.firstFace)
                 cameraInput.setPairedScaleInwardEnabled(true)
+                inwardScalePercent = 50
+                inwardScalePercentRemainder = 0f
                 Toast.makeText(context, "Second outward Extrude complete — use Scale Axis to pull both faces inward", Toast.LENGTH_SHORT).show()
                 refreshEditingModePanel()
                 return
@@ -1023,6 +1027,7 @@ class FullscreenEditor(
         cameraInput.setPairedScaleInwardEnabled(false)
         pairedTunnelReady = null
         inwardScalePercent = 50
+        inwardScalePercentRemainder = 0f
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
     }
 
