@@ -620,63 +620,70 @@ class FullscreenEditor(
         }
         addDivider()
 
-        if (!faceSelectedSection) {
-            val selectedId = scene.selectedObject()?.id
-            addIcon(
-                GlossyIcon.SELECT,
-                "Select All — Subdivide Tools",
-                selectedId != null && subdivideSelectAllObjectId == selectedId
+        // Permanent toolbar: every editor tool keeps its slot regardless of
+        // current mode, selection, or operation state. Context checks belong
+        // inside actions; they must never remove or hide the clickable icon.
+        val selectedId = scene.selectedObject()?.id
+
+        addIcon(GlossyIcon.SELECT, "Select All — Subdivide Tools",
+            selectedId != null && subdivideSelectAllObjectId == selectedId
+        ) {
+            val selected = scene.selectedObject()
+            if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
+                subdivideSelectAllObjectId = null
+                Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
+            } else {
+                subdivideSelectAllObjectId = selected.id
+                Toast.makeText(context, "All faces selected for Subdivide", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addIcon(GlossyIcon.SUBDIVIDE, "Subdivide selected shape") {
+            if (selectedId != null && !faceSelectedSection) performObjectSubdivide()
+            else Toast.makeText(context, "Switch to Object Mode and select an editable shape", Toast.LENGTH_SHORT).show()
+        }
+        addIcon(GlossyIcon.SMOOTH, "Smooth selected shape") {
+            if (!faceSelectedSection) performObjectSmooth()
+            else Toast.makeText(context, "Switch to Object Mode to Smooth the selected shape", Toast.LENGTH_SHORT).show()
+        }
+        addIcon(GlossyIcon.LOOP_CUT, "Insert centered Loop Cut through connected quad faces") {
+            if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.FACE &&
+                meshSelectionState.snapshot() != null
+            ) performLoopCut()
+            else Toast.makeText(context, "Enter Face Mode and select a quad face first", Toast.LENGTH_SHORT).show()
+        }
+        addDivider()
+
+        val modes = listOf(
+            MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
+            MeshSelectionMode.EDGE to GlossyIcon.EDGE_SELECT,
+            MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
+        )
+        modes.forEach { (mode, icon) ->
+            addIcon(icon, mode.label + " selection", meshSelectionState.mode() == mode) {
+                if (faceSelectedSection) meshSelectionState.setMode(mode)
+                else Toast.makeText(context, "Enter Face Mode to use component selection", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addDivider()
+
+        // Extrude and Face Delete are fixed permanent controls. Neither is
+        // conditional on a face selection, paired-face stage, or pending preview.
+        addIcon(GlossyIcon.EXTRUDE, "Extrude selected face(s)") {
+            if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.FACE &&
+                meshSelectionState.snapshot() != null
+            ) performFaceExtrude()
+            else Toast.makeText(context, "Enter Face Mode and select a face to Extrude", Toast.LENGTH_SHORT).show()
+        }
+        addDivider()
+        addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove selected face or create a clear through-hole") {
+            if (!faceSelectedSection || meshSelectionState.mode() != MeshSelectionMode.FACE ||
+                meshSelectionState.snapshot() == null
             ) {
-                val selected = scene.selectedObject()
-                if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
-                    subdivideSelectAllObjectId = null
-                    Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
-                } else {
-                    subdivideSelectAllObjectId = selected.id
-                    Toast.makeText(context, "All faces selected for Subdivide", Toast.LENGTH_SHORT).show()
-                }
-            }
-            addIcon(GlossyIcon.SUBDIVIDE, "Subdivide selected shape") {
-                if (selectedId != null) performObjectSubdivide()
-                else Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
-            }
-            addIcon(GlossyIcon.SMOOTH, "Smooth selected shape") {
-                performObjectSmooth()
-            }
-            addIcon(GlossyIcon.LOOP_CUT, "Loop Cut is available in Face Mode") {
-                Toast.makeText(context, "Enter Face Mode and select a quad face first", Toast.LENGTH_SHORT).show()
-            }
-        } else {
-            val modes = listOf(
-                MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
-                MeshSelectionMode.EDGE to GlossyIcon.EDGE_SELECT,
-                MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
-            )
-            modes.forEach { (mode, icon) ->
-                addIcon(icon, mode.label + " selection", meshSelectionState.mode() == mode) {
-                    meshSelectionState.setMode(mode)
-                }
-            }
-            addDivider()
-            if (meshSelectionState.mode() == MeshSelectionMode.FACE && meshSelectionState.snapshot() != null) {
-                addIcon(GlossyIcon.LOOP_CUT, "Insert centered Loop Cut through connected quad faces") {
-                    performLoopCut()
-                }
-                addDivider()
-            }
-            // These two actions are permanent Face Mode controls. Their visibility
-            // never depends on selection or on the current paired-extrusion stage.
-            addDivider()
-            addIcon(GlossyIcon.EXTRUDE, "Extrude selected face") {
-                performFaceExtrude()
-            }
-            addDivider()
-            addIcon(
-                GlossyIcon.FACE_CUT,
-                "Face Delete — remove both caps and create a clear through-hole",
-                enabled = canDeletePairedFaces()
-            ) {
+                Toast.makeText(context, "Enter Face Mode and select a face first", Toast.LENGTH_SHORT).show()
+            } else if (pairedTunnelReady != null) {
                 performThroughCut()
+            } else {
+                Toast.makeText(context, "Single-face deletion is selected; dual-face tunnel deletion requires both locked faces at their endpoints", Toast.LENGTH_SHORT).show()
             }
         }
     }
