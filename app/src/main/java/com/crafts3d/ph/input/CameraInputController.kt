@@ -4,7 +4,7 @@ import android.view.MotionEvent
 import android.opengl.Matrix
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.ComponentAxis
-import com.crafts3d.ph.engine.ComponentGeometryTransform
+import com.crafts3d.ph.engine.ComponentGeometryTransform\nimport com.crafts3d.ph.engine.PairedFaceInwardTransform
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
@@ -259,10 +259,22 @@ class CameraInputController(
                                         val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
                                         val pair = meshSelection.facePairSnapshot()
                                         if (component != null) {
-                                            val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                            val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                            val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                            scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
+                                            val pair = meshSelection.facePairSnapshot()
+                                            val pairedMoveApplied = pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
+                                                pair.objectId == selected.id &&
+                                                axisHit?.type == GizmoHandleType.AXIS &&
+                                                axisHit.axis != null &&
+                                                movePairedFacesAlongScaleAxis(
+                                                    selected.id,
+                                                    floatArrayOf(axisHit.worldAxisX, axisHit.worldAxisY, axisHit.worldAxisZ),
+                                                    axisDrag * axisHit.worldUnitsPerPixel
+                                                )
+                                            if (!pairedMoveApplied) {
+                                                val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                                val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                                val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                                scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
+                                            }
                                             objectTransformed = true
                                         } else {
                                             if (globalAxis) scene.updateWorldScale(selected.id, scale)
@@ -610,6 +622,75 @@ class CameraInputController(
             componentMeshValues(item), selectedPositions, componentAxis, degrees, topology
         ) ?: return
         commitComponentTransform(objectId, result)
+    }
+
+    /**
+     * In paired-face Scale mode, an axis drag moves the two locked caps in
+     * opposite directions along their shared normal. It deliberately does not
+     * scale the selected object or clamp the caps at their midpoint.
+     */
+    private fun movePairedFacesAlongScaleAxis(
+        objectId: String,
+        worldAxisInput: FloatArray,
+        signedWorldDistance: Float
+    ): Boolean {
+        if (worldAxisInput.size != 3 || worldAxisInput.any { !it.isFinite() } ||
+            !signedWorldDistance.isFinite() || abs(signedWorldDistance) <= 0.000001f
+        ) return false
+        val pair = meshSelection.facePairSnapshot()
+        if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
+            pair.objectId != objectId || pair.firstFace == null || pair.secondFace == null
+        ) return false
+
+        fun center(face: FloatArray) = FloatArray(3) { axis ->
+            (0 until 4).sumOf { face[it * 3 + axis].toDouble() }.toFloat() / 4f
+        }
+        val firstCenter = center(pair.firstFace)
+        val secondCenter = center(pair.secondFace)
+        val localDirection = FloatArray(3) { secondCenter[it] - firstCenter[it] }
+        val localLength = sqrt(localDirection.sumOf { (it * it).toDouble() }).toFloat()
+        if (!localLength.isFinite() || localLength <= 0.0001f) return false
+        for (index in localDirection.indices) localDirection[index] /= localLength
+
+        val world = scene.worldMatrix(objectId) ?: return false
+        val worldDirection4 = FloatArray(4)
+        Matrix.multiplyMV(
+            worldDirection4, 0, world, 0,
+            floatArrayOf(localDirection[0], localDirection[1], localDirection[2], 0f), 0
+        )
+        val worldLength = sqrt(
+            worldDirection4[0] * worldDirection4[0] +
+                worldDirection4[1] * worldDirection4[1] +
+                worldDirection4[2] * worldDirection4[2]
+        )
+        val axisLength = sqrt(worldAxisInput.sumOf { (it * it).toDouble() }).toFloat()
+        if (!worldLength.isFinite() || worldLength <= 0.0001f ||
+            !axisLength.isFinite() || axisLength <= 0.0001f
+        ) return false
+        val alignment = (
+            worldDirection4[0] * worldAxisInput[0] +
+                worldDirection4[1] * worldAxisInput[1] +
+                worldDirection4[2] * worldAxisInput[2]
+            ) / (worldLength * axisLength)
+        // Only the gizmo axis parallel to the locked pair's normal controls inward pull.
+        if (!alignment.isFinite() || abs(alignment) < 0.80f) return false
+
+        val item = scene.getObject(objectId) ?: return false
+        val topology = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
+            ?: return false
+        val signedLocalDistance = signedWorldDistance * if (alignment >= 0f) 1f else -1f
+        onPairedScaleDrag?.invoke(signedLocalDistance)
+        val result = PairedFaceInwardTransform.move(
+            componentMeshValues(item),
+            topology,
+            pair.firstFace,
+            pair.secondFace,
+            signedLocalDistance
+        ) ?: return false
+        if (!scene.updateMeshGeometry(objectId, result.positions.toList(), result.topology)) return false
+        meshSelection.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+        meshSelection.select(objectId, result.firstFace)
+        return true
     }
 
     private fun scaleSelectedComponent(objectId: String, mode: MeshSelectionMode, sx: Float, sy: Float, sz: Float) {
