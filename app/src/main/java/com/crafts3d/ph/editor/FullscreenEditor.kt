@@ -731,6 +731,7 @@ class FullscreenEditor(
         // Keep the untouched outward-stage mesh. Face Delete rebuilds the final
         // tunnel from this baseline, not from intersecting temporary inward walls.
         pairedTunnelReady = preview
+        cameraInput.setPairedScaleInwardEnabled(false)
         meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
         meshSelectionState.select(preview.objectId, result.firstFace)
         inwardPreview = null
