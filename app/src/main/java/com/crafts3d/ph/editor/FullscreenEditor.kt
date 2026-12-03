@@ -627,15 +627,12 @@ class FullscreenEditor(
                 }
             }
             addDivider()
-            // Keep the Loop Cut slot visible in a stable position in every Face Mode state.
-            addIcon(GlossyIcon.LOOP_CUT, "Insert centered Loop Cut through connected quad faces") {
-                if (meshSelectionState.mode() == MeshSelectionMode.FACE && meshSelectionState.snapshot() != null) {
+            if (meshSelectionState.mode() == MeshSelectionMode.FACE && meshSelectionState.snapshot() != null) {
+                addIcon(GlossyIcon.LOOP_CUT, "Insert centered Loop Cut through connected quad faces") {
                     performLoopCut()
-                } else {
-                    Toast.makeText(context, "Select a quad face first", Toast.LENGTH_SHORT).show()
                 }
+                addDivider()
             }
-            addDivider()
             val pairStage = meshSelectionState.facePairSnapshot().stage
             addIcon(
                 GlossyIcon.SELECT,
@@ -656,25 +653,20 @@ class FullscreenEditor(
                 inwardTravelDepth = 0f
                 Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
             }
-            // Fixed Face Mode tool slots: never hide or shift these tools as pair state changes.
+            // Face Delete stays visible in Face Mode at its existing tool position.
             addDivider()
             addIcon(GlossyIcon.DELETE, "Face Delete — remove both caps and create a clear through-hole") {
-                if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
-                    pairedTunnelReady != null && inwardPreview != null
-                ) {
+                if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED && isFaceDeleteReady()) {
                     performThroughCut()
                 } else {
-                    Toast.makeText(context, "Lock two opposite faces and complete the paired Extrude/Scale workflow first", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Complete the paired-face workflow before Face Delete", Toast.LENGTH_SHORT).show()
                 }
             }
-            addDivider()
-            addIcon(GlossyIcon.EXTRUDE, "Dual Face Outward Extrude") {
-                if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
-                    inwardPreview == null && pairedTunnelReady == null
-                ) {
+            if (inwardPreview == null && pairedTunnelReady == null &&
+                pairedSecondOutwardExtrudeObjectId != pairObjectIdForPanel()
+            ) {
+                addIcon(GlossyIcon.EXTRUDE, "Dual Face Outward Extrude") {
                     performFaceExtrude()
-                } else {
-                    Toast.makeText(context, "Reset or unlock the current face-pair operation before extruding again", Toast.LENGTH_SHORT).show()
                 }
             }
         }
