@@ -96,6 +96,25 @@ class TopologyAwarePairedFaceRetractionTest {
     }
 
     @Test
+    fun completedRetractionCanCommitACleanThroughCutFromTheUntouchedSource() {
+        val first = face(1)
+        val second = face(0)
+        val preview = TopologyAwarePairedFaceRetraction.rebuild(
+            source, topology, first, second, 0.5f, 0.5f, 3f
+        )!!
+        assertEquals(-1f, centerZ(preview.firstFace), 0.0001f)
+        assertEquals(1f, centerZ(preview.secondFace), 0.0001f)
+
+        // Face Delete commits from the original source, not the temporary preview.
+        val cut = TopologyAwareThroughCut.cutThrough(source, topology, first, second)
+        assertNotNull(cut)
+        cut!!
+        assertTrue(MeshTopologyIntegrity.inspect(cut.topology).isValidClosedSurface)
+        assertEquals(8, cut.topology.cutEdges.size)
+        assertEquals(source.size + 180, cut.positions.size)
+    }
+
+    @Test
     fun rejectsInvalidTravelInputs() {
         assertEquals(null, TopologyAwarePairedFaceRetraction.rebuild(
             source, topology, face(1), face(0), 0.5f, 0.5f, Float.NaN
