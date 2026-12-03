@@ -200,6 +200,10 @@ class FullscreenEditor(
         selectionLabel = buildSelectionLabel()
         meshSelectionState.setFacePairChangeListener {
             post {
+                // Any reset/new first-face selection starts a fresh paired Extrude cycle.
+                if (meshSelectionState.facePairSnapshot().stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+                    pairedOutwardExtrudeObjectId = null
+                }
                 if (::selectionLabel.isInitialized) refreshSelectionState()
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
             }
