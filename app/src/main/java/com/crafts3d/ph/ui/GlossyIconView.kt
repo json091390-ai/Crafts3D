@@ -16,7 +16,7 @@ enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
-    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE
+    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -24,7 +24,9 @@ class GlossyIconView(
     context: Context,
     val icon: GlossyIcon,
     description: String,
-    private val iconColor: Int = Color.rgb(215, 224, 238)
+    private val iconColor: Int = Color.rgb(215, 224, 238),
+    private val graphicSizeDp: Float? = null,
+    private val minimumTouchTargetDp: Int = 44
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -40,10 +42,9 @@ class GlossyIconView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        // Keep a consistent 44dp touch target even when the icon is placed
-        // in compact toolbars or nested editor panels.
-        minimumWidth = dp(44)
-        minimumHeight = dp(44)
+        // Default to a 44dp target; compact editor controls may opt into 36dp.
+        minimumWidth = dp(minimumTouchTargetDp)
+        minimumHeight = dp(minimumTouchTargetDp)
         val rippleMask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(8f)
@@ -60,7 +61,7 @@ class GlossyIconView(
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        val u = min(width, height) * 0.22727f
+        
         paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
@@ -192,6 +193,19 @@ class GlossyIconView(
                 path.lineTo(x+u*.28f,y-u*.6f); path.lineTo(x+u*.62f,y-u*.26f)
                 path.lineTo(x-u*.08f,y+u*.44f); path.close(); canvas.drawPath(path,paint)
                 canvas.drawLine(x-u*.65f,y+u*.78f,x-u*.2f,y+u*.68f,paint)
+            }
+            GlossyIcon.FACE_CUT -> {
+                // Mesh face with an opening: a cut symbol, not a trash bin.
+                path.reset()
+                path.moveTo(x, y-u*.82f)
+                path.lineTo(x+u*.72f, y-u*.35f)
+                path.lineTo(x+u*.72f, y+u*.42f)
+                path.lineTo(x, y+u*.82f)
+                path.lineTo(x-u*.72f, y+u*.42f)
+                path.lineTo(x-u*.72f, y-u*.35f)
+                path.close()
+                canvas.drawPath(path, paint)
+                canvas.drawCircle(x, y, u*.25f, paint)
             }
             GlossyIcon.SUBDIVIDE -> {
                 canvas.drawRect(RectF(x-u*.78f,y-u*.78f,x+u*.78f,y+u*.78f),paint)
