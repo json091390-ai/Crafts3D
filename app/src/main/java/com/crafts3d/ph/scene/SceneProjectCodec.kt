@@ -10,7 +10,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 4
+    const val CURRENT_SCHEMA_VERSION = 5
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -133,6 +133,7 @@ object SceneProjectCodec {
         val subdivisionEdges = JSONArray().apply { topology.subdivisionEdges.forEach { edge -> put(JSONArray().put(edge.a).put(edge.b)) } }
         return JSONObject().put("vertices", vertices).put("edges", edges).put("faces", faces)
             .put("cutEdges", cutEdges).put("subdivisionEdges", subdivisionEdges)
+            .put("subdivisionLevel", topology.subdivisionLevel)
     }
 
     private fun readTopology(value: JSONObject): MeshTopology? {
@@ -167,7 +168,8 @@ object SceneProjectCodec {
                 if (edge.length() != 2) return null
                 MeshEdge(edge.getInt(0), edge.getInt(1))
             } } ?: emptyList()
-            MeshTopology(vertices, edges, faces, cutEdges, subdivisionEdges).takeIf { it.isValid() }
+            val subdivisionLevel = value.optInt("subdivisionLevel", 0)
+            MeshTopology(vertices, edges, faces, cutEdges, subdivisionEdges, subdivisionLevel).takeIf { it.isValid() }
         } catch (_: Exception) {
             null
         }
