@@ -266,7 +266,8 @@ class CameraInputController(
                                             if (pairedFaceAxisDrag) {
                                                 // Locked opposing faces use the same signed axis drag to
                                                 // move inward; the editor maps screen drag to travel depth.
-                                                onPairedScaleDrag?.invoke(axisDrag)
+                                                pairedScaleDragAccumulation += axisDrag
+                                                onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
                                             } else {
                                                 val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
                                                 val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
