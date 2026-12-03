@@ -733,19 +733,13 @@ class FullscreenEditor(
             Toast.makeText(context, "Subdivide the shape first, then use Smooth", Toast.LENGTH_SHORT).show()
             return
         }
-        val result = TopologyAwareSmooth.smooth(topology, passes = 2)
-        if (result == null || !scene.updateMeshGeometry(
-                item.id,
-                result.positions.toList(),
-                result.topology,
-                smoothSurface = true
-            )
-        ) {
+        val result = TopologyAwareSmooth.smooth(topology)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
             Toast.makeText(context, "Smooth failed — mesh was not changed", Toast.LENGTH_SHORT).show()
             return
         }
         meshSelectionState.clear()
-        Toast.makeText(context, "Smooth applied — ${result.passesApplied} controlled passes", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Smooth applied — one vertex-smoothing pass", Toast.LENGTH_SHORT).show()
     }
 
     /** Subdivide the complete selected object without requiring component selection. */
