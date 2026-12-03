@@ -131,6 +131,10 @@ class FullscreenEditor(
         val topToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
+            // Edit Mode is a separate clickable toggle, immediately left of Gizmo Control Axis.
+            addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginEnd = dp(4)
+            })
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
@@ -229,7 +233,7 @@ class FullscreenEditor(
         val editingModeDock = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)))
+            // The panel remains independently positioned; the toggle lives beside Gizmo Control Axis.
             addView(editingModePanel, LinearLayout.LayoutParams(
                 dp(minOf(300, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 24).coerceAtLeast(180))),
                 dp(56)
@@ -637,8 +641,22 @@ class FullscreenEditor(
                 }
                 addDivider()
             }
-            // Face Delete is the only added Face Mode action here; it stays visible.
-            // Readiness and safe failure handling are owned by performThroughCut().
+            // Restore the normal Extrude action without reintroducing a Face Pair control
+            // or a separate Dual Face Outward Extrude button. The same action handles
+            // single-face extrusion and the two outward stages for a locked pair.
+            val pairSnapshot = meshSelectionState.facePairSnapshot()
+            if (meshSelectionState.snapshot() != null &&
+                inwardPreview == null && pairedTunnelReady == null &&
+                (pairSnapshot.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
+                    pairedSecondOutwardExtrudeObjectId != pairSnapshot.objectId)
+            ) {
+                addIcon(GlossyIcon.EXTRUDE, "Extrude selected face(s)") {
+                    performFaceExtrude()
+                }
+                addDivider()
+            }
+
+            // Face Delete remains its own clickable action.
             addDivider()
             addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove both caps and create a clear through-hole") {
                 if (pairedTunnelReady != null) {
