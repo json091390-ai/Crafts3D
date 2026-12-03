@@ -59,8 +59,12 @@ class FullscreenEditor(
             // The Scale-axis drag directly controls paired inward travel.
             // There is deliberately no center/200% clamp: the user decides when to stop.
             val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
+            val wasFaceDeleteEnabled = canDeletePairedFaces()
             if (nextDepth.isFinite() && updateInwardPreview(nextDepth)) {
                 inwardTravelDepth = nextDepth
+                if (wasFaceDeleteEnabled != canDeletePairedFaces() &&
+                    ::editingModePanel.isInitialized && ::editingToolsRow.isInitialized
+                ) refreshEditingModePanel()
             }
         }
     }
@@ -667,18 +671,22 @@ class FullscreenEditor(
                 performFaceExtrude()
             }
             addDivider()
-            val canDeleteThroughCut = pairedTunnelReady?.let { baseline ->
-                inwardTravelDepth + 0.0001f >=
-                    baseline.firstOutwardDepth + baseline.secondOutwardDepth + baseline.oppositeFaceDistance
-            } == true
             addIcon(
                 GlossyIcon.FACE_CUT,
                 "Face Delete — remove both caps and create a clear through-hole",
-                enabled = canDeleteThroughCut
+                enabled = canDeletePairedFaces()
             ) {
                 performThroughCut()
             }
         }
+    }
+
+    /** Face Delete is enabled only after both caps have reached the opposite source ends. */
+    private fun canDeletePairedFaces(): Boolean {
+        val baseline = pairedTunnelReady ?: return false
+        val requiredTravel = baseline.firstOutwardDepth +
+            baseline.secondOutwardDepth + baseline.oppositeFaceDistance
+        return inwardTravelDepth + 0.0001f >= requiredTravel
     }
 
     /**
@@ -963,9 +971,7 @@ class FullscreenEditor(
             return
         }
 
-        val requiredTravel = baseline.firstOutwardDepth +
-            baseline.secondOutwardDepth + baseline.oppositeFaceDistance
-        if (inwardTravelDepth + 0.0001f < requiredTravel) {
+        if (!canDeletePairedFaces()) {
             Toast.makeText(context, "Pull both locked faces through to the opposite ends before Face Delete", Toast.LENGTH_SHORT).show()
             return
         }
