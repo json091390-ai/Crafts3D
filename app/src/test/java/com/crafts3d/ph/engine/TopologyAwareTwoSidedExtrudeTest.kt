@@ -44,16 +44,16 @@ class TopologyAwareTwoSidedExtrudeTest {
     }
 
     @Test
-    fun clampsDepthBeforeOpposingCapsCanCross() {
+    fun allowsOpposingCapsToReachAndCrossTheOriginalOppositeEnds() {
         val result = TopologyAwareTwoSidedExtrude.extrude(
-            source, topology, face(1), face(0), 5f
+            source, topology, face(1), face(0), 2f
         )
 
         assertNotNull(result)
         result!!
-        assertEquals(0.9f, result.appliedDepth, 0.0001f)
-        assertEquals(0.1f, result.firstFace[2], 0.0001f)
-        assertEquals(-0.1f, result.secondFace[2], 0.0001f)
+        assertEquals(2f, result.appliedDepth, 0.0001f)
+        assertEquals(-1f, result.firstFace[2], 0.0001f)
+        assertEquals(1f, result.secondFace[2], 0.0001f)
     }
 
 
@@ -106,12 +106,12 @@ class TopologyAwareTwoSidedExtrudeTest {
 
 
     @Test
-    fun inwardScalePercentageMapsToExpectedSafeDepth() {
+    fun inwardScalePercentageMapsToFullOppositeEndTravel() {
         val first = face(1)
         val second = face(0)
-        assertEquals(0.45f, PairedInwardDepth.calculate(first, second, 50)!!, 0.0001f)
-        assertEquals(0.9f, PairedInwardDepth.calculate(first, second, 100)!!, 0.0001f)
-        assertEquals(0.009f, PairedInwardDepth.calculate(first, second, 1)!!, 0.0001f)
+        assertEquals(1f, PairedInwardDepth.calculate(first, second, 50)!!, 0.0001f)
+        assertEquals(2f, PairedInwardDepth.calculate(first, second, 100)!!, 0.0001f)
+        assertEquals(0.02f, PairedInwardDepth.calculate(first, second, 1)!!, 0.0001f)
     }
 
     @Test
@@ -140,14 +140,15 @@ class TopologyAwareTwoSidedExtrudeTest {
     }
 
     @Test
-    fun inwardScaleNeverExceedsFortyFivePercentOfTheFaceGap() {
+    fun inwardScaleCanReachTheOppositeEndWithoutMidpointClamp() {
         val first = face(1)
         val second = face(0)
         for (percent in listOf(1, 10, 25, 50, 75, 100, 150)) {
             val depth = PairedInwardDepth.calculate(first, second, percent)!!
-            assertTrue("Depth must remain below the safe gap", depth <= 0.9f + 0.000001f)
-            assertTrue("Depth must remain positive", depth > 0f)
+            assertTrue("Travel must be positive", depth > 0f)
         }
+        assertEquals(2f, PairedInwardDepth.calculate(first, second, 100)!!, 0.0001f)
+        assertEquals(2f, PairedInwardDepth.calculate(first, second, 150)!!, 0.0001f)
     }
 
     @Test

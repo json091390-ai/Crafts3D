@@ -24,6 +24,7 @@ class Renderer3D(
 ) : GLSurfaceView.Renderer {
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
+    @Volatile private var editingMode = false
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -67,6 +68,7 @@ class Renderer3D(
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
+    fun setEditingMode(enabled: Boolean) { editingMode = enabled }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
@@ -213,21 +215,26 @@ class Renderer3D(
         // Explicit polygon edges are authoritative for edited meshes: this keeps
         // quad boundaries visible and never renders the internal triangulation diagonal.
         if (item.meshTopology != null || item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
-            val edgeValues = item.meshTopology?.let { topology ->
-                buildList {
-                    if (!item.smoothSurface) topology.edges.forEach { edge ->
-                        val a = topology.vertices[edge.a]
-                        val b = topology.vertices[edge.b]
-                        add(a.x); add(a.y); add(a.z)
-                        add(b.x); add(b.y); add(b.z)
-                    }
-                }.toFloatArray()
-            } ?: run {
-                val buffer = mesh.positions.duplicate()
-                val raw = FloatArray(buffer.remaining())
-                buffer.get(raw)
-                MeshEdgeExtractor.extract(raw)
-            }
+            // Surface wireframe/grid overlays are an Editing Mode aid only.
+            // Object Mode renders the clean solid mesh; the scene floor grid and
+            // axes are drawn independently and are intentionally unaffected.
+            val edgeValues = if (editingMode && !item.smoothSurface) {
+                item.meshTopology?.let { topology ->
+                    buildList {
+                        topology.edges.forEach { edge ->
+                            val a = topology.vertices[edge.a]
+                            val b = topology.vertices[edge.b]
+                            add(a.x); add(a.y); add(a.z)
+                            add(b.x); add(b.y); add(b.z)
+                        }
+                    }.toFloatArray()
+                } ?: run {
+                    val buffer = mesh.positions.duplicate()
+                    val raw = FloatArray(buffer.remaining())
+                    buffer.get(raw)
+                    MeshEdgeExtractor.extract(raw)
+                }
+            } else null
             if (edgeValues != null && edgeValues.isNotEmpty()) {
                 val edgeColors = FloatArray(edgeValues.size) { 0.012f }
                 GLES30.glLineWidth(2f)
@@ -251,7 +258,7 @@ class Renderer3D(
             }
             // Temporary subdivision grid is visible during ordinary editing,
             // but disappears after Smooth. It is never mixed into permanent cuts.
-            val subdivisionValues = item.meshTopology?.takeIf { !item.smoothSurface }?.let { topology ->
+            val subdivisionValues = item.meshTopology?.takeIf { editingMode && !item.smoothSurface }?.let { topology ->
                 topology.subdivisionEdges.takeIf { it.isNotEmpty() }?.let { edges ->
                     buildList {
                         edges.forEach { edge ->

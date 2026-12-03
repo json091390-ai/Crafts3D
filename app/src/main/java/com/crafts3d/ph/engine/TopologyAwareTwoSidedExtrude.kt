@@ -142,9 +142,10 @@ object TopologyAwareTwoSidedExtrude {
             dot(secondNormal, direction) < 0.80f
         ) return null
 
-        // Both caps move by the same amount. Keep a small gap so this operation
-        // never silently performs the separate through-cut operation.
-        val depth = minOf(requestedDepth, centerDistance * 0.45f)
+        // Do not clamp at the center or at the opposing cap. The paired caps
+        // are allowed to pass through one another; Face Delete later rebuilds
+        // the final tunnel from the saved pre-inward mesh baseline.
+        val depth = requestedDepth
         if (depth <= 0.0001f) return null
 
         fun moveInward(points: List<Vector3>, faceNormal: Vector3) = points.map { point ->

@@ -3,12 +3,11 @@ package com.crafts3d.ph.engine
 import kotlin.math.sqrt
 
 /**
- * Converts the Inward Scale slider percentage into a safe local-space extrusion depth.
- * The 45% gap ceiling leaves a gap between the two opposing caps; the through-cut is
- * deliberately handled by a separate geometry operation.
+ * Converts the paired inward Scale percentage into travel distance.
+ * At 50% the opposing caps meet at the center; at 100% each cap reaches
+ * the opposite end of the original opposing-face span. No midpoint clamp.
  */
 object PairedInwardDepth {
-    private const val SAFE_GAP_FRACTION = 0.45f
     private const val MINIMUM_OPERATION_DEPTH = 0.0001f
 
     fun calculate(firstFace: FloatArray, secondFace: FloatArray, percent: Int): Float? {
@@ -28,15 +27,9 @@ object PairedInwardDepth {
         val distance = sqrt(dx * dx + dy * dy + dz * dz)
         if (!distance.isFinite() || distance <= MINIMUM_OPERATION_DEPTH) return null
 
-        val safeDepth = distance * SAFE_GAP_FRACTION
-        if (safeDepth <= MINIMUM_OPERATION_DEPTH) return null
-
-        val clampedPercent = percent.coerceIn(1, 100)
-        val requestedDepth = maxOf(
-            MINIMUM_OPERATION_DEPTH.toDouble(),
-            safeDepth * clampedPercent / 100.0
-        )
-        if (!requestedDepth.isFinite() || requestedDepth > safeDepth) return null
+        val travelPercent = percent.coerceIn(1, 100)
+        val requestedDepth = distance * travelPercent / 100.0
+        if (!requestedDepth.isFinite() || requestedDepth <= MINIMUM_OPERATION_DEPTH) return null
         return requestedDepth.toFloat()
     }
 }
