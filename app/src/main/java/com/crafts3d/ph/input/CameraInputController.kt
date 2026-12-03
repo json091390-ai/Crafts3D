@@ -246,7 +246,7 @@ class CameraInputController(
                                         pair.objectId == selected.id && componentSelection != null &&
                                         axisHit?.type == GizmoHandleType.AXIS
                                     if (usePairedInwardScale) {
-                                        pairedScaleDragAccumulation += dx * axisHit!!.screenUnitX + dy * axisHit.screenUnitY
+                                        pairedScaleDragAccumulation += dx * (axisHit?.screenUnitX ?: 0f) + dy * (axisHit?.screenUnitY ?: 0f)
                                         onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
                                         objectTransformed = true
                                     } else {
