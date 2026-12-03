@@ -59,9 +59,8 @@ class FullscreenEditor(
             // The Scale-axis drag directly controls paired inward travel.
             // There is deliberately no center/200% clamp: the user decides when to stop.
             val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
-            if (nextDepth.isFinite()) {
+            if (nextDepth.isFinite() && updateInwardPreview(nextDepth)) {
                 inwardTravelDepth = nextDepth
-                updateInwardPreview(nextDepth)
             }
         }
     }
@@ -687,8 +686,8 @@ class FullscreenEditor(
      * Scale-axis drag controls depth directly; Face Delete later commits a clean
      * through-opening from the untouched baseline, not from intersecting preview walls.
      */
-    private fun updateInwardPreview(depth: Float) {
-        val baseline = pairedTunnelReady ?: return
+    private fun updateInwardPreview(depth: Float): Boolean {
+        val baseline = pairedTunnelReady ?: return false
         val result = TopologyAwarePairedFaceRetraction.rebuild(
             baseline.originalPositions.toFloatArray(),
             baseline.originalTopology,
@@ -697,20 +696,21 @@ class FullscreenEditor(
             baseline.firstOutwardDepth,
             baseline.secondOutwardDepth,
             depth
-        ) ?: return
+        ) ?: return false
         if (!scene.updateMeshGeometry(
                 baseline.objectId,
                 result.positions.toList(),
                 result.topology,
                 smoothSurface = baseline.originalSmoothSurface
             )
-        ) return
+        ) return false
         meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
         meshSelectionState.select(baseline.objectId, result.firstFace)
         inwardPreview = if (depth <= 0.0001f) null else baseline.copy(
             result = result,
             travelDepth = depth
         )
+        return true
     }
 
     /** Restore the untouched two-stage outward state if the user unlocks mid-drag. */
