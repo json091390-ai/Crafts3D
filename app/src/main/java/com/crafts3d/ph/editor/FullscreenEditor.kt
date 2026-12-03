@@ -452,6 +452,12 @@ class FullscreenEditor(
         visibility = View.GONE
     }
 
+    private fun syncCameraFocusToSelection() {
+        val selected = scene.selectedObject() ?: return
+        val center = scene.worldTransform(selected.id)?.position ?: selected.transform.position
+        camera.setOrbitTarget(center.x, center.y, center.z)
+    }
+
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
         selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
