@@ -63,7 +63,7 @@ class FullscreenEditor(
                 beginInwardPreview()
             }
             inwardScalePercent = (inwardGizmoStartPercent + (inwardDeltaPixels * 0.5f).toInt())
-                .coerceIn(1, 100)
+                .coerceIn(1, 200)
             updateInwardPreview(inwardScalePercent)
             if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
         }
@@ -699,7 +699,7 @@ class FullscreenEditor(
                 smoothSurface = baseline.originalSmoothSurface
             )
         ) return
-        inwardPreview = baseline.copy(result = result, travelPercent = percent.coerceIn(1, 100))
+        inwardPreview = baseline.copy(result = result, travelPercent = percent.coerceIn(1, 200))
     }
 
     /** Keep the last live preview as the object's committed editable geometry. */
@@ -712,7 +712,7 @@ class FullscreenEditor(
             return
         }
         if (preview.travelPercent < 100) {
-            Toast.makeText(context, "Continue pulling both faces until they reach the opposite ends", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Continue pulling both faces past the center until they reach the opposite ends", Toast.LENGTH_SHORT).show()
             return
         }
         // Keep the untouched outward-stage mesh. Face Delete rebuilds the final
@@ -968,7 +968,7 @@ class FullscreenEditor(
             baseline == null || baseline.objectId != pair.objectId ||
             baseline.travelPercent < 100
         ) {
-            Toast.makeText(context, "Pull both locked faces to the opposite ends and confirm first", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Pull both locked faces past the center to the opposite ends, then confirm", Toast.LENGTH_SHORT).show()
             return
         }
         val item = scene.getObject(pair.objectId)
