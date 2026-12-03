@@ -195,8 +195,8 @@ object TopologyAwareTwoSidedOutwardExtrude {
             addTriangle(moved, 0, 2, 3)
             for (index in 0..3) {
                 val next = (index + 1) % 4
-                addTriangle(combined, index, next + 4, next)
-                addTriangle(combined, index, index + 4, next + 4)
+                addTriangle(combined, index, next, next + 4)
+                addTriangle(combined, index, next + 4, index + 4)
             }
         }
         addCapAndWalls(firstPoints, movedFirst)
@@ -231,7 +231,7 @@ object TopologyAwareTwoSidedOutwardExtrude {
             faces += MeshFace(movedIds)
             for (index in 0..3) {
                 val next = (index + 1) % 4
-                faces += MeshFace(listOf(originalIds[index], movedIds[index], movedIds[next], originalIds[next]))
+                faces += MeshFace(listOf(originalIds[index], originalIds[next], movedIds[next], movedIds[index]))
             }
         }
 
