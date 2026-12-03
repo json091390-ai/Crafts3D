@@ -715,6 +715,10 @@ class FullscreenEditor(
 
     /** Apply one topology-preserving vertex-smoothing pass to the whole selected object. */
     private fun performObjectSmooth() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val item = scene.selectedObject()
         if (item == null) {
             Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
@@ -740,6 +744,10 @@ class FullscreenEditor(
 
     /** Subdivide the complete selected object without requiring component selection. */
     private fun performObjectSubdivide() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val item = scene.selectedObject()
         if (item == null) {
             Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
@@ -817,6 +825,10 @@ class FullscreenEditor(
 
     /** Extrude a selected quad only when render geometry and explicit topology agree. */
     private fun performFaceExtrude() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val selection = meshSelectionState.snapshot()
         if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
             selection == null || selection.mode != MeshSelectionMode.FACE
@@ -872,6 +884,10 @@ class FullscreenEditor(
 
     /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
     private fun performThroughCut() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val pair = meshSelectionState.facePairSnapshot()
         if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
             pair.firstFace == null || pair.secondFace == null
