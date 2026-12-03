@@ -55,14 +55,12 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private var inwardGizmoStartPercent = 50
     private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
         post {
-            if (inwardPreview == null) {
-                inwardGizmoStartPercent = inwardScalePercent
-                beginInwardPreview()
-            }
-            inwardScalePercent = (inwardGizmoStartPercent + (inwardDeltaPixels * 0.5f).toInt())
+            if (inwardPreview == null) beginInwardPreview()
+            // Apply incremental drag distance so separate Scale gestures continue
+            // from the previous preview position instead of jumping back to center.
+            inwardScalePercent = (inwardScalePercent + (inwardDeltaPixels * 0.5f).toInt())
                 .coerceIn(1, 200)
             updateInwardPreview(inwardScalePercent)
             if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
