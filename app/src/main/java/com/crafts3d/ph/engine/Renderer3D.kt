@@ -13,6 +13,8 @@ import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 
 enum class TransformMode { SELECT, MOVE, ROTATE, SCALE }
@@ -118,7 +120,9 @@ class Renderer3D(
 
     override fun onDrawFrame(gl: GL10?) {
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-
+        val state = camera.snapshot()
+        updateProjectionForCameraDistance(state.distance)
+        val yaw = Math.toRadians(state.yaw.toDouble())
         val pitch = Math.toRadians(state.pitch.toDouble())
         val horizontal = state.distance * cos(pitch).toFloat()
         val eyeX = state.targetX + horizontal * sin(yaw).toFloat()
