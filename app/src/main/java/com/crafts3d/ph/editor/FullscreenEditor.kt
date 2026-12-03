@@ -498,11 +498,46 @@ class FullscreenEditor(
         meshModeButtons.clear()
 
         fun addIcon(icon: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
-            val view = GlossyIconView(context, icon, description).apply {
+            val shortLabel = when {
+                description.startsWith("Select All") -> "Select All"
+                description.startsWith("Selected Object") -> "Object"
+                description.startsWith("Face Mode") -> "Face"
+                description.startsWith("Smooth") -> "Smooth"
+                description.startsWith("Subdivide") -> "Subdivide"
+                description.startsWith("Loop Cut") || description.startsWith("Insert centered Loop Cut") -> "Loop Cut"
+                description.contains("Vertex") -> "Vertex"
+                description.contains("Edge") -> "Edge"
+                description.contains("Face Pair") || description.contains("paired faces") -> "Pair"
+                description.contains("Face Delete") -> "Delete"
+                description.contains("Extrude") -> "Extrude"
+                description.contains("Confirm inward") -> "Confirm"
+                description.contains("Cancel inward") -> "Cancel"
+                else -> description.substringBefore(" —").substringBefore(":").take(10)
+            }
+            val iconView = GlossyIconView(context, icon, description).apply {
                 isSelected = selected
+                isClickable = false
+                isFocusable = false
+            }
+            val label = TextView(context).apply {
+                text = shortLabel
+                setTextColor(Color.rgb(220, 228, 240))
+                textSize = 8f
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
+            }
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                contentDescription = description
+                isClickable = true
+                isFocusable = true
+                addView(iconView, LinearLayout.LayoutParams(dp(44), dp(44)))
+                addView(label, LinearLayout.LayoutParams(dp(64), dp(12)))
                 setOnClickListener { action(); refreshEditingModePanel() }
             }
-            editingToolsRow.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(68), dp(60)))
         }
         fun addDivider() {
             val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
@@ -1080,7 +1115,7 @@ class FullscreenEditor(
     private fun editingModePanelParams(): LayoutParams {
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         val panelWidthDp = minOf(300, (screenWidthDp - 24).coerceAtLeast(180))
-        return LayoutParams(dp(panelWidthDp), dp(52)).apply {
+        return LayoutParams(dp(panelWidthDp), dp(68)).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             setMargins(dp(12), 0, dp(12), dp(62))
         }
