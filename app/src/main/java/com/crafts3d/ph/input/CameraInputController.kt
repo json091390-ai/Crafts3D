@@ -246,8 +246,9 @@ class CameraInputController(
                                         pair.objectId == selected.id && componentSelection != null &&
                                         axisHit?.type == GizmoHandleType.AXIS
                                     if (usePairedInwardScale) {
-                                        pairedScaleDragAccumulation += dx * (axisHit?.screenUnitX ?: 0f) + dy * (axisHit?.screenUnitY ?: 0f)
-                                        onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
+                                        val incrementalAxisDrag = dx * (axisHit?.screenUnitX ?: 0f) +
+                                            dy * (axisHit?.screenUnitY ?: 0f)
+                                        onPairedScaleDrag?.invoke(incrementalAxisDrag)
                                         objectTransformed = true
                                     } else {
                                         val factor = kotlin.math.exp(axisDrag * 0.006f).coerceIn(0.1f, 10f)
