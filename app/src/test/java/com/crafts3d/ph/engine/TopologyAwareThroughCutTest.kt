@@ -32,9 +32,10 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(16, result.topology.faces.size)
+        assertEquals(8, result.topology.faces.size)
         assertEquals(8, result.topology.cutEdges.size)
-        assertEquals(source.size + 180, result.positions.size)
+        assertEquals(source.size + 36, result.positions.size)
+        assertEquals("Through-cut must reuse original boundary vertices; no inset frame geometry", topology.vertices.size, result.topology.vertices.size)
         assertTrue(result.topology.subdivisionEdges.isEmpty())
     }
 
