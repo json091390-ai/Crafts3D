@@ -384,7 +384,12 @@ class CameraInputController(
         }
         val selectedHitId = hitId
         scene.selectObject(selectedHitId)
-
+        if (selectedHitId == null || !componentSelectionEnabled) {
+            // Object Mode selects the whole object; component picking is Face/Vertex/Edge Mode only.
+            meshSelection.clear()
+        } else {
+            selectMeshComponent(selectedHitId, eye, direction)
+        }
     }
 
     /** Ray-pick the actual generated triangle mesh, then resolve the active component mode. */
