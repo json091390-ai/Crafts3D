@@ -219,6 +219,8 @@ class FullscreenEditor(
         editingModeToggle = GlossyIconView(context, GlossyIcon.EDIT, "Editing Mode").apply {
             setOnClickListener {
                 editingModeExpanded = !editingModeExpanded
+                renderer.setEditingMode(editingModeExpanded)
+                glView.requestRender()
                 editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
                 viewportHint.visibility = if (editingModeExpanded) View.GONE else View.VISIBLE
                 if (editingModeExpanded) {
