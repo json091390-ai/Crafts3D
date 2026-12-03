@@ -87,7 +87,7 @@ class FullscreenEditor(
     /** True after the paired caps have completed their first outward Extrude. */
     private var pairedOutwardExtrudeObjectId: String? = null
     private var pairedSecondOutwardExtrudeObjectId: String? = null
-    /** Immutable outward-stage baseline retained until the final tunnel is committed. */
+    /** Frozen first-stage geometry captured at the exact moment the second Extrude begins. */
     private var pairedTunnelReady: InwardPreviewState? = null
     private data class InwardPreviewState(
         val objectId: String,
@@ -102,7 +102,7 @@ class FullscreenEditor(
         val result: TopologyAwarePairedFaceRetraction.Result? = null,
         val travelDepth: Float = 0f
     )
-    /** Untouched mesh captured before the first outward stage. */
+    /** Pre-first-stage reference retained only to reset an unfinished paired operation. */
     private var pairedSourceBaseline: InwardPreviewState? = null
     private var inwardPreview: InwardPreviewState? = null
     /** Object whose complete face set is armed for the Subdivide Tools action. */
@@ -904,37 +904,42 @@ class FullscreenEditor(
             }
 
             if (pairedSecondOutwardExtrudeObjectId == null) {
-                val result = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
-                    source, topology, pair.firstFace, pair.secondFace, 0.5f
-                )
-                if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
-                    Toast.makeText(context, "Second dual-face outward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
-                    return
-                }
-                pairedSecondOutwardExtrudeObjectId = item.id
-                meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
-                meshSelectionState.select(item.id, result.firstFace)
-                val sourceBaseline = pairedSourceBaseline
-                if (sourceBaseline == null) {
-                    Toast.makeText(context, "Paired source baseline missing — restart face pairing", Toast.LENGTH_SHORT).show()
-                    return
-                }
-                val firstCenter = faceCenterForCut(sourceBaseline.originalFirstFace)
-                val secondCenter = faceCenterForCut(sourceBaseline.originalSecondFace)
+                // Freeze the exact first-stage mesh as it exists NOW, after all
+                // user Gizmo movement/scale adjustments and immediately before
+                // the second Extrude. Never fall back to the pre-first-extrude cube.
+                val firstCenter = faceCenterForCut(pair.firstFace)
+                val secondCenter = faceCenterForCut(pair.secondFace)
                 val dx = secondCenter[0] - firstCenter[0]
                 val dy = secondCenter[1] - firstCenter[1]
                 val dz = secondCenter[2] - firstCenter[2]
                 val oppositeDistance = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-                // Keep the untouched source plus both actual applied stage depths.
-                // The live inward preview can now retract these extensions in reverse order.
-                pairedTunnelReady = sourceBaseline.copy(
-                    secondOutwardDepth = result.appliedDepth,
+                val frozenFirstStage = InwardPreviewState(
+                    objectId = item.id,
+                    originalPositions = source.toList(),
+                    originalTopology = topology,
+                    originalSmoothSurface = item.smoothSurface,
+                    originalFirstFace = pair.firstFace.copyOf(),
+                    originalSecondFace = pair.secondFace.copyOf(),
+                    firstOutwardDepth = 0f,
                     oppositeFaceDistance = oppositeDistance
                 )
+
+                val result = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+                    source, topology, pair.firstFace, pair.secondFace, 0.5f
+                )
+                if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+                    Toast.makeText(context, "Second dual-face outward Extrude failed — first extension was preserved", Toast.LENGTH_SHORT).show()
+                    return
+                }
+
+                pairedSecondOutwardExtrudeObjectId = item.id
+                pairedTunnelReady = frozenFirstStage.copy(secondOutwardDepth = result.appliedDepth)
+                meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+                meshSelectionState.select(item.id, result.firstFace)
                 inwardTravelDepth = 0f
                 inwardPreview = null
                 cameraInput.setPairedScaleInwardEnabled(true)
-                Toast.makeText(context, "Second outward Extrude complete — drag Scale X/Y/Z inward to retract both extensions, then continue to opposite ends", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Second outward Extrude complete — first extension is frozen; only the second extension moves", Toast.LENGTH_SHORT).show()
                 refreshEditingModePanel()
                 return
             }
@@ -1023,8 +1028,8 @@ class FullscreenEditor(
             return
         }
 
-        // Commit the opening from the untouched source mesh. This removes both
-        // original caps and all temporary outward/inward extension geometry.
+        // Commit from the frozen first-stage mesh. This preserves the user's
+        // first-extension alignment while removing both caps for the through-opening.
         val result = TopologyAwareThroughCut.cutThrough(
             baseline.originalPositions.toFloatArray(),
             baseline.originalTopology,
