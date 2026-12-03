@@ -139,7 +139,6 @@ class FullscreenEditor(
         val topToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
-            addView(editingModeToggle, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(6) })
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
@@ -234,7 +233,19 @@ class FullscreenEditor(
         viewportHint = buildHint()
         addView(viewportHint, bottomCenterParams())
         editingModePanel = buildEditingModePanel().apply { visibility = View.GONE }
-        addView(editingModePanel, editingModePanelParams())
+        val editingModeDock = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)))
+            addView(editingModePanel, LinearLayout.LayoutParams(
+                dp(minOf(300, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 24).coerceAtLeast(180))),
+                dp(56)
+            ).apply { topMargin = dp(4) })
+        }
+        addView(editingModeDock, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(8), dp(8), dp(8), 0)
+        })
 
         refreshSelectionState()
     }
@@ -479,7 +490,11 @@ class FullscreenEditor(
 
 
     /** One floating Edit Mode icon opens the complete horizontally scrolling tool strip. */
-    private fun buildEditingModeToggle() = GlossyIconView(context, GlossyIcon.EDIT, "Editing Mode").apply {
+    private fun buildEditingModeToggle() = GlossyIconView(
+        context, GlossyIcon.EDIT, "Editing Mode",
+        graphicSizeDp = 16f,
+        minimumTouchTargetDp = 36
+    ).apply {
         setOnClickListener {
             editingModeExpanded = !editingModeExpanded
             renderer.setEditingMode(editingModeExpanded)
@@ -501,7 +516,7 @@ class FullscreenEditor(
         editingToolsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), dp(3), dp(5), dp(3))
+            setPadding(dp(4), dp(2), dp(4), dp(2))
         }
         return HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -534,7 +549,11 @@ class FullscreenEditor(
                 description.contains("Cancel inward") -> "Cancel"
                 else -> description.substringBefore(" —").substringBefore(":").take(10)
             }
-            val iconView = GlossyIconView(context, icon, description).apply {
+            val iconView = GlossyIconView(
+                context, icon, description,
+                graphicSizeDp = 16f,
+                minimumTouchTargetDp = 36
+            ).apply {
                 isSelected = selected
                 isClickable = false
                 isFocusable = false
@@ -553,11 +572,11 @@ class FullscreenEditor(
                 contentDescription = description
                 isClickable = true
                 isFocusable = true
-                addView(iconView, LinearLayout.LayoutParams(dp(44), dp(44)))
-                addView(label, LinearLayout.LayoutParams(dp(64), dp(12)))
+                addView(iconView, LinearLayout.LayoutParams(dp(36), dp(36)))
+                addView(label, LinearLayout.LayoutParams(dp(56), dp(12)))
                 setOnClickListener { action(); refreshEditingModePanel() }
             }
-            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(68), dp(60)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(60), dp(52)))
         }
         fun addDivider() {
             val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
@@ -1109,19 +1128,5 @@ class FullscreenEditor(
         setMargins(dp(8), 0, dp(8), dp(62))
     }
 
-    private fun editingModePanelParams(): LayoutParams {
-        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = minOf(300, (screenWidthDp - 24).coerceAtLeast(180))
-        return LayoutParams(dp(panelWidthDp), dp(68)).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            setMargins(dp(12), dp(64), dp(12), 0)
-        }
-    }
-
-    private fun editingModeToggleParams() = LayoutParams(dp(44), dp(44)).apply {
-        gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        setMargins(dp(8), 0, dp(8), dp(8))
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+        private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

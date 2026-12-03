@@ -24,7 +24,9 @@ class GlossyIconView(
     context: Context,
     val icon: GlossyIcon,
     description: String,
-    private val iconColor: Int = Color.rgb(215, 224, 238)
+    private val iconColor: Int = Color.rgb(215, 224, 238),
+    private val graphicSizeDp: Float? = null,
+    private val minimumTouchTargetDp: Int = 44
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -40,10 +42,9 @@ class GlossyIconView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        // Keep a consistent 44dp touch target even when the icon is placed
-        // in compact toolbars or nested editor panels.
-        minimumWidth = dp(44)
-        minimumHeight = dp(44)
+        // Default to a 44dp target; compact editor controls may opt into 36dp.
+        minimumWidth = dp(minimumTouchTargetDp)
+        minimumHeight = dp(minimumTouchTargetDp)
         val rippleMask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(8f)
@@ -60,7 +61,7 @@ class GlossyIconView(
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        val u = min(width, height) * 0.22727f
+        val u = graphicSizeDp?.let { dp(it / 1.64f) } ?: (min(width, height) * 0.22727f)
         paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
