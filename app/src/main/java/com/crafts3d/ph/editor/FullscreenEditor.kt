@@ -756,10 +756,6 @@ class FullscreenEditor(
 
     /** Apply one topology-preserving vertex-smoothing pass to the whole selected object. */
     private fun performObjectSmooth() {
-        if (inwardPreview != null) {
-            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
-            return
-        }
         val item = scene.selectedObject()
         if (item == null) {
             Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
@@ -775,16 +771,12 @@ class FullscreenEditor(
             return
         }
         val result = TopologyAwareSmooth.smooth(topology)
-        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology, smoothSurface = true)) {
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
             Toast.makeText(context, "Smooth failed — mesh was not changed", Toast.LENGTH_SHORT).show()
             return
         }
         meshSelectionState.clear()
-        Toast.makeText(
-            context,
-            "Smooth applied — Build 65 Laplacian pass",
-            Toast.LENGTH_SHORT
-        ).show()
+        Toast.makeText(context, "Smooth applied — one vertex-smoothing pass", Toast.LENGTH_SHORT).show()
     }
 
     /** Subdivide the complete selected object without requiring component selection. */
