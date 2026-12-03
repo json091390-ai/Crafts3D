@@ -250,43 +250,21 @@ class CameraInputController(
                                             component?.mode == MeshSelectionMode.FACE
                                         if (pairedFaceEdit) {
                                             if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
-                                                val face = pair.firstFace!!
-                                                val ax = face[3] - face[0]
-                                                val ay = face[4] - face[1]
-                                                val az = face[5] - face[2]
-                                                val bx = face[6] - face[0]
-                                                val by = face[7] - face[1]
-                                                val bz = face[8] - face[2]
-                                                val nx = ay * bz - az * by
-                                                val ny = az * bx - ax * bz
-                                                val nz = ax * by - ay * bx
-                                                val normalLength = sqrt(nx * nx + ny * ny + nz * nz)
-                                                if (normalLength > 0.0001f) {
-                                                    val worldNormal = FloatArray(4)
-                                                    val worldMatrix = scene.worldMatrix(selected.id)
-                                                    if (worldMatrix != null) {
-                                                        Matrix.multiplyMV(
-                                                            worldNormal, 0, worldMatrix, 0,
-                                                            floatArrayOf(nx / normalLength, ny / normalLength, nz / normalLength, 0f), 0
-                                                        )
-                                                    }
-                                                    val worldNormalLength = sqrt(
-                                                        worldNormal[0] * worldNormal[0] +
-                                                            worldNormal[1] * worldNormal[1] +
-                                                            worldNormal[2] * worldNormal[2]
-                                                    )
-                                                    val alignment = if (worldNormalLength > 0.0001f) (
-                                                        worldNormal[0] * axisHit.worldAxisX +
-                                                            worldNormal[1] * axisHit.worldAxisY +
-                                                            worldNormal[2] * axisHit.worldAxisZ
-                                                    ) / worldNormalLength else 0f
-                                                    if (abs(alignment) >= 0.65f) {
-                                                        val inwardDelta = -(dx * axisHit.screenUnitX + dy * axisHit.screenUnitY) *
-                                                            if (alignment >= 0f) 1f else -1f
-                                                        pairedScaleDragAccumulation += inwardDelta
-                                                        onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
-                                                        objectTransformed = true
-                                                    }
+                                                val inwardDelta = PairedFaceScaleDrag.inwardDelta(
+                                                    pair.firstFace!!,
+                                                    scene.worldMatrix(selected.id) ?: floatArrayOf(
+                                                        1f, 0f, 0f, 0f,
+                                                        0f, 1f, 0f, 0f,
+                                                        0f, 0f, 1f, 0f,
+                                                        0f, 0f, 0f, 1f
+                                                    ),
+                                                    axisHit.worldAxisX, axisHit.worldAxisY, axisHit.worldAxisZ,
+                                                    dx, dy, axisHit.screenUnitX, axisHit.screenUnitY
+                                                )
+                                                if (inwardDelta != null) {
+                                                    pairedScaleDragAccumulation += inwardDelta
+                                                    onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
+                                                    objectTransformed = true
                                                 }
                                             }
                                         } else if (component != null) {
