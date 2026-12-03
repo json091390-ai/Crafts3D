@@ -195,18 +195,50 @@ object TopologyAwareThroughCut {
         if ((firstCaps + secondCaps).distinct().size != 4) return null
         val removed = (firstCaps + secondCaps).toSet()
 
-        // Use the original face boundaries as the tunnel openings. Do not
-        // create inset loops or annular ring faces: those leave a flat square
-        // frame around the opening, which is the unwanted plane-with-a-hole.
-        val firstOpeningPoints = firstPoints
-        val secondOpeningPoints = secondPoints
+        // Inset each opening toward its face center. The bevelled transition
+        // keeps tunnel walls clear of the object's existing side surfaces.
+        val insetFactor = 0.65f
+        fun inset(points: List<Vector3>): List<Vector3> {
+            val c = center(points)
+            return points.map { point ->
+                Vector3(
+                    c.x + (point.x - c.x) * insetFactor,
+                    c.y + (point.y - c.y) * insetFactor,
+                    c.z + (point.z - c.z) * insetFactor
+                )
+            }
+        }
+        // Pull the inset loops slightly into the tunnel so the opening
+        // transition is a bevel, not a flat coplanar square frame.
+        val bevelDepth = distance * 0.08f
+        val firstInner = inset(firstPoints).map { point ->
+            Vector3(
+                point.x + direction.x * bevelDepth,
+                point.y + direction.y * bevelDepth,
+                point.z + direction.z * bevelDepth
+            )
+        }
+        val secondInner = inset(secondPoints).map { point ->
+            Vector3(
+                point.x - direction.x * bevelDepth,
+                point.y - direction.y * bevelDepth,
+                point.z - direction.z * bevelDepth
+            )
+        }
+        if (triangleAreaTwice(firstInner[0], firstInner[1], firstInner[2]) <= 0.00001f ||
+            triangleAreaTwice(firstInner[0], firstInner[2], firstInner[3]) <= 0.00001f ||
+            triangleAreaTwice(secondInner[0], secondInner[1], secondInner[2]) <= 0.00001f ||
+            triangleAreaTwice(secondInner[0], secondInner[2], secondInner[3]) <= 0.00001f
+        ) return null
 
         val output = ArrayList<Float>(source.size + 180)
         for (offset in source.indices step 9) {
             if (offset !in removed) for (index in 0 until 9) output += source[offset + index]
         }
 
-        val vertices = topology.vertices
+        val vertices = topology.vertices + firstInner + secondInner
+        val firstInnerIds = (0..3).map { topology.vertices.size + it }
+        val secondInnerIds = (0..3).map { topology.vertices.size + 4 + it }
         val edges = topology.edges.toMutableList()
         val cutEdges = topology.cutEdges.toMutableList()
         fun addEdge(target: MutableList<MeshEdge>, a: Int, b: Int) {
@@ -230,24 +262,40 @@ object TopologyAwareThroughCut {
             return true
         }
 
-        // Tunnel walls connect the two original face boundaries directly.
-        // This removes both caps without leaving a planar annular frame.
+        // Annular rings around both openings; preserve each original face winding.
+        for (index in 0..3) {
+            val next = (index + 1) % 4
+            if (!addQuad(
+                    listOf(firstFace.vertices[index], firstFace.vertices[next], firstInnerIds[next], firstInnerIds[index]),
+                    listOf(firstPoints[index], firstPoints[next], firstInner[next], firstInner[index])
+                )
+            ) return null
+            if (!addQuad(
+                    listOf(secondFace.vertices[index], secondFace.vertices[next], secondInnerIds[next], secondInnerIds[index]),
+                    listOf(secondPoints[index], secondPoints[next], secondInner[next], secondInner[index])
+                )
+            ) return null
+        }
+
+        // Tunnel walls join the corresponding inner loops. Their winding follows
+        // the existing face loops, so every shared edge has opposite orientation.
         for (index in 0..3) {
             val next = (index + 1) % 4
             val mapped = mapping[index]
             val mappedNext = mapping[next]
             if (!addQuad(
-                    listOf(firstFace.vertices[index], firstFace.vertices[next], secondFace.vertices[mappedNext], secondFace.vertices[mapped]),
-                    listOf(firstOpeningPoints[index], firstOpeningPoints[next], secondOpeningPoints[mappedNext], secondOpeningPoints[mapped])
+                    listOf(firstInnerIds[index], firstInnerIds[next], secondInnerIds[mappedNext], secondInnerIds[mapped]),
+                    listOf(firstInner[index], firstInner[next], secondInner[mappedNext], secondInner[mapped])
                 )
             ) return null
         }
 
-        // Mark the real opening boundaries as permanent cut outlines.
+        // Permanent cut outlines belong to the actual inner openings, not the
+        // temporary triangulation diagonals or the original outer face perimeter.
         for (index in 0..3) {
             val next = (index + 1) % 4
-            addEdge(cutEdges, firstFace.vertices[index], firstFace.vertices[next])
-            addEdge(cutEdges, secondFace.vertices[index], secondFace.vertices[next])
+            addEdge(cutEdges, firstInnerIds[index], firstInnerIds[next])
+            addEdge(cutEdges, secondInnerIds[index], secondInnerIds[next])
         }
 
         val faces = topology.faces.toMutableList()
@@ -266,8 +314,8 @@ object TopologyAwareThroughCut {
         return Result(
             positions = output.toFloatArray(),
             topology = updated,
-            firstOpening = faceArray(firstOpeningPoints),
-            secondOpening = faceArray(secondOpeningPoints)
+            firstOpening = faceArray(firstInner),
+            secondOpening = faceArray(secondInner)
         )
     }
 }
