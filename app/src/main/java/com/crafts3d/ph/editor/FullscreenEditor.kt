@@ -499,43 +499,45 @@ class FullscreenEditor(
 
         fun addIcon(icon: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
             val shortLabel = when {
+                description.startsWith("Select All") -> "Select All"
                 description.startsWith("Selected Object") -> "Object"
                 description.startsWith("Face Mode") -> "Face"
-                description.startsWith("Select All") -> "All"
-                description.startsWith("Subdivide") -> "Subdiv"
                 description.startsWith("Smooth") -> "Smooth"
-                description.startsWith("Insert centered Loop") || description.startsWith("Loop Cut") -> "Loop"
-                description.startsWith("Vertex") -> "Vertex"
-                description.startsWith("Edge") -> "Edge"
-                description.startsWith("Face Pair") || description.startsWith("Unlock paired") -> "Pair"
-                description.startsWith("Confirm") -> "Confirm"
-                description.startsWith("Cancel") -> "Cancel"
-                description.startsWith("Face Delete") -> "Delete"
+                description.startsWith("Subdivide") -> "Subdivide"
+                description.startsWith("Loop Cut") || description.startsWith("Insert centered Loop Cut") -> "Loop Cut"
+                description.contains("Vertex") -> "Vertex"
+                description.contains("Edge") -> "Edge"
+                description.contains("Face Pair") || description.contains("paired faces") -> "Pair"
+                description.contains("Face Delete") -> "Delete"
                 description.contains("Extrude") -> "Extrude"
-                else -> description.substringBefore(" ").take(8)
+                description.contains("Confirm inward") -> "Confirm"
+                description.contains("Cancel inward") -> "Cancel"
+                else -> description.substringBefore(" —").substringBefore(":").take(10)
+            }
+            val iconView = GlossyIconView(context, icon, description).apply {
+                isSelected = selected
+                isClickable = false
+                isFocusable = false
+            }
+            val label = TextView(context).apply {
+                text = shortLabel
+                setTextColor(Color.rgb(220, 228, 240))
+                textSize = 8f
+                gravity = Gravity.CENTER
+                maxLines = 1
+                includeFontPadding = false
             }
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                clipChildren = false
-                clipToPadding = false
-            }
-            val view = GlossyIconView(context, icon, description).apply {
-                isSelected = selected
+                contentDescription = description
+                isClickable = true
+                isFocusable = true
+                addView(iconView, LinearLayout.LayoutParams(dp(44), dp(44)))
+                addView(label, LinearLayout.LayoutParams(dp(64), dp(12)))
                 setOnClickListener { action(); refreshEditingModePanel() }
             }
-            item.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)))
-            item.addView(TextView(context).apply {
-                text = shortLabel
-                contentDescription = "Edit Mode label: $shortLabel"
-                setTextColor(Color.rgb(205, 215, 230))
-                textSize = 8f
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                includeFontPadding = false
-            }, LinearLayout.LayoutParams(dp(54), dp(12)))
-            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(56), dp(58)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(68), dp(60)))
         }
         fun addDivider() {
             val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
@@ -636,22 +638,11 @@ class FullscreenEditor(
                 }
                 addDivider()
             }
-            val pairedExtrudeAlreadyDone =
-                pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
-                    pairedOutwardExtrudeObjectId == pairObjectIdForPanel()
-            addIcon(
-                GlossyIcon.EXTRUDE,
-                if (pairedExtrudeAlreadyDone) "Extrude — use paired Scale or Face Delete"
-                else "Extrude selected face"
+            if (inwardPreview == null && pairedTunnelReady == null &&
+                pairedOutwardExtrudeObjectId != pairObjectIdForPanel()
             ) {
-                when {
-                    inwardPreview != null ->
-                        Toast.makeText(context, "Confirm or cancel the inward pull first", Toast.LENGTH_SHORT).show()
-                    pairedTunnelReady != null ->
-                        Toast.makeText(context, "Use Face Delete to finish the through-tunnel", Toast.LENGTH_SHORT).show()
-                    pairedExtrudeAlreadyDone ->
-                        Toast.makeText(context, "Use the paired Scale Gizmo to continue inward", Toast.LENGTH_SHORT).show()
-                    else -> performFaceExtrude()
+                addIcon(GlossyIcon.EXTRUDE, "Dual Face Outward Extrude") {
+                    performFaceExtrude()
                 }
             }
         }

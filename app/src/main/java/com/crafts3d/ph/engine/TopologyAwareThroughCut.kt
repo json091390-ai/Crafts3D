@@ -195,8 +195,8 @@ object TopologyAwareThroughCut {
         if ((firstCaps + secondCaps).distinct().size != 4) return null
         val removed = (firstCaps + secondCaps).toSet()
 
-        // Inset each opening toward its face center. The remaining ring is the
-        // transition surface that prevents the tunnel from overlapping side faces.
+        // Inset each opening toward its face center. The bevelled transition
+        // keeps tunnel walls clear of the object's existing side surfaces.
         val insetFactor = 0.65f
         fun inset(points: List<Vector3>): List<Vector3> {
             val c = center(points)
@@ -208,8 +208,23 @@ object TopologyAwareThroughCut {
                 )
             }
         }
-        val firstInner = inset(firstPoints)
-        val secondInner = inset(secondPoints)
+        // Pull the inset loops slightly into the tunnel so the opening
+        // transition is a bevel, not a flat coplanar square frame.
+        val bevelDepth = distance * 0.08f
+        val firstInner = inset(firstPoints).map { point ->
+            Vector3(
+                point.x + direction.x * bevelDepth,
+                point.y + direction.y * bevelDepth,
+                point.z + direction.z * bevelDepth
+            )
+        }
+        val secondInner = inset(secondPoints).map { point ->
+            Vector3(
+                point.x - direction.x * bevelDepth,
+                point.y - direction.y * bevelDepth,
+                point.z - direction.z * bevelDepth
+            )
+        }
         if (triangleAreaTwice(firstInner[0], firstInner[1], firstInner[2]) <= 0.00001f ||
             triangleAreaTwice(firstInner[0], firstInner[2], firstInner[3]) <= 0.00001f ||
             triangleAreaTwice(secondInner[0], secondInner[1], secondInner[2]) <= 0.00001f ||
