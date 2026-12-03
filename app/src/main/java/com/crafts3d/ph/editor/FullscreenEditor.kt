@@ -58,12 +58,16 @@ class FullscreenEditor(
     private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
         post {
             if (inwardPreview == null) beginInwardPreview()
-            // Apply incremental drag distance so separate Scale gestures continue
-            // from the previous preview position instead of jumping back to center.
-            inwardScalePercent = (inwardScalePercent + (inwardDeltaPixels * 0.5f).toInt())
-                .coerceIn(1, 200)
-            updateInwardPreview(inwardScalePercent)
-            if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+            // Preserve sub-percent movement across touch events instead of rounding
+            // every small finger delta independently and losing the remainder.
+            val accumulatedPercent = inwardDeltaPixels * 0.5f + inwardScalePercentRemainder
+            val wholePercent = accumulatedPercent.toInt()
+            inwardScalePercentRemainder = accumulatedPercent - wholePercent
+            if (wholePercent != 0) {
+                inwardScalePercent = (inwardScalePercent + wholePercent).coerceIn(1, 200)
+                updateInwardPreview(inwardScalePercent)
+                if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+            }
         }
     }
     private val shapeLibraryManager = ShapeLibraryManager(scene)
@@ -80,6 +84,7 @@ class FullscreenEditor(
     private var faceSelectedSection = false
     /** Travel percentage: 50% reaches center; 100% reaches the opposite original end. */
     private var inwardScalePercent = 50
+    private var inwardScalePercentRemainder = 0f
     /** True after the paired caps have completed their first outward Extrude. */
     private var pairedOutwardExtrudeObjectId: String? = null
     private var pairedSecondOutwardExtrudeObjectId: String? = null
@@ -216,6 +221,9 @@ class FullscreenEditor(
                     cameraInput.setPairedScaleInwardEnabled(false)
                     pairedTunnelReady = null
                     inwardScalePercent = 50
+        inwardScalePercentRemainder = 0f
+            inwardScalePercentRemainder = 0f
+                inwardScalePercentRemainder = 0f
                 }
                 if (::selectionLabel.isInitialized) refreshSelectionState()
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
@@ -784,7 +792,7 @@ class FullscreenEditor(
             Toast.makeText(context, "Subdivide the shape first, then use Smooth", Toast.LENGTH_SHORT).show()
             return
         }
-        val result = TopologyAwareSmooth.smooth(topology)
+        val result = TopologyAwareSmooth.smooth(topology, passes = 2)
         if (result == null || !scene.updateMeshGeometry(
                 item.id,
                 result.positions.toList(),
@@ -796,7 +804,7 @@ class FullscreenEditor(
             return
         }
         meshSelectionState.clear()
-        Toast.makeText(context, "Smooth applied — 1 vertex pass", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Smooth applied — ${result.passesApplied} controlled passes", Toast.LENGTH_SHORT).show()
     }
 
     /** Subdivide the complete selected object without requiring component selection. */
