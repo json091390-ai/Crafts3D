@@ -99,6 +99,8 @@ object TopologyAwareSmooth {
 
         val updatedTopology = topology.copy(vertices = vertices)
         if (!updatedTopology.isValid()) return null
+        val integrity = MeshTopologyIntegrity.inspect(updatedTopology)
+        if (!integrity.nonDegenerateFaces || integrity.nonManifoldEdges > 0 || integrity.windingConflicts > 0) return null
 
         val positions = ArrayList<Float>()
         topology.faces.forEach { face ->
