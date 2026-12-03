@@ -48,6 +48,27 @@ class DualFaceWorkflowSequenceTest {
     private fun gap(first: FloatArray, second: FloatArray): Float =
         distance(center(first), center(second))
 
+    private fun selectedFaceIds(
+        topology: com.crafts3d.ph.scene.MeshTopology,
+        selected: FloatArray
+    ): Set<Int> {
+        val points = (0 until 12 step 3).map { offset ->
+            floatArrayOf(selected[offset], selected[offset + 1], selected[offset + 2])
+        }
+        val face = topology.faces.firstOrNull { candidate ->
+            candidate.vertices.size == 4 && candidate.vertices.all { vertexId ->
+                val point = topology.vertices[vertexId]
+                points.any { selectedPoint ->
+                    distance(
+                        floatArrayOf(point.x, point.y, point.z),
+                        selectedPoint
+                    ) <= 0.0001f
+                }
+            }
+        } ?: error("Selected cap face must exist in the second-outward baseline")
+        return face.vertices.toSet()
+    }
+
     private fun assertHealthy(topology: com.crafts3d.ph.scene.MeshTopology, stage: String) {
         val report = MeshTopologyIntegrity.inspect(topology)
         assertTrue("$stage: topology must remain closed", report.closedManifold)
@@ -132,8 +153,8 @@ class DualFaceWorkflowSequenceTest {
         cut!!
         assertHealthy(cut.topology, "after Face Delete")
         assertTrue("Through-hole must retain permanent opening boundaries", cut.topology.cutEdges.isNotEmpty())
-        val removedFirstCapIds = tunnelBaselineTopology.faces[1].vertices.toSet()
-        val removedSecondCapIds = tunnelBaselineTopology.faces[0].vertices.toSet()
+        val removedFirstCapIds = selectedFaceIds(tunnelBaselineTopology, tunnelBaselineFirst)
+        val removedSecondCapIds = selectedFaceIds(tunnelBaselineTopology, tunnelBaselineSecond)
         assertTrue("Face Delete must not leave the first solid cap blocking the opening",
             cut.topology.faces.none { it.vertices.toSet() == removedFirstCapIds })
         assertTrue("Face Delete must not leave the opposite solid cap blocking the opening",
