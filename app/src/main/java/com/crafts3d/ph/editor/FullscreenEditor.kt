@@ -143,7 +143,11 @@ class FullscreenEditor(
             transformInspector.refresh()
         }.apply { visibility = View.GONE }
         addView(transformInspector, transformInspectorParams())
-
+        sceneTree = SceneTree(context, scene) {
+            // Keep SCList selection synchronized with the viewport and focus only on explicit list selection.
+            syncCameraFocusToSelection()
+            refreshSelectionState()
+        }.apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(projectMenuIcon())
         addView(iconButton("☷", "Scene Tree") {
