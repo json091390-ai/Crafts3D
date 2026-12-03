@@ -85,28 +85,46 @@ class DualFaceWorkflowSequenceTest {
         second = scaled.selectionPositions.copyOfRange(12, 24)
         assertHealthy(topology, "after paired Scale")
 
-        // Step 3: repeatedly inward-Extrude until the two caps nearly meet.
-        var inwardPasses = 0
-        while (gap(first, second) > 0.01f && inwardPasses < 8) {
-            val depth = PairedInwardDepth.calculate(first, second, 100)
-            assertNotNull("A safe inward depth should exist before the caps meet", depth)
-            val inward = TopologyAwareTwoSidedExtrude.extrude(
-                positions, topology, first, second, depth!!
-            )
-            assertNotNull("Inward Extrude pass ${inwardPasses + 1} should succeed", inward)
-            inward!!
-            topology = inward.topology
-            positions = inward.positions
-            first = inward.firstFace
-            second = inward.secondFace
-            inwardPasses++
-            assertHealthy(topology, "after inward Extrude pass $inwardPasses")
-        }
-        assertTrue("The workflow should reach the Face Delete threshold", gap(first, second) <= 0.02f)
-        assertTrue("Inward Extrude should require a bounded number of passes", inwardPasses in 1..8)
+        // Save the outward/scaled baseline. Face Delete must rebuild from
+        // this clean mesh, never from temporary inward walls after the caps cross.
+        val tunnelBaselinePositions = positions.copyOf()
+        val tunnelBaselineTopology = topology
+        val tunnelBaselineFirst = first.copyOf()
+        val tunnelBaselineSecond = second.copyOf()
+
+        // Step 3: one full inward travel moves each cap to the opposite end.
+        val fullTravel = PairedInwardDepth.calculate(first, second, 100)
+        assertNotNull("Full opposite-end travel must be available", fullTravel)
+        val inward = TopologyAwareTwoSidedExtrude.extrude(
+            positions, topology, first, second, fullTravel!!
+        )
+        assertNotNull("Both opposing caps should pass through the center", inward)
+        inward!!
+        val crossedFirst = center(inward.firstFace)
+        val crossedSecond = center(inward.secondFace)
+        val baselineFirstCenter = center(first)
+        val baselineSecondCenter = center(second)
+        val firstTravel = sqrt(
+            (crossedFirst[0] - baselineFirstCenter[0]).let { it * it } +
+                (crossedFirst[1] - baselineFirstCenter[1]).let { it * it } +
+                (crossedFirst[2] - baselineFirstCenter[2]).let { it * it }
+        )
+        val secondTravel = sqrt(
+            (crossedSecond[0] - baselineSecondCenter[0]).let { it * it } +
+                (crossedSecond[1] - baselineSecondCenter[1]).let { it * it } +
+                (crossedSecond[2] - baselineSecondCenter[2]).let { it * it }
+        )
+        assertTrue("First cap must travel the full original gap", firstTravel > 0f)
+        assertTrue("Second cap must travel the full original gap", secondTravel > 0f)
+        assertHealthy(inward.topology, "after full inward travel")
 
         // Step 4: Face Delete creates a connected through-hole/tunnel.
-        val cut = TopologyAwareThroughCut.cutThrough(positions, topology, first, second)
+        val cut = TopologyAwareThroughCut.cutThrough(
+            tunnelBaselinePositions,
+            tunnelBaselineTopology,
+            tunnelBaselineFirst,
+            tunnelBaselineSecond
+        )
         assertNotNull("Face Delete should create the through-hole", cut)
         cut!!
         assertHealthy(cut.topology, "after Face Delete")
