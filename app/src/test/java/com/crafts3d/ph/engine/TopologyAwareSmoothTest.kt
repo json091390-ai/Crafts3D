@@ -35,18 +35,14 @@ class TopologyAwareSmoothTest {
         assertEquals(first.topology.faces, second.topology.faces)
     }
 
-    @Test fun appliesTwoControlledPassesAndSupportsOptionalThirdPass() {
+    @Test fun smoothUsesExactlyOneVertexPassByDefault() {
         val subdivided = TopologyAwareSubdivide.subdivide(
             MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
         )!!
         val standard = TopologyAwareSmooth.smooth(subdivided.topology)
         assertNotNull(standard)
-        assertEquals(2, standard!!.passesApplied)
-
-        val extra = TopologyAwareSmooth.smooth(subdivided.topology, passes = 3)
-        assertNotNull(extra)
-        assertEquals(3, extra!!.passesApplied)
-        assertNotEquals(standard.topology.vertices, extra.topology.vertices)
+        assertEquals(1, standard!!.passesApplied)
+        assertNotEquals(subdivided.topology.vertices, standard.topology.vertices)
     }
 
     @Test fun permanentCreaseEdgesRemainPinnedDuringSmoothing() {
