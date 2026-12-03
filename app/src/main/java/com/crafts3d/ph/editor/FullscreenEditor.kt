@@ -482,7 +482,11 @@ class FullscreenEditor(
 
 
     /** One floating Edit Mode icon opens the complete horizontally scrolling tool strip. */
-    private fun buildEditingModeToggle() = GlossyIconView(context, GlossyIcon.EDIT, "Editing Mode").apply {
+    private fun buildEditingModeToggle() = GlossyIconView(
+        context, GlossyIcon.EDIT, "Editing Mode",
+        graphicSizeDp = 16f,
+        minimumTouchTargetDp = 36
+    ).apply {
         setOnClickListener {
             editingModeExpanded = !editingModeExpanded
             renderer.setEditingMode(editingModeExpanded)
