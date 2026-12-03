@@ -24,6 +24,7 @@ import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
+import com.crafts3d.ph.engine.TopologyAwareTwoSidedOutwardExtrude
 import com.crafts3d.ph.engine.TopologyAwareThroughCut
 import com.crafts3d.ph.engine.PairedInwardDepth
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
@@ -81,6 +82,8 @@ class FullscreenEditor(
     private var faceSelectedSection = false
     /** Percentage of the safe opposing-face gap used by the next paired inward operation. */
     private var inwardScalePercent = 50
+    /** True after the paired caps have completed their first outward Extrude. */
+    private var pairedOutwardExtrudeObjectId: String? = null
     private data class InwardPreviewState(
         val objectId: String,
         val originalPositions: List<Float>,
@@ -197,6 +200,10 @@ class FullscreenEditor(
         selectionLabel = buildSelectionLabel()
         meshSelectionState.setFacePairChangeListener {
             post {
+                // Any reset/new first-face selection starts a fresh paired Extrude cycle.
+                if (meshSelectionState.facePairSnapshot().stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+                    pairedOutwardExtrudeObjectId = null
+                }
                 if (::selectionLabel.isInitialized) refreshSelectionState()
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
             }
@@ -503,6 +510,7 @@ class FullscreenEditor(
             faceSelectedSection = false
             meshSelectionState.clear()
             meshSelectionState.unlockFacePair()
+            pairedOutwardExtrudeObjectId = null
         }
         addIcon(GlossyIcon.FACE_SELECT, "Face Mode", faceSelectedSection) {
             faceSelectedSection = true
@@ -566,6 +574,7 @@ class FullscreenEditor(
                 pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED
             ) {
                 meshSelectionState.unlockFacePair()
+                pairedOutwardExtrudeObjectId = null
                 Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
             }
             if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
@@ -580,15 +589,15 @@ class FullscreenEditor(
                         cancelInwardPreview()
                     }
                 } else {
-                    addIcon(GlossyIcon.LOOP_CUT, "Cut through between locked faces") {
+                    addIcon(GlossyIcon.DELETE, "Face Delete — create the through-hole after inward Extrude") {
                         performThroughCut()
                     }
                 }
                 addDivider()
             }
             if (inwardPreview == null) {
-                addIcon(GlossyIcon.EXTRUDE, "Drag the Scale Gizmo axis aligned with the locked faces to move both inward") {
-                    Toast.makeText(context, "Drag the paired Scale Gizmo axis to move both locked faces inward", Toast.LENGTH_SHORT).show()
+                addIcon(GlossyIcon.EXTRUDE, "Dual Face Extrude — outward first, then inward") {
+                    performFaceExtrude()
                 }
             }
         }
@@ -834,21 +843,39 @@ class FullscreenEditor(
         if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
             pair.objectId == item.id && pair.firstFace != null && pair.secondFace != null
         ) {
-            val requestedDepth = PairedInwardDepth.calculate(pair.firstFace, pair.secondFace, inwardScalePercent)
+            if (pairedOutwardExtrudeObjectId != item.id) pairedOutwardExtrudeObjectId = null
+            if (pairedOutwardExtrudeObjectId == null) {
+                // This is a separate paired-face operation. The Build 66 single-face
+                // TopologyAwareFaceExtrude path below remains unchanged.
+                val result = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+                    source, topology, pair.firstFace, pair.secondFace, 0.5f
+                )
+                if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+                    Toast.makeText(context, "Dual Face outward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                pairedOutwardExtrudeObjectId = item.id
+                meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+                meshSelectionState.select(item.id, result.firstFace)
+                Toast.makeText(context, "Both locked faces extruded outward", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            val requestedDepth = PairedInwardDepth.calculate(pair.firstFace, pair.secondFace, 100)
             if (requestedDepth == null) {
-                Toast.makeText(context, "Cannot calculate a safe inward scale depth", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Cannot calculate a safe inward Extrude depth", Toast.LENGTH_SHORT).show()
                 return
             }
             val result = TopologyAwareTwoSidedExtrude.extrude(
                 source, topology, pair.firstFace, pair.secondFace, requestedDepth
             )
             if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
-                Toast.makeText(context, "Two-sided inward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Dual Face inward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
                 return
             }
             meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
             meshSelectionState.select(item.id, result.firstFace)
-            Toast.makeText(context, "Both faces moved inward — ${String.format(java.util.Locale.US, "%.3f", result.appliedDepth)} units", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Both locked faces moved inward — tap Extrude again to continue", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -859,6 +886,17 @@ class FullscreenEditor(
         }
         meshSelectionState.select(item.id, result.extrudedFace)
         Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun faceCenterForCut(face: FloatArray): FloatArray {
+        val center = FloatArray(3)
+        val count = (face.size / 3).coerceAtLeast(1)
+        for (index in face.indices step 3) {
+            center[0] += face[index] / count
+            center[1] += face[index + 1] / count
+            center[2] += face[index + 2] / count
+        }
+        return center
     }
 
     /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
@@ -889,6 +927,17 @@ class FullscreenEditor(
             Toast.makeText(context, "Through Cut requires supported quad topology", Toast.LENGTH_SHORT).show()
             return
         }
+        val firstCenter = faceCenterForCut(pair.firstFace)
+        val secondCenter = faceCenterForCut(pair.secondFace)
+        val gap = kotlin.math.sqrt(
+            (firstCenter[0] - secondCenter[0]) * (firstCenter[0] - secondCenter[0]) +
+                (firstCenter[1] - secondCenter[1]) * (firstCenter[1] - secondCenter[1]) +
+                (firstCenter[2] - secondCenter[2]) * (firstCenter[2] - secondCenter[2])
+        )
+        if (pairedOutwardExtrudeObjectId != pair.objectId || !gap.isFinite() || gap > 0.02f) {
+            Toast.makeText(context, "Continue inward Dual Face Extrude until both faces nearly meet", Toast.LENGTH_SHORT).show()
+            return
+        }
         val result = TopologyAwareThroughCut.cutThrough(
             source, topology, pair.firstFace, pair.secondFace
         )
@@ -898,7 +947,8 @@ class FullscreenEditor(
         }
         meshSelectionState.unlockFacePair()
         meshSelectionState.clear()
-        Toast.makeText(context, "Through Cut created — tunnel is open", Toast.LENGTH_SHORT).show()
+        pairedOutwardExtrudeObjectId = null
+        Toast.makeText(context, "Face Delete completed — through-hole is open", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshMeshSelectionToolbar() {

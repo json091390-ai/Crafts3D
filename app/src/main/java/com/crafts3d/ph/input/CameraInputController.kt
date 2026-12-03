@@ -84,8 +84,11 @@ class CameraInputController(
                 val selectedComponent = selectedAtDown?.let { item ->
                     meshSelection.snapshot()?.takeIf { transformMode != TransformMode.SELECT && it.objectId == item.id }
                 }
-                val gizmoCenter = if (selectedAtDown != null && selectedComponent != null)
-                    componentWorldCenter(selectedAtDown.id, selectedComponent.positions)
+                val gizmoPositions = if (selectedAtDown != null && selectedComponent != null)
+                    componentTransformPositions(selectedAtDown.id, selectedComponent.positions)
+                else null
+                val gizmoCenter = if (selectedAtDown != null && gizmoPositions != null)
+                    componentWorldCenter(selectedAtDown.id, gizmoPositions)
                 else selectedWorld?.position
                 activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null && transformMode != TransformMode.SELECT)
                     GizmoAxisPicker.hitTest(
@@ -249,30 +252,7 @@ class CameraInputController(
                                     if (scale != null) {
                                         val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
                                         val pair = meshSelection.facePairSnapshot()
-                                        val pairedFaceEdit = pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
-                                            pair.objectId == selected.id && pair.firstFace != null && pair.secondFace != null &&
-                                            component?.mode == MeshSelectionMode.FACE
-                                        if (pairedFaceEdit) {
-                                            if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis != null) {
-                                                val worldMatrix = scene.worldMatrix(selected.id)
-                                                // Paired-face scaling must fail closed if the real world
-                                                // transform is unavailable; an identity fallback can apply
-                                                // an incorrect inward direction to transformed objects.
-                                                val inwardDelta = worldMatrix?.let {
-                                                    PairedFaceScaleDrag.inwardDelta(
-                                                        pair.firstFace!!,
-                                                        it,
-                                                        axisHit.worldAxisX, axisHit.worldAxisY, axisHit.worldAxisZ,
-                                                        dx, dy, axisHit.screenUnitX, axisHit.screenUnitY
-                                                    )
-                                                }
-                                                if (inwardDelta != null) {
-                                                    pairedScaleDragAccumulation += inwardDelta
-                                                    onPairedScaleDrag?.invoke(pairedScaleDragAccumulation)
-                                                    objectTransformed = true
-                                                }
-                                            }
-                                        } else if (component != null) {
+                                        if (component != null) {
                                             val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
                                             val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
                                             val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
@@ -528,13 +508,41 @@ class CameraInputController(
             } else raw
         }
         val topology = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
-        val result = ComponentGeometryTransform.translate(values, selection.positions, delta, topology) ?: return
+        val selectedPositions = componentTransformPositions(objectId, selection.positions)
+        val result = ComponentGeometryTransform.translate(values, selectedPositions, delta, topology) ?: return
+        commitComponentTransform(objectId, result)
+    }
+
+    /** Return both locked quad faces as one transform selection; ordinary selections stay unchanged. */
+    private fun componentTransformPositions(objectId: String, fallback: FloatArray): FloatArray {
+        val pair = meshSelection.facePairSnapshot()
+        if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
+            pair.objectId != objectId || pair.firstFace == null || pair.secondFace == null ||
+            meshSelection.mode() != MeshSelectionMode.FACE
+        ) return fallback
+        return pair.firstFace + pair.secondFace
+    }
+
+    /** Commit a component transform and refresh both locked face identities atomically. */
+    private fun commitComponentTransform(objectId: String, result: com.crafts3d.ph.engine.ComponentGeometryResult) {
         val updated = if (result.meshTopology != null) {
             scene.updateMeshGeometry(objectId, result.meshPositions.toList(), result.meshTopology)
         } else {
             scene.updateMeshPositions(objectId, result.meshPositions.toList())
         }
-        if (updated) meshSelection.select(objectId, result.selectionPositions)
+        if (!updated) return
+        val pair = meshSelection.facePairSnapshot()
+        if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
+            pair.objectId == objectId && result.selectionPositions.size == 24
+        ) {
+            val first = result.selectionPositions.copyOfRange(0, 12)
+            val second = result.selectionPositions.copyOfRange(12, 24)
+            if (meshSelection.updateLockedFaceGeometry(first, second)) {
+                meshSelection.select(objectId, first)
+                return
+            }
+        }
+        meshSelection.select(objectId, result.selectionPositions)
     }
 
     private fun componentMeshValues(item: com.crafts3d.ph.scene.SceneObject): FloatArray {
@@ -559,30 +567,22 @@ class CameraInputController(
             GizmoAxis.Z -> ComponentAxis.Z
         }
         val topology = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
+        val selectedPositions = componentTransformPositions(objectId, selection.positions)
         val result = ComponentGeometryTransform.rotate(
-            componentMeshValues(item), selection.positions, componentAxis, degrees, topology
+            componentMeshValues(item), selectedPositions, componentAxis, degrees, topology
         ) ?: return
-        val updated = if (result.meshTopology != null) {
-            scene.updateMeshGeometry(objectId, result.meshPositions.toList(), result.meshTopology)
-        } else {
-            scene.updateMeshPositions(objectId, result.meshPositions.toList())
-        }
-        if (updated) meshSelection.select(objectId, result.selectionPositions)
+        commitComponentTransform(objectId, result)
     }
 
     private fun scaleSelectedComponent(objectId: String, mode: MeshSelectionMode, sx: Float, sy: Float, sz: Float) {
         val selection = meshSelection.snapshot()?.takeIf { it.objectId == objectId } ?: return
         val item = scene.getObject(objectId) ?: return
         val topology = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
+        val selectedPositions = componentTransformPositions(objectId, selection.positions)
         val result = ComponentGeometryTransform.scale(
-            componentMeshValues(item), selection.positions, sx, sy, sz, topology
+            componentMeshValues(item), selectedPositions, sx, sy, sz, topology
         ) ?: return
-        val updated = if (result.meshTopology != null) {
-            scene.updateMeshGeometry(objectId, result.meshPositions.toList(), result.meshTopology)
-        } else {
-            scene.updateMeshPositions(objectId, result.meshPositions.toList())
-        }
-        if (updated) meshSelection.select(objectId, result.selectionPositions)
+        commitComponentTransform(objectId, result)
     }
 
     private fun vertex(values: FloatArray, index: Int) =
