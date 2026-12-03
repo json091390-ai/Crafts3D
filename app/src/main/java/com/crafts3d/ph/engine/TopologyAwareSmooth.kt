@@ -7,7 +7,7 @@ import kotlin.math.acos
 import kotlin.math.sqrt
 
 /**
- * Controlled multi-pass Laplacian smoothing.
+ * Controlled single-pass-by-default Laplacian smoothing.
  *
  * Shared vertices are represented by shared topology indices. The routine
  * validates that invariant, pins open boundaries, and protects permanent cut
@@ -77,7 +77,7 @@ object TopologyAwareSmooth {
         passes: Int = DEFAULT_PASSES
     ): Result? {
         if (!topology.isValid() || !factor.isFinite() ||
-            factor <= 0f || factor > 0.25f || passes !in 2..3
+            factor <= 0f || factor > 0.25f || passes !in 1..3
         ) return null
 
         val edgeUse = HashMap<Long, Int>()
@@ -216,7 +216,7 @@ object TopologyAwareSmooth {
     }
 
     private const val DEFAULT_FACTOR = 0.18f
-    private const val DEFAULT_PASSES = 2
+    private const val DEFAULT_PASSES = 1
     private const val CREASE_ANGLE_DEGREES = 35f
     private const val CREASE_PROTECTION = 0.82f
     private const val MIN_NORMAL_ALIGNMENT = 0.05f
