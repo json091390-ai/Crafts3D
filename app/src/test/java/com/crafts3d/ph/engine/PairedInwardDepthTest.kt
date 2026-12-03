@@ -2,6 +2,7 @@ package com.crafts3d.ph.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PairedInwardDepthTest {
@@ -28,7 +29,7 @@ class PairedInwardDepthTest {
 
     @Test
     fun rejectsMalformedFaces() {
-        assertEquals(null, PairedInwardDepth.calculate(FloatArray(9), secondFace, 200))
+        assertNull(PairedInwardDepth.calculate(FloatArray(9), secondFace, 200))
         assertNotNull(PairedInwardDepth.calculate(firstFace, secondFace, 200))
     }
 }
