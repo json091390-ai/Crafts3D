@@ -54,10 +54,15 @@ class CameraInputController(
     // Once a multi-touch gesture starts, never reinterpret the remaining finger as orbit.
     private var multiTouchGesture = false
     private var pairedScaleDragAccumulation = 0f
+    private var pairedScaleInwardEnabled = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
+
+    fun setPairedScaleInwardEnabled(enabled: Boolean) {
+        pairedScaleInwardEnabled = enabled
+    }
 
     fun setViewportSize(width: Int, height: Int) {
         viewportWidth = width.coerceAtLeast(1)
@@ -234,43 +239,56 @@ class CameraInputController(
                                     val axisDrag = if (axisHit?.type == GizmoHandleType.AXIS)
                                         dx * axisHit.screenUnitX + dy * axisHit.screenUnitY
                                     else dy
-                                    val factor = kotlin.math.exp(axisDrag * 0.006f).coerceIn(0.1f, 10f)
-                                    val scale = when (axisHit?.type) {
-                                        GizmoHandleType.AXIS -> when (axisHit.axis) {
-                                            GizmoAxis.X -> scaleBase.copy(x = (scaleBase.x * factor).coerceIn(0.01f, 20f))
-                                            GizmoAxis.Y -> {
-                                                val requested = (scaleBase.y * factor).coerceIn(0.01f, 20f)
-                                                if (selected.primitive == com.crafts3d.ph.scene.PrimitiveMesh.SPHERE) {
-                                                    val minThickness = maxOf(abs(scaleBase.x), abs(scaleBase.z), 0.01f) * 0.18f
-                                                    scaleBase.copy(y = maxOf(requested, minThickness))
-                                                } else scaleBase.copy(y = requested)
+                                    val pair = meshSelection.facePairSnapshot()
+                                    val componentSelection = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
+                                    val usePairedInwardScale = pairedScaleInwardEnabled &&
+                                        pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
+                                        pair.objectId == selected.id && componentSelection != null &&
+                                        axisHit?.type == GizmoHandleType.AXIS
+                                    if (usePairedInwardScale) {
+                                        val incrementalAxisDrag = dx * (axisHit?.screenUnitX ?: 0f) +
+                                            dy * (axisHit?.screenUnitY ?: 0f)
+                                        onPairedScaleDrag?.invoke(incrementalAxisDrag)
+                                        objectTransformed = true
+                                    } else {
+                                        val factor = kotlin.math.exp(axisDrag * 0.006f).coerceIn(0.1f, 10f)
+                                        val scale = when (axisHit?.type) {
+                                            GizmoHandleType.AXIS -> when (axisHit.axis) {
+                                                GizmoAxis.X -> scaleBase.copy(x = (scaleBase.x * factor).coerceIn(0.01f, 20f))
+                                                GizmoAxis.Y -> {
+                                                    val requested = (scaleBase.y * factor).coerceIn(0.01f, 20f)
+                                                    if (selected.primitive == com.crafts3d.ph.scene.PrimitiveMesh.SPHERE) {
+                                                        val minThickness = maxOf(abs(scaleBase.x), abs(scaleBase.z), 0.01f) * 0.18f
+                                                        scaleBase.copy(y = maxOf(requested, minThickness))
+                                                    } else scaleBase.copy(y = requested)
+                                                }
+                                                GizmoAxis.Z -> scaleBase.copy(z = (scaleBase.z * factor).coerceIn(0.01f, 20f))
+                                                null -> null
                                             }
-                                            GizmoAxis.Z -> scaleBase.copy(z = (scaleBase.z * factor).coerceIn(0.01f, 20f))
-                                            null -> null
+                                            GizmoHandleType.CENTER -> Vector3(
+                                                (scaleBase.x * factor).coerceIn(0.01f, 20f),
+                                                (scaleBase.y * factor).coerceIn(0.01f, 20f),
+                                                (scaleBase.z * factor).coerceIn(0.01f, 20f)
+                                            )
+                                            else -> null
                                         }
-                                        GizmoHandleType.CENTER -> Vector3(
-                                            (scaleBase.x * factor).coerceIn(0.01f, 20f),
-                                            (scaleBase.y * factor).coerceIn(0.01f, 20f),
-                                            (scaleBase.z * factor).coerceIn(0.01f, 20f)
-                                        )
-                                        else -> null
-                                    }
-                                    if (scale != null) {
-                                        val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
-                                        if (component != null) {
-                                            // Scale always remains a true component transform, including
-                                            // a locked opposing-face pair. The pair is supplied as one
-                                            // combined selection by componentTransformPositions(), so
-                                            // X/Y/Z scale both faces together without invoking inward travel.
-                                            val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                            val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                            val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
-                                            scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
-                                            objectTransformed = true
-                                        } else {
-                                            if (globalAxis) scene.updateWorldScale(selected.id, scale)
-                                            else scene.updateTransform(selected.id, t.copy(scale = scale))
-                                            objectTransformed = true
+                                        if (scale != null) {
+                                            val component = meshSelection.snapshot()?.takeIf { it.objectId == selected.id }
+                                            if (component != null) {
+                                                // Scale always remains a true component transform, including
+                                                // a locked opposing-face pair. The pair is supplied as one
+                                                // combined selection by componentTransformPositions(), so
+                                                // X/Y/Z scale both faces together without invoking inward travel.
+                                                val factorX = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.X) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                                val factorY = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Y) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                                val factorZ = if (axisHit?.type == GizmoHandleType.AXIS && axisHit.axis == GizmoAxis.Z) factor else if (axisHit?.type == GizmoHandleType.CENTER) factor else 1f
+                                                scaleSelectedComponent(selected.id, component.mode, factorX, factorY, factorZ)
+                                                objectTransformed = true
+                                            } else {
+                                                if (globalAxis) scene.updateWorldScale(selected.id, scale)
+                                                else scene.updateTransform(selected.id, t.copy(scale = scale))
+                                                objectTransformed = true
+                                            }
                                         }
                                     }
                                 }

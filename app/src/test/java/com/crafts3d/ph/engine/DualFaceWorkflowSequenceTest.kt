@@ -8,8 +8,9 @@ import org.junit.Test
 import kotlin.math.sqrt
 
 /**
- * End-to-end geometry regression for the paired-face workflow:
- * outward Extrude -> paired Scale -> repeated inward Extrude -> Face Delete.
+ * End-to-end geometry regression for the exact two-stage paired-face workflow:
+ * first outward Extrude -> paired Scale adjustment -> second outward Extrude ->
+ * full inward Scale travel through the center -> Face Delete.
  *
  * This is a pure geometry test; Android gesture routing and viewport appearance
  * still require device testing.
@@ -37,14 +38,15 @@ class DualFaceWorkflowSequenceTest {
         (0 until 4).sumOf { face[it * 3 + axis].toDouble() }.toFloat() / 4f
     }
 
-    private fun gap(first: FloatArray, second: FloatArray): Float {
-        val a = center(first)
-        val b = center(second)
+    private fun distance(a: FloatArray, b: FloatArray): Float {
         val dx = a[0] - b[0]
         val dy = a[1] - b[1]
         val dz = a[2] - b[2]
         return sqrt(dx * dx + dy * dy + dz * dz)
     }
+
+    private fun gap(first: FloatArray, second: FloatArray): Float =
+        distance(center(first), center(second))
 
     private fun assertHealthy(topology: com.crafts3d.ph.scene.MeshTopology, stage: String) {
         val report = MeshTopologyIntegrity.inspect(topology)
@@ -56,44 +58,56 @@ class DualFaceWorkflowSequenceTest {
     }
 
     @Test
-    fun fullPairedFaceSequenceKeepsMeshValidThroughFaceDelete() {
+    fun fullTwoStagePairedFaceSequenceKeepsMeshValidThroughFaceDelete() {
         var topology = initialTopology
         var positions = initialPositions
         var first = face(topology, 1)
         var second = face(topology, 0)
 
-        // Step 1: paired outward Extrude.
-        val outward = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+        // Step 1: first paired outward Extrude.
+        val firstOutward = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
             positions, topology, first, second, 0.5f
         )
-        assertNotNull("Paired outward Extrude should succeed", outward)
-        outward!!
-        topology = outward.topology
-        positions = outward.positions
-        first = outward.firstFace
-        second = outward.secondFace
-        assertHealthy(topology, "after outward Extrude")
+        assertNotNull("First paired outward Extrude should succeed", firstOutward)
+        firstOutward!!
+        topology = firstOutward.topology
+        positions = firstOutward.positions
+        first = firstOutward.firstFace
+        second = firstOutward.secondFace
+        assertHealthy(topology, "after first outward Extrude")
 
-        // Step 2: paired Scale around the shared pair center.
-        val scaled = ComponentGeometryTransform.scale(
+        // Step 2: resize the locked pair together before the second Extrude.
+        val adjusted = ComponentGeometryTransform.scale(
             positions, first + second, 1.05f, 1.05f, 1.05f, topology
         )
-        assertNotNull("Paired Scale should transform both faces", scaled)
-        scaled!!
-        topology = scaled.meshTopology!!
-        positions = scaled.meshPositions
-        first = scaled.selectionPositions.copyOfRange(0, 12)
-        second = scaled.selectionPositions.copyOfRange(12, 24)
-        assertHealthy(topology, "after paired Scale")
+        assertNotNull("Paired Scale adjustment should transform both faces", adjusted)
+        adjusted!!
+        topology = adjusted.meshTopology!!
+        positions = adjusted.meshPositions
+        first = adjusted.selectionPositions.copyOfRange(0, 12)
+        second = adjusted.selectionPositions.copyOfRange(12, 24)
+        assertHealthy(topology, "after first paired Scale")
 
-        // Save the outward/scaled baseline. Face Delete must rebuild from
-        // this clean mesh, never from temporary inward walls after the caps cross.
+        // Step 3: second paired outward Extrude, using the adjusted face geometry.
+        val secondOutward = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+            positions, topology, first, second, 0.5f
+        )
+        assertNotNull("Second paired outward Extrude should succeed", secondOutward)
+        secondOutward!!
+        topology = secondOutward.topology
+        positions = secondOutward.positions
+        first = secondOutward.firstFace
+        second = secondOutward.secondFace
+        assertHealthy(topology, "after second outward Extrude")
+
+        // Face Delete must use this exact second-outward baseline, not preview walls.
         val tunnelBaselinePositions = positions.copyOf()
         val tunnelBaselineTopology = topology
         val tunnelBaselineFirst = first.copyOf()
         val tunnelBaselineSecond = second.copyOf()
+        val originalGap = gap(first, second)
 
-        // Step 3: one full inward travel moves each cap to the opposite end.
+        // Step 4: inward Scale reaches/passes the opposite ends (100% = one full gap).
         val fullTravel = PairedInwardDepth.calculate(first, second, 100)
         assertNotNull("Full opposite-end travel must be available", fullTravel)
         val inward = TopologyAwareTwoSidedExtrude.extrude(
@@ -101,25 +115,13 @@ class DualFaceWorkflowSequenceTest {
         )
         assertNotNull("Both opposing caps should pass through the center", inward)
         inward!!
-        val crossedFirst = center(inward.firstFace)
-        val crossedSecond = center(inward.secondFace)
-        val baselineFirstCenter = center(first)
-        val baselineSecondCenter = center(second)
-        val firstTravel = sqrt(
-            (crossedFirst[0] - baselineFirstCenter[0]).let { it * it } +
-                (crossedFirst[1] - baselineFirstCenter[1]).let { it * it } +
-                (crossedFirst[2] - baselineFirstCenter[2]).let { it * it }
-        )
-        val secondTravel = sqrt(
-            (crossedSecond[0] - baselineSecondCenter[0]).let { it * it } +
-                (crossedSecond[1] - baselineSecondCenter[1]).let { it * it } +
-                (crossedSecond[2] - baselineSecondCenter[2]).let { it * it }
-        )
-        assertEquals("First cap must travel the full original gap", gap(first, second), firstTravel, 0.0001f)
-        assertEquals("Second cap must travel the full original gap", gap(first, second), secondTravel, 0.0001f)
+        val firstTravel = distance(center(first), center(inward.firstFace))
+        val secondTravel = distance(center(second), center(inward.secondFace))
+        assertEquals("First cap must travel one full gap", originalGap, firstTravel, 0.0001f)
+        assertEquals("Second cap must travel one full gap", originalGap, secondTravel, 0.0001f)
         assertHealthy(inward.topology, "after full inward travel")
 
-        // Step 4: Face Delete creates a connected through-hole/tunnel.
+        // Step 5: Face Delete removes the caps and connects a clean through-tunnel.
         val cut = TopologyAwareThroughCut.cutThrough(
             tunnelBaselinePositions,
             tunnelBaselineTopology,
