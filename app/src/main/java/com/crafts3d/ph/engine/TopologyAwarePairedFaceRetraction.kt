@@ -3,12 +3,13 @@ package com.crafts3d.ph.engine
 import com.crafts3d.ph.scene.MeshTopology
 
 /**
- * Rebuilds a locked opposite-face preview from the untouched source mesh.
+ * Rebuilds only the second outward stage from the frozen first-stage mesh.
  *
- * Retraction consumes the second outward stage first, then the first stage.
- * Once both outward extensions are fully retracted, any remaining travel is
- * represented as a two-sided inward extrusion from the original source faces.
- * Rebuilding from the source prevents stale outward side walls from protruding.
+ * The caller captures [source] and [topology] immediately before the second
+ * Extrude. That snapshot already contains every first-stage Gizmo adjustment.
+ * While travel is within the second extension, only that extension is shortened.
+ * After it reaches zero, additional travel moves the same paired caps inward
+ * from the frozen first-stage boundary. The first-stage mesh is never rebuilt.
  */
 object TopologyAwarePairedFaceRetraction {
     data class Result(
@@ -30,72 +31,60 @@ object TopologyAwarePairedFaceRetraction {
         secondOutwardDepth: Float,
         travelDepth: Float
     ): Result? {
-        if (!firstOutwardDepth.isFinite() || !secondOutwardDepth.isFinite() ||
+        if (!topology.isValid() || source.size < 18 || source.size % 9 != 0 ||
+            source.any { !it.isFinite() } ||
+            firstFace.size != 12 || secondFace.size != 12 ||
+            firstFace.any { !it.isFinite() } || secondFace.any { !it.isFinite() } ||
+            !firstOutwardDepth.isFinite() || !secondOutwardDepth.isFinite() ||
             !travelDepth.isFinite() || firstOutwardDepth < 0f ||
-            secondOutwardDepth < 0f || travelDepth < 0f
+            secondOutwardDepth <= 0f || travelDepth < 0f
         ) return null
 
-        val secondRemaining = (secondOutwardDepth - travelDepth).coerceAtLeast(0f)
-        val firstConsumed = (travelDepth - secondOutwardDepth).coerceAtLeast(0f)
-        val firstRemaining = (firstOutwardDepth - firstConsumed).coerceAtLeast(0f)
-        val totalOutward = firstOutwardDepth + secondOutwardDepth
-        val inwardDepth = (travelDepth - totalOutward).coerceAtLeast(0f)
+        // firstOutwardDepth is retained in the result for compatibility, but
+        // must be zero for this second-stage-only operation. Never retract stage 1.
+        if (firstOutwardDepth > 0.0001f) return null
 
-        var currentPositions = source.copyOf()
-        var currentTopology = topology
-        var currentFirstFace = firstFace.copyOf()
-        var currentSecondFace = secondFace.copyOf()
+        val remainingSecond = (secondOutwardDepth - travelDepth).coerceAtLeast(0f)
+        val inwardDepth = (travelDepth - secondOutwardDepth).coerceAtLeast(0f)
 
-        if (firstRemaining > 0.0001f) {
-            val firstStage = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
-                currentPositions,
-                currentTopology,
-                currentFirstFace,
-                currentSecondFace,
-                firstRemaining
+        if (remainingSecond > 0.0001f) {
+            val outward = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
+                source, topology, firstFace, secondFace, remainingSecond
             ) ?: return null
-            currentPositions = firstStage.positions
-            currentTopology = firstStage.topology
-            currentFirstFace = firstStage.firstFace
-            currentSecondFace = firstStage.secondFace
-        }
-
-        if (secondRemaining > 0.0001f) {
-            val secondStage = TopologyAwareTwoSidedOutwardExtrude.extrudeOutward(
-                currentPositions,
-                currentTopology,
-                currentFirstFace,
-                currentSecondFace,
-                secondRemaining
-            ) ?: return null
-            currentPositions = secondStage.positions
-            currentTopology = secondStage.topology
-            currentFirstFace = secondStage.firstFace
-            currentSecondFace = secondStage.secondFace
+            return Result(
+                positions = outward.positions,
+                topology = outward.topology,
+                firstFace = outward.firstFace,
+                secondFace = outward.secondFace,
+                remainingFirstOutwardDepth = 0f,
+                remainingSecondOutwardDepth = outward.appliedDepth,
+                inwardDepth = 0f
+            )
         }
 
         if (inwardDepth > 0.0001f) {
             val inward = TopologyAwareTwoSidedExtrude.extrude(
-                source,
-                topology,
-                firstFace,
-                secondFace,
-                inwardDepth
+                source, topology, firstFace, secondFace, inwardDepth
             ) ?: return null
-            currentPositions = inward.positions
-            currentTopology = inward.topology
-            currentFirstFace = inward.firstFace
-            currentSecondFace = inward.secondFace
+            return Result(
+                positions = inward.positions,
+                topology = inward.topology,
+                firstFace = inward.firstFace,
+                secondFace = inward.secondFace,
+                remainingFirstOutwardDepth = 0f,
+                remainingSecondOutwardDepth = 0f,
+                inwardDepth = inward.appliedDepth
+            )
         }
 
         return Result(
-            positions = currentPositions,
-            topology = currentTopology,
-            firstFace = currentFirstFace,
-            secondFace = currentSecondFace,
-            remainingFirstOutwardDepth = firstRemaining,
-            remainingSecondOutwardDepth = secondRemaining,
-            inwardDepth = inwardDepth
+            positions = source.copyOf(),
+            topology = topology,
+            firstFace = firstFace.copyOf(),
+            secondFace = secondFace.copyOf(),
+            remainingFirstOutwardDepth = 0f,
+            remainingSecondOutwardDepth = 0f,
+            inwardDepth = 0f
         )
     }
 }
