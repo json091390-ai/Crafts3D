@@ -517,8 +517,8 @@ class FullscreenEditor(
             val item = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                isClipChildren = false
-                isClipToPadding = false
+                clipChildren = false
+                clipToPadding = false
             }
             val view = GlossyIconView(context, icon, description).apply {
                 isSelected = selected
