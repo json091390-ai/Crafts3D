@@ -735,7 +735,7 @@ class FullscreenEditor(
             return
         }
         val topology = item.meshTopology
-        if (topology == null || topology.subdivisionLevel < 1) {
+        if (topology == null) {
             Toast.makeText(context, "Subdivide the shape first, then use Smooth", Toast.LENGTH_SHORT).show()
             return
         }
@@ -747,7 +747,7 @@ class FullscreenEditor(
         meshSelectionState.clear()
         Toast.makeText(
             context,
-            "Smooth applied — ${result.cyclesApplied} subdivision-aware smoothing cycles",
+            "Smooth applied — Build 65 Laplacian pass",
             Toast.LENGTH_SHORT
         ).show()
     }
