@@ -17,10 +17,78 @@ class MeshComponentSelectionState {
     @Volatile private var current: MeshComponentSelection? = null
     @Volatile private var currentMode: MeshSelectionMode = MeshSelectionMode.VERTEX
     @Volatile private var revision: Long = 0L
+    @Volatile private var facePair: FacePairSnapshot = FacePairSnapshot("", FacePairStage.EMPTY, null, null)
+    @Volatile private var facePairListener: (() -> Unit)? = null
 
     fun mode(): MeshSelectionMode = currentMode
     fun snapshot(): MeshComponentSelection? = current
     fun version(): Long = revision
+
+    /** UI listener is invoked after face-pair state changes; callers should post UI work. */
+    fun setFacePairChangeListener(listener: (() -> Unit)?) {
+        facePairListener = listener
+    }
+
+    /** Records one confirmed quad-face tap. First selects, second arms, third locks only an opposing face. */
+    @Synchronized
+    fun recordFaceTap(objectId: String, positions: FloatArray): FacePairSnapshot {
+        if (objectId.isBlank() || positions.size != 12 || positions.any { !it.isFinite() }) {
+            return facePair
+        }
+        val currentPair = facePair
+        val identity = faceIdentity(positions)
+        val first = currentPair.firstFace
+        val sameObject = currentPair.objectId == objectId
+        val sameFirst = sameObject && first != null && faceIdentity(first) == identity
+        facePair = when {
+            !sameObject || currentPair.stage == FacePairStage.EMPTY ->
+                FacePairSnapshot(objectId, FacePairStage.FIRST_FACE_SELECTED, positions.copyOf(), null)
+            currentPair.stage == FacePairStage.PAIR_LOCKED -> currentPair
+            currentPair.stage == FacePairStage.FIRST_FACE_SELECTED && sameFirst ->
+                currentPair.copy(stage = FacePairStage.FIRST_FACE_ARMED, message = "Tap the opposing face")
+            currentPair.stage == FacePairStage.FIRST_FACE_SELECTED ->
+                FacePairSnapshot(objectId, FacePairStage.FIRST_FACE_SELECTED, positions.copyOf(), null)
+            currentPair.stage == FacePairStage.FIRST_FACE_ARMED && sameFirst ->
+                currentPair.copy(message = "Now tap the opposing face")
+            currentPair.stage == FacePairStage.FIRST_FACE_ARMED && isOpposingFacePair(first!!, positions) ->
+                FacePairSnapshot(objectId, FacePairStage.PAIR_LOCKED, first.copyOf(), positions.copyOf(), "Opposing faces locked")
+            currentPair.stage == FacePairStage.FIRST_FACE_ARMED ->
+                currentPair.copy(message = "That face is not opposite — pair remains armed")
+            else -> currentPair
+        }
+        revision++
+        facePairListener?.invoke()
+        return facePairSnapshot()
+    }
+
+    fun facePairSnapshot(): FacePairSnapshot = facePair.copy(
+        firstFace = facePair.firstFace?.copyOf(),
+        secondFace = facePair.secondFace?.copyOf()
+    )
+
+    /** Refreshes the locked pair after a geometry operation moves both selected caps. */
+    @Synchronized
+    fun updateLockedFaceGeometry(firstFace: FloatArray, secondFace: FloatArray): Boolean {
+        if (facePair.stage != FacePairStage.PAIR_LOCKED ||
+            firstFace.size != 12 || secondFace.size != 12 ||
+            firstFace.any { !it.isFinite() } || secondFace.any { !it.isFinite() }
+        ) return false
+        facePair = facePair.copy(
+            firstFace = firstFace.copyOf(),
+            secondFace = secondFace.copyOf(),
+            message = "Opposing faces remain locked"
+        )
+        revision++
+        facePairListener?.invoke()
+        return true
+    }
+
+    @Synchronized
+    fun unlockFacePair() {
+        facePair = FacePairSnapshot("", FacePairStage.EMPTY, null, null)
+        revision++
+        facePairListener?.invoke()
+    }
 
     @Synchronized
     fun setMode(mode: MeshSelectionMode) {
@@ -69,3 +137,76 @@ class MeshComponentSelectionState {
         }
     }
 }
+
+/** Persistent mobile-safe two-face pairing protocol. Geometry is never changed by selection. */
+enum class FacePairStage {
+    EMPTY,
+    FIRST_FACE_SELECTED,
+    FIRST_FACE_ARMED,
+    PAIR_LOCKED
+}
+
+data class FacePairSnapshot(
+    val objectId: String,
+    val stage: FacePairStage,
+    val firstFace: FloatArray?,
+    val secondFace: FloatArray?,
+    val message: String? = null
+)
+
+private data class FaceVector(val x: Double, val y: Double, val z: Double) {
+    operator fun minus(other: FaceVector) = FaceVector(x - other.x, y - other.y, z - other.z)
+    fun dot(other: FaceVector) = x * other.x + y * other.y + z * other.z
+    fun normalized(): FaceVector? {
+        val length = kotlin.math.sqrt(dot(this))
+        return if (length < 1e-8) null else FaceVector(x / length, y / length, z / length)
+    }
+}
+
+private fun faceCenter(points: FloatArray): FaceVector {
+    var x = 0.0; var y = 0.0; var z = 0.0
+    val count = points.size / 3
+    for (i in points.indices step 3) {
+        x += points[i].toDouble() / count
+        y += points[i + 1].toDouble() / count
+        z += points[i + 2].toDouble() / count
+    }
+    return FaceVector(x, y, z)
+}
+
+private fun faceNormal(points: FloatArray): FaceVector? {
+    if (points.size != 12) return null
+    val ax = points[3] - points[0]
+    val ay = points[4] - points[1]
+    val az = points[5] - points[2]
+    val bx = points[6] - points[0]
+    val by = points[7] - points[1]
+    val bz = points[8] - points[2]
+    return FaceVector(
+        (ay * bz - az * by).toDouble(),
+        (az * bx - ax * bz).toDouble(),
+        (ax * by - ay * bx).toDouble()
+    ).normalized()
+}
+
+/** Reject adjacent/side faces: normals must oppose and centers must lie across the first face. */
+private fun isOpposingFacePair(first: FloatArray, second: FloatArray): Boolean {
+    val firstNormal = faceNormal(first) ?: return false
+    val secondNormal = faceNormal(second) ?: return false
+    val direction = (faceCenter(second) - faceCenter(first)).normalized() ?: return false
+    return firstNormal.dot(secondNormal) <= -0.80 &&
+        firstNormal.dot(direction) <= -0.80 &&
+        secondNormal.dot(direction) >= 0.80
+}
+
+private fun faceIdentity(positions: FloatArray): List<Long> =
+    positions.toList().chunked(3)
+        .map { point ->
+            listOf(
+                kotlin.math.round(point[0] * 100_000f).toLong(),
+                kotlin.math.round(point[1] * 100_000f).toLong(),
+                kotlin.math.round(point[2] * 100_000f).toLong()
+            )
+        }
+        .sortedWith(compareBy<List<Long>>({ it[0] }, { it[1] }, { it[2] }))
+        .flatten()

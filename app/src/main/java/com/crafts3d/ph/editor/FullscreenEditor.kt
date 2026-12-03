@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
@@ -22,7 +23,11 @@ import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
+import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
+import com.crafts3d.ph.engine.TopologyAwareThroughCut
+import com.crafts3d.ph.engine.PairedInwardDepth
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
+import com.crafts3d.ph.engine.TopologyAwareLoopCut
 import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
@@ -49,7 +54,19 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private val cameraInput = CameraInputController(camera, scene, meshSelectionState)
+    private var inwardGizmoStartPercent = 50
+    private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
+        post {
+            if (inwardPreview == null) {
+                inwardGizmoStartPercent = inwardScalePercent
+                beginInwardPreview()
+            }
+            inwardScalePercent = (inwardGizmoStartPercent + (inwardDeltaPixels * 0.5f).toInt())
+                .coerceIn(1, 100)
+            updateInwardPreview(inwardScalePercent)
+            if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+        }
+    }
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
@@ -62,6 +79,18 @@ class FullscreenEditor(
     private var globalAxis = true
     private var editingModeExpanded = false
     private var faceSelectedSection = false
+    /** Percentage of the safe opposing-face gap used by the next paired inward operation. */
+    private var inwardScalePercent = 50
+    private data class InwardPreviewState(
+        val objectId: String,
+        val originalPositions: List<Float>,
+        val originalTopology: com.crafts3d.ph.scene.MeshTopology,
+        val originalSmoothSurface: Boolean,
+        val originalFirstFace: FloatArray,
+        val originalSecondFace: FloatArray,
+        val result: TopologyAwareTwoSidedExtrude.Result? = null
+    )
+    private var inwardPreview: InwardPreviewState? = null
     /** Object whose complete face set is armed for the Subdivide Tools action. */
     private var subdivideSelectAllObjectId: String? = null
     private lateinit var editingModePanel: HorizontalScrollView
@@ -166,6 +195,12 @@ class FullscreenEditor(
             }
         }, shapeLibraryIconParams())
         selectionLabel = buildSelectionLabel()
+        meshSelectionState.setFacePairChangeListener {
+            post {
+                if (::selectionLabel.isInitialized) refreshSelectionState()
+                if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+            }
+        }
         addView(selectionLabel, bottomLeftParams())
         viewportHint = buildHint()
         addView(viewportHint, bottomCenterParams())
@@ -414,7 +449,16 @@ class FullscreenEditor(
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
         selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
-        selectionLabel.text = selected?.let { "Selected: ${it.name}" } ?: ""
+        val pair = meshSelectionState.facePairSnapshot()
+        val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
+            when (pair.stage) {
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face 1 selected — tap again to arm"
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> " • ${pair.message ?: "Armed — tap opposite face"}"
+                com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> " • 2 faces LOCKED"
+                else -> ""
+            }
+        } else ""
+        selectionLabel.text = selected?.let { "Selected: ${it.name}$pairStatus" } ?: ""
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
     }
@@ -458,6 +502,7 @@ class FullscreenEditor(
         addIcon(GlossyIcon.SELECT, "Selected Object", !faceSelectedSection) {
             faceSelectedSection = false
             meshSelectionState.clear()
+            meshSelectionState.unlockFacePair()
         }
         addIcon(GlossyIcon.FACE_SELECT, "Face Mode", faceSelectedSection) {
             faceSelectedSection = true
@@ -488,9 +533,8 @@ class FullscreenEditor(
             addIcon(GlossyIcon.SMOOTH, "Smooth selected shape") {
                 performObjectSmooth()
             }
-            addIcon(GlossyIcon.LOOP_CUT, "Loop Cut — coming soon") {
-                // Placeholder only: intentionally does not modify mesh geometry.
-                Toast.makeText(context, "Loop Cut is not available yet", Toast.LENGTH_SHORT).show()
+            addIcon(GlossyIcon.LOOP_CUT, "Loop Cut is available in Face Mode") {
+                Toast.makeText(context, "Enter Face Mode and select a quad face first", Toast.LENGTH_SHORT).show()
             }
         } else {
             val modes = listOf(
@@ -504,14 +548,177 @@ class FullscreenEditor(
                 }
             }
             addDivider()
-            addIcon(GlossyIcon.EXTRUDE, "Extrude selected face") {
-                performFaceExtrude()
+            if (meshSelectionState.mode() == MeshSelectionMode.FACE && meshSelectionState.snapshot() != null) {
+                addIcon(GlossyIcon.LOOP_CUT, "Insert centered Loop Cut through connected quad faces") {
+                    performLoopCut()
+                }
+                addDivider()
+            }
+            val pairStage = meshSelectionState.facePairSnapshot().stage
+            addIcon(
+                GlossyIcon.SELECT,
+                when (pairStage) {
+                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> "Face Pair: tap the same face again to arm"
+                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> "Face Pair: tap the opposite face to lock"
+                    com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> "Unlock paired faces"
+                    else -> "Face Pair: select a first face"
+                },
+                pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED
+            ) {
+                meshSelectionState.unlockFacePair()
+                Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
+            }
+            if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+                val depthLabel = TextView(context).apply {
+                    text = "IN $inwardScalePercent%"
+                    setTextColor(Color.rgb(220, 230, 245))
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    contentDescription = "Inward Scale percentage"
+                }
+                editingToolsRow.addView(depthLabel, LinearLayout.LayoutParams(dp(48), dp(44)))
+                val depthSlider = SeekBar(context).apply {
+                    max = 100
+                    progress = inwardScalePercent
+                    contentDescription = "Live Inward Scale preview; also drag the selected face normal axis on the 3D gizmo"
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                            inwardScalePercent = progress.coerceIn(1, 100)
+                            depthLabel.text = "IN $inwardScalePercent%"
+                            if (fromUser) updateInwardPreview(inwardScalePercent)
+                        }
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                            beginInwardPreview()
+                        }
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                            post { refreshEditingModePanel() }
+                        }
+                    })
+                }
+                editingToolsRow.addView(depthSlider, LinearLayout.LayoutParams(dp(104), dp(44)))
+                addDivider()
+                if (inwardPreview != null) {
+                    addIcon(GlossyIcon.SELECT, "Confirm inward preview") {
+                        confirmInwardPreview()
+                    }
+                    addIcon(GlossyIcon.CLOSE, "Cancel inward preview") {
+                        cancelInwardPreview()
+                    }
+                } else {
+                    addIcon(GlossyIcon.LOOP_CUT, "Cut through between locked faces") {
+                        performThroughCut()
+                    }
+                }
+                addDivider()
+            }
+            if (inwardPreview == null) {
+                addIcon(GlossyIcon.EXTRUDE, "Drag the Scale Gizmo axis aligned with the locked faces to move both inward") {
+                    Toast.makeText(context, "Drag the Scale Gizmo axis aligned with the locked faces, or use the IN slider", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
+    /** Capture one immutable baseline so every slider frame is rebuilt from the same mesh. */
+    private fun beginInwardPreview() {
+        if (inwardPreview != null) return
+        val pair = meshSelectionState.facePairSnapshot()
+        if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
+            pair.firstFace == null || pair.secondFace == null
+        ) return
+        val item = scene.getObject(pair.objectId) ?: return
+        if (item.locked || item.type == SceneObjectType.GROUP) return
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive) ?: return
+        val source = item.meshPositions?.toList() ?: run {
+            val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }.toList()
+        }
+        if (source.size < 18 || source.size % 9 != 0) return
+        inwardPreview = InwardPreviewState(
+            objectId = item.id,
+            originalPositions = source,
+            originalTopology = topology,
+            originalSmoothSurface = item.smoothSurface,
+            originalFirstFace = pair.firstFace.copyOf(),
+            originalSecondFace = pair.secondFace.copyOf()
+        )
+    }
+
+    /** Recompute each preview from the captured baseline, never from the previous preview frame. */
+    private fun updateInwardPreview(percent: Int) {
+        if (inwardPreview == null) beginInwardPreview()
+        val baseline = inwardPreview ?: return
+        val depth = PairedInwardDepth.calculate(
+            baseline.originalFirstFace,
+            baseline.originalSecondFace,
+            percent
+        ) ?: return
+        val result = TopologyAwareTwoSidedExtrude.extrude(
+            baseline.originalPositions.toFloatArray(),
+            baseline.originalTopology,
+            baseline.originalFirstFace,
+            baseline.originalSecondFace,
+            depth
+        ) ?: return
+        if (!scene.updateMeshGeometry(
+                baseline.objectId,
+                result.positions.toList(),
+                result.topology,
+                smoothSurface = baseline.originalSmoothSurface
+            )
+        ) return
+        inwardPreview = baseline.copy(result = result)
+    }
+
+    /** Keep the last live preview as the object's committed editable geometry. */
+    private fun confirmInwardPreview() {
+        val preview = inwardPreview ?: return
+        val result = preview.result
+        if (result == null) {
+            cancelInwardPreview()
+            Toast.makeText(context, "No valid inward preview to confirm", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+        meshSelectionState.select(preview.objectId, result.firstFace)
+        inwardPreview = null
+        Toast.makeText(context, "Inward Scale confirmed", Toast.LENGTH_SHORT).show()
+        refreshEditingModePanel()
+    }
+
+    /** Restore the exact pre-preview geometry and original locked face pair. */
+    private fun cancelInwardPreview() {
+        val preview = inwardPreview ?: return
+        val restored = scene.updateMeshGeometry(
+            preview.objectId,
+            preview.originalPositions,
+            preview.originalTopology,
+            smoothSurface = preview.originalSmoothSurface
+        )
+        if (restored) {
+            meshSelectionState.updateLockedFaceGeometry(
+                preview.originalFirstFace,
+                preview.originalSecondFace
+            )
+            meshSelectionState.select(preview.objectId, preview.originalFirstFace)
+            inwardPreview = null
+        }
+        // Keep the preview state and Cancel control available if restoration fails.
+        // Clearing it here would leave preview geometry applied with no recovery path.
+        Toast.makeText(
+            context,
+            if (restored) "Inward preview cancelled — original mesh restored" else "Restore failed — preview retained; try Cancel again",
+            Toast.LENGTH_SHORT
+        ).show()
+        refreshEditingModePanel()
+    }
+
     /** Apply one topology-preserving vertex-smoothing pass to the whole selected object. */
     private fun performObjectSmooth() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val item = scene.selectedObject()
         if (item == null) {
             Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
@@ -537,6 +744,10 @@ class FullscreenEditor(
 
     /** Subdivide the complete selected object without requiring component selection. */
     private fun performObjectSubdivide() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val item = scene.selectedObject()
         if (item == null) {
             Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
@@ -571,8 +782,53 @@ class FullscreenEditor(
         Toast.makeText(context, "Object subdivided — 2 × 2 per face", Toast.LENGTH_SHORT).show()
     }
 
+    /** Insert a centered loop cut through the connected quad strip of the selected face. */
+    private fun performLoopCut() {
+        val selection = meshSelectionState.snapshot()
+        if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
+            selection == null || selection.mode != MeshSelectionMode.FACE || selection.positions.size != 12
+        ) {
+            Toast.makeText(context, "Select one quad face in Face Mode first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(selection.objectId)
+        if (item == null || item.locked || item.type == SceneObjectType.GROUP) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshPositions?.toFloatArray() ?: run {
+            val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        if (topology == null) {
+            Toast.makeText(context, "Loop Cut requires supported quad topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareLoopCut.cut(source, topology, selection.positions)
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Loop Cut rejected — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.clear()
+        meshSelectionState.unlockFacePair()
+        Toast.makeText(
+            context,
+            "Loop Cut inserted through ${result.splitFaceCount} connected quad faces",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     /** Extrude a selected quad only when render geometry and explicit topology agree. */
     private fun performFaceExtrude() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
         val selection = meshSelectionState.snapshot()
         if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
             selection == null || selection.mode != MeshSelectionMode.FACE
@@ -595,6 +851,28 @@ class FullscreenEditor(
             Toast.makeText(context, "Extrude requires supported polygon topology", Toast.LENGTH_SHORT).show()
             return
         }
+        val pair = meshSelectionState.facePairSnapshot()
+        if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
+            pair.objectId == item.id && pair.firstFace != null && pair.secondFace != null
+        ) {
+            val requestedDepth = PairedInwardDepth.calculate(pair.firstFace, pair.secondFace, inwardScalePercent)
+            if (requestedDepth == null) {
+                Toast.makeText(context, "Cannot calculate a safe inward scale depth", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val result = TopologyAwareTwoSidedExtrude.extrude(
+                source, topology, pair.firstFace, pair.secondFace, requestedDepth
+            )
+            if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+                Toast.makeText(context, "Two-sided inward Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                return
+            }
+            meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+            meshSelectionState.select(item.id, result.firstFace)
+            Toast.makeText(context, "Both faces moved inward — ${String.format(java.util.Locale.US, "%.3f", result.appliedDepth)} units", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val result = TopologyAwareFaceExtrude.extrude(source, topology, selection.positions, 0.5f)
         if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
             Toast.makeText(context, "Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
@@ -602,6 +880,46 @@ class FullscreenEditor(
         }
         meshSelectionState.select(item.id, result.extrudedFace)
         Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
+    private fun performThroughCut() {
+        if (inwardPreview != null) {
+            Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val pair = meshSelectionState.facePairSnapshot()
+        if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
+            pair.firstFace == null || pair.secondFace == null
+        ) {
+            Toast.makeText(context, "Lock two opposing faces first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(pair.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshPositions?.toFloatArray() ?: run {
+            val generated = PrimitiveMeshFactory.create(item.primitive)
+            val buffer = generated.positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        if (topology == null) {
+            Toast.makeText(context, "Through Cut requires supported quad topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareThroughCut.cutThrough(
+            source, topology, pair.firstFace, pair.secondFace
+        )
+        if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+            Toast.makeText(context, "Through Cut failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.unlockFacePair()
+        meshSelectionState.clear()
+        Toast.makeText(context, "Through Cut created — tunnel is open", Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshMeshSelectionToolbar() {

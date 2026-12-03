@@ -161,16 +161,20 @@ object TopologyAwareSubdivide {
                 previous = next
             }
         }
-        // New internal grid lines become permanent black boundary lines.
+        // Internal subdivision grid is temporary editing metadata, not a
+        // permanent extrusion/cut boundary. Smooth can hide it without erasing
+        // the true cut boundaries retained above.
+        val subdivisionMap = LinkedHashMap<Long, MeshEdge>()
         edgeMap.forEach { (key, edge) ->
-            if (key !in originalBoundarySegments) cutMap.putIfAbsent(key, edge)
+            if (key !in originalBoundarySegments) subdivisionMap.putIfAbsent(key, edge)
         }
 
         val updated = MeshTopology(
             vertices = vertices,
             edges = edgeMap.values.toList(),
             faces = newFaces,
-            cutEdges = cutMap.values.toList()
+            cutEdges = cutMap.values.toList(),
+            subdivisionEdges = subdivisionMap.values.toList()
         )
         if (!updated.isValid()) return null
 

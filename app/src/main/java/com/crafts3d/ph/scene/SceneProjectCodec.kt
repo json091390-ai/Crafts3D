@@ -130,7 +130,9 @@ object SceneProjectCodec {
             topology.faces.forEach { face -> put(JSONArray().apply { face.vertices.forEach { put(it) } }) }
         }
         val cutEdges = JSONArray().apply { topology.cutEdges.forEach { edge -> put(JSONArray().put(edge.a).put(edge.b)) } }
-        return JSONObject().put("vertices", vertices).put("edges", edges).put("faces", faces).put("cutEdges", cutEdges)
+        val subdivisionEdges = JSONArray().apply { topology.subdivisionEdges.forEach { edge -> put(JSONArray().put(edge.a).put(edge.b)) } }
+        return JSONObject().put("vertices", vertices).put("edges", edges).put("faces", faces)
+            .put("cutEdges", cutEdges).put("subdivisionEdges", subdivisionEdges)
     }
 
     private fun readTopology(value: JSONObject): MeshTopology? {
@@ -159,7 +161,13 @@ object SceneProjectCodec {
                 if (edge.length() != 2) return null
                 MeshEdge(edge.getInt(0), edge.getInt(1))
             } } ?: emptyList()
-            MeshTopology(vertices, edges, faces, cutEdges).takeIf { it.isValid() }
+            val subdivisionEdgesJson = value.optJSONArray("subdivisionEdges")
+            val subdivisionEdges = subdivisionEdgesJson?.let { array -> List(array.length()) { index ->
+                val edge = array.getJSONArray(index)
+                if (edge.length() != 2) return null
+                MeshEdge(edge.getInt(0), edge.getInt(1))
+            } } ?: emptyList()
+            MeshTopology(vertices, edges, faces, cutEdges, subdivisionEdges).takeIf { it.isValid() }
         } catch (_: Exception) {
             null
         }
