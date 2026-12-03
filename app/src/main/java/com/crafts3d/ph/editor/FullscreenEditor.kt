@@ -210,6 +210,8 @@ class FullscreenEditor(
             post {
                 // Any reset/new first-face selection starts a fresh paired Extrude cycle.
                 if (meshSelectionState.facePairSnapshot().stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+                    // Restore the clean second-outward mesh before discarding its baseline.
+                    if (inwardPreview != null) cancelInwardPreview()
                     pairedOutwardExtrudeObjectId = null
                     pairedSecondOutwardExtrudeObjectId = null
                     cameraInput.setPairedScaleInwardEnabled(false)
