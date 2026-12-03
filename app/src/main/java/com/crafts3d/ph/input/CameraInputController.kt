@@ -55,6 +55,7 @@ class CameraInputController(
     private var multiTouchGesture = false
     private var pairedScaleDragAccumulation = 0f
     private var pairedScaleInwardEnabled = false
+    private var componentSelectionEnabled = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -62,6 +63,10 @@ class CameraInputController(
 
     fun setPairedScaleInwardEnabled(enabled: Boolean) {
         pairedScaleInwardEnabled = enabled
+    }
+
+    fun setComponentSelectionEnabled(enabled: Boolean) {
+        componentSelectionEnabled = enabled
     }
 
     fun setViewportSize(width: Int, height: Int) {
@@ -320,9 +325,6 @@ class CameraInputController(
             }
             MotionEvent.ACTION_UP -> {
                 if (!moved) selectAt(event.x, event.y)
-                // Re-anchor only after a tap selection or a completed object transform.
-                // This keeps the camera visually stationary while the object is being dragged.
-                if (!moved || objectTransformed) syncOrbitTargetToSelection()
                 resetGesture()
             }
             MotionEvent.ACTION_CANCEL -> resetGesture()
@@ -382,11 +384,7 @@ class CameraInputController(
         }
         val selectedHitId = hitId
         scene.selectObject(selectedHitId)
-        if (selectedHitId == null) {
-            meshSelection.clear()
-        } else {
-            selectMeshComponent(selectedHitId, eye, direction)
-        }
+
     }
 
     /** Ray-pick the actual generated triangle mesh, then resolve the active component mode. */
@@ -674,62 +672,6 @@ class CameraInputController(
         val amount = (dot(subtract(point, start), segment) / lengthSquared).coerceIn(0f, 1f)
         val closest = floatArrayOf(start[0]+segment[0]*amount, start[1]+segment[1]*amount, start[2]+segment[2]*amount)
         return distanceSquared(point, closest)
-    }
-
-    private fun syncOrbitTargetToSelection() {
-        val selected = scene.selectedObject() ?: return
-
-        // Use the selected mesh's local bounds center, transformed into world space.
-        // This keeps orbit/zoom focused on the visible shape even after asymmetric edits.
-        val positions = selected.meshPositions?.toFloatArray() ?: run {
-            val generated = PrimitiveMeshFactory.create(selected.primitive).positions.duplicate()
-            FloatArray(generated.remaining()).also { generated.get(it) }
-        }
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var minZ = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-        var maxZ = Float.NEGATIVE_INFINITY
-        for (index in positions.indices step 3) {
-            if (index + 2 >= positions.size) break
-            val x = positions[index]
-            val y = positions[index + 1]
-            val z = positions[index + 2]
-            if (!x.isFinite() || !y.isFinite() || !z.isFinite()) continue
-            minX = minOf(minX, x)
-            minY = minOf(minY, y)
-            minZ = minOf(minZ, z)
-            maxX = maxOf(maxX, x)
-            maxY = maxOf(maxY, y)
-            maxZ = maxOf(maxZ, z)
-        }
-
-        val localCenter = if (minX.isFinite() && minY.isFinite() && minZ.isFinite() &&
-            maxX.isFinite() && maxY.isFinite() && maxZ.isFinite()
-        ) floatArrayOf(
-            (minX + maxX) * 0.5f,
-            (minY + maxY) * 0.5f,
-            (minZ + maxZ) * 0.5f,
-            1f
-        ) else null
-
-        val world = scene.worldMatrix(selected.id)
-        val transformed = if (localCenter != null && world != null) {
-            FloatArray(4).also { Matrix.multiplyMV(it, 0, world, 0, localCenter, 0) }
-        } else null
-        val center = if (transformed != null && abs(transformed[3]) > 0.000001f &&
-            transformed.all { it.isFinite() }
-        ) {
-            Vector3(
-                transformed[0] / transformed[3],
-                transformed[1] / transformed[3],
-                transformed[2] / transformed[3]
-            )
-        } else {
-            scene.worldTransform(selected.id)?.position ?: selected.transform.position
-        }
-        camera.setOrbitTarget(center.x, center.y, center.z)
     }
 
     private fun intersectAabb(origin: FloatArray, ray: FloatArray, center: FloatArray, half: FloatArray): Float? {
