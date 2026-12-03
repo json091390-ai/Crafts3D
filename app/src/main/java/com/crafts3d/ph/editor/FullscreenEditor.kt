@@ -498,11 +498,44 @@ class FullscreenEditor(
         meshModeButtons.clear()
 
         fun addIcon(icon: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
+            val shortLabel = when {
+                description.startsWith("Selected Object") -> "Object"
+                description.startsWith("Face Mode") -> "Face"
+                description.startsWith("Select All") -> "All"
+                description.startsWith("Subdivide") -> "Subdiv"
+                description.startsWith("Smooth") -> "Smooth"
+                description.startsWith("Insert centered Loop") || description.startsWith("Loop Cut") -> "Loop"
+                description.startsWith("Vertex") -> "Vertex"
+                description.startsWith("Edge") -> "Edge"
+                description.startsWith("Face Pair") || description.startsWith("Unlock paired") -> "Pair"
+                description.startsWith("Confirm") -> "Confirm"
+                description.startsWith("Cancel") -> "Cancel"
+                description.startsWith("Face Delete") -> "Delete"
+                description.contains("Extrude") -> "Extrude"
+                else -> description.substringBefore(" ").take(8)
+            }
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClipChildren = false
+                isClipToPadding = false
+            }
             val view = GlossyIconView(context, icon, description).apply {
                 isSelected = selected
                 setOnClickListener { action(); refreshEditingModePanel() }
             }
-            editingToolsRow.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)))
+            item.addView(view, LinearLayout.LayoutParams(dp(44), dp(44)))
+            item.addView(TextView(context).apply {
+                text = shortLabel
+                contentDescription = "Edit Mode label: $shortLabel"
+                setTextColor(Color.rgb(205, 215, 230))
+                textSize = 8f
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                includeFontPadding = false
+            }, LinearLayout.LayoutParams(dp(54), dp(12)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(56), dp(58)))
         }
         fun addDivider() {
             val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
@@ -603,11 +636,22 @@ class FullscreenEditor(
                 }
                 addDivider()
             }
-            if (inwardPreview == null && pairedTunnelReady == null &&
-                pairedOutwardExtrudeObjectId != pairObjectIdForPanel()
+            val pairedExtrudeAlreadyDone =
+                pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
+                    pairedOutwardExtrudeObjectId == pairObjectIdForPanel()
+            addIcon(
+                GlossyIcon.EXTRUDE,
+                if (pairedExtrudeAlreadyDone) "Extrude — use paired Scale or Face Delete"
+                else "Extrude selected face"
             ) {
-                addIcon(GlossyIcon.EXTRUDE, "Dual Face Outward Extrude") {
-                    performFaceExtrude()
+                when {
+                    inwardPreview != null ->
+                        Toast.makeText(context, "Confirm or cancel the inward pull first", Toast.LENGTH_SHORT).show()
+                    pairedTunnelReady != null ->
+                        Toast.makeText(context, "Use Face Delete to finish the through-tunnel", Toast.LENGTH_SHORT).show()
+                    pairedExtrudeAlreadyDone ->
+                        Toast.makeText(context, "Use the paired Scale Gizmo to continue inward", Toast.LENGTH_SHORT).show()
+                    else -> performFaceExtrude()
                 }
             }
         }
@@ -735,7 +779,7 @@ class FullscreenEditor(
             return
         }
         val topology = item.meshTopology
-        if (topology == null || topology.subdivisionLevel < 1) {
+        if (topology == null) {
             Toast.makeText(context, "Subdivide the shape first, then use Smooth", Toast.LENGTH_SHORT).show()
             return
         }
@@ -747,7 +791,7 @@ class FullscreenEditor(
         meshSelectionState.clear()
         Toast.makeText(
             context,
-            "Smooth applied — ${result.cyclesApplied} subdivision-aware smoothing cycles",
+            "Smooth applied — Build 65 Laplacian pass",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -1080,7 +1124,7 @@ class FullscreenEditor(
     private fun editingModePanelParams(): LayoutParams {
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         val panelWidthDp = minOf(300, (screenWidthDp - 24).coerceAtLeast(180))
-        return LayoutParams(dp(panelWidthDp), dp(52)).apply {
+        return LayoutParams(dp(panelWidthDp), dp(68)).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             setMargins(dp(12), 0, dp(12), dp(62))
         }
