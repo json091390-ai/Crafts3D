@@ -27,6 +27,7 @@ import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedOutwardExtrude
 import com.crafts3d.ph.engine.TopologyAwareThroughCut
 import com.crafts3d.ph.engine.TopologyAwarePairedFaceRetraction
+import com.crafts3d.ph.engine.TopologyAwareSingleFaceDelete
 import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.TopologyAwareLoopCut
 import com.crafts3d.ph.engine.TopologyAwareSmooth
@@ -684,7 +685,7 @@ class FullscreenEditor(
             } else if (pairedTunnelReady != null) {
                 performThroughCut()
             } else {
-                Toast.makeText(context, "Single-face deletion is selected; dual-face tunnel deletion requires both locked faces at their endpoints", Toast.LENGTH_SHORT).show()
+                performSingleFaceDelete()
             }
         }
     }
@@ -960,6 +961,44 @@ class FullscreenEditor(
             center[2] += face[index + 2] / count
         }
         return center
+    }
+
+    /** Delete one selected quad face when no locked dual-face tunnel is active. */
+    private fun performSingleFaceDelete() {
+        val selection = meshSelectionState.snapshot()
+        if (selection == null || selection.mode != MeshSelectionMode.FACE) {
+            Toast.makeText(context, "Select one face first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(selection.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshPositions?.toFloatArray() ?: run {
+            val generated = PrimitiveMeshFactory.create(item.primitive)
+            val buffer = generated.positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        val topology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        if (topology == null) {
+            Toast.makeText(context, "Face Delete requires supported polygon topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareSingleFaceDelete.delete(source, topology, selection.positions)
+        if (result == null || !scene.updateMeshGeometry(
+                item.id,
+                result.positions.toList(),
+                result.topology,
+                smoothSurface = item.smoothSurface
+            )
+        ) {
+            Toast.makeText(context, "Face Delete failed — original mesh was preserved", Toast.LENGTH_SHORT).show()
+            return
+        }
+        meshSelectionState.clear()
+        refreshEditingModePanel()
+        Toast.makeText(context, "Face Delete completed — selected face opened", Toast.LENGTH_SHORT).show()
     }
 
     /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
