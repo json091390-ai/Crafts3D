@@ -701,11 +701,13 @@ class FullscreenEditor(
                 preview.originalSecondFace
             )
             meshSelectionState.select(preview.objectId, preview.originalFirstFace)
+            inwardPreview = null
         }
-        inwardPreview = null
+        // Keep the preview state and Cancel control available if restoration fails.
+        // Clearing it here would leave preview geometry applied with no recovery path.
         Toast.makeText(
             context,
-            if (restored) "Inward preview cancelled — original mesh restored" else "Could not restore preview geometry",
+            if (restored) "Inward preview cancelled — original mesh restored" else "Restore failed — preview retained; try Cancel again",
             Toast.LENGTH_SHORT
         ).show()
         refreshEditingModePanel()
