@@ -585,7 +585,7 @@ class FullscreenEditor(
                         cancelInwardPreview()
                     }
                 } else {
-                    addIcon(GlossyIcon.LOOP_CUT, "Face Delete — create the through-hole after inward Extrude") {
+                    addIcon(GlossyIcon.DELETE, "Face Delete — create the through-hole after inward Extrude") {
                         performThroughCut()
                     }
                 }
