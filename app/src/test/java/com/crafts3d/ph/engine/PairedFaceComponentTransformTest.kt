@@ -98,4 +98,24 @@ class PairedFaceComponentTransformTest {
         assertEquals(1.2f, kotlin.math.abs(b[2]), 0.0001f)
         assertTrue(MeshTopologyIntegrity.inspect(result.meshTopology!!).isValidClosedSurface)
     }
+    @Test
+    fun scaleAxisCanPullBothLockedOpposingFacesInwardTogether() {
+        // The selected pair is the opposing front/back (+Z/-Z) faces.
+        // A factor below one on Z must pull both caps toward the object's center.
+        val result = ComponentGeometryTransform.scale(
+            mesh, pair, 1f, 1f, 0.6f, topology
+        )
+        assertNotNull(result)
+        result!!
+        val a = center(result.selectionPositions.copyOfRange(0, 12))
+        val b = center(result.selectionPositions.copyOfRange(12, 24))
+        assertEquals(0.6f, kotlin.math.abs(a[2]), 0.0001f)
+        assertEquals(0.6f, kotlin.math.abs(b[2]), 0.0001f)
+        val midpoint = pairMidpoint(result.selectionPositions)
+        assertEquals(0f, midpoint[0], 0.0001f)
+        assertEquals(0f, midpoint[1], 0.0001f)
+        assertEquals(0f, midpoint[2], 0.0001f)
+        assertTrue(MeshTopologyIntegrity.inspect(result.meshTopology!!).isValidClosedSurface)
+    }
+
 }
