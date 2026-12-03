@@ -37,7 +37,7 @@ class PairedFaceScaleDragTest {
     fun usesTransformedFacePlaneForRotationAndNonUniformScale() {
         // Rz(90 degrees) * Scale(4, 1, 2). The local face normal is
         // proportional to (1, 1, 0); its correct world normal is proportional
-        // to (-1, 4, 0), not the result of directly transforming the normal.
+        // to (4, -1, 0), not the result of directly transforming the normal.
         val matrix = floatArrayOf(
             0f, 4f, 0f, 0f,
             -1f, 0f, 0f, 0f,
