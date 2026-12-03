@@ -32,10 +32,9 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(8, result.topology.faces.size)
+        assertEquals(16, result.topology.faces.size)
         assertEquals(8, result.topology.cutEdges.size)
-        assertEquals(source.size + 36, result.positions.size)
-        assertEquals("Through-cut must reuse original boundary vertices; no inset frame geometry", topology.vertices.size, result.topology.vertices.size)
+        assertEquals(source.size + 180, result.positions.size)
         assertTrue(result.topology.subdivisionEdges.isEmpty())
     }
 
@@ -135,6 +134,30 @@ class TopologyAwareThroughCutTest {
             it[5] = it[2]
         }
         assertNull(TopologyAwareThroughCut.cutThrough(degenerateSource, topology, first, second))
+    }
+
+
+    @Test
+    fun throughCutUsesBeveledOpeningTransitionsInsteadOfFlatCoplanarFrames() {
+        val result = TopologyAwareThroughCut.cutThrough(
+            source, topology, face(topology, 1), face(topology, 0)
+        )!!
+        val firstOriginal = face(topology, 1)
+        val firstOriginalPoint = com.crafts3d.ph.scene.Vector3(
+            firstOriginal[0], firstOriginal[1], firstOriginal[2]
+        )
+        val firstOpeningPoint = com.crafts3d.ph.scene.Vector3(
+            result.firstOpening[0], result.firstOpening[1], result.firstOpening[2]
+        )
+        val axis = com.crafts3d.ph.scene.Vector3(
+            0f, 0f, 1f
+        )
+        val axialOffset = kotlin.math.abs(
+            (firstOpeningPoint.z - firstOriginalPoint.z) * axis.z
+        )
+        assertTrue("Opening lip must be bevelled into the tunnel, not coplanar", axialOffset > 0.0001f)
+        assertTrue("Both original face caps must be removed", result.positions.size < source.size + 180)
+        assertTrue(MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
     }
 
 }
