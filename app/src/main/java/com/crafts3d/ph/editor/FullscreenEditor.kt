@@ -60,8 +60,10 @@ class FullscreenEditor(
             // There is deliberately no center/200% clamp: the user decides when to stop.
             val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
             if (nextDepth.isFinite()) {
+                val wasDeleteReady = isFaceDeleteReady()
                 inwardTravelDepth = nextDepth
                 updateInwardPreview(nextDepth)
+                if (wasDeleteReady != isFaceDeleteReady()) refreshEditingModePanel()
             }
         }
     }
@@ -667,7 +669,6 @@ class FullscreenEditor(
      */
     private fun updateInwardPreview(depth: Float) {
         val baseline = pairedTunnelReady ?: return
-        val wasDeleteReady = isFaceDeleteReady()
         val signedDepth = depth - baseline.secondOutwardDepth
         if (kotlin.math.abs(signedDepth) <= 0.0001f) {
             val restored = scene.updateMeshGeometry(
@@ -703,13 +704,15 @@ class FullscreenEditor(
             meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
             meshSelectionState.select(baseline.objectId, result.firstFace)
         }
-        if (wasDeleteReady != isFaceDeleteReady()) refreshEditingModePanel()
     }
 
     /** Face Delete is armed only after both moving caps reach the opposite outer ends. */
     private fun isFaceDeleteReady(): Boolean {
         val baseline = pairedTunnelReady ?: return false
-        if (pairedSecondOutwardExtrudeObjectId != baseline.objectId || inwardPreview == null) return false
+        val preview = inwardPreview ?: return false
+        if (pairedSecondOutwardExtrudeObjectId != baseline.objectId ||
+            kotlin.math.abs(preview.travelDepth - inwardTravelDepth) > 0.0001f
+        ) return false
         val first = faceCenterForCut(baseline.originalFirstFace)
         val second = faceCenterForCut(baseline.originalSecondFace)
         val dx = first[0] - second[0]
