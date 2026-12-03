@@ -60,10 +60,8 @@ class FullscreenEditor(
             // There is deliberately no center/200% clamp: the user decides when to stop.
             val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
             if (nextDepth.isFinite()) {
-                val wasDeleteReady = isFaceDeleteReady()
                 inwardTravelDepth = nextDepth
                 updateInwardPreview(nextDepth)
-                if (wasDeleteReady != isFaceDeleteReady()) refreshEditingModePanel()
             }
         }
     }
@@ -93,12 +91,6 @@ class FullscreenEditor(
         val originalSmoothSurface: Boolean,
         val originalFirstFace: FloatArray,
         val originalSecondFace: FloatArray,
-        /** Geometry immediately before the second outward extension was created. */
-        val retractBasePositions: List<Float>,
-        val retractBaseTopology: com.crafts3d.ph.scene.MeshTopology,
-        val retractBaseFirstFace: FloatArray,
-        val retractBaseSecondFace: FloatArray,
-        val secondOutwardDepth: Float,
         val result: TopologyAwareTwoSidedExtrude.Result? = null,
         val travelDepth: Float = 0f
     )
@@ -139,7 +131,6 @@ class FullscreenEditor(
         val topToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
-            addView(editingModeToggle, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(6) })
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
@@ -152,10 +143,7 @@ class FullscreenEditor(
             transformInspector.refresh()
         }.apply { visibility = View.GONE }
         addView(transformInspector, transformInspectorParams())
-        sceneTree = SceneTree(context, scene) {
-            syncCameraFocusToSelection()
-            refreshSelectionState()
-        }.apply { visibility = View.GONE }
+
         addView(sceneTree, sceneTreeParams())
         addView(projectMenuIcon())
         addView(iconButton("☷", "Scene Tree") {
@@ -234,7 +222,19 @@ class FullscreenEditor(
         viewportHint = buildHint()
         addView(viewportHint, bottomCenterParams())
         editingModePanel = buildEditingModePanel().apply { visibility = View.GONE }
-        addView(editingModePanel, editingModePanelParams())
+        val editingModeDock = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)))
+            addView(editingModePanel, LinearLayout.LayoutParams(
+                dp(minOf(300, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 24).coerceAtLeast(180))),
+                dp(56)
+            ).apply { topMargin = dp(4) })
+        }
+        addView(editingModeDock, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(8), dp(8), dp(8), 0)
+        })
 
         refreshSelectionState()
     }
@@ -453,8 +453,6 @@ class FullscreenEditor(
     }
 
     private fun syncCameraFocusToSelection() {
-        // Deselecting must not reset the camera to the grid origin.
-        // Only a real selection change updates the persistent orbit target.
         val selected = scene.selectedObject() ?: return
         val center = scene.worldTransform(selected.id)?.position ?: selected.transform.position
         camera.setOrbitTarget(center.x, center.y, center.z)
@@ -473,15 +471,22 @@ class FullscreenEditor(
             }
         } else ""
         selectionLabel.text = selected?.let { "Selected: ${it.name}$pairStatus" } ?: ""
+        // Scene View and SCList share SceneManager.selectedObjectId.
+        // Refresh the list after viewport taps without changing camera focus.
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
     }
 
 
     /** One floating Edit Mode icon opens the complete horizontally scrolling tool strip. */
-    private fun buildEditingModeToggle() = GlossyIconView(context, GlossyIcon.EDIT, "Editing Mode").apply {
+    private fun buildEditingModeToggle() = GlossyIconView(
+        context, GlossyIcon.EDIT, "Editing Mode",
+        graphicSizeDp = 16f,
+        minimumTouchTargetDp = 36
+    ).apply {
         setOnClickListener {
             editingModeExpanded = !editingModeExpanded
+            cameraInput.setComponentSelectionEnabled(editingModeExpanded && faceSelectedSection)
             renderer.setEditingMode(editingModeExpanded)
             glView.requestRender()
             editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
@@ -501,7 +506,7 @@ class FullscreenEditor(
         editingToolsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), dp(3), dp(5), dp(3))
+            setPadding(dp(4), dp(2), dp(4), dp(2))
         }
         return HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -534,7 +539,11 @@ class FullscreenEditor(
                 description.contains("Cancel inward") -> "Cancel"
                 else -> description.substringBefore(" —").substringBefore(":").take(10)
             }
-            val iconView = GlossyIconView(context, icon, description).apply {
+            val iconView = GlossyIconView(
+                context, icon, description,
+                graphicSizeDp = 16f,
+                minimumTouchTargetDp = 36
+            ).apply {
                 isSelected = selected
                 isClickable = false
                 isFocusable = false
@@ -553,11 +562,11 @@ class FullscreenEditor(
                 contentDescription = description
                 isClickable = true
                 isFocusable = true
-                addView(iconView, LinearLayout.LayoutParams(dp(44), dp(44)))
-                addView(label, LinearLayout.LayoutParams(dp(64), dp(12)))
+                addView(iconView, LinearLayout.LayoutParams(dp(36), dp(36)))
+                addView(label, LinearLayout.LayoutParams(dp(56), dp(12)))
                 setOnClickListener { action(); refreshEditingModePanel() }
             }
-            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(68), dp(60)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(60), dp(52)))
         }
         fun addDivider() {
             val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
@@ -568,12 +577,14 @@ class FullscreenEditor(
 
         addIcon(GlossyIcon.SELECT, "Selected Object", !faceSelectedSection) {
             faceSelectedSection = false
+            cameraInput.setComponentSelectionEnabled(false)
             meshSelectionState.clear()
             meshSelectionState.unlockFacePair()
             pairedOutwardExtrudeObjectId = null
         }
         addIcon(GlossyIcon.FACE_SELECT, "Face Mode", faceSelectedSection) {
             faceSelectedSection = true
+            cameraInput.setComponentSelectionEnabled(editingModeExpanded)
             meshSelectionState.setMode(MeshSelectionMode.FACE)
         }
         addDivider()
@@ -622,104 +633,60 @@ class FullscreenEditor(
                 }
                 addDivider()
             }
-            val pairStage = meshSelectionState.facePairSnapshot().stage
-            addIcon(
-                GlossyIcon.SELECT,
-                when (pairStage) {
-                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> "Face Pair: tap the same face again to arm"
-                    com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> "Face Pair: tap the opposite face to lock"
-                    com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> "Unlock paired faces"
-                    else -> "Face Pair: select a first face"
-                },
-                pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED
-            ) {
-                if (inwardPreview != null) cancelInwardPreview()
-                meshSelectionState.unlockFacePair()
-                pairedOutwardExtrudeObjectId = null
-                pairedSecondOutwardExtrudeObjectId = null
-                cameraInput.setPairedScaleInwardEnabled(false)
-                pairedTunnelReady = null
-                inwardTravelDepth = 0f
-                Toast.makeText(context, "Face pair unlocked / reset", Toast.LENGTH_SHORT).show()
-            }
-            if (pairStage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED && isFaceDeleteReady()) {
-                addDivider()
-                addIcon(GlossyIcon.DELETE, "Face Delete — remove both caps and create a clear through-hole") {
+            // Face Delete is the only added Face Mode action here; it stays visible.
+            // Readiness and safe failure handling are owned by performThroughCut().
+            addDivider()
+            addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove both caps and create a clear through-hole") {
+                if (pairedTunnelReady != null) {
                     performThroughCut()
-                }
-                addDivider()
-            }
-            if (inwardPreview == null && pairedTunnelReady == null &&
-                pairedSecondOutwardExtrudeObjectId != pairObjectIdForPanel()
-            ) {
-                addIcon(GlossyIcon.EXTRUDE, "Dual Face Outward Extrude") {
-                    performFaceExtrude()
+                } else {
+                    Toast.makeText(context, "Complete the paired-face workflow before Face Delete", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
-    private fun pairObjectIdForPanel(): String? = meshSelectionState.facePairSnapshot().objectId
-
     /**
-     * Rebuild the preview from the mesh before the second outward Extrude.
-     * The signed offset is travel minus the outward-extension length: negative
-     * values recreate the outward extension, zero retracts it to its root, and
-     * positive values pull the same cap and walls into and through the shape.
+     * Rebuild the live inward preview from the immutable second-outward baseline.
+     * Scale-axis drag controls depth directly; Face Delete later commits a clean
+     * through-opening from the untouched baseline, not from intersecting preview walls.
      */
     private fun updateInwardPreview(depth: Float) {
         val baseline = pairedTunnelReady ?: return
-        val signedDepth = depth - baseline.secondOutwardDepth
-        if (kotlin.math.abs(signedDepth) <= 0.0001f) {
+        if (depth <= 0.0001f) {
             val restored = scene.updateMeshGeometry(
                 baseline.objectId,
-                baseline.retractBasePositions,
-                baseline.retractBaseTopology,
+                baseline.originalPositions,
+                baseline.originalTopology,
                 smoothSurface = baseline.originalSmoothSurface
             )
             if (restored) {
                 meshSelectionState.updateLockedFaceGeometry(
-                    baseline.retractBaseFirstFace,
-                    baseline.retractBaseSecondFace
+                    baseline.originalFirstFace,
+                    baseline.originalSecondFace
                 )
-                meshSelectionState.select(baseline.objectId, baseline.retractBaseFirstFace)
-                inwardPreview = baseline.copy(result = null, travelDepth = depth)
+                meshSelectionState.select(baseline.objectId, baseline.originalFirstFace)
+                inwardPreview = null
             }
-        } else {
-            val result = TopologyAwareTwoSidedExtrude.extrude(
-                baseline.retractBasePositions.toFloatArray(),
-                baseline.retractBaseTopology,
-                baseline.retractBaseFirstFace,
-                baseline.retractBaseSecondFace,
-                signedDepth
-            ) ?: return
-            if (!scene.updateMeshGeometry(
-                    baseline.objectId,
-                    result.positions.toList(),
-                    result.topology,
-                    smoothSurface = baseline.originalSmoothSurface
-                )
-            ) return
-            inwardPreview = baseline.copy(result = result, travelDepth = depth)
-            meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
-            meshSelectionState.select(baseline.objectId, result.firstFace)
+            return
         }
-    }
-
-    /** Face Delete is armed only after both moving caps reach the opposite outer ends. */
-    private fun isFaceDeleteReady(): Boolean {
-        val baseline = pairedTunnelReady ?: return false
-        val preview = inwardPreview ?: return false
-        if (pairedSecondOutwardExtrudeObjectId != baseline.objectId ||
-            kotlin.math.abs(preview.travelDepth - inwardTravelDepth) > 0.0001f
-        ) return false
-        val first = faceCenterForCut(baseline.originalFirstFace)
-        val second = faceCenterForCut(baseline.originalSecondFace)
-        val dx = first[0] - second[0]
-        val dy = first[1] - second[1]
-        val dz = first[2] - second[2]
-        val oppositeEndTravel = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-        return oppositeEndTravel.isFinite() && inwardTravelDepth + 0.0001f >= oppositeEndTravel
+        val result = TopologyAwareTwoSidedExtrude.extrude(
+            baseline.originalPositions.toFloatArray(),
+            baseline.originalTopology,
+            baseline.originalFirstFace,
+            baseline.originalSecondFace,
+            depth
+        ) ?: return
+        if (!scene.updateMeshGeometry(
+                baseline.objectId,
+                result.positions.toList(),
+                result.topology,
+                smoothSurface = baseline.originalSmoothSurface
+            )
+        ) return
+        inwardPreview = baseline.copy(result = result, travelDepth = depth)
+        meshSelectionState.updateLockedFaceGeometry(result.firstFace, result.secondFace)
+        meshSelectionState.select(baseline.objectId, result.firstFace)
     }
 
     /** Restore the second-outward baseline if the user unlocks the pair mid-drag. */
@@ -915,12 +882,7 @@ class FullscreenEditor(
                     originalTopology = result.topology,
                     originalSmoothSurface = item.smoothSurface,
                     originalFirstFace = result.firstFace.copyOf(),
-                    originalSecondFace = result.secondFace.copyOf(),
-                    retractBasePositions = source.toList(),
-                    retractBaseTopology = topology,
-                    retractBaseFirstFace = pair.firstFace.copyOf(),
-                    retractBaseSecondFace = pair.secondFace.copyOf(),
-                    secondOutwardDepth = result.appliedDepth
+                    originalSecondFace = result.secondFace.copyOf()
                 )
                 inwardTravelDepth = 0f
                 inwardPreview = null
@@ -960,9 +922,9 @@ class FullscreenEditor(
         val baseline = pairedTunnelReady
         if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
             baseline == null || baseline.objectId != pair.objectId ||
-            pairedSecondOutwardExtrudeObjectId != pair.objectId || !isFaceDeleteReady()
+            pairedSecondOutwardExtrudeObjectId != pair.objectId
         ) {
-            Toast.makeText(context, "Pull both extensions through to the opposite ends before Face Delete", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Complete the second outward Extrude before Face Delete", Toast.LENGTH_SHORT).show()
             return
         }
         val item = scene.getObject(pair.objectId)
@@ -971,14 +933,13 @@ class FullscreenEditor(
             return
         }
 
-        // Commit the opening from the clean pre-second-extrude mesh. This discards
-        // the temporary second outward extensions entirely, removes both caps,
-        // and builds one connected tunnel with permanent cut boundaries.
+        // Rebuild from the saved second-outward geometry. This removes both solid
+        // caps and replaces the opening with connected tunnel walls in one atomic operation.
         val result = TopologyAwareThroughCut.cutThrough(
-            baseline.retractBasePositions.toFloatArray(),
-            baseline.retractBaseTopology,
-            baseline.retractBaseFirstFace,
-            baseline.retractBaseSecondFace
+            baseline.originalPositions.toFloatArray(),
+            baseline.originalTopology,
+            baseline.originalFirstFace,
+            baseline.originalSecondFace
         )
         if (result == null || !scene.updateMeshGeometry(
                 item.id,
@@ -1109,19 +1070,5 @@ class FullscreenEditor(
         setMargins(dp(8), 0, dp(8), dp(62))
     }
 
-    private fun editingModePanelParams(): LayoutParams {
-        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        val panelWidthDp = minOf(300, (screenWidthDp - 24).coerceAtLeast(180))
-        return LayoutParams(dp(panelWidthDp), dp(68)).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            setMargins(dp(12), dp(64), dp(12), 0)
-        }
-    }
-
-    private fun editingModeToggleParams() = LayoutParams(dp(44), dp(44)).apply {
-        gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        setMargins(dp(8), 0, dp(8), dp(8))
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+        private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

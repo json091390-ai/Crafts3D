@@ -55,6 +55,7 @@ class CameraInputController(
     private var multiTouchGesture = false
     private var pairedScaleDragAccumulation = 0f
     private var pairedScaleInwardEnabled = false
+    private var componentSelectionEnabled = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -62,6 +63,10 @@ class CameraInputController(
 
     fun setPairedScaleInwardEnabled(enabled: Boolean) {
         pairedScaleInwardEnabled = enabled
+    }
+
+    fun setComponentSelectionEnabled(enabled: Boolean) {
+        componentSelectionEnabled = enabled
     }
 
     fun setViewportSize(width: Int, height: Int) {
@@ -319,10 +324,11 @@ class CameraInputController(
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (!moved) selectAt(event.x, event.y)
-                // Re-anchor only after a tap selection or a completed object transform.
-                // This keeps the camera visually stationary while the object is being dragged.
-                if (!moved || objectTransformed) syncOrbitTargetToSelection()
+                if (!moved) {
+                    selectAt(event.x, event.y)
+                    // Selection may focus the orbit target once; object transforms never re-anchor it.
+                    syncOrbitTargetToSelection()
+                }
                 resetGesture()
             }
             MotionEvent.ACTION_CANCEL -> resetGesture()
@@ -382,7 +388,8 @@ class CameraInputController(
         }
         val selectedHitId = hitId
         scene.selectObject(selectedHitId)
-        if (selectedHitId == null) {
+        if (selectedHitId == null || !componentSelectionEnabled) {
+            // Object Mode selects the whole object; component picking is Face/Vertex/Edge Mode only.
             meshSelection.clear()
         } else {
             selectMeshComponent(selectedHitId, eye, direction)

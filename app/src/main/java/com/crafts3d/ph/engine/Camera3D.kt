@@ -1,7 +1,9 @@
 package com.crafts3d.ph.engine
 
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
+
 
 data class CameraSnapshot(
     val yaw: Float,
@@ -45,7 +47,8 @@ class Camera3D {
 
     @Synchronized
     fun zoom(amount: Float) {
-        distance = (distance + amount).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        if (!amount.isFinite()) return
+        distance = (distance * exp(amount.toDouble()).toFloat()).coerceIn(MIN_DISTANCE, MAX_DISTANCE)
     }
 
     @Synchronized
@@ -73,7 +76,7 @@ class Camera3D {
     private companion object {
         const val ORBIT_DEGREES_PER_PIXEL = 0.07f
         const val PAN_SENSITIVITY = 0.00095f
-        const val MIN_DISTANCE = 2.5f
-        const val MAX_DISTANCE = 24f
+        const val MIN_DISTANCE = 0.0001f
+        const val MAX_DISTANCE = 1_000_000f
     }
 }
