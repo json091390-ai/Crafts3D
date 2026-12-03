@@ -1,6 +1,7 @@
 package com.crafts3d.ph.engine
 
 import com.crafts3d.ph.scene.PrimitiveMesh
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,8 +115,8 @@ class DualFaceWorkflowSequenceTest {
                 (crossedSecond[1] - baselineSecondCenter[1]).let { it * it } +
                 (crossedSecond[2] - baselineSecondCenter[2]).let { it * it }
         )
-        assertTrue("First cap must travel the full original gap", firstTravel > 0f)
-        assertTrue("Second cap must travel the full original gap", secondTravel > 0f)
+        assertEquals("First cap must travel the full original gap", gap(first, second), firstTravel, 0.0001f)
+        assertEquals("Second cap must travel the full original gap", gap(first, second), secondTravel, 0.0001f)
         assertHealthy(inward.topology, "after full inward travel")
 
         // Step 4: Face Delete creates a connected through-hole/tunnel.
