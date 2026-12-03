@@ -69,6 +69,24 @@ class DualFaceWorkflowSequenceTest {
         return face.vertices.toSet()
     }
 
+    private fun assertWithinBounds(
+        reference: com.crafts3d.ph.scene.MeshTopology,
+        candidate: com.crafts3d.ph.scene.MeshTopology,
+        stage: String
+    ) {
+        val minX = reference.vertices.minOf { it.x } - 0.0002f
+        val minY = reference.vertices.minOf { it.y } - 0.0002f
+        val minZ = reference.vertices.minOf { it.z } - 0.0002f
+        val maxX = reference.vertices.maxOf { it.x } + 0.0002f
+        val maxY = reference.vertices.maxOf { it.y } + 0.0002f
+        val maxZ = reference.vertices.maxOf { it.z } + 0.0002f
+        candidate.vertices.forEach { point ->
+            assertTrue("$stage: x must stay within the original outer ends", point.x in minX..maxX)
+            assertTrue("$stage: y must stay within the original outer ends", point.y in minY..maxY)
+            assertTrue("$stage: z must stay within the original outer ends", point.z in minZ..maxZ)
+        }
+    }
+
     private fun assertHealthy(topology: com.crafts3d.ph.scene.MeshTopology, stage: String) {
         val report = MeshTopologyIntegrity.inspect(topology)
         assertTrue("$stage: topology must remain closed", report.closedManifold)
@@ -216,6 +234,7 @@ class DualFaceWorkflowSequenceTest {
         assertNotNull("Both outward extensions must retract with their locked caps", inward)
         inward!!
         assertHealthy(inward.topology, "after extension retraction and pass-through")
+        assertWithinBounds(secondOutward.topology, inward.topology, "after extension retraction")
         assertEquals(
             "First moving cap must reach the opposite outward end",
             requestedTravel,
@@ -240,6 +259,7 @@ class DualFaceWorkflowSequenceTest {
         assertNotNull("Face Delete should create a clear tunnel from the clean baseline", cut)
         cut!!
         assertHealthy(cut.topology, "after clean-baseline Face Delete")
+        assertWithinBounds(retractBaseTopology, cut.topology, "after Face Delete")
         assertTrue("Permanent black cutting boundaries must remain", cut.topology.cutEdges.isNotEmpty())
         assertTrue(
             "First solid cap must be removed",
