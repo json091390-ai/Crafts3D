@@ -102,7 +102,7 @@ object MeshBevelFaceTrimmer {
         // a face, all four incident faces must trim the source corner away.
         // Their offset endpoints are then joined by the corner patch instead
         // of retaining an extra source vertex that changes the tunnel topology.
-        val trimmedCornerVertices = profilesAtVertex.filter { (vertex, incidentProfiles) ->
+        val trimmedCornerVertices = if (topology.cutEdges.isNotEmpty()) emptySet() else profilesAtVertex.filter { (vertex, incidentProfiles) ->
             if (incidentProfiles.size != 2) return@filter false
             val firstFaces = setOf(incidentProfiles[0].firstFaceIndex, incidentProfiles[0].secondFaceIndex)
             val secondFaces = setOf(incidentProfiles[1].firstFaceIndex, incidentProfiles[1].secondFaceIndex)
