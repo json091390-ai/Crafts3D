@@ -110,11 +110,7 @@ object MeshBevelTopologyAssembler {
         ) return null
 
         val selectedKeys = profiles.map { edgeKey(it.edge.a, it.edge.b) }.toSet()
-        // A permanent overlay may only survive if its exact source edge
-        // remains present in the assembled result. Never silently discard it.
-        if ((source.cutEdges + source.subdivisionEdges).any {
-            edgeKey(it.a, it.b) in selectedKeys
-        }) return null
+        val profileByEdge = profiles.associateBy { edgeKey(it.edge.a, it.edge.b) }
 
         val vertices = ArrayList<Vector3>()
         val indexByPoint = HashMap<PointKey, Int>()
@@ -168,10 +164,29 @@ object MeshBevelTopologyAssembler {
         fun remapOverlay(overlay: List<MeshEdge>): List<MeshEdge>? {
             val result = ArrayList<MeshEdge>(overlay.size)
             overlay.forEach { edge ->
-                val a = indexByPoint[pointKey(source.vertices[edge.a])] ?: return null
-                val b = indexByPoint[pointKey(source.vertices[edge.b])] ?: return null
-                if (a == b || edges.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) return null
-                result += MeshEdge(a, b)
+                val sourceKey = edgeKey(edge.a, edge.b)
+                val profile = profileByEdge[sourceKey]
+                if (profile != null) {
+                    // A beveled source edge becomes a rounded strip. Preserve
+                    // its permanent overlay on both longitudinal strip rims
+                    // rather than dropping metadata or pointing at a vanished
+                    // source edge.
+                    val boundaryPairs = listOf(
+                        profile.pointsAtA.first() to profile.pointsAtB.first(),
+                        profile.pointsAtA.last() to profile.pointsAtB.last()
+                    )
+                    boundaryPairs.forEach { (aPoint, bPoint) ->
+                        val a = indexByPoint[pointKey(aPoint)] ?: return null
+                        val b = indexByPoint[pointKey(bPoint)] ?: return null
+                        if (a == b || edges.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) return null
+                        if (result.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) result += MeshEdge(a, b)
+                    }
+                } else {
+                    val a = indexByPoint[pointKey(source.vertices[edge.a])] ?: return null
+                    val b = indexByPoint[pointKey(source.vertices[edge.b])] ?: return null
+                    if (a == b || edges.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) return null
+                    if (result.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) result += MeshEdge(a, b)
+                }
             }
             return result
         }
