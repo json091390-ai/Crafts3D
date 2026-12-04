@@ -48,6 +48,16 @@ class MeshBevelStripBuilderTest {
     }
 
     @Test
+    fun rejectsProfileWithIncorrectAdjacentFaceReferences() {
+        val plan = MeshBevelAdjacencyPlanner.plan(cube, listOf(cube.edges.first()), 0.1f, 2)!!
+        val profile = MeshBevelProfileBuilder.build(cube, plan)!!.single()
+        val wrongFace = cube.faces.indices.first {
+            it != profile.firstFaceIndex && it != profile.secondFaceIndex
+        }
+        assertNull(MeshBevelStripBuilder.build(cube, listOf(profile.copy(secondFaceIndex = wrongFace))))
+    }
+
+    @Test
     fun sourceTopologyAndCutEdgesRemainUnchanged() {
         val before = cube.copy(
             vertices = cube.vertices.toList(),
