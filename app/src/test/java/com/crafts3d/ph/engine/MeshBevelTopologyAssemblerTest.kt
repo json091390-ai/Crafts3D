@@ -283,7 +283,7 @@ class MeshBevelTopologyAssemblerTest {
 
 }}{firstIndex+1+offset}"
                 val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(first,second),0.1f,3)
-                assertNotNull("Adjacent edge pair ${'
+                    ?: throw AssertionError("Adjacent edge pair ${'
         val edge=cube.edges.first()
         val withCut=cube.copy(cutEdges=listOf(MeshEdge(edge.a,edge.b)))
         val plan=MeshBevelAdjacencyPlanner.planAll(withCut,0.1f,2)!!
@@ -384,9 +384,9 @@ class MeshBevelTopologyAssemblerTest {
         assertEquals(0,result.vertices.size-result.edges.size+result.faces.size)
     }
 
-}}pairLabel must produce a plan",plan)
-                val profiles=MeshBevelProfileBuilder.build(cube,plan!!)
-                assertNotNull("Adjacent edge pair ${'
+}}pairLabel must produce a plan")
+                val profiles=MeshBevelProfileBuilder.build(cube,plan)
+                    ?: throw AssertionError("Adjacent edge pair ${'
         val edge=cube.edges.first()
         val withCut=cube.copy(cutEdges=listOf(MeshEdge(edge.a,edge.b)))
         val plan=MeshBevelAdjacencyPlanner.planAll(withCut,0.1f,2)!!
@@ -487,9 +487,9 @@ class MeshBevelTopologyAssemblerTest {
         assertEquals(0,result.vertices.size-result.edges.size+result.faces.size)
     }
 
-}}pairLabel must produce profiles",profiles)
-                val result=MeshBevelTopologyAssembler.build(cube,profiles!!)
-                assertNotNull("Adjacent edge pair ${'
+}}pairLabel must produce profiles")
+                val result=MeshBevelTopologyAssembler.build(cube,profiles)
+                    ?: throw AssertionError("Adjacent edge pair ${'
         val edge=cube.edges.first()
         val withCut=cube.copy(cutEdges=listOf(MeshEdge(edge.a,edge.b)))
         val plan=MeshBevelAdjacencyPlanner.planAll(withCut,0.1f,2)!!
@@ -590,8 +590,8 @@ class MeshBevelTopologyAssemblerTest {
         assertEquals(0,result.vertices.size-result.edges.size+result.faces.size)
     }
 
-}}pairLabel must assemble",result)
-                val report=MeshTopologyIntegrity.inspect(result!!)
+}}pairLabel must assemble")
+                val report=MeshTopologyIntegrity.inspect(result)
                 assertTrue("Adjacent edge pair ${'
         val edge=cube.edges.first()
         val withCut=cube.copy(cutEdges=listOf(MeshEdge(edge.a,edge.b)))
