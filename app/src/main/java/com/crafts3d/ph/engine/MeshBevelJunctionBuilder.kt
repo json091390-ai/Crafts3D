@@ -94,18 +94,31 @@ object MeshBevelJunctionBuilder {
             endpointPoint[arc.firstFace]=arc.points.first()
             endpointPoint[arc.secondFace]=arc.points.last()
         }
-        if(links.values.any{it.size !in 1..2}) return null
+        val degrees=links.mapValues { it.value.size }.toSortedMap()
+        println("BEVEL_CYCLE_STAGE vertex=$vertexIndex stage=graph arcs=${arcs.size} degrees=$degrees")
+        if(links.values.any{it.size !in 1..2}) {
+            println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=graph-degree-invalid degrees=$degrees")
+            return null
+        }
         val endpoints=links.filterValues{it.size==1}.keys.sorted()
-        if(endpoints.size<2||endpoints.size%2!=0) return null
+        println("BEVEL_CYCLE_STAGE vertex=$vertexIndex stage=endpoints faces=$endpoints count=${endpoints.size}")
+        if(endpoints.size<2||endpoints.size%2!=0) {
+            println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=endpoint-count-invalid faces=$endpoints")
+            return null
+        }
 
         val candidates=HashMap<Int,List<Int>>()
         endpoints.forEach { face ->
-            val point=endpointPoint[face]?:return null
+            val point=endpointPoint[face]?:run {
+                println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=missing-endpoint-point face=$face")
+                return null
+            }
             val matches=endpoints.filter { other ->
                 other!=face &&
                     shareCoplanarSeam(topology,vertexIndex,face,other) &&
                     endpointPoint[other]?.let{close(point,it)}==true
             }
+            println("BEVEL_CYCLE_STAGE vertex=$vertexIndex stage=seam-match face=$face candidates=$matches")
             if(matches.size!=1) {
                 val seamCandidates=endpoints.filter { other ->
                     other!=face && shareCoplanarSeam(topology,vertexIndex,face,other)
@@ -115,16 +128,28 @@ object MeshBevelJunctionBuilder {
             }
             candidates[face]=matches
         }
+        println("BEVEL_CYCLE_STAGE vertex=$vertexIndex stage=all-seam-matches candidates=$candidates")
         val paired=HashSet<Int>()
         endpoints.forEach { face ->
             if(face in paired) return@forEach
-            val other=candidates[face]?.singleOrNull()?:return null
-            if(candidates[other]?.singleOrNull()!=face||!paired.add(face)||!paired.add(other)) return null
+            val other=candidates[face]?.singleOrNull()?:run {
+                println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=missing-pair face=$face")
+                return null
+            }
+            if(candidates[other]?.singleOrNull()!=face||!paired.add(face)||!paired.add(other)) {
+                println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=nonreciprocal-or-duplicate-pair face=$face other=$other paired=$paired")
+                return null
+            }
             val id=nextLinkId++
             links.getOrPut(face){mutableListOf()}.add(Link(other,null,id))
             links.getOrPut(other){mutableListOf()}.add(Link(face,null,id))
         }
-        if(paired.size!=endpoints.size||links.values.any{it.size!=2}) return null
+        val pairedDegrees=links.mapValues { it.value.size }.toSortedMap()
+        println("BEVEL_CYCLE_STAGE vertex=$vertexIndex stage=paired-graph paired=$paired endpoints=${endpoints.size} degrees=$pairedDegrees")
+        if(paired.size!=endpoints.size||links.values.any{it.size!=2}) {
+            println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=paired-graph-invalid paired=$paired endpoints=$endpoints degrees=$pairedDegrees")
+            return null
+        }
 
         val startFace=links.keys.minOrNull()?:return null
         var current=startFace
@@ -153,10 +178,21 @@ object MeshBevelJunctionBuilder {
             if(current==startFace) break
             if(used.size>=nextLinkId) return null
         }
-        if(current!=startFace||used.size!=nextLinkId||boundary.size<3) return null
-        if(!close(boundary.first(),boundary.last())) return null
+        println("BEVEL_CYCLE_STAGE vertex=$vertexIndex stage=walk current=$current start=$startFace used=${used.size}/$nextLinkId boundary=${boundary.size}")
+        if(current!=startFace||used.size!=nextLinkId||boundary.size<3) {
+            println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-incomplete")
+            return null
+        }
+        if(!close(boundary.first(),boundary.last())) {
+            println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=boundary-not-closed first=${boundary.first()} last=${boundary.last()}")
+            return null
+        }
         boundary.removeAt(boundary.lastIndex)
-        if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size])}) return null
+        if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size])}) {
+            println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=boundary-degenerate size=${boundary.size}")
+            return null
+        }
+        println("BEVEL_CYCLE_ACCEPT vertex=$vertexIndex boundary=${boundary.size} faces=${incident.distinct()}")
         return JunctionLoop(vertexIndex,boundary,incident.distinct())
     }
 
