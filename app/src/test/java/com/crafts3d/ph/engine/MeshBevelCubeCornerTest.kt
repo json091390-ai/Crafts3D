@@ -46,4 +46,45 @@ class MeshBevelCubeCornerTest {
         assertEquals("The source cube must remain unchanged", original, cube)
         assertTrue(MeshTopologyIntegrity.inspect(cube).isValidClosedSurface)
     }
+
+    @Test fun oppositeThreeEdgeCubeCornersCanBeBeveledTogether() {
+        val cube = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val original = cube.copy(
+            vertices = cube.vertices.toList(),
+            edges = cube.edges.toList(),
+            faces = cube.faces.toList()
+        )
+        val firstCorner = cube.vertices.indices.first()
+        val first = cube.vertices[firstCorner]
+        val oppositeCorner = cube.vertices.indices.firstOrNull { index ->
+            index != firstCorner &&
+                kotlin.math.abs(cube.vertices[index].x + first.x) < 0.0001f &&
+                kotlin.math.abs(cube.vertices[index].y + first.y) < 0.0001f &&
+                kotlin.math.abs(cube.vertices[index].z + first.z) < 0.0001f
+        } ?: throw AssertionError("Cube must contain the diagonally opposite corner")
+        val selected = cube.edges.filter { edge ->
+            edge.a == firstCorner || edge.b == firstCorner ||
+                edge.a == oppositeCorner || edge.b == oppositeCorner
+        }
+        assertEquals("Two opposite cube corners must select six distinct edges", 6, selected.size)
+
+        val plan = MeshBevelAdjacencyPlanner.plan(cube, selected, 0.015f, 2)
+            ?: throw AssertionError("Both opposite three-edge corners must produce one bevel plan")
+        val profiles = MeshBevelProfileBuilder.build(cube, plan)
+            ?: throw AssertionError("Both opposite three-edge corners must build profiles")
+        val result = MeshBevelTopologyAssembler.build(cube, profiles)
+            ?: throw AssertionError("Both opposite three-edge corners must assemble together")
+
+        val report = MeshTopologyIntegrity.inspect(result)
+        assertTrue("Simultaneous opposite-corner bevels must remain closed: $report", report.isValidClosedSurface)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.windingConflicts)
+        assertEquals(2, result.vertices.size - result.edges.size + result.faces.size)
+        assertTrue("All output coordinates must be finite", result.vertices.all {
+            it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
+        })
+        assertEquals("The source cube must remain unchanged", original, cube)
+    }
+
 }
