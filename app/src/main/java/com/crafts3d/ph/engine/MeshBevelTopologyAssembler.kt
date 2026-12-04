@@ -149,7 +149,18 @@ object MeshBevelTopologyAssembler {
         strips.strips.forEach { strip ->
             strip.quads.forEachIndexed { qi, q -> if (!addPolygon(q.vertices)) { println("BEVEL_ASSEMBLY_REJECT stage=strip edge=${strip.edge} quad=$qi"); return null } }
         }
-        junctions.loops.forEach { if (!addPolygon(it.boundary)) { println("BEVEL_ASSEMBLY_REJECT stage=junction vertex=${it.vertexIndex} points=${it.boundary.size}"); return null } }
+        junctions.loops.forEach { junction ->
+            if (!addPolygon(junction.boundary)) {
+                val coordinates = junction.boundary.mapIndexed { index, point ->
+                    "$index:${point.x},${point.y},${point.z}"
+                }
+                println(
+                    "BEVEL_ASSEMBLY_REJECT stage=junction vertex=${junction.vertexIndex} " +
+                        "points=${junction.boundary.size} coordinates=$coordinates"
+                )
+                return null
+            }
+        }
 
         val oriented = polygonsAreOrientable(rawPolygons) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=orientability polygons=${rawPolygons.size}"); return null }
         val faces = oriented.map { MeshFace(it) }
