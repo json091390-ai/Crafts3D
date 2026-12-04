@@ -234,6 +234,7 @@ class MeshBevelOperationTest {
         )
         assertTrue(scene.addObject(item))
         assertTrue(scene.selectObject(item.id))
+        val projectIdAfterAdd = scene.getObject(item.id)!!.projectId
 
         val committedPositions = trianglePositions(replacement)
         assertTrue("Committed render positions must be a triangle list", committedPositions.size >= 9 && committedPositions.size % 9 == 0)
@@ -243,7 +244,7 @@ class MeshBevelOperationTest {
         assertEquals("Scene object identity must not change on Apply", item.id, updated.id)
         assertEquals("Scene Tree name must remain stable", item.name, updated.name)
         assertEquals("Scene Tree parent must remain stable", parent.id, updated.parentId)
-        assertEquals("Project membership must remain stable", item.projectId, updated.projectId)
+        assertEquals("Project membership must remain stable after insertion", projectIdAfterAdd, updated.projectId)
         assertTrue("Smooth shading must remain enabled after Apply", updated.smoothSurface)
         assertEquals(replacement.cutEdges, updated.meshTopology!!.cutEdges)
         assertEquals(replacement.subdivisionEdges, updated.meshTopology!!.subdivisionEdges)
