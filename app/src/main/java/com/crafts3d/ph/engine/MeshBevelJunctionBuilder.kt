@@ -316,16 +316,54 @@ object MeshBevelJunctionBuilder {
         }
         val loops=ArrayList<JunctionLoop>(); val incomplete=ArrayList<Int>()
         arcsByVertex.forEach { (vertex,arcs) ->
-            val complete=completeCycleLoop(vertex,arcs)
-            if (complete != null) {
-                loops += complete
+            if (arcs.size == 1) {
+                // A single selected edge ends at a source vertex. The endpoint
+                // transition must follow every sampled bevel-arc segment before
+                // returning to the original vertex; using only the two arc
+                // endpoints creates a long chord that cannot stitch to the
+                // segmented bevel strip.
+                val arc = arcs.single()
+                val boundary = arc.points.toMutableList()
+                val original = topology.vertices[vertex]
+                if (boundary.size >= 2 && close(boundary.last(), original)) {
+                    boundary.removeAt(boundary.lastIndex)
+                }
+                boundary += original
+                var areaTwice = 0f
+                if (boundary.size >= 3 && boundary.all { finite(it) } &&
+                    boundary.indices.all { i ->
+                        (i + 1 until boundary.size).all { j -> !close(boundary[i], boundary[j]) }
+                    }
+                ) {
+                    val origin = boundary.first()
+                    for (i in 1 until boundary.lastIndex) {
+                        val a = boundary[i]
+                        val b = boundary[i + 1]
+                        val ux = a.x - origin.x; val uy = a.y - origin.y; val uz = a.z - origin.z
+                        val vx = b.x - origin.x; val vy = b.y - origin.y; val vz = b.z - origin.z
+                        val nx = uy * vz - uz * vy
+                        val ny = uz * vx - ux * vz
+                        val nz = ux * vy - uy * vx
+                        areaTwice += sqrt(nx * nx + ny * ny + nz * nz)
+                    }
+                }
+                if (boundary.size >= 3 && areaTwice.isFinite() && areaTwice > 0.000001f) {
+                    loops += JunctionLoop(vertex, boundary, listOf(arc.firstFace, arc.secondFace))
+                } else {
+                    incomplete += vertex
+                }
             } else {
-                val seamResult=coplanarSeamCycleLoop(topology,vertex,arcs)
-                when {
-                    seamResult == null -> incomplete += vertex
-                    seamResult.redundantProfile -> Unit
-                    seamResult.loop != null -> loops += seamResult.loop
-                    else -> incomplete += vertex
+                val complete=completeCycleLoop(vertex,arcs)
+                if (complete != null) {
+                    loops += complete
+                } else {
+                    val seamResult=coplanarSeamCycleLoop(topology,vertex,arcs)
+                    when {
+                        seamResult == null -> incomplete += vertex
+                        seamResult.redundantProfile -> Unit
+                        seamResult.loop != null -> loops += seamResult.loop
+                        else -> incomplete += vertex
+                    }
                 }
             }
         }
