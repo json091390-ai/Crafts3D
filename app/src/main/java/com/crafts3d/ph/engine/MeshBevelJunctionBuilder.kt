@@ -21,6 +21,7 @@ object MeshBevelJunctionBuilder {
         val incompleteVertexIndices: List<Int>
     )
     private data class Arc(val firstFace:Int,val secondFace:Int,val points:List<Vector3>)
+    private data class SeamCycleResult(val loop:JunctionLoop?, val redundantProfile:Boolean=false)
     private data class EdgeKey(val low:Int,val high:Int)
     private fun key(a:Int,b:Int)=EdgeKey(minOf(a,b),maxOf(a,b))
     private fun distanceSquared(a:Vector3,b:Vector3):Float {
@@ -79,7 +80,7 @@ object MeshBevelJunctionBuilder {
      */
     private fun coplanarSeamCycleLoop(
         topology:MeshTopology,vertexIndex:Int,arcs:List<Arc>
-    ):JunctionLoop? {
+    ):SeamCycleResult? {
         if(arcs.size<2) return null
         data class Link(val toFace:Int,val arcIndex:Int?,val id:Int)
         val links=HashMap<Int,MutableList<Link>>()
@@ -158,6 +159,7 @@ object MeshBevelJunctionBuilder {
         val used=HashSet<Int>()
         val boundary=ArrayList<Vector3>()
         val incident=ArrayList<Int>()
+        var redundantProfile=false
         while(true) {
             val currentLinks=links[current]?:run {
                 println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-missing-current-links current=$current")
@@ -186,6 +188,10 @@ object MeshBevelJunctionBuilder {
                         close(points[index], boundary[boundary.lastIndex - index])
                     }
                 if (closesExistingProfile) {
+                    // Both arcs describe the same bevel profile in reverse.
+                    // This is a coplanar seam, not a missing corner surface.
+                    // Mark it as resolved without emitting a zero-area/extra face.
+                    redundantProfile=true
                     boundary += points.last()
                 } else {
                     points.forEach { point ->
@@ -244,8 +250,12 @@ object MeshBevelJunctionBuilder {
             println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=boundary-degenerate size=${boundary.size}")
             return null
         }
+        if (redundantProfile) {
+            println("BEVEL_CYCLE_RESOLVED vertex=$vertexIndex reason=duplicate-reversed-profile no-junction-face=true")
+            return SeamCycleResult(null, redundantProfile=true)
+        }
         println("BEVEL_CYCLE_ACCEPT vertex=$vertexIndex boundary=${boundary.size} faces=${incident.distinct()}")
-        return JunctionLoop(vertexIndex,boundary,incident.distinct())
+        return SeamCycleResult(JunctionLoop(vertexIndex,boundary,incident.distinct()))
     }
 
     private fun completeCycleLoop(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
@@ -306,9 +316,18 @@ object MeshBevelJunctionBuilder {
         }
         val loops=ArrayList<JunctionLoop>(); val incomplete=ArrayList<Int>()
         arcsByVertex.forEach { (vertex,arcs) ->
-            val loop=completeCycleLoop(vertex,arcs)
-                ?:coplanarSeamCycleLoop(topology,vertex,arcs)
-            if(loop==null) incomplete+=vertex else loops+=loop
+            val complete=completeCycleLoop(vertex,arcs)
+            if (complete != null) {
+                loops += complete
+            } else {
+                val seamResult=coplanarSeamCycleLoop(topology,vertex,arcs)
+                when {
+                    seamResult == null -> incomplete += vertex
+                    seamResult.redundantProfile -> Unit
+                    seamResult.loop != null -> loops += seamResult.loop
+                    else -> incomplete += vertex
+                }
+            }
         }
         return Result(loops.sortedBy{it.vertexIndex},incomplete.sorted())
     }
