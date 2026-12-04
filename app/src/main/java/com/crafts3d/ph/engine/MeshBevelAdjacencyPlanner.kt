@@ -1,0 +1,130 @@
+package com.crafts3d.ph.engine
+
+import com.crafts3d.ph.scene.MeshEdge
+import com.crafts3d.ph.scene.MeshTopology
+import com.crafts3d.ph.scene.Vector3
+import kotlin.math.sqrt
+
+/**
+ * Builds a validated adjacency plan for a future rounded-edge geometry pass.
+ *
+ * Every bevel candidate must be a two-face manifold edge. This naturally
+ * includes extrusion seams and the rims around through-holes/tunnels, while
+ * refusing open boundaries and non-manifold junctions.
+ *
+ * This planner does not mutate geometry. It deliberately fails closed until
+ * the downstream geometry builder can produce and validate all bevel rings.
+ */
+object MeshBevelAdjacencyPlanner {
+    data class EdgePlan(
+        val edge: MeshEdge,
+        val firstFaceIndex: Int,
+        val secondFaceIndex: Int,
+        val firstFaceForward: Boolean,
+        val edgeLength: Float,
+        val maximumSafeRadius: Float,
+        val isPermanentCutEdge: Boolean
+    )
+
+    data class Plan(
+        val edges: List<EdgePlan>,
+        val requestedRadius: Float,
+        val segments: Int
+    )
+
+    private data class FaceUse(val faceIndex: Int, val forward: Boolean)
+
+    private fun key(a: Int, b: Int): Long {
+        val low = minOf(a, b)
+        val high = maxOf(a, b)
+        return (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
+    }
+
+    private fun distance(a: Vector3, b: Vector3): Float {
+        val x = b.x - a.x
+        val y = b.y - a.y
+        val z = b.z - a.z
+        return sqrt(x * x + y * y + z * z)
+    }
+
+    fun plan(
+        topology: MeshTopology,
+        selectedEdges: List<MeshEdge>,
+        radius: Float,
+        segments: Int
+    ): Plan? {
+        if (!topology.isValid() ||
+            !MeshTopologyIntegrity.inspect(topology).isValidClosedSurface ||
+            selectedEdges.isEmpty() ||
+            !radius.isFinite() || radius <= 0f ||
+            segments !in 1..12
+        ) return null
+
+        val topologyEdges = topology.edges.associateBy { key(it.a, it.b) }
+        val uses = HashMap<Long, MutableList<FaceUse>>()
+        topology.faces.forEachIndexed { faceIndex, face ->
+            face.vertices.indices.forEach { index ->
+                val a = face.vertices[index]
+                val b = face.vertices[(index + 1) % face.vertices.size]
+                uses.getOrPut(key(a, b)) { mutableListOf() }
+                    .add(FaceUse(faceIndex, a < b))
+            }
+        }
+
+        val cutKeys = topology.cutEdges.map { key(it.a, it.b) }.toSet()
+        val selectedKeys = HashSet<Long>()
+        val plans = ArrayList<EdgePlan>(selectedEdges.size)
+
+        for (selected in selectedEdges) {
+            if (selected.a !in topology.vertices.indices ||
+                selected.b !in topology.vertices.indices ||
+                selected.a == selected.b
+            ) return null
+
+            val edgeKey = key(selected.a, selected.b)
+            if (!selectedKeys.add(edgeKey)) return null
+            val canonical = topologyEdges[edgeKey] ?: return null
+            val adjacent = uses[edgeKey] ?: return null
+            if (adjacent.size != 2 || adjacent[0].faceIndex == adjacent[1].faceIndex ||
+                adjacent[0].forward == adjacent[1].forward
+            ) return null
+
+            val a = topology.vertices[canonical.a]
+            val b = topology.vertices[canonical.b]
+            val edgeLength = distance(a, b)
+            if (!edgeLength.isFinite() || edgeLength <= 0.00001f) return null
+
+            // Conservative clamp derived from the shortest edge in either
+            // adjacent polygon, preventing a radius from consuming its face.
+            val adjacentMinimum = adjacent.minOf { use ->
+                val face = topology.faces[use.faceIndex]
+                face.vertices.indices.minOf { index ->
+                    val p = topology.vertices[face.vertices[index]]
+                    val q = topology.vertices[face.vertices[(index + 1) % face.vertices.size]]
+                    distance(p, q)
+                }
+            }
+            val safeRadius = minOf(edgeLength, adjacentMinimum) * 0.45f
+            if (!safeRadius.isFinite() || safeRadius <= 0f || radius > safeRadius) return null
+
+            val selectedForward = if (selected.a == canonical.a) adjacent[0].forward
+                else !adjacent[0].forward
+            plans += EdgePlan(
+                edge = canonical,
+                firstFaceIndex = adjacent[0].faceIndex,
+                secondFaceIndex = adjacent[1].faceIndex,
+                firstFaceForward = selectedForward,
+                edgeLength = edgeLength,
+                maximumSafeRadius = safeRadius,
+                isPermanentCutEdge = edgeKey in cutKeys
+            )
+        }
+        return Plan(plans, radius, segments)
+    }
+
+    fun planAll(
+        topology: MeshTopology,
+        radius: Float,
+        segments: Int
+    ): Plan? = plan(topology, topology.edges, radius, segments)
+}
