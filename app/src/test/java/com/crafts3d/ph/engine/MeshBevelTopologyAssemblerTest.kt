@@ -42,10 +42,20 @@ class MeshBevelTopologyAssemblerTest {
         assertTrue(kotlin.math.abs(volume(result))>0.000001)
     }
 
-    @Test fun partialEdgeSelectionFailsClosedUntilEndpointTransitionPatchesExist() {
+    @Test fun singleSelectedEdgeBuildsTwoLocalEndpointTransitionsAndClosedManifold() {
         val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(cube.edges.first()),0.1f,3)!!
         val profiles=MeshBevelProfileBuilder.build(cube,plan)!!
-        assertNull(MeshBevelTopologyAssembler.build(cube,profiles))
+        val junctions=MeshBevelJunctionBuilder.build(cube,profiles)!!
+        assertTrue("A single selected edge must resolve both endpoint transitions",junctions.incompleteVertexIndices.isEmpty())
+        assertEquals(2,junctions.loops.size)
+        assertTrue(junctions.loops.all { it.boundary.size == 3 })
+        val result=MeshBevelTopologyAssembler.build(cube,profiles)
+        assertNotNull("Local endpoint triangles must stitch the selected bevel without capping unrelated faces",result)
+        assertTrue(result!!.isValid())
+        val report=MeshTopologyIntegrity.inspect(result)
+        assertTrue(report.isValidClosedSurface)
+        assertEquals(0,report.boundaryEdges)
+        assertEquals(0,report.nonManifoldEdges)
     }
 
     @Test fun remapsPermanentCutEdgeOverlayToBothBevelStripRims() {
