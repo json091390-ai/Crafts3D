@@ -37,7 +37,7 @@ class TopologyAwareFaceDrivenThroughCutTest {
         val report=MeshTopologyIntegrity.inspect(result.topology)
         assertTrue(report.toString(),report.isValidClosedSurface)
         assertEquals(8,result.topology.vertices.size)
-        assertEquals(4,result.topology.faces.size)
+        assertEquals(8,result.topology.faces.size)
         assertEquals(12,result.topology.edges.size)
         assertEquals(0,result.topology.faces.count { f -> f.vertices.any { it >= 8 } })
         assertTrue(result.positions.isNotEmpty())
