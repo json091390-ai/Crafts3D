@@ -160,7 +160,7 @@ object TopologyAwareFaceDrivenThroughCut {
             },
             subdivisionLevel=topology.subdivisionLevel
         )
-        if(!updated.isValid()) return null
+        if(!updated.isValid() || !MeshTopologyIntegrity.inspect(updated).isValidClosedSurface) return null
         val mesh=runCatching { PrimitiveMeshFactory.createFromTopology(updated) }.getOrNull() ?: return null
         val buffer=mesh.positions.duplicate()
         val positions=FloatArray(buffer.remaining()).also { buffer.get(it) }
