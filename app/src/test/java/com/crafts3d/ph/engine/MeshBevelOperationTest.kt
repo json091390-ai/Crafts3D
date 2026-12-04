@@ -302,10 +302,40 @@ class MeshBevelOperationTest {
                 (edge.a == cut.a && edge.b == cut.b) || (edge.a == cut.b && edge.b == cut.a)
             }
         })
-        assertEquals("Both inner rim loops must remain represented by two eight-edge strip rims",
-            16, replacement.cutEdges.size)
+        // Each of the two source bore rims becomes two parallel bevel-boundary
+        // loops. At two segments, each boundary loop contains four source-edge
+        // spans plus four corner-junction spans: four closed 8-edge loops total.
+        assertEquals("Both bore rims must retain both bevel-boundary loops", 32, replacement.cutEdges.size)
         val degrees = replacement.cutEdges.flatMap { listOf(it.a, it.b) }.groupingBy { it }.eachCount()
-        assertTrue("Both remapped bore-rim loops must remain closed", degrees.values.all { it == 2 })
+        assertTrue("Every remapped bore-rim boundary must remain closed", degrees.values.all { it == 2 })
+
+        val remaining = replacement.cutEdges.indices.toMutableSet()
+        val componentSizes = ArrayList<Int>()
+        while (remaining.isNotEmpty()) {
+            val componentEdges = linkedSetOf<Int>()
+            val componentVertices = linkedSetOf<Int>()
+            val seed = remaining.first()
+            val seedEdge = replacement.cutEdges[seed]
+            componentVertices += seedEdge.a
+            componentVertices += seedEdge.b
+            var expanded: Boolean
+            do {
+                expanded = false
+                remaining.toList().forEach { edgeIndex ->
+                    val edge = replacement.cutEdges[edgeIndex]
+                    if (edge.a in componentVertices || edge.b in componentVertices) {
+                        remaining.remove(edgeIndex)
+                        componentEdges += edgeIndex
+                        componentVertices += edge.a
+                        componentVertices += edge.b
+                        expanded = true
+                    }
+                }
+            } while (expanded)
+            componentSizes += componentEdges.size
+        }
+        assertEquals("Two bore rims must remain as four separate bevel-boundary loops",
+            listOf(8, 8, 8, 8), componentSizes.sorted())
         assertEquals("Preview must not mutate source cut metadata", original, source)
     }
 
