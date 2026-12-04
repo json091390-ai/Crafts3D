@@ -235,16 +235,17 @@ object MeshBevelTopologyAssembler {
             return result
         }
         val cutProfileTrace = source.cutEdges.joinToString(";") { edge ->
-            val profile = profileByEdge[edgeKey(edge.a, edge.b)]
-            if (profile == null) "edge=${edge.a}-${edge.b}:MISSING" else
-                "edge=${edge.a}-${edge.b}:PROFILE(faces=${profile.firstFaceIndex}/${profile.secondFaceIndex})"
+            val key = edgeKey(edge.a, edge.b)
+            val profile = profileByEdge[key]
+            if (profile == null) "edge=${edge.a}-${edge.b},key=${key.low}-${key.high}:MISSING" else
+                "edge=${edge.a}-${edge.b},key=${key.low}-${key.high}:PROFILE(edge=${profile.edge.a}-${profile.edge.b},faces=${profile.firstFaceIndex}/${profile.secondFaceIndex})"
         }
         val profileTrace = profiles.joinToString(";") { profile ->
-            "${profile.edge.a}-${profile.edge.b}(faces=${profile.firstFaceIndex}/${profile.secondFaceIndex})"
+            val key = edgeKey(profile.edge.a, profile.edge.b)
+            "${profile.edge.a}-${profile.edge.b},key=${key.low}-${key.high}(faces=${profile.firstFaceIndex}/${profile.secondFaceIndex})"
         }
-        println("BEVEL_OVERLAY_SOURCE cut=${source.cutEdges} profiles=${profileByEdge.keys.size}")
-        println("BEVEL_OVERLAY_CUT_PROFILE_TRACE $cutProfileTrace")
-        println("BEVEL_OVERLAY_PROFILE_TRACE $profileTrace")
+        // Emit one atomic line: parallel JVM tests can interleave separate println calls.
+        println("BEVEL_OVERLAY_ATOMIC sourceIdentity=${System.identityHashCode(source)} cutCount=${source.cutEdges.size} profileCount=${profiles.size} mapCount=${profileByEdge.size} cutTrace=[$cutProfileTrace] profileTrace=[$profileTrace]")
         val cutEdges = remapOverlay(source.cutEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=cut-overlay"); return null }
         val subdivisionEdges = remapOverlay(source.subdivisionEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=subdivision-overlay"); return null }
         val result = MeshTopology(
