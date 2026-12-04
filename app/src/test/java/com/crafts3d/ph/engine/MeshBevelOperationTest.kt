@@ -117,6 +117,8 @@ class MeshBevelOperationTest {
         }
         println("EXTRUDED_BEVEL_CUT_CLOSURES candidates=$possibleCornerClosures")
         assertTrue("Both permanent cut loops must survive bevel", result.cutEdges.size >= 16)
+        assertTrue("Every remapped permanent cut loop must be closed", cutDegree.values.all { it == 2 })
+        assertTrue("No open cut-loop endpoints may remain", openCutVertices.isEmpty())
         assertEquals("Preview must not mutate the extruded source", 8, source.cutEdges.size)
         assertTrue(MeshTopologyIntegrity.inspect(source).isValidClosedSurface)
     }
