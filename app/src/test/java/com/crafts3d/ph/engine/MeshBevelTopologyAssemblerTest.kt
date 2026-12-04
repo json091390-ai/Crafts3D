@@ -240,6 +240,41 @@ class MeshBevelTopologyAssemblerTest {
         assertTrue("The source tunnel must remain unchanged and closed",MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
     }
 
+
+    @Test fun oppositeThreeEdgeTunnelCornersPreserveClosedThroughBoreTogether() {
+        val tube = hollowSquareTube()
+        val original = tube.copy(
+            vertices = tube.vertices.toList(),
+            edges = tube.edges.toList(),
+            faces = tube.faces.toList()
+        )
+        val firstCorner = 0
+        val oppositeCorner = 2
+        val selected = tube.edges.filter { edge ->
+            edge.a == firstCorner || edge.b == firstCorner ||
+                edge.a == oppositeCorner || edge.b == oppositeCorner
+        }
+        assertEquals("Two opposite outer tunnel corners must select six distinct edges", 6, selected.size)
+
+        val plan = MeshBevelAdjacencyPlanner.plan(tube, selected, 0.01f, 2)
+            ?: throw AssertionError("Both opposite tunnel corners must produce a bevel plan")
+        val profiles = MeshBevelProfileBuilder.build(tube, plan)
+            ?: throw AssertionError("Both opposite tunnel corners must build profiles")
+        val result = MeshBevelTopologyAssembler.build(tube, profiles)
+            ?: throw AssertionError("Both opposite tunnel corners must assemble without capping the bore")
+
+        val report = MeshTopologyIntegrity.inspect(result)
+        assertTrue("Simultaneous opposite tunnel-corner bevels must remain closed: $report", report.isValidClosedSurface)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.windingConflicts)
+        assertEquals("The genus-one through-bore must remain open", 0, result.vertices.size - result.edges.size + result.faces.size)
+        assertTrue("All output coordinates must be finite", result.vertices.all {
+            it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
+        })
+        assertEquals("The source tunnel must remain unchanged", original, tube)
+    }
+
     @Test fun allEdgeBevelPreservesThroughTunnelWithoutCappingTheBore() {
         val tube=hollowSquareTube()
         assertTrue(tube.isValid())
