@@ -258,6 +258,60 @@ object MeshBevelJunctionBuilder {
         return SeamCycleResult(JunctionLoop(vertexIndex,boundary,incident.distinct()))
     }
 
+    /**
+     * Builds the corner patch for exactly two selected edges meeting at a
+     * manifold vertex. Their bevel arcs share one source face; the remaining
+     * endpoint faces must meet along the unselected source edge at this vertex.
+     * The patch boundary follows arc A, the original corner, then arc B in
+     * reverse. This closes the corner without inventing a coplanar seam.
+     */
+    private fun twoArcCornerLoop(
+        topology:MeshTopology,vertexIndex:Int,arcs:List<Arc>
+    ):JunctionLoop? {
+        if(arcs.size!=2||arcs.any{it.points.size<2||it.points.any{p->!finite(p)}}) return null
+        val sharedFaces=setOf(arcs[0].firstFace,arcs[0].secondFace)
+            .intersect(setOf(arcs[1].firstFace,arcs[1].secondFace))
+        if(sharedFaces.size!=1) return null
+        val commonFace=sharedFaces.single()
+        val outerFaceA=if(arcs[0].firstFace==commonFace) arcs[0].secondFace else arcs[0].firstFace
+        val outerFaceB=if(arcs[1].firstFace==commonFace) arcs[1].secondFace else arcs[1].firstFace
+        if(outerFaceA==outerFaceB) return null
+        val faceA=topology.faces.getOrNull(outerFaceA)?:return null
+        val faceB=topology.faces.getOrNull(outerFaceB)?:return null
+        val edgesA=faceA.vertices.indices.map { i ->
+            key(faceA.vertices[i],faceA.vertices[(i+1)%faceA.vertices.size])
+        }.toSet()
+        val sharesCornerEdge=faceB.vertices.indices.any { i ->
+            val a=faceB.vertices[i]
+            val b=faceB.vertices[(i+1)%faceB.vertices.size]
+            vertexIndex in listOf(a,b) && key(a,b) in edgesA
+        }
+        if(!sharesCornerEdge) return null
+        val first=ordered(arcs[0],commonFace)?:return null
+        val second=ordered(arcs[1],outerFaceB)?:return null
+        if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
+        val boundary=ArrayList<Vector3>(first.size+second.size+1)
+        first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
+        val original=topology.vertices.getOrNull(vertexIndex)?:return null
+        if(!close(boundary.last(),original)) boundary+=original
+        second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
+        if(boundary.size>1&&close(boundary.first(),boundary.last())) boundary.removeAt(boundary.lastIndex)
+        if(boundary.size<3||boundary.any{!finite(it)}||
+            boundary.indices.any { i -> (i+1 until boundary.size).any { j -> close(boundary[i],boundary[j]) } }
+        ) return null
+        val origin=boundary.first()
+        var areaTwice=0f
+        for(i in 1 until boundary.lastIndex) {
+            val a=boundary[i]; val b=boundary[i+1]
+            val ux=a.x-origin.x; val uy=a.y-origin.y; val uz=a.z-origin.z
+            val vx=b.x-origin.x; val vy=b.y-origin.y; val vz=b.z-origin.z
+            val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
+            areaTwice+=sqrt(nx*nx+ny*ny+nz*nz)
+        }
+        if(!areaTwice.isFinite()||areaTwice<=0.000001f) return null
+        return JunctionLoop(vertexIndex,boundary,listOf(commonFace,outerFaceA,outerFaceB))
+    }
+
     private fun completeCycleLoop(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
         if(arcs.size<3||arcs.any{it.points.size<2}) return null
         val byFace=HashMap<Int,MutableList<Int>>()
@@ -353,7 +407,8 @@ object MeshBevelJunctionBuilder {
                     incomplete += vertex
                 }
             } else {
-                val complete=completeCycleLoop(vertex,arcs)
+                val corner=if(arcs.size==2) twoArcCornerLoop(topology,vertex,arcs) else null
+                val complete=corner?:completeCycleLoop(vertex,arcs)
                 if (complete != null) {
                     loops += complete
                 } else {
