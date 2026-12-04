@@ -14,7 +14,9 @@ object MeshBevelJunctionBuilder {
     data class JunctionLoop(
         val vertexIndex: Int,
         val boundary: List<Vector3>,
-        val incidentFaceIndices: List<Int>
+        val incidentFaceIndices: List<Int>,
+        /** Explicitly matched endpoints that must share one welded vertex. */
+        val weldAliases: List<Pair<Vector3, Vector3>> = emptyList()
     )
     data class Result(
         val loops: List<JunctionLoop>,
@@ -274,6 +276,7 @@ object MeshBevelJunctionBuilder {
         val original=topology.vertices.getOrNull(vertexIndex)?:return null
         val boundary=ArrayList<Vector3>()
         val incident:List<Int>
+        val weldAliases=ArrayList<Pair<Vector3,Vector3>>()
 
         if(sharedFaces.size==1) {
             val commonFace=sharedFaces.single()
@@ -316,6 +319,7 @@ object MeshBevelJunctionBuilder {
             val first=ordered(arcs[matchA.arcIndex],matchA.face)?:return null
             val second=ordered(arcs[matchB.arcIndex],unmatchedB.face)?:return null
             if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
+            weldAliases += first.first() to second.last()
             first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
             // The two unmatched endpoints lie on opposite sides of the
             // unselected source edge fan and each face patch retains the
@@ -339,7 +343,7 @@ object MeshBevelJunctionBuilder {
             areaTwice+=sqrt(nx*nx+ny*ny+nz*nz)
         }
         if(!areaTwice.isFinite()||areaTwice<=0.000001f) return null
-        return JunctionLoop(vertexIndex,boundary,incident.distinct())
+        return JunctionLoop(vertexIndex,boundary,incident.distinct(),weldAliases)
     }
 
     private fun completeCycleLoop(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
