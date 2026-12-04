@@ -158,25 +158,46 @@ object MeshBevelJunctionBuilder {
         val boundary=ArrayList<Vector3>()
         val incident=ArrayList<Int>()
         while(true) {
-            val link=(links[current]?:return null)
-                .firstOrNull{it.id!=previousLink&&it.id !in used}?:break
+            val currentLinks=links[current]?:run {
+                println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-missing-current-links current=$current")
+                return null
+            }
+            val link=currentLinks.firstOrNull{it.id!=previousLink&&it.id !in used}?:break
             if(link.arcIndex!=null) {
-                val points=ordered(arcs[link.arcIndex],current)?:return null
-                if(points.size<2||points.any{!finite(it)}) return null
+                val points=ordered(arcs[link.arcIndex],current)?:run {
+                    println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-arc-order current=$current arc=${link.arcIndex}")
+                    return null
+                }
+                if(points.size<2||points.any{!finite(it)}) {
+                    println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-arc-invalid current=$current arc=${link.arcIndex} points=${points.size}")
+                    return null
+                }
                 points.forEach { point ->
                     if(boundary.isEmpty()||!close(boundary.last(),point)) boundary+=point
                 }
             } else {
-                val here=endpointPoint[current]?:return null
-                val there=endpointPoint[link.toFace]?:return null
-                if(boundary.isEmpty()||!close(boundary.last(),here)||!close(here,there)) return null
+                val here=endpointPoint[current]?:run {
+                    println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-seam-missing-here current=$current to=${link.toFace}")
+                    return null
+                }
+                val there=endpointPoint[link.toFace]?:run {
+                    println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-seam-missing-there current=$current to=${link.toFace}")
+                    return null
+                }
+                if(boundary.isEmpty()||!close(boundary.last(),here)||!close(here,there)) {
+                    println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-seam-disconnected current=$current to=${link.toFace} boundaryLast=${boundary.lastOrNull()} here=$here there=$there")
+                    return null
+                }
             }
             used+=link.id
             incident+=current
             current=link.toFace
             previousLink=link.id
             if(current==startFace) break
-            if(used.size>=nextLinkId) return null
+            if(used.size>=nextLinkId) {
+                println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-used-all-before-close current=$current start=$startFace used=${used.size}/$nextLinkId")
+                return null
+            }
         }
         println("BEVEL_CYCLE_STAGE vertex=$vertexIndex stage=walk current=$current start=$startFace used=${used.size}/$nextLinkId boundary=${boundary.size}")
         if(current!=startFace||used.size!=nextLinkId||boundary.size<3) {
