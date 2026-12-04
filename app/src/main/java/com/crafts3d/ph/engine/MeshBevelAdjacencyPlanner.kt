@@ -114,6 +114,9 @@ object MeshBevelAdjacencyPlanner {
             if (adjacent.size != 2 || adjacent[0].faceIndex == adjacent[1].faceIndex ||
                 adjacent[0].forward == adjacent[1].forward
             ) return null
+            // A user-selected coplanar tessellation seam is not a bevel edge.
+            // Reject it here rather than allowing a later profile failure.
+            if (!isSharpEdge(topology, adjacent[0].faceIndex, adjacent[1].faceIndex)) return null
 
             val a = topology.vertices[canonical.a]
             val b = topology.vertices[canonical.b]
