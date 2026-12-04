@@ -58,6 +58,12 @@ class MeshBevelOperationTest {
         val junctions = MeshBevelJunctionBuilder.build(source, profiles!!)
         assertNotNull("Extruded mesh bevel junction analysis must complete", junctions)
         println("EXTRUDED_BEVEL_JUNCTION_DIAGNOSTIC incomplete=${junctions!!.incompleteVertexIndices} loops=${junctions.loops.map { it.vertexIndex to it.boundary.size }}")
+        junctions.loops.forEach { junction ->
+            val boundaryTrace = junction.boundary.mapIndexed { index, point ->
+                "$index:${point.x},${point.y},${point.z}"
+            }
+            println("EXTRUDED_BEVEL_JUNCTION_BOUNDARY vertex=${junction.vertexIndex} points=$boundaryTrace")
+        }
         junctions.incompleteVertexIndices.forEach { vertex ->
             val incident = profiles!!.filter { it.edge.a == vertex || it.edge.b == vertex }
             val details = incident.map { profile ->
