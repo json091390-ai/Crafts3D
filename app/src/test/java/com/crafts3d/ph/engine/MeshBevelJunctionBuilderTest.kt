@@ -1,58 +1,41 @@
 package com.crafts3d.ph.engine
 
 import com.crafts3d.ph.scene.PrimitiveMesh
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MeshBevelJunctionBuilderTest {
-    private val cube = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+    private val cube=MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
 
-    @Test
-    fun allEdgeProfilesProduceOneClosedJunctionPerCubeVertex() {
-        val plan = MeshBevelAdjacencyPlanner.planAll(cube, 0.1f, 3)!!
-        val profiles = MeshBevelProfileBuilder.build(cube, plan)!!
-        val result = MeshBevelJunctionBuilder.build(cube, profiles)
-        assertNotNull(result)
-        assertEquals(cube.vertices.size, result!!.loops.size)
+    @Test fun allEdgeProfilesProduceOneClosedJunctionPerCubeVertex() {
+        val profiles=MeshBevelProfileBuilder.build(cube,MeshBevelAdjacencyPlanner.planAll(cube,0.1f,3)!!)!!
+        val result=MeshBevelJunctionBuilder.build(cube,profiles)
+        assertNotNull(result); assertEquals(cube.vertices.size,result!!.loops.size)
         assertTrue(result.incompleteVertexIndices.isEmpty())
-        result.loops.forEach { loop ->
-            assertTrue(loop.boundary.size >= 3)
-            assertEquals(3, loop.incidentFaceIndices.size)
-        }
+        result.loops.forEach{assertTrue(it.boundary.size>=3);assertEquals(3,it.incidentFaceIndices.size)}
     }
 
-    @Test
-    fun partialSingleEdgeSelectionIsNotInventedIntoCornerCaps() {
-        val plan = MeshBevelAdjacencyPlanner.plan(cube, listOf(cube.edges.first()), 0.1f, 3)!!
-        val profiles = MeshBevelProfileBuilder.build(cube, plan)!!
-        val result = MeshBevelJunctionBuilder.build(cube, profiles)
-        assertNotNull(result)
-        assertTrue(result!!.loops.isEmpty())
-        assertEquals(2, result.incompleteVertexIndices.size)
+    @Test fun partialSingleEdgeSelectionIsNotInventedIntoCornerCaps() {
+        val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(cube.edges.first()),0.1f,3)!!
+        val profiles=MeshBevelProfileBuilder.build(cube,plan)!!
+        val result=MeshBevelJunctionBuilder.build(cube,profiles)
+        assertNotNull(result);assertTrue(result!!.loops.isEmpty())
+        assertEquals(2,result.incompleteVertexIndices.size)
     }
 
-    @Test
-    fun rejectsDuplicateOrMalformedProfileInput() {
-        val plan = MeshBevelAdjacencyPlanner.plan(cube, listOf(cube.edges.first()), 0.1f, 3)!!
-        val profile = MeshBevelProfileBuilder.build(cube, plan)!!.single()
-        assertNull(MeshBevelJunctionBuilder.build(cube, listOf(profile, profile)))
-        assertNull(MeshBevelJunctionBuilder.build(cube, emptyList()))
+    @Test fun rejectsDuplicateMalformedAndIncorrectFaceAdjacency() {
+        val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(cube.edges.first()),0.1f,3)!!
+        val profile=MeshBevelProfileBuilder.build(cube,plan)!!.single()
+        assertNull(MeshBevelJunctionBuilder.build(cube,listOf(profile,profile)))
+        assertNull(MeshBevelJunctionBuilder.build(cube,emptyList()))
+        val wrongFace=(cube.faces.indices).first{it!=profile.firstFaceIndex&&it!=profile.secondFaceIndex}
+        assertNull(MeshBevelJunctionBuilder.build(cube,listOf(profile.copy(secondFaceIndex=wrongFace))))
     }
 
-    @Test
-    fun doesNotMutateTopologyOrPermanentCutEdges() {
-        val topologyBefore = cube.copy(
-            vertices = cube.vertices.toList(),
-            edges = cube.edges.toList(),
-            faces = cube.faces.toList(),
-            cutEdges = cube.cutEdges.toList()
-        )
-        val plan = MeshBevelAdjacencyPlanner.planAll(cube, 0.1f, 3)!!
-        val profiles = MeshBevelProfileBuilder.build(cube, plan)!!
-        MeshBevelJunctionBuilder.build(cube, profiles)
-        assertEquals(topologyBefore, cube)
+    @Test fun doesNotMutateTopologyOrPermanentCutEdges() {
+        val before=cube.copy(vertices=cube.vertices.toList(),edges=cube.edges.toList(),faces=cube.faces.toList(),cutEdges=cube.cutEdges.toList())
+        val profiles=MeshBevelProfileBuilder.build(cube,MeshBevelAdjacencyPlanner.planAll(cube,0.1f,3)!!)!!
+        MeshBevelJunctionBuilder.build(cube,profiles)
+        assertEquals(before,cube)
     }
 }
