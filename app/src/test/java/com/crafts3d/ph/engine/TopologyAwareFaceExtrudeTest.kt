@@ -134,4 +134,62 @@ class TopologyAwareFaceExtrudeTest {
         assertNull(TopologyAwareFaceExtrude.extrude(source,topology,frontFace,Float.NaN))
         assertNull(TopologyAwareFaceExtrude.extrude(source.copyOfRange(9,source.size),topology,frontFace,0.5f))
     }
+
+    @Test fun movingExtrudedCapRebuildsFromStableBaselineWithoutTopologyDrift() {
+        val source = cubePositions()
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val extruded = TopologyAwareFaceExtrude.extrude(source, topology, frontFace, 0.5f)
+        assertNotNull(extruded)
+        extruded!!
+
+        fun capAt(z: Float) = extruded.extrudedFace.copyOf().also { cap ->
+            for (i in 0..3) cap[i * 3 + 2] = z
+        }
+
+        val firstPreview = TopologyAwareFaceExtrude.moveExtrudedCap(
+            extruded.topology, extruded.extrudedFace, capAt(2.0f)
+        )
+        val secondPreview = TopologyAwareFaceExtrude.moveExtrudedCap(
+            extruded.topology, extruded.extrudedFace, capAt(2.75f)
+        )
+
+        assertNotNull(firstPreview)
+        assertNotNull(secondPreview)
+        firstPreview!!
+        secondPreview!!
+        assertTrue(firstPreview.topology.isValid())
+        assertTrue(secondPreview.topology.isValid())
+        assertEquals(extruded.topology.faces, firstPreview.topology.faces)
+        assertEquals(extruded.topology.faces, secondPreview.topology.faces)
+        assertEquals(extruded.topology.edges, firstPreview.topology.edges)
+        assertEquals(extruded.topology.edges, secondPreview.topology.edges)
+        assertEquals(2.0f, firstPreview.extrudedFace[2], 0.0001f)
+        assertEquals(2.75f, secondPreview.extrudedFace[2], 0.0001f)
+        // Repeated preview updates must not mutate or accumulate into the baseline.
+        assertEquals(1.5f, extruded.extrudedFace[2], 0.0001f)
+        assertEquals(1.5f, extruded.topology.vertices.last().z, 0.0001f)
+    }
+
+    @Test fun movingExtrudedCapRejectsInvalidOrCollapsedPreview() {
+        val source = cubePositions()
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val extruded = TopologyAwareFaceExtrude.extrude(source, topology, frontFace, 0.5f)!!
+        assertNull(
+            TopologyAwareFaceExtrude.moveExtrudedCap(
+                extruded.topology, extruded.extrudedFace, FloatArray(12)
+            )
+        )
+        val collapsed = extruded.extrudedFace.copyOf().also { cap ->
+            for (i in 0..3) {
+                cap[i * 3] = 0f
+                cap[i * 3 + 1] = 0f
+                cap[i * 3 + 2] = 1.5f
+            }
+        }
+        assertNull(
+            TopologyAwareFaceExtrude.moveExtrudedCap(
+                extruded.topology, extruded.extrudedFace, collapsed
+            )
+        )
+    }
 }

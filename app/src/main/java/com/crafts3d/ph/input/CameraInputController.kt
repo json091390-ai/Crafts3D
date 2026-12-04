@@ -31,6 +31,7 @@ class CameraInputController(
     private val camera: Camera3D,
     private val scene: SceneManager,
     private val meshSelection: MeshComponentSelectionState,
+    private val onFaceDrivenExtrudeDrag: ((Float) -> Unit)? = null,
     private val onPairedScaleDrag: ((Float) -> Unit)? = null
 ) {
     private var lastX = 0f
@@ -55,6 +56,7 @@ class CameraInputController(
     private var multiTouchGesture = false
     private var pairedScaleDragAccumulation = 0f
     private var pairedScaleInwardEnabled = false
+    private var faceDrivenExtrudeDragEnabled = false
     private var componentSelectionEnabled = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
@@ -63,6 +65,10 @@ class CameraInputController(
 
     fun setPairedScaleInwardEnabled(enabled: Boolean) {
         pairedScaleInwardEnabled = enabled
+    }
+
+    fun setFaceDrivenExtrudeDragEnabled(enabled: Boolean) {
+        faceDrivenExtrudeDragEnabled = enabled
     }
 
     fun setComponentSelectionEnabled(enabled: Boolean) {
@@ -173,7 +179,12 @@ class CameraInputController(
                     val dx = event.x - lastX
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
-                    if (moved) {
+                    if (moved && faceDrivenExtrudeDragEnabled) {
+                        // A pending face extrusion owns one-finger drags; camera orbit is
+                        // intentionally suppressed until Face Delete commits or Extrude cancels.
+                        onFaceDrivenExtrudeDrag?.invoke(-dy)
+                        objectTransformed = true
+                    } else if (moved) {
                         val selected = scene.selectedObject()
                         if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
                             val t = selected.transform

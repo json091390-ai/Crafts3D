@@ -107,4 +107,62 @@ object TopologyAwareFaceExtrude {
         moved.forEachIndexed { i,p -> cap[i*3]=p.x; cap[i*3+1]=p.y; cap[i*3+2]=p.z }
         return Result(out.toFloatArray(),updated,cap)
     }
+    /**
+     * Rebuild an extruded preview from its immutable topology while moving only
+     * the four cap vertices. The original face and side-wall identities remain
+     * stable across drag updates, so callers never accumulate floating-point drift.
+     */
+    fun moveExtrudedCap(
+        topology: MeshTopology,
+        originalCap: FloatArray,
+        movedCap: FloatArray
+    ): Result? {
+        if (!topology.isValid() || originalCap.size != 12 || movedCap.size != 12 ||
+            originalCap.any { !it.isFinite() } || movedCap.any { !it.isFinite() }
+        ) return null
+
+        fun pointKey(x: Float, y: Float, z: Float) =
+            Triple(x.toBits(), y.toBits(), z.toBits())
+        val originalKeys = (0..3).map { i ->
+            pointKey(originalCap[i * 3], originalCap[i * 3 + 1], originalCap[i * 3 + 2])
+        }
+        val movedPoints = (0..3).map { i ->
+            com.crafts3d.ph.scene.Vector3(
+                movedCap[i * 3], movedCap[i * 3 + 1], movedCap[i * 3 + 2]
+            )
+        }
+        if (originalKeys.toSet().size != 4 || movedPoints.indices.any { i ->
+                (i + 1..3).any { j ->
+                    val a = movedPoints[i]
+                    val b = movedPoints[j]
+                    kotlin.math.abs(a.x - b.x) <= 0.0001f &&
+                        kotlin.math.abs(a.y - b.y) <= 0.0001f &&
+                        kotlin.math.abs(a.z - b.z) <= 0.0001f
+                }
+            }
+        ) return null
+
+        val capIndex = topology.faces.indexOfFirst { face ->
+            face.vertices.size == 4 && face.vertices.map { id ->
+                val p = topology.vertices[id]
+                pointKey(p.x, p.y, p.z)
+            }.toSet() == originalKeys.toSet()
+        }
+        if (capIndex < 0) return null
+
+        val movedByOriginal = originalKeys.indices.associate { originalKeys[it] to movedPoints[it] }
+        val vertices = topology.vertices.toMutableList()
+        topology.faces[capIndex].vertices.forEach { id ->
+            val p = vertices[id]
+            vertices[id] = movedByOriginal[pointKey(p.x, p.y, p.z)] ?: return null
+        }
+        val updated = topology.copy(vertices = vertices)
+        if (!updated.isValid()) return null
+        val mesh = runCatching { PrimitiveMeshFactory.createFromTopology(updated) }.getOrNull() ?: return null
+        val buffer = mesh.positions.duplicate()
+        val positions = FloatArray(buffer.remaining()).also { buffer.get(it) }
+        if (positions.isEmpty() || positions.size % 9 != 0) return null
+        return Result(positions, updated, movedCap.copyOf())
+    }
+
 }
