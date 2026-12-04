@@ -271,11 +271,11 @@ object MeshBevelJunctionBuilder {
         if(arcs.size!=2||arcs.any{it.points.size<2||it.points.any{p->!finite(p)}}) return null
         val sharedFaces=setOf(arcs[0].firstFace,arcs[0].secondFace)
             .intersect(setOf(arcs[1].firstFace,arcs[1].secondFace))
-        if(sharedFaces.size!=1) return null
+        if(sharedFaces.size!=1) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=shared-faces faces=$sharedFaces arcs=${arcs.map{it.firstFace to it.secondFace}}") ; return null }
         val commonFace=sharedFaces.single()
         val outerFaceA=if(arcs[0].firstFace==commonFace) arcs[0].secondFace else arcs[0].firstFace
         val outerFaceB=if(arcs[1].firstFace==commonFace) arcs[1].secondFace else arcs[1].firstFace
-        if(outerFaceA==outerFaceB) return null
+        if(outerFaceA==outerFaceB) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=same-outer outer=$outerFaceA") ; return null }
         val faceA=topology.faces.getOrNull(outerFaceA)?:return null
         val faceB=topology.faces.getOrNull(outerFaceB)?:return null
         // At a tunnel's inner/outer rim corner, the two outer faces can meet
@@ -284,7 +284,7 @@ object MeshBevelJunctionBuilder {
         // their endpoints on the common face coincide; require both outer
         // faces to be incident to this vertex, then let geometric and final
         // manifold validation decide whether the transition is safe.
-        if(vertexIndex !in faceA.vertices || vertexIndex !in faceB.vertices) return null
+        if(vertexIndex !in faceA.vertices || vertexIndex !in faceB.vertices) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=outer-not-incident outer=$outerFaceA/$outerFaceB faces=${faceA.vertices}/${faceB.vertices}") ; return null }
         val first=ordered(arcs[0],commonFace)?:return null
         val second=ordered(arcs[1],outerFaceB)?:return null
         if(first.size<2||second.size<2||!close(first.first(),second.last())) {
@@ -299,7 +299,7 @@ object MeshBevelJunctionBuilder {
         if(boundary.size>1&&close(boundary.first(),boundary.last())) boundary.removeAt(boundary.lastIndex)
         if(boundary.size<3||boundary.any{!finite(it)}||
             boundary.indices.any { i -> (i+1 until boundary.size).any { j -> close(boundary[i],boundary[j]) } }
-        ) return null
+        ) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=boundary-invalid size=${boundary.size} boundary=$boundary") ; return null }
         val origin=boundary.first()
         var areaTwice=0f
         for(i in 1 until boundary.lastIndex) {
@@ -309,7 +309,7 @@ object MeshBevelJunctionBuilder {
             val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
             areaTwice+=sqrt(nx*nx+ny*ny+nz*nz)
         }
-        if(!areaTwice.isFinite()||areaTwice<=0.000001f) return null
+        if(!areaTwice.isFinite()||areaTwice<=0.000001f) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=area area=$areaTwice boundary=$boundary") ; return null }
         return JunctionLoop(vertexIndex,boundary,listOf(commonFace,outerFaceA,outerFaceB))
     }
 
