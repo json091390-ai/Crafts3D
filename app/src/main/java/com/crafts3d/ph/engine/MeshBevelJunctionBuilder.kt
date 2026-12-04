@@ -271,61 +271,28 @@ object MeshBevelJunctionBuilder {
         if(arcs.size!=2||arcs.any{it.points.size<2||it.points.any{p->!finite(p)}}) return null
         val sharedFaces=setOf(arcs[0].firstFace,arcs[0].secondFace)
             .intersect(setOf(arcs[1].firstFace,arcs[1].secondFace))
+        if(sharedFaces.size!=1) return null
+        val commonFace=sharedFaces.single()
+        val outerFaceA=if(arcs[0].firstFace==commonFace) arcs[0].secondFace else arcs[0].firstFace
+        val outerFaceB=if(arcs[1].firstFace==commonFace) arcs[1].secondFace else arcs[1].firstFace
+        if(outerFaceA==outerFaceB) return null
+        val faceA=topology.faces.getOrNull(outerFaceA)?:return null
+        val faceB=topology.faces.getOrNull(outerFaceB)?:return null
+        // At a tunnel's inner/outer rim corner, the two outer faces can meet
+        // only at this source vertex (rather than sharing a source edge).
+        // The sampled bevel arcs still form a valid corner transition when
+        // their endpoints on the common face coincide; require both outer
+        // faces to be incident to this vertex, then let geometric and final
+        // manifold validation decide whether the transition is safe.
+        if(vertexIndex !in faceA.vertices || vertexIndex !in faceB.vertices) return null
+        val first=ordered(arcs[0],commonFace)?:return null
+        val second=ordered(arcs[1],outerFaceB)?:return null
+        if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
+        val boundary=ArrayList<Vector3>(first.size+second.size+1)
+        first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
         val original=topology.vertices.getOrNull(vertexIndex)?:return null
-
-        // Standard case: both selected edges share one source face.
-        val boundary=ArrayList<Vector3>()
-        val incident:List<Int>
-        if(sharedFaces.size==1) {
-            val commonFace=sharedFaces.single()
-            val outerFaceA=if(arcs[0].firstFace==commonFace) arcs[0].secondFace else arcs[0].firstFace
-            val outerFaceB=if(arcs[1].firstFace==commonFace) arcs[1].secondFace else arcs[1].firstFace
-            if(outerFaceA==outerFaceB) return null
-            val faceA=topology.faces.getOrNull(outerFaceA)?:return null
-            val faceB=topology.faces.getOrNull(outerFaceB)?:return null
-            if(vertexIndex !in faceA.vertices||vertexIndex !in faceB.vertices) return null
-            val first=ordered(arcs[0],commonFace)?:return null
-            val second=ordered(arcs[1],outerFaceB)?:return null
-            if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
-            first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
-            if(!close(boundary.last(),original)) boundary+=original
-            second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
-            incident=listOf(commonFace,outerFaceA,outerFaceB)
-        } else if(sharedFaces.isEmpty()) {
-            // At an inner/outer tunnel rim corner, adjacent selected edges can
-            // belong to four distinct source faces. Their bevel profiles still
-            // meet at one coincident endpoint on the shared planar rim face;
-            // the two remaining endpoints are joined through the original
-            // source vertex. Do not infer a cap: accept only one exact endpoint
-            // match and require both unmatched faces to be incident here.
-            data class Endpoint(val arcIndex:Int,val face:Int,val point:Vector3)
-            val endpoints=arcs.flatMapIndexed { index,arc ->
-                listOf(Endpoint(index,arc.firstFace,arc.points.first()),
-                    Endpoint(index,arc.secondFace,arc.points.last()))
-            }
-            val matches=endpoints.flatMapIndexed { index,a ->
-                endpoints.drop(index+1).filter { b ->
-                    a.arcIndex!=b.arcIndex&&close(a.point,b.point)
-                }.map { b -> a to b }
-            }
-            if(matches.size!=1) return null
-            val (matchA,matchB)=matches.single()
-            val unmatchedA=endpoints.singleOrNull { it.arcIndex==matchA.arcIndex&&it.face!=matchA.face }?:return null
-            val unmatchedB=endpoints.singleOrNull { it.arcIndex==matchB.arcIndex&&it.face!=matchB.face }?:return null
-            val faceA=topology.faces.getOrNull(unmatchedA.face)?:return null
-            val faceB=topology.faces.getOrNull(unmatchedB.face)?:return null
-            if(vertexIndex !in faceA.vertices||vertexIndex !in faceB.vertices) return null
-            val arcA=arcs[matchA.arcIndex]
-            val arcB=arcs[matchB.arcIndex]
-            val first=ordered(arcA,unmatchedA.face)?:return null
-            val second=ordered(arcB,matchB.face)?:return null
-            if(first.size<2||second.size<2||!close(first.last(),second.first())) return null
-            first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
-            second.drop(1).forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
-            if(!close(boundary.last(),original)) boundary+=original
-            incident=listOf(unmatchedA.face,matchA.face,matchB.face,unmatchedB.face)
-        } else return null
-
+        if(!close(boundary.last(),original)) boundary+=original
+        second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
         if(boundary.size>1&&close(boundary.first(),boundary.last())) boundary.removeAt(boundary.lastIndex)
         if(boundary.size<3||boundary.any{!finite(it)}||
             boundary.indices.any { i -> (i+1 until boundary.size).any { j -> close(boundary[i],boundary[j]) } }
@@ -340,7 +307,7 @@ object MeshBevelJunctionBuilder {
             areaTwice+=sqrt(nx*nx+ny*ny+nz*nz)
         }
         if(!areaTwice.isFinite()||areaTwice<=0.000001f) return null
-        return JunctionLoop(vertexIndex,boundary,incident.distinct())
+        return JunctionLoop(vertexIndex,boundary,listOf(commonFace,outerFaceA,outerFaceB))
     }
 
     private fun completeCycleLoop(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
