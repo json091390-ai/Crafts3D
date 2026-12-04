@@ -235,6 +235,13 @@ object MeshBevelTopologyAssembler {
                 }
             }
             if (closeOpenLoops && overlay.isNotEmpty()) {
+                // The remapped cut overlay may have open endpoints where the
+                // bevel strip rims meet a corner junction. Derive them from
+                // the actual remapped edges before adding junction boundary
+                // paths; never infer or synthesize vertices from source IDs.
+                val overlayDegree = result.flatMap { listOf(it.a, it.b) }
+                    .groupingBy { it }.eachCount()
+                val openVertices = overlayDegree.filterValues { it == 1 }.keys
                 // Only close overlays that represented complete source loops.
                 // A single selected cut edge is a valid open overlay and must
                 // remain two strip rims rather than being forced into a loop.
