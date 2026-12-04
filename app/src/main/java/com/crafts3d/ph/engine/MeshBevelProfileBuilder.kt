@@ -19,6 +19,8 @@ import kotlin.math.sqrt
 object MeshBevelProfileBuilder {
     data class EdgeProfile(
         val edge: MeshEdge,
+        val firstFaceIndex: Int,
+        val secondFaceIndex: Int,
         /** Samples from the first adjacent face normal to the second. */
         val pointsAtA: List<Vector3>,
         val pointsAtB: List<Vector3>
@@ -119,7 +121,13 @@ object MeshBevelProfileBuilder {
                 atA += addScaled(start, direction, plan.requestedRadius)
                 atB += addScaled(end, direction, plan.requestedRadius)
             }
-            result += EdgeProfile(edge, atA, atB)
+            result += EdgeProfile(
+                edge = edge,
+                firstFaceIndex = edgePlan.firstFaceIndex,
+                secondFaceIndex = edgePlan.secondFaceIndex,
+                pointsAtA = atA,
+                pointsAtB = atB
+            )
         }
         return result
     }
