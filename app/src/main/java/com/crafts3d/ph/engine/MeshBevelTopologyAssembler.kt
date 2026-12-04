@@ -208,31 +208,6 @@ object MeshBevelTopologyAssembler {
             }
         }
 
-        if (source.vertices.size == 16 && profiles.size == 2) {
-            val edgeUses = HashMap<EdgeKey, MutableList<Int>>()
-            rawPolygons.forEachIndexed { faceIndex, polygon ->
-                polygon.indices.forEach { i ->
-                    edgeUses.getOrPut(edgeKey(polygon[i], polygon[(i + 1) % polygon.size])) { mutableListOf() } += faceIndex
-                }
-            }
-            val components = ArrayList<Set<Int>>()
-            val remaining = rawPolygons.indices.toMutableSet()
-            while (remaining.isNotEmpty()) {
-                val component = linkedSetOf<Int>()
-                val queue = ArrayDeque<Int>()
-                queue.add(remaining.first())
-                while (queue.isNotEmpty()) {
-                    val current = queue.removeFirst()
-                    if (!component.add(current)) continue
-                    remaining.remove(current)
-                    edgeUses.values.filter { current in it }.flatten().forEach { neighbor ->
-                        if (neighbor in remaining) queue.add(neighbor)
-                    }
-                }
-                components += component
-            }
-            println("BEVEL_POLYGON_DIAG V=${vertices.size} E=${edgeUses.size} F=${rawPolygons.size} chi=${vertices.size-edgeUses.size+rawPolygons.size} components=${components.map{it.size}} polygons=${rawPolygons.mapIndexed{i,p->"${i}:${p}"}} coords=${vertices.mapIndexed{i,p->"${i}:${p.x},${p.y},${p.z}"}}")
-        }
         val oriented = polygonsAreOrientable(rawPolygons) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=orientability polygons=${rawPolygons.size}"); return null }
         val faces = oriented.map { MeshFace(it) }
         val edgeSet = linkedSetOf<EdgeKey>()
