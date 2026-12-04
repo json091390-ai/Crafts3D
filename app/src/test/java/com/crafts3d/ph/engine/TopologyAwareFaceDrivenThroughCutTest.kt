@@ -52,20 +52,11 @@ class TopologyAwareFaceDrivenThroughCutTest {
         val cap=extrusion.extrudedFace.copyOf()
         for(i in 0..3) cap[i*3+2] = -1.5f
         val capKeys=(0..3).map { i -> Triple(cap[i*3].toBits(),cap[i*3+1].toBits(),cap[i*3+2].toBits()) }.toSet()
-        val capFace=extrusion.topology.faces.single { face ->
-            face.vertices.size==4 && face.vertices.map { id ->
-                val p=extrusion.topology.vertices[id]
-                Triple(p.x.toBits(),p.y.toBits(),p.z.toBits())
-            }.toSet()==(0..3).map { i ->
-                val p=extrusion.extrudedFace
-                Triple(p[i*3].toBits(),p[i*3+1].toBits(),p[i*3+2].toBits())
-            }.toSet()
-        }
-        val moved=extrusion.topology.vertices.toMutableList()
-        capFace.vertices.forEachIndexed { i,id ->
-            moved[id]=Vector3(cap[i*3],cap[i*3+1],cap[i*3+2])
-        }
-        return extrusion.topology.copy(vertices=moved) to cap
+        val moved = TopologyAwareFaceExtrude.moveExtrudedCap(
+            extrusion.topology, extrusion.extrudedFace, cap
+        )
+        assertNotNull("Dragged cap preview must rebuild from the extrusion baseline", moved)
+        return moved!!.topology to moved.extrudedFace
     }
 
     @Test fun splitsLargerTargetQuadAndCommitsInsetThroughHole() {
