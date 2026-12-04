@@ -87,10 +87,11 @@ object MeshBevelJunctionBuilder {
         var nextLinkId=0
         arcs.forEachIndexed { index,arc ->
             if(arc.points.size<2||arc.points.any{!finite(it)}) return null
+            val id=nextLinkId++
             links.getOrPut(arc.firstFace){mutableListOf()}
-                .add(Link(arc.secondFace,index,nextLinkId))
+                .add(Link(arc.secondFace,index,id))
             links.getOrPut(arc.secondFace){mutableListOf()}
-                .add(Link(arc.firstFace,index,nextLinkId))
+                .add(Link(arc.firstFace,index,id))
             endpointPoint[arc.firstFace]=arc.points.first()
             endpointPoint[arc.secondFace]=arc.points.last()
         }
