@@ -20,6 +20,28 @@ class MeshBevelTopologyAssemblerTest {
         assertEquals(cube.faces.size+cube.edges.size*plan.segments+cube.vertices.size,result.faces.size)
     }
 
+    @Test fun assembledCubePreservesSourceGlobalWinding() {
+        val profiles=MeshBevelProfileBuilder.build(cube,MeshBevelAdjacencyPlanner.planAll(cube,0.1f,3)!!)!!
+        val result=MeshBevelTopologyAssembler.build(cube,profiles)
+        assertNotNull(result)
+        fun volume(topology: com.crafts3d.ph.scene.MeshTopology): Double {
+            var sixVolume=0.0
+            topology.faces.forEach { face ->
+                val a=topology.vertices[face.vertices[0]]
+                for(i in 1 until face.vertices.lastIndex) {
+                    val b=topology.vertices[face.vertices[i]]
+                    val c=topology.vertices[face.vertices[i+1]]
+                    sixVolume += a.x.toDouble()*(b.y.toDouble()*c.z-b.z.toDouble()*c.y) +
+                        a.y.toDouble()*(b.z.toDouble()*c.x-b.x.toDouble()*c.z) +
+                        a.z.toDouble()*(b.x.toDouble()*c.y-b.y.toDouble()*c.x)
+                }
+            }
+            return sixVolume/6.0
+        }
+        assertTrue(volume(cube)*volume(result!!)>0.0)
+        assertTrue(kotlin.math.abs(volume(result))>0.000001)
+    }
+
     @Test fun partialEdgeSelectionFailsClosedUntilEndpointTransitionPatchesExist() {
         val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(cube.edges.first()),0.1f,3)!!
         val profiles=MeshBevelProfileBuilder.build(cube,plan)!!
