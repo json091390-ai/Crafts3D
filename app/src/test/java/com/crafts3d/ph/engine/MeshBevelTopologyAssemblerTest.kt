@@ -79,15 +79,15 @@ class MeshBevelTopologyAssemblerTest {
             cube.edges.drop(firstIndex+1).forEachIndexed pairLoop@{ offset, second ->
                 val sharedVertices=setOf(first.a,first.b).intersect(setOf(second.a,second.b))
                 if(sharedVertices.size!=1) return@pairLoop
-                val pairLabel="${'$'}firstIndex/${'$'}{firstIndex+1+offset}"
+                val pairLabel="$firstIndex/${firstIndex+1+offset}"
                 val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(first,second),0.1f,3)
-                    ?: throw AssertionError("Adjacent edge pair ${'$'}pairLabel must produce a plan")
+                    ?: throw AssertionError("Adjacent edge pair $pairLabel must produce a plan")
                 val profiles=MeshBevelProfileBuilder.build(cube,plan)
-                    ?: throw AssertionError("Adjacent edge pair ${'$'}pairLabel must produce profiles")
+                    ?: throw AssertionError("Adjacent edge pair $pairLabel must produce profiles")
                 val result=MeshBevelTopologyAssembler.build(cube,profiles)
-                    ?: throw AssertionError("Adjacent edge pair ${'$'}pairLabel must assemble")
+                    ?: throw AssertionError("Adjacent edge pair $pairLabel must assemble")
                 val report=MeshTopologyIntegrity.inspect(result)
-                assertTrue("Adjacent edge pair ${'$'}pairLabel must remain closed: ${'$'}report",report.isValidClosedSurface)
+                assertTrue("Adjacent edge pair $pairLabel must remain closed: $report",report.isValidClosedSurface)
                 assertEquals(0,report.boundaryEdges)
                 assertEquals(0,report.nonManifoldEdges)
                 assertEquals(0,report.windingConflicts)
