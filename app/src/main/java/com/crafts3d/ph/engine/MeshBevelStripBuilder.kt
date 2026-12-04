@@ -58,6 +58,17 @@ object MeshBevelStripBuilder {
     ): Result? {
         if (!topology.isValid() || profiles.isEmpty()) return null
         val seenEdges = HashSet<Long>()
+        val adjacentByEdge = HashMap<Long, MutableSet<Int>>()
+        topology.faces.forEachIndexed { faceIndex, face ->
+            face.vertices.indices.forEach { index ->
+                val a = face.vertices[index]
+                val b = face.vertices[(index + 1) % face.vertices.size]
+                val low = minOf(a, b)
+                val high = maxOf(a, b)
+                val key = (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
+                adjacentByEdge.getOrPut(key) { linkedSetOf() }.add(faceIndex)
+            }
+        }
         val strips = ArrayList<EdgeStrip>(profiles.size)
         var totalQuads = 0
 
@@ -75,8 +86,11 @@ object MeshBevelStripBuilder {
             val low = minOf(edge.a, edge.b)
             val high = maxOf(edge.a, edge.b)
             val key = (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
+            val actualAdjacent = adjacentByEdge[key] ?: return null
             if (!seenEdges.add(key) ||
-                topology.edges.none { minOf(it.a, it.b) == low && maxOf(it.a, it.b) == high }
+                topology.edges.none { minOf(it.a, it.b) == low && maxOf(it.a, it.b) == high } ||
+                actualAdjacent.size != 2 ||
+                actualAdjacent != setOf(profile.firstFaceIndex, profile.secondFaceIndex)
             ) return null
 
             val quads = ArrayList<Quad>(profile.pointsAtA.size - 1)
