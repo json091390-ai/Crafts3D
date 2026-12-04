@@ -22,7 +22,7 @@ class TopologyAwareFaceDrivenThroughCutTest {
         // Simulate dragging the cap inward beyond the opposite face (z=-1).
         val cap=extrusion.extrudedFace.copyOf()
         for(i in 0..3) cap[i*3+2] = -1.5f
-        val capIds=extrusion.topology.faces.last().vertices
+        val capIds=extrusion.topology.faces.single { face -> face.vertices.size==4 && face.vertices.all { it >= 8 } }.vertices
         val vertices=extrusion.topology.vertices.toMutableList()
         capIds.forEachIndexed { i,id -> vertices[id]=Vector3(cap[i*3],cap[i*3+1],cap[i*3+2]) }
         return extrusion.topology.copy(vertices=vertices) to cap
