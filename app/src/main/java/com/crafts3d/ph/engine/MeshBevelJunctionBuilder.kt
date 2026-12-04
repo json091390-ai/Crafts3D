@@ -150,7 +150,7 @@ object MeshBevelJunctionBuilder {
         if(current!=startFace||used.size!=nextLinkId||boundary.size<3) return null
         if(!close(boundary.first(),boundary.last())) return null
         boundary.removeAt(boundary.lastIndex)
-        if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size]}) return null
+        if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size])}) return null
         return JunctionLoop(vertexIndex,boundary,incident.distinct())
     }
 
