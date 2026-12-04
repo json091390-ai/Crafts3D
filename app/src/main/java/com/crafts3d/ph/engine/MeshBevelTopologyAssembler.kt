@@ -234,7 +234,17 @@ object MeshBevelTopologyAssembler {
             println("BEVEL_OVERLAY_REMAP input=${overlay.size} profiled=$profiled direct=$direct generated=$generated output=${result.size}")
             return result
         }
+        val cutProfileTrace = source.cutEdges.joinToString(";") { edge ->
+            val profile = profileByEdge[edgeKey(edge.a, edge.b)]
+            if (profile == null) "edge=${edge.a}-${edge.b}:MISSING" else
+                "edge=${edge.a}-${edge.b}:PROFILE(faces=${profile.firstFaceIndex}/${profile.secondFaceIndex})"
+        }
+        val profileTrace = profiles.joinToString(";") { profile ->
+            "${profile.edge.a}-${profile.edge.b}(faces=${profile.firstFaceIndex}/${profile.secondFaceIndex})"
+        }
         println("BEVEL_OVERLAY_SOURCE cut=${source.cutEdges} profiles=${profileByEdge.keys.size}")
+        println("BEVEL_OVERLAY_CUT_PROFILE_TRACE $cutProfileTrace")
+        println("BEVEL_OVERLAY_PROFILE_TRACE $profileTrace")
         val cutEdges = remapOverlay(source.cutEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=cut-overlay"); return null }
         val subdivisionEdges = remapOverlay(source.subdivisionEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=subdivision-overlay"); return null }
         val result = MeshTopology(
