@@ -210,6 +210,20 @@ object MeshBevelJunctionBuilder {
             return null
         }
         boundary.removeAt(boundary.lastIndex)
+        val repeatedPoints = boundary.indices.flatMap { first ->
+            (first + 1 until boundary.size).mapNotNull { second ->
+                if (close(boundary[first], boundary[second])) {
+                    "$first:$second@${boundary[first].x},${boundary[first].y},${boundary[first].z}"
+                } else null
+            }
+        }
+        if (repeatedPoints.isNotEmpty()) {
+            val arcDetails = arcs.mapIndexed { index, arc ->
+                val points = arc.points.joinToString(";") { "${it.x},${it.y},${it.z}" }
+                "$index:${arc.firstFace}->${arc.secondFace}[$points]"
+            }
+            println("BEVEL_CYCLE_REPEATED_POINT vertex=$vertexIndex pairs=$repeatedPoints boundary=${boundary.map { "${it.x},${it.y},${it.z}" }} arcs=$arcDetails")
+        }
         if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size])}) {
             println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=boundary-degenerate size=${boundary.size}")
             return null
