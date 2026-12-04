@@ -1,42 +1,33 @@
 package com.crafts3d.ph.engine
 
-import com.crafts3d.ph.scene.MeshEdge
 import com.crafts3d.ph.scene.MeshTopology
 import com.crafts3d.ph.scene.Vector3
 import kotlin.math.acos
-import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Computes the rounded cross-section samples for validated bevel edges.
+ * Computes a true circular bevel cross-section between two adjacent face planes.
  *
- * This is a geometry-kernel stage: it creates the offset profile at both
- * endpoints of each edge, but intentionally does not replace faces or mutate
- * the source topology. The later topology builder must stitch these profiles
- * and validate the complete result before it can be applied to a scene.
+ * The requested radius is the perpendicular inset distance measured on each
+ * source face. The circle center is the intersection of those two inward-offset
+ * planes; its cross-section radius therefore depends on the dihedral angle.
+ * This avoids the previous incorrect construction that simply moved samples
+ * outward from the original edge vertex.
+ *
+ * This remains a detached geometry stage. It does not mutate source topology.
  */
 object MeshBevelProfileBuilder {
     data class EdgeProfile(
-        val edge: MeshEdge,
+        val edge: com.crafts3d.ph.scene.MeshEdge,
         val firstFaceIndex: Int,
         val secondFaceIndex: Int,
-        /** Samples from the first adjacent face normal to the second. */
+        /** Samples start on the first face's inward offset and end on the second. */
         val pointsAtA: List<Vector3>,
         val pointsAtB: List<Vector3>
     )
 
     private data class UnitVector(val x: Float, val y: Float, val z: Float)
-
-    private fun subtract(a: Vector3, b: Vector3) =
-        Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
-
-    private fun addScaled(point: Vector3, direction: UnitVector, scale: Float) =
-        Vector3(
-            point.x + direction.x * scale,
-            point.y + direction.y * scale,
-            point.z + direction.z * scale
-        )
 
     private fun dot(a: UnitVector, b: UnitVector) =
         a.x * b.x + a.y * b.y + a.z * b.z
@@ -47,7 +38,6 @@ object MeshBevelProfileBuilder {
         return UnitVector(x / length, y / length, z / length)
     }
 
-    /** Newell normal works for convex or concave planar polygon faces. */
     private fun faceNormal(topology: MeshTopology, faceIndex: Int): UnitVector? {
         val face = topology.faces.getOrNull(faceIndex) ?: return null
         var nx = 0f
@@ -65,8 +55,6 @@ object MeshBevelProfileBuilder {
 
     private fun slerp(a: UnitVector, b: UnitVector, t: Float): UnitVector? {
         val cosine = dot(a, b).coerceIn(-1f, 1f)
-        // Parallel normals have no meaningful rounded transition; opposite
-        // normals have an ambiguous shortest arc. Both must fail closed.
         if (cosine >= 0.99999f || cosine <= -0.99999f) return null
         val angle = acos(cosine)
         val denominator = sin(angle)
@@ -80,10 +68,67 @@ object MeshBevelProfileBuilder {
         )
     }
 
-    /**
-     * Returns one cross-section profile per planned edge, or null if any
-     * edge/face reference or normal is invalid. No partial result is returned.
-     */
+    private fun subtract(a: Vector3, b: Vector3) =
+        Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
+
+    private fun add(a: Vector3, b: Vector3) =
+        Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
+
+    private fun addScaled(point: Vector3, direction: UnitVector, scale: Float) =
+        Vector3(
+            point.x + direction.x * scale,
+            point.y + direction.y * scale,
+            point.z + direction.z * scale
+        )
+
+    private fun scale(point: Vector3, amount: Float) =
+        Vector3(point.x * amount, point.y * amount, point.z * amount)
+
+    private fun length(point: Vector3): Float =
+        sqrt(point.x * point.x + point.y * point.y + point.z * point.z)
+
+    private fun profileAtVertex(
+        vertex: Vector3,
+        firstNormal: UnitVector,
+        secondNormal: UnitVector,
+        requestedRadius: Float,
+        segments: Int
+    ): List<Vector3>? {
+        val cosine = dot(firstNormal, secondNormal).coerceIn(-1f, 1f)
+        val denominator = 1f + cosine
+        if (!denominator.isFinite() || denominator <= 0.00001f) return null
+
+        // Intersection of n1·x = -r and n2·x = -r relative to the vertex.
+        val centerOffset = scale(
+            Vector3(
+                firstNormal.x + secondNormal.x,
+                firstNormal.y + secondNormal.y,
+                firstNormal.z + secondNormal.z
+            ),
+            -requestedRadius / denominator
+        )
+        val center = add(vertex, centerOffset)
+        val firstInset = addScaled(vertex, firstNormal, -requestedRadius)
+        val secondInset = addScaled(vertex, secondNormal, -requestedRadius)
+        val firstRadial = subtract(firstInset, center)
+        val secondRadial = subtract(secondInset, center)
+        val crossSectionRadius = length(firstRadial)
+        if (!crossSectionRadius.isFinite() || crossSectionRadius <= 0.00001f) return null
+        val firstDirection = normalize(firstRadial.x, firstRadial.y, firstRadial.z) ?: return null
+        val secondDirection = normalize(secondRadial.x, secondRadial.y, secondRadial.z) ?: return null
+
+        val points = ArrayList<Vector3>(segments + 1)
+        for (sample in 0..segments) {
+            val direction = slerp(firstDirection, secondDirection, sample.toFloat() / segments)
+                ?: return null
+            points += addScaled(center, direction, crossSectionRadius)
+        }
+        if (length(subtract(points.first(), firstInset)) > 0.0001f ||
+            length(subtract(points.last(), secondInset)) > 0.0001f
+        ) return null
+        return points
+    }
+
     fun build(
         topology: MeshTopology,
         plan: MeshBevelAdjacencyPlanner.Plan
@@ -94,6 +139,7 @@ object MeshBevelProfileBuilder {
         ) return null
 
         val result = ArrayList<EdgeProfile>(plan.edges.size)
+        val seenEdges = HashSet<Long>()
         for (edgePlan in plan.edges) {
             val edge = edgePlan.edge
             if (edge.a !in topology.vertices.indices ||
@@ -104,29 +150,29 @@ object MeshBevelProfileBuilder {
                 !edgePlan.maximumSafeRadius.isFinite() ||
                 plan.requestedRadius >= edgePlan.maximumSafeRadius
             ) return null
+            val low = minOf(edge.a, edge.b)
+            val high = maxOf(edge.a, edge.b)
+            val key = (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
+            if (!seenEdges.add(key) ||
+                topology.edges.none { minOf(it.a, it.b) == low && maxOf(it.a, it.b) == high }
+            ) return null
 
             val firstNormal = faceNormal(topology, edgePlan.firstFaceIndex) ?: return null
             val secondNormal = faceNormal(topology, edgePlan.secondFaceIndex) ?: return null
-            val start = topology.vertices[edge.a]
-            val end = topology.vertices[edge.b]
-            val atA = ArrayList<Vector3>(plan.segments + 1)
-            val atB = ArrayList<Vector3>(plan.segments + 1)
-
-            for (sample in 0..plan.segments) {
-                val direction = slerp(
-                    firstNormal,
-                    secondNormal,
-                    sample.toFloat() / plan.segments
-                ) ?: return null
-                atA += addScaled(start, direction, plan.requestedRadius)
-                atB += addScaled(end, direction, plan.requestedRadius)
-            }
+            val pointsAtA = profileAtVertex(
+                topology.vertices[edge.a], firstNormal, secondNormal,
+                plan.requestedRadius, plan.segments
+            ) ?: return null
+            val pointsAtB = profileAtVertex(
+                topology.vertices[edge.b], firstNormal, secondNormal,
+                plan.requestedRadius, plan.segments
+            ) ?: return null
             result += EdgeProfile(
                 edge = edge,
                 firstFaceIndex = edgePlan.firstFaceIndex,
                 secondFaceIndex = edgePlan.secondFaceIndex,
-                pointsAtA = atA,
-                pointsAtB = atB
+                pointsAtA = pointsAtA,
+                pointsAtB = pointsAtB
             )
         }
         return result
