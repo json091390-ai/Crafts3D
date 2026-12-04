@@ -114,6 +114,20 @@ class MeshBevelOperationTest {
         val strips=profiles?.let { MeshBevelStripBuilder.build(tube,it) }
         val junctions=profiles?.let { MeshBevelJunctionBuilder.build(tube,it) }
         println("TUBE_BEVEL_DIAGNOSTIC edges=${plan?.edges?.size} profiles=${profiles?.size} patches=${facePatches?.patches?.size} strips=${strips?.quadCount} junctions=${junctions?.loops?.map { it.vertexIndex to it.boundary.size }} incomplete=${junctions?.incompleteVertexIndices}")
+        profiles?.let { allProfiles ->
+            junctions?.incompleteVertexIndices.orEmpty().forEach { vertex ->
+                val incident = allProfiles.filter { it.edge.a == vertex || it.edge.b == vertex }
+                val degrees = incident.flatMap { listOf(it.firstFaceIndex, it.secondFaceIndex) }
+                    .groupingBy { it }.eachCount()
+                val endpointDetails = incident.map { profile ->
+                    val points = if (profile.edge.a == vertex) profile.pointsAtA else profile.pointsAtB
+                    "edge=${profile.edge.a}-${profile.edge.b},faces=${profile.firstFaceIndex}/${profile.secondFaceIndex}," +
+                        "pFirst=${points.first().x},${points.first().y},${points.first().z}," +
+                        "pLast=${points.last().x},${points.last().y},${points.last().z}"
+                }
+                println("TUBE_BEVEL_VERTEX vertex=$vertex arcCount=${incident.size} faceDegrees=$degrees arcs=$endpointDetails")
+            }
+        }
         val assembled=profiles?.let { MeshBevelTopologyAssembler.build(tube,it) }
         println("TUBE_BEVEL_ASSEMBLY result=${assembled!=null} vertices=${assembled?.vertices?.size} edges=${assembled?.edges?.size} faces=${assembled?.faces?.size}")
         val preview=MeshBevelOperation.previewAll(tube,0.05f,2)
