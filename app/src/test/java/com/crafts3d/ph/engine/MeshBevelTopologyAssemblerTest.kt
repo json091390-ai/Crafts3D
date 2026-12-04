@@ -133,6 +133,28 @@ class MeshBevelTopologyAssemblerTest {
         )
     }
 
+    @Test fun everyEligibleTunnelEdgeCanBeBeveledIndividuallyWithoutCappingTheBore() {
+        val tube=hollowSquareTube()
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+        var eligibleEdges=0
+        tube.edges.forEachIndexed { index, edge ->
+            val plan=MeshBevelAdjacencyPlanner.plan(tube,listOf(edge),0.05f,2) ?: return@forEachIndexed
+            eligibleEdges++
+            val profiles=MeshBevelProfileBuilder.build(tube,plan)
+            assertNotNull("Tunnel edge $index must build a bevel profile",profiles)
+            val result=MeshBevelTopologyAssembler.build(tube,profiles!!)
+            assertNotNull("Tunnel edge $index must assemble without capping the bore",result)
+            val report=MeshTopologyIntegrity.inspect(result!!)
+            assertTrue("Tunnel edge $index must remain a closed manifold: $report",report.isValidClosedSurface)
+            assertEquals("Tunnel edge $index must have no boundary edges",0,report.boundaryEdges)
+            assertEquals("Tunnel edge $index must have no non-manifold edges",0,report.nonManifoldEdges)
+            assertEquals("Tunnel edge $index must have no winding conflicts",0,report.windingConflicts)
+            assertEquals("Tunnel edge $index must preserve the genus-one bore",0,result.vertices.size-result.edges.size+result.faces.size)
+        }
+        assertTrue("The hollow tunnel must expose eligible outer and inner edges",eligibleEdges >= 8)
+        assertTrue("The source tunnel must remain unchanged and closed",MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+    }
+
     @Test fun allEdgeBevelPreservesThroughTunnelWithoutCappingTheBore() {
         val tube=hollowSquareTube()
         assertTrue(tube.isValid())
