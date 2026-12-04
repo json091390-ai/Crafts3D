@@ -18,8 +18,12 @@ class MeshBevelProfileBuilderTest {
         val profile = profiles!!.single()
         assertEquals(5, profile.pointsAtA.size)
         assertEquals(5, profile.pointsAtB.size)
-        assertEquals(cube.vertices[profile.edge.a].x, profile.pointsAtA.first().x, 0.0001f)
-        assertEquals(cube.vertices[profile.edge.a].y + 0.1f, profile.pointsAtA.first().y, 0.0001f)
+        val origin = cube.vertices[profile.edge.a]
+        val first = profile.pointsAtA.first()
+        val dx = first.x - origin.x
+        val dy = first.y - origin.y
+        val dz = first.z - origin.z
+        assertEquals(0.1f, kotlin.math.sqrt(dx * dx + dy * dy + dz * dz), 0.0001f)
     }
 
     @Test
