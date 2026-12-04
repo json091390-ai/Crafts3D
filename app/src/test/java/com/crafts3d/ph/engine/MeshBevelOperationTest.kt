@@ -36,6 +36,38 @@ class MeshBevelOperationTest {
         )
     }
 
+
+    @Test fun previewAllBevelsExtrudedCubeAndRemapsBothPermanentCutLoops() {
+        val buffer = PrimitiveMeshFactory.create(PrimitiveMesh.CUBE).positions.duplicate()
+        val positions = FloatArray(buffer.remaining()).also { buffer.get(it) }
+        val sourceTopology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val front = floatArrayOf(
+            -1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,1f,1f
+        )
+        val extruded = TopologyAwareFaceExtrude.extrude(
+            positions, sourceTopology, front, 0.5f
+        )
+        assertNotNull("Extrusion fixture must be valid", extruded)
+        val source = extruded!!.topology
+        assertEquals("Original and cap perimeter overlays must both remain", 8, source.cutEdges.size)
+
+        val preview = MeshBevelOperation.previewAll(source, 0.05f, 2)
+        assertNotNull("Bevel must support the real extruded mesh, not only isolated overlay edges", preview)
+        val result = preview!!.replacement
+        val report = MeshTopologyIntegrity.inspect(result)
+        assertTrue("Extruded bevel must remain a closed manifold", report.isValidClosedSurface)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertTrue("Every remapped cut overlay must reference a real result edge", result.cutEdges.all { cut ->
+            result.edges.any { edge ->
+                (edge.a == cut.a && edge.b == cut.b) || (edge.a == cut.b && edge.b == cut.a)
+            }
+        })
+        assertTrue("Both permanent cut loops must survive bevel", result.cutEdges.size >= 16)
+        assertEquals("Preview must not mutate the extruded source", 8, source.cutEdges.size)
+        assertTrue(MeshTopologyIntegrity.inspect(source).isValidClosedSurface)
+    }
+
     @Test fun previewAllPreservesOpenBoreOnHollowTube() {
         val tube=hollowSquareTube()
         assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
