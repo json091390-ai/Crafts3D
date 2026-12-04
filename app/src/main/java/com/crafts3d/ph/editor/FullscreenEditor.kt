@@ -711,6 +711,13 @@ class FullscreenEditor(
         }
         val selected = if (meshSelectionState.mode() == MeshSelectionMode.EDGE)
             MeshEdgeSelectionMapper.resolve(source, meshSelectionState.snapshot()) else null
+        // Do not advertise Selected Edges unless the current selection can
+        // produce a complete, closed preview. Partial endpoint transitions are
+        // intentionally rejected by the geometry kernel until their patches
+        // are implemented; this tiny probe prevents a dead-end Apply action.
+        val selectedSupported = selected?.takeIf { it.isNotEmpty() }?.let {
+            MeshBevelOperation.previewSelected(source, it, 0.0001f, 1) != null
+        } == true
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
@@ -721,7 +728,7 @@ class FullscreenEditor(
         val modes = RadioGroup(context).apply { orientation = RadioGroup.VERTICAL }
         val selectedRadio = android.widget.RadioButton(context).apply {
             text = "Selected Edges"; id = View.generateViewId()
-            isEnabled = selected != null && selected.isNotEmpty()
+            isEnabled = selectedSupported
         }
         val allRadio = android.widget.RadioButton(context).apply {
             text = "All Edges"; id = View.generateViewId()
@@ -729,6 +736,14 @@ class FullscreenEditor(
         modes.addView(selectedRadio); modes.addView(allRadio)
         modes.check(if (selectedRadio.isEnabled) selectedRadio.id else allRadio.id)
         body.addView(modes)
+        if (selected != null && selected.isNotEmpty() && !selectedSupported) {
+            body.addView(TextView(context).apply {
+                text = "Selected-edge bevel is unavailable for this selection yet. Use All Edges; partial edge transitions are still being implemented."
+                setTextColor(Color.rgb(255, 190, 110))
+                textSize = 11f
+                setPadding(0, dp(2), 0, dp(8))
+            })
+        }
         fun addValueRow(labelText: String): EditText {
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             row.addView(TextView(context).apply {
