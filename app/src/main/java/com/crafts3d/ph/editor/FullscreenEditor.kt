@@ -837,6 +837,24 @@ class FullscreenEditor(
             .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                // Normalize out-of-range typed values at Apply so the numeric
+                // fields and sliders show the same values used for the mesh.
+                val typedSegments = segmentsEdit.text.toString().toIntOrNull()
+                val normalizedRadius = (kotlin.math.round(radius.coerceIn(0f, 1f) * 100f) / 100f)
+                val normalizedSegments = segments.coerceIn(0, 12)
+                val valuesWereClamped = normalizedRadius != radius || typedSegments != normalizedSegments
+                radius = normalizedRadius
+                segments = normalizedSegments
+                syncing = true
+                radiusEdit.setText(if (radius == 0f) "0" else String.format(java.util.Locale.US, "%.2f", radius))
+                radiusEdit.setSelection(radiusEdit.text.length)
+                radiusBar.progress = (radius * 100f).toInt().coerceIn(0, 100)
+                segmentsEdit.setText(segments.toString())
+                segmentsEdit.setSelection(segmentsEdit.text.length)
+                segmentsBar.progress = segments
+                syncing = false
+                if (valuesWereClamped) updatePreview()
+
                 val candidate = preview
                 if (radius <= 0f || segments !in 1..12 || candidate == null) {
                     Toast.makeText(context, "Radius must be above 0; Segments must be 1–12", Toast.LENGTH_SHORT).show()
