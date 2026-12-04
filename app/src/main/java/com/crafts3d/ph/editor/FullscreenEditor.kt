@@ -866,7 +866,7 @@ class FullscreenEditor(
                 val replacement = liveTopology?.let { MeshBevelOperation.apply(it, candidate) }
                 val positions = replacement?.vertices?.flatMap { listOf(it.x, it.y, it.z) }
                 if (live == null || replacement == null || positions == null ||
-                    !scene.updateMeshGeometry(item.id, positions, replacement)
+                    !scene.updateMeshGeometry(item.id, positions, replacement, live.smoothSurface)
                 ) {
                     Toast.makeText(context, "Bevel failed — original mesh was kept", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
