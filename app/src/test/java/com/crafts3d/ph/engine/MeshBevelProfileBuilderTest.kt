@@ -61,6 +61,16 @@ class MeshBevelProfileBuilderTest {
         assertNull(MeshBevelProfileBuilder.build(cube,valid.copy(requestedRadius=Float.NaN)))
     }
 
+    @Test fun rejectsPlanWithForgedAdjacentFaceIndices() {
+        val valid=MeshBevelAdjacencyPlanner.plan(cube,listOf(cube.edges.first()),0.1f,3)!!
+        val edgePlan=valid.edges.single()
+        val wrongFace=cube.faces.indices.first {
+            it!=edgePlan.firstFaceIndex && it!=edgePlan.secondFaceIndex
+        }
+        val forged=valid.copy(edges=listOf(edgePlan.copy(secondFaceIndex=wrongFace)))
+        assertNull(MeshBevelProfileBuilder.build(cube,forged))
+    }
+
     @Test fun doesNotMutateSourceTopology() {
         val vertices=cube.vertices.toList(); val edges=cube.edges.toList(); val faces=cube.faces.toList()
         MeshBevelProfileBuilder.build(cube,MeshBevelAdjacencyPlanner.planAll(cube,0.1f,4)!!)
