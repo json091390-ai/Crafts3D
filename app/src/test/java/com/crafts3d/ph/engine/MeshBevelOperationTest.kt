@@ -197,14 +197,14 @@ class MeshBevelOperationTest {
         assertEquals(0, cube.subdivisionLevel)
     }
 
-    @Test fun selectedPreviewRejectsInvalidOrPartialGeometryWithoutMutation() {
+    @Test fun selectedPreviewBuildsSingleEdgeTransitionAndRejectsInvalidInputWithoutMutation() {
         val before = cube
         assertNull(MeshBevelOperation.previewSelected(cube, emptyList(), 0.1f, 3))
         assertNull(MeshBevelOperation.previewSelected(cube, listOf(cube.edges.first()), 0f, 3))
         assertNull(MeshBevelOperation.previewSelected(cube, listOf(cube.edges.first()), 0.1f, 0))
-        // Current geometry kernel intentionally fails closed for partial
-        // edge selections until endpoint transition patches are implemented.
-        assertNull(MeshBevelOperation.previewSelected(cube, listOf(cube.edges.first()), 0.1f, 3))
+        val preview=MeshBevelOperation.previewSelected(cube, listOf(cube.edges.first()), 0.1f, 3)
+        assertNotNull("One selected edge should produce a detached, closed preview",preview)
+        assertTrue(MeshTopologyIntegrity.inspect(preview!!.replacement).isValidClosedSurface)
         assertEquals(before, cube)
     }
 }
