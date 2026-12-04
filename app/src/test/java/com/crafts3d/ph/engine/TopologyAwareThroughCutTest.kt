@@ -32,10 +32,10 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(8, result.topology.faces.size)
+        assertEquals(16, result.topology.faces.size)
         assertEquals(8, result.topology.cutEdges.size)
-        assertEquals(source.size + 36, result.positions.size)
-        assertEquals(topology.vertices.size, result.topology.vertices.size)
+        assertEquals(source.size + 180, result.positions.size)
+        assertEquals(topology.vertices.size + 8, result.topology.vertices.size)
         assertTrue(result.topology.subdivisionEdges.isEmpty())
     }
 
@@ -79,8 +79,8 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(inward.topology.faces.size + 2, result.topology.faces.size)
-        assertEquals(inward.topology.cutEdges.size + 8, result.topology.cutEdges.size)
+        assertEquals(inward.topology.faces.size + 10, result.topology.faces.size)
+        assertEquals(24, result.topology.cutEdges.size)
     }
 
     @Test
@@ -139,15 +139,48 @@ class TopologyAwareThroughCutTest {
 
 
     @Test
-    fun throughCutUsesTheEntireLockedFaceBoundaryWithoutInsetOrCenterCap() {
+    fun throughCutCreatesNearFullSizeOpeningInsteadOfSmallCenterHole() {
         val first = face(topology, 1)
         val second = face(topology, 0)
         val result = TopologyAwareThroughCut.cutThrough(source, topology, first, second)!!
-        assertEquals("The opening must match the full first locked-face boundary", first.toList(), result.firstOpening.toList())
-        assertEquals("The opening must match the full second locked-face boundary", second.toList(), result.secondOpening.toList())
-        assertEquals("Only the two caps are replaced by four full-width tunnel walls", 8, result.topology.faces.size)
-        assertEquals("No inset vertices or smaller inner opening may be created", topology.vertices.size, result.topology.vertices.size)
-        assertEquals("Only four tunnel-wall quads are added", source.size + 36, result.positions.size)
-        assertTrue("The full opening must remain a closed manifold", MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
+        val firstCenter = com.crafts3d.ph.scene.Vector3(
+            (first[0] + first[3] + first[6] + first[9]) / 4f,
+            (first[1] + first[4] + first[7] + first[10]) / 4f,
+            (first[2] + first[5] + first[8] + first[11]) / 4f
+        )
+        val secondCenter = com.crafts3d.ph.scene.Vector3(
+            (second[0] + second[3] + second[6] + second[9]) / 4f,
+            (second[1] + second[4] + second[7] + second[10]) / 4f,
+            (second[2] + second[5] + second[8] + second[11]) / 4f
+        )
+        val axis = com.crafts3d.ph.scene.Vector3(
+            secondCenter.x - firstCenter.x,
+            secondCenter.y - firstCenter.y,
+            secondCenter.z - firstCenter.z
+        )
+        val length = kotlin.math.sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z)
+        val nx = axis.x / length
+        val ny = axis.y / length
+        val nz = axis.z / length
+        val originalX = first[0] - firstCenter.x
+        val originalY = first[1] - firstCenter.y
+        val originalZ = first[2] - firstCenter.z
+        val openingX = result.firstOpening[0] - firstCenter.x
+        val openingY = result.firstOpening[1] - firstCenter.y
+        val openingZ = result.firstOpening[2] - firstCenter.z
+        val originalAxial = originalX * nx + originalY * ny + originalZ * nz
+        val openingAxial = openingX * nx + openingY * ny + openingZ * nz
+        val originalTx = originalX - nx * originalAxial
+        val originalTy = originalY - ny * originalAxial
+        val originalTz = originalZ - nz * originalAxial
+        val openingTx = openingX - nx * openingAxial
+        val openingTy = openingY - ny * openingAxial
+        val openingTz = openingZ - nz * openingAxial
+        val originalWidth = kotlin.math.sqrt(originalTx * originalTx + originalTy * originalTy + originalTz * originalTz)
+        val openingWidth = kotlin.math.sqrt(openingTx * openingTx + openingTy * openingTy + openingTz * openingTz)
+        assertTrue("The opening must occupy nearly the entire locked face", openingWidth / originalWidth > 0.97f)
+        assertEquals("Both caps are replaced by transition and tunnel walls", 16, result.topology.faces.size)
+        assertEquals("Only narrow transition loops are added", topology.vertices.size + 8, result.topology.vertices.size)
+        assertTrue("The opening must remain a closed manifold", MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
     }
 }
