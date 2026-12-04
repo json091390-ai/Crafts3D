@@ -40,4 +40,60 @@ class MeshBevelTopologyAssemblerTest {
         MeshBevelTopologyAssembler.build(cube,profiles)
         assertEquals(before,cube)
     }
+    private fun hollowSquareTube(): com.crafts3d.ph.scene.MeshTopology {
+        val points = listOf(
+            // bottom outer ring
+            com.crafts3d.ph.scene.Vector3(-2f,-2f,-1f), com.crafts3d.ph.scene.Vector3(2f,-2f,-1f),
+            com.crafts3d.ph.scene.Vector3(2f,2f,-1f), com.crafts3d.ph.scene.Vector3(-2f,2f,-1f),
+            // bottom inner ring
+            com.crafts3d.ph.scene.Vector3(-1f,-1f,-1f), com.crafts3d.ph.scene.Vector3(1f,-1f,-1f),
+            com.crafts3d.ph.scene.Vector3(1f,1f,-1f), com.crafts3d.ph.scene.Vector3(-1f,1f,-1f),
+            // top outer ring
+            com.crafts3d.ph.scene.Vector3(-2f,-2f,1f), com.crafts3d.ph.scene.Vector3(2f,-2f,1f),
+            com.crafts3d.ph.scene.Vector3(2f,2f,1f), com.crafts3d.ph.scene.Vector3(-2f,2f,1f),
+            // top inner ring
+            com.crafts3d.ph.scene.Vector3(-1f,-1f,1f), com.crafts3d.ph.scene.Vector3(1f,-1f,1f),
+            com.crafts3d.ph.scene.Vector3(1f,1f,1f), com.crafts3d.ph.scene.Vector3(-1f,1f,1f)
+        )
+        val faces = ArrayList<com.crafts3d.ph.scene.MeshFace>()
+        for (i in 0..3) {
+            val n=(i+1)%4
+            // Bottom annulus points down; top annulus points up.
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(i,4+i,4+n,n))
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(8+i,8+n,12+n,12+i))
+            // Outer wall points away from the solid; inner wall points into the bore.
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(i,n,8+n,8+i))
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(4+i,12+i,12+n,4+n))
+        }
+        val edgeKeys=linkedSetOf<Pair<Int,Int>>()
+        faces.forEach { face -> face.vertices.indices.forEach { i ->
+            val a=face.vertices[i]; val b=face.vertices[(i+1)%face.vertices.size]
+            edgeKeys += if(a<b) a to b else b to a
+        } }
+        return com.crafts3d.ph.scene.MeshTopology(
+            points,
+            edgeKeys.map { com.crafts3d.ph.scene.MeshEdge(it.first,it.second) },
+            faces
+        )
+    }
+
+    @Test fun allEdgeBevelPreservesThroughTunnelWithoutCappingTheBore() {
+        val tube=hollowSquareTube()
+        assertTrue(tube.isValid())
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+        val plan=MeshBevelAdjacencyPlanner.planAll(tube,0.05f,2)
+        assertNotNull("Both outer and inner tunnel edges must be bevel candidates",plan)
+        val profiles=MeshBevelProfileBuilder.build(tube,plan!!) 
+        assertNotNull("Convex outer and concave inner edge profiles must both be supported",profiles)
+        val result=MeshBevelTopologyAssembler.build(tube,profiles!!)
+        assertNotNull("Complete bevel rings must stitch around the tunnel opening",result)
+        val report=MeshTopologyIntegrity.inspect(result!!)
+        assertTrue(report.isValidClosedSurface)
+        assertEquals(0,report.boundaryEdges)
+        assertEquals(0,report.nonManifoldEdges)
+        // A closed genus-one tube has Euler characteristic zero. A cap across
+        // either bore would change this topology and is therefore rejected.
+        assertEquals(0,result.vertices.size-result.edges.size+result.faces.size)
+    }
+
 }
