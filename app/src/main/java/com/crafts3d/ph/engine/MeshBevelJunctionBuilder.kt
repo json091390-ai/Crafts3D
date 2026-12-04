@@ -278,15 +278,13 @@ object MeshBevelJunctionBuilder {
         if(outerFaceA==outerFaceB) return null
         val faceA=topology.faces.getOrNull(outerFaceA)?:return null
         val faceB=topology.faces.getOrNull(outerFaceB)?:return null
-        val edgesA=faceA.vertices.indices.map { i ->
-            key(faceA.vertices[i],faceA.vertices[(i+1)%faceA.vertices.size])
-        }.toSet()
-        val sharesCornerEdge=faceB.vertices.indices.any { i ->
-            val a=faceB.vertices[i]
-            val b=faceB.vertices[(i+1)%faceB.vertices.size]
-            vertexIndex in listOf(a,b) && key(a,b) in edgesA
-        }
-        if(!sharesCornerEdge) return null
+        // At a tunnel's inner/outer rim corner, the two outer faces can meet
+        // only at this source vertex (rather than sharing a source edge).
+        // The sampled bevel arcs still form a valid corner transition when
+        // their endpoints on the common face coincide; require both outer
+        // faces to be incident to this vertex, then let geometric and final
+        // manifold validation decide whether the transition is safe.
+        if(vertexIndex !in faceA.vertices || vertexIndex !in faceB.vertices) return null
         val first=ordered(arcs[0],commonFace)?:return null
         val second=ordered(arcs[1],outerFaceB)?:return null
         if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
