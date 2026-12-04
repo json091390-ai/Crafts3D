@@ -2,12 +2,13 @@ package com.crafts3d.ph.engine
 
 import com.crafts3d.ph.scene.MeshTopology
 import com.crafts3d.ph.scene.Vector3
+import kotlin.math.sqrt
 
 /**
  * Reconstructs bevel corner boundaries from the adjacency graph of selected
- * edges. Complete cycles are accepted, as are two-arc paths whose endpoints
- * coincide exactly across an un-bevelled coplanar seam. Other partial paths
- * remain incomplete and are never capped with invented geometry.
+ * edges. Complete cycles are accepted. Open paths are accepted only when
+ * their endpoint faces share a real coplanar seam at this vertex and the
+ * bevel-offset endpoints coincide exactly; no tunnel cap is inferred.
  */
 object MeshBevelJunctionBuilder {
     data class JunctionLoop(
@@ -35,33 +36,90 @@ object MeshBevelJunctionBuilder {
         else -> null
     }
 
-    /**
-     * A coplanar seam can leave two selected bevel arcs at a vertex. Their
-     * non-shared face endpoints must weld to the same point; only then do the
-     * two arcs themselves form a closed boundary without an extra cap.
-     */
-    private fun twoArcSeamLoop(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
-        if(arcs.size!=2) return null
-        val shared= setOf(arcs[0].firstFace,arcs[0].secondFace)
-            .intersect(setOf(arcs[1].firstFace,arcs[1].secondFace))
-            .singleOrNull() ?: return null
-        val firstEnd=if(arcs[0].firstFace==shared) arcs[0].secondFace else arcs[0].firstFace
-        val secondEnd=if(arcs[1].firstFace==shared) arcs[1].secondFace else arcs[1].firstFace
-        if(firstEnd==secondEnd) return null
-        val first=ordered(arcs[0],firstEnd) ?: return null
-        val second=ordered(arcs[1],shared) ?: return null
-        if(first.size<2||second.size<2||first.any{!finite(it)}||second.any{!finite(it)}) return null
-        if(!close(first.last(),second.first())||!close(second.last(),first.first())) return null
-        val boundary=ArrayList<Vector3>()
-        first.forEach { point -> if(boundary.isEmpty()||!close(boundary.last(),point)) boundary+=point }
-        second.drop(1).forEach { point -> if(boundary.isEmpty()||!close(boundary.last(),point)) boundary+=point }
-        if(boundary.size>1&&close(boundary.first(),boundary.last())) boundary.removeAt(boundary.lastIndex)
-        if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size])}) return null
-        return JunctionLoop(vertexIndex,boundary,listOf(firstEnd,shared,secondEnd))
+    private fun faceNormal(topology:MeshTopology,faceIndex:Int):Vector3? {
+        val face=topology.faces.getOrNull(faceIndex)?:return null
+        var nx=0f; var ny=0f; var nz=0f
+        face.vertices.indices.forEach { i ->
+            val a=topology.vertices[face.vertices[i]]
+            val b=topology.vertices[face.vertices[(i+1)%face.vertices.size]]
+            nx+=(a.y-b.y)*(a.z+b.z)
+            ny+=(a.z-b.z)*(a.x+b.x)
+            nz+=(a.x-b.x)*(a.y+b.y)
+        }
+        val length=sqrt(nx*nx+ny*ny+nz*nz)
+        if(!length.isFinite()||length<=0.00001f) return null
+        return Vector3(nx/length,ny/length,nz/length)
     }
 
-    private fun loopForVertex(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
-        if(arcs.size==2) return twoArcSeamLoop(vertexIndex,arcs)
+    /** Endpoint faces must share an actual edge containing this vertex. */
+    private fun shareCoplanarSeam(
+        topology:MeshTopology,vertexIndex:Int,firstFace:Int,secondFace:Int
+    ):Boolean {
+        val first=topology.faces.getOrNull(firstFace)?:return false
+        val second=topology.faces.getOrNull(secondFace)?:return false
+        val firstEdges=first.vertices.indices.map { i ->
+            key(first.vertices[i],first.vertices[(i+1)%first.vertices.size])
+        }.toSet()
+        val sharesVertexEdge=second.vertices.indices.any { i ->
+            val a=second.vertices[i]
+            val b=second.vertices[(i+1)%second.vertices.size]
+            vertexIndex in listOf(a,b) && key(a,b) in firstEdges
+        }
+        if(!sharesVertexEdge) return false
+        val a=faceNormal(topology,firstFace)?:return false
+        val b=faceNormal(topology,secondFace)?:return false
+        val cosine=a.x*b.x+a.y*b.y+a.z*b.z
+        return cosine.isFinite()&&cosine>=0.99999f
+    }
+
+    /**
+     * Walks a degree-two path of bevel arcs. Its two endpoint faces must meet
+     * along an un-bevelled coplanar seam, and the two offset endpoints must
+     * coincide. This closes only the local corner boundary, never a bore.
+     */
+    private fun coplanarSeamPathLoop(
+        topology:MeshTopology,vertexIndex:Int,arcs:List<Arc>
+    ):JunctionLoop? {
+        if(arcs.size<2) return null
+        val byFace=HashMap<Int,MutableList<Int>>()
+        arcs.forEachIndexed { i,arc ->
+            byFace.getOrPut(arc.firstFace){mutableListOf()}.add(i)
+            byFace.getOrPut(arc.secondFace){mutableListOf()}.add(i)
+        }
+        if(byFace.values.any{it.size !in 1..2}) return null
+        val endpoints=byFace.filterValues{it.size==1}.keys.toList()
+        if(endpoints.size!=2||!shareCoplanarSeam(topology,vertexIndex,endpoints[0],endpoints[1])) return null
+
+        val used=HashSet<Int>()
+        val boundary=ArrayList<Vector3>()
+        val incident=ArrayList<Int>()
+        var current=endpoints[0]
+        var previousArc=-1
+        while(true) {
+            val nextArc=(byFace[current]?:return null)
+                .firstOrNull{it!=previousArc&&it !in used}?:break
+            val arc=arcs[nextArc]
+            val points=ordered(arc,current)?:return null
+            if(points.size<2||points.any{!finite(it)}) return null
+            points.forEach { point ->
+                if(boundary.isEmpty()||!close(boundary.last(),point)) boundary+=point
+            }
+            used+=nextArc
+            incident+=current
+            current=if(arc.firstFace==current) arc.secondFace else arc.firstFace
+            previousArc=nextArc
+            if(current==endpoints[1]) break
+            if(used.size>=arcs.size) return null
+        }
+        if(current!=endpoints[1]||used.size!=arcs.size||boundary.size<3) return null
+        if(!close(boundary.first(),boundary.last())) return null
+        boundary.removeAt(boundary.lastIndex)
+        if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size])}) return null
+        incident+=endpoints[1]
+        return JunctionLoop(vertexIndex,boundary,incident.distinct())
+    }
+
+    private fun completeCycleLoop(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
         if(arcs.size<3||arcs.any{it.points.size<2}) return null
         val byFace=HashMap<Int,MutableList<Int>>()
         arcs.forEachIndexed { i,arc ->
@@ -77,18 +135,18 @@ object MeshBevelJunctionBuilder {
             val arc=arcs[nextIndex]
             val points=ordered(arc,current)?:return null
             if(points.any{!finite(it)}) return null
-            points.forEachIndexed { index,point ->
-                if(boundary.isEmpty()||index!=0||!close(boundary.last(),point)) boundary+=point
+            points.forEach { point ->
+                if(boundary.isEmpty()||!close(boundary.last(),point)) boundary+=point
             }
             used+=nextIndex; incident+=current
-            val next=if(arc.firstFace==current) arc.secondFace else arc.firstFace
-            previous=nextIndex; current=next
+            current=if(arc.firstFace==current) arc.secondFace else arc.firstFace
+            previous=nextIndex
             if(current==start) break
             if(used.size>=arcs.size) return null
         }
         if(used.size!=arcs.size||boundary.size<3) return null
         if(close(boundary.first(),boundary.last())) boundary.removeAt(boundary.lastIndex)
-        if(boundary.size<3 || boundary.indices.any { close(boundary[it], boundary[(it + 1) % boundary.size]) }) return null
+        if(boundary.size<3||boundary.indices.any{close(boundary[it],boundary[(it+1)%boundary.size])}) return null
         return JunctionLoop(vertexIndex,boundary,incident.distinct())
     }
 
@@ -119,7 +177,8 @@ object MeshBevelJunctionBuilder {
         }
         val loops=ArrayList<JunctionLoop>(); val incomplete=ArrayList<Int>()
         arcsByVertex.forEach { (vertex,arcs) ->
-            val loop=loopForVertex(vertex,arcs)
+            val loop=completeCycleLoop(vertex,arcs)
+                ?:coplanarSeamPathLoop(topology,vertex,arcs)
             if(loop==null) incomplete+=vertex else loops+=loop
         }
         return Result(loops.sortedBy{it.vertexIndex},incomplete.sorted())
