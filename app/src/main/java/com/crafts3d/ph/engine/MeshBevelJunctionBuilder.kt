@@ -293,7 +293,7 @@ object MeshBevelJunctionBuilder {
             if(!close(boundary.last(),original)) boundary+=original
             second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
             incident=listOf(commonFace,outerFaceA,outerFaceB)
-        } else if(sharedFaces.isEmpty()) {
+        } else if(sharedFaces.isEmpty() && topology.cutEdges.isEmpty()) {
             data class Endpoint(val arcIndex:Int,val face:Int,val point:Vector3)
             val endpoints=arcs.flatMapIndexed { index,arc ->
                 listOf(Endpoint(index,arc.firstFace,arc.points.first()),
