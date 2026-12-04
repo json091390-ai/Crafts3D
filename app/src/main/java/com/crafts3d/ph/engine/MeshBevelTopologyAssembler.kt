@@ -59,7 +59,7 @@ object MeshBevelTopologyAssembler {
         if (uses.values.any { it.size != 2 }) return null
 
         val adjacency = Array(polygons.size) { mutableListOf<Pair<Int, Boolean>>() }
-        uses.values.forEach { pair ->
+        uses.forEach { (edge, pair) ->
             val first = pair[0]
             val second = pair[1]
             // If both uses currently have the same direction, exactly one
@@ -85,6 +85,17 @@ object MeshBevelTopologyAssembler {
                         flips[neighbor] = expected
                         queue.add(neighbor)
                     } else if (existing != expected) {
+                        val sharedEdge = uses.entries.firstOrNull { (_, pair) ->
+                            pair.size == 2 &&
+                                pair.any { it.faceIndex == current } &&
+                                pair.any { it.faceIndex == neighbor }
+                        }?.key
+                        println(
+                            "BEVEL_ORIENTABILITY_CONFLICT current=$current neighbor=$neighbor " +
+                                "edge=$sharedEdge currentFlip=$currentFlip neighborFlip=$existing " +
+                                "requiredNeighborFlip=$expected currentPolygon=${polygons[current]} " +
+                                "neighborPolygon=${polygons[neighbor]}"
+                        )
                         return null
                     }
                 }
