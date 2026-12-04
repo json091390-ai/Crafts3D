@@ -199,7 +199,10 @@ object MeshBevelTopologyAssembler {
         }
         val edges = edgeSet.map { MeshEdge(it.low, it.high) }
 
-        fun remapOverlay(overlay: List<MeshEdge>): List<MeshEdge>? {
+        fun remapOverlay(
+            overlay: List<MeshEdge>,
+            closeOpenLoops: Boolean = false
+        ): List<MeshEdge>? {
             val result = ArrayList<MeshEdge>(overlay.size * 2)
             var profiled = 0
             var direct = 0
@@ -231,7 +234,47 @@ object MeshBevelTopologyAssembler {
                     if (result.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) result += MeshEdge(a, b)
                 }
             }
-            println("BEVEL_OVERLAY_REMAP input=${overlay.size} profiled=$profiled direct=$direct generated=$generated output=${result.size}")
+            if (closeOpenLoops) {
+                // A profiled cut perimeter can split into longitudinal rim
+                // segments. Restore its corner transitions only when the
+                // exact connector is already a real edge in the assembled
+                // mesh and forms an unambiguous pairing of open endpoints.
+                val degree = result.flatMap { listOf(it.a, it.b) }
+                    .groupingBy { it }.eachCount()
+                if (degree.values.any { it > 2 }) return null
+                val openVertices = degree.filterValues { it == 1 }.keys
+                val connectorPairs = linkedSetOf<EdgeKey>()
+                openVertices.forEach { vertex ->
+                    val candidates = edges.asSequence()
+                        .filter { it.a == vertex || it.b == vertex }
+                        .map { edgeKey(it.a, it.b) }
+                        .filter { candidate ->
+                            val other = if (candidate.low == vertex) candidate.high else candidate.low
+                            other in openVertices && other != vertex
+                        }
+                        .distinct()
+                        .toList()
+                    if (candidates.size != 1) {
+                        println("BEVEL_CUT_LOOP_REJECT vertex=$vertex candidates=$candidates")
+                        return null
+                    }
+                    connectorPairs += candidates.single()
+                }
+                connectorPairs.forEach { pair ->
+                    if (result.none { edgeKey(it.a, it.b) == pair }) {
+                        if (edges.none { edgeKey(it.a, it.b) == pair }) return null
+                        result += MeshEdge(pair.low, pair.high)
+                        generated++
+                    }
+                }
+                val closedDegree = result.flatMap { listOf(it.a, it.b) }
+                    .groupingBy { it }.eachCount()
+                if (closedDegree.values.any { it != 2 }) {
+                    println("BEVEL_CUT_LOOP_REJECT finalDegrees=$closedDegree")
+                    return null
+                }
+            }
+            println("BEVEL_OVERLAY_REMAP input=${overlay.size} profiled=$profiled direct=$direct generated=$generated output=${result.size} closeOpenLoops=$closeOpenLoops")
             return result
         }
         val cutProfileTrace = source.cutEdges.joinToString(";") { edge ->
@@ -246,7 +289,7 @@ object MeshBevelTopologyAssembler {
         }
         // Emit one atomic line: parallel JVM tests can interleave separate println calls.
         println("BEVEL_OVERLAY_ATOMIC sourceIdentity=${System.identityHashCode(source)} cutCount=${source.cutEdges.size} profileCount=${profiles.size} mapCount=${profileByEdge.size} cutTrace=[$cutProfileTrace] profileTrace=[$profileTrace]")
-        val cutEdges = remapOverlay(source.cutEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=cut-overlay"); return null }
+        val cutEdges = remapOverlay(source.cutEdges, closeOpenLoops = true) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=cut-overlay"); return null }
         val subdivisionEdges = remapOverlay(source.subdivisionEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=subdivision-overlay"); return null }
         val result = MeshTopology(
             vertices = vertices,
