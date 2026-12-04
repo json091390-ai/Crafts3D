@@ -340,4 +340,41 @@ class MeshBevelTopologyAssemblerTest {
         assertEquals("The source tunnel must remain unchanged", original, tube)
     }
 
+
+    @Test fun allEightOuterTunnelCornersPreserveClosedThroughBoreTogether() {
+        val tube = hollowSquareTube()
+        val original = tube.copy(
+            vertices = tube.vertices.toList(),
+            edges = tube.edges.toList(),
+            faces = tube.faces.toList()
+        )
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+
+        // Select the complete outer shell: bottom ring, top ring, and four
+        // vertical edges. Radial annulus edges and inner-bore edges stay unselected.
+        val outerVertices = (0..3).toSet() + (8..11).toSet()
+        val selected = tube.edges.filter { edge ->
+            edge.a in outerVertices && edge.b in outerVertices
+        }
+        assertEquals("All eight outer corners must select twelve outer-shell edges", 12, selected.size)
+
+        val plan = MeshBevelAdjacencyPlanner.plan(tube, selected, 0.005f, 2)
+            ?: throw AssertionError("All eight outer tunnel corners must produce a bevel plan")
+        val profiles = MeshBevelProfileBuilder.build(tube, plan)
+            ?: throw AssertionError("All eight outer tunnel corners must build profiles")
+        val result = MeshBevelTopologyAssembler.build(tube, profiles)
+            ?: throw AssertionError("All eight outer tunnel corners must assemble without capping the bore")
+
+        val report = MeshTopologyIntegrity.inspect(result)
+        assertTrue("Simultaneous eight-corner tunnel bevels must remain closed: $report", report.isValidClosedSurface)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.windingConflicts)
+        assertEquals("The genus-one through-bore must remain open", 0, result.vertices.size - result.edges.size + result.faces.size)
+        assertTrue("All output coordinates must be finite", result.vertices.all {
+            it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
+        })
+        assertEquals("The source tunnel must remain unchanged", original, tube)
+    }
+
 }
