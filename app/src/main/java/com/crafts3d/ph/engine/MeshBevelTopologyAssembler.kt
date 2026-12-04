@@ -234,44 +234,53 @@ object MeshBevelTopologyAssembler {
                     if (result.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) result += MeshEdge(a, b)
                 }
             }
-            if (closeOpenLoops) {
-                // A profiled cut perimeter can split into longitudinal rim
-                // segments. Restore its corner transitions only when the
-                // exact connector is already a real edge in the assembled
-                // mesh and forms an unambiguous pairing of open endpoints.
-                val degree = result.flatMap { listOf(it.a, it.b) }
+            if (closeOpenLoops && overlay.isNotEmpty()) {
+                // Only close overlays that represented complete source loops.
+                // A single selected cut edge is a valid open overlay and must
+                // remain two strip rims rather than being forced into a loop.
+                val sourceDegree = overlay.flatMap { listOf(it.a, it.b) }
                     .groupingBy { it }.eachCount()
-                if (degree.values.any { it > 2 }) return null
-                val openVertices = degree.filterValues { it == 1 }.keys
-                val connectorPairs = linkedSetOf<EdgeKey>()
-                openVertices.forEach { vertex ->
-                    val candidates = edges.asSequence()
-                        .filter { it.a == vertex || it.b == vertex }
-                        .map { edgeKey(it.a, it.b) }
-                        .filter { candidate ->
-                            val other = if (candidate.low == vertex) candidate.high else candidate.low
-                            other in openVertices && other != vertex
+                val sourceIsClosedLoop = sourceDegree.values.all { it == 2 }
+                if (sourceIsClosedLoop) {
+                    // A profiled cut perimeter can split into longitudinal rim
+                    // segments. Pair only the unique, real mesh connector at
+                    // each open endpoint; exclude the rim segment itself.
+                    val degree = result.flatMap { listOf(it.a, it.b) }
+                        .groupingBy { it }.eachCount()
+                    if (degree.values.any { it > 2 }) return null
+                    val openVertices = degree.filterValues { it == 1 }.keys
+                    val existingOverlay = result.map { edgeKey(it.a, it.b) }.toSet()
+                    val connectorPairs = linkedSetOf<EdgeKey>()
+                    openVertices.forEach { vertex ->
+                        val candidates = edges.asSequence()
+                            .filter { it.a == vertex || it.b == vertex }
+                            .map { edgeKey(it.a, it.b) }
+                            .filter { candidate ->
+                                val other = if (candidate.low == vertex) candidate.high else candidate.low
+                                other in openVertices && other != vertex &&
+                                    candidate !in existingOverlay
+                            }
+                            .distinct()
+                            .toList()
+                        if (candidates.size != 1) {
+                            println("BEVEL_CUT_LOOP_REJECT vertex=$vertex candidates=$candidates")
+                            return null
                         }
-                        .distinct()
-                        .toList()
-                    if (candidates.size != 1) {
-                        println("BEVEL_CUT_LOOP_REJECT vertex=$vertex candidates=$candidates")
+                        connectorPairs += candidates.single()
+                    }
+                    connectorPairs.forEach { pair ->
+                        if (result.none { edgeKey(it.a, it.b) == pair }) {
+                            if (edges.none { edgeKey(it.a, it.b) == pair }) return null
+                            result += MeshEdge(pair.low, pair.high)
+                            generated++
+                        }
+                    }
+                    val closedDegree = result.flatMap { listOf(it.a, it.b) }
+                        .groupingBy { it }.eachCount()
+                    if (closedDegree.values.any { it != 2 }) {
+                        println("BEVEL_CUT_LOOP_REJECT finalDegrees=$closedDegree")
                         return null
                     }
-                    connectorPairs += candidates.single()
-                }
-                connectorPairs.forEach { pair ->
-                    if (result.none { edgeKey(it.a, it.b) == pair }) {
-                        if (edges.none { edgeKey(it.a, it.b) == pair }) return null
-                        result += MeshEdge(pair.low, pair.high)
-                        generated++
-                    }
-                }
-                val closedDegree = result.flatMap { listOf(it.a, it.b) }
-                    .groupingBy { it }.eachCount()
-                if (closedDegree.values.any { it != 2 }) {
-                    println("BEVEL_CUT_LOOP_REJECT finalDegrees=$closedDegree")
-                    return null
                 }
             }
             println("BEVEL_OVERLAY_REMAP input=${overlay.size} profiled=$profiled direct=$direct generated=$generated output=${result.size} closeOpenLoops=$closeOpenLoops")
