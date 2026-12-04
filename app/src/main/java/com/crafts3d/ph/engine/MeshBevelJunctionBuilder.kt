@@ -288,7 +288,10 @@ object MeshBevelJunctionBuilder {
             if(vertexIndex !in faceA.vertices||vertexIndex !in faceB.vertices) return null
             val first=ordered(arcs[0],commonFace)?:return null
             val second=ordered(arcs[1],outerFaceB)?:return null
-            if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
+            // The two offset endpoints lie on the shared source face. They need not
+            // coincide: the shared-face patch owns the real bridge between them.
+            // Keep both endpoints so the corner patch and face patch share that edge.
+            if(first.size<2||second.size<2) return null
             first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
             if(!close(boundary.last(),original)) boundary+=original
             second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
