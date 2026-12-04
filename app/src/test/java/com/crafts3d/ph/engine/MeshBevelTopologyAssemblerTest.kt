@@ -299,4 +299,45 @@ class MeshBevelTopologyAssemblerTest {
         assertEquals(0,result.vertices.size-result.edges.size+result.faces.size)
     }
 
+
+    @Test fun allFourOuterBottomTunnelCornersPreserveClosedThroughBoreTogether() {
+        val tube = hollowSquareTube()
+        val original = tube.copy(
+            vertices = tube.vertices.toList(),
+            edges = tube.edges.toList(),
+            faces = tube.faces.toList()
+        )
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+
+        // Four bottom outer corners share the bottom perimeter edges.
+        // Select the four perimeter edges plus four outer vertical edges;
+        // exclude radial edges leading into the annulus and all inner-bore edges.
+        val bottomOuterVertices = setOf(0, 1, 2, 3)
+        val outerTopByBottom = mapOf(0 to 8, 1 to 9, 2 to 10, 3 to 11)
+        val selected = tube.edges.filter { edge ->
+            (edge.a in bottomOuterVertices && edge.b in bottomOuterVertices) ||
+                (outerTopByBottom[edge.a] == edge.b) ||
+                (outerTopByBottom[edge.b] == edge.a)
+        }
+        assertEquals("Four bottom outer corners must select eight outer-shell edges", 8, selected.size)
+
+        val plan = MeshBevelAdjacencyPlanner.plan(tube, selected, 0.005f, 2)
+            ?: throw AssertionError("All four bottom outer tunnel corners must produce a bevel plan")
+        val profiles = MeshBevelProfileBuilder.build(tube, plan)
+            ?: throw AssertionError("All four bottom outer tunnel corners must build profiles")
+        val result = MeshBevelTopologyAssembler.build(tube, profiles)
+            ?: throw AssertionError("All four bottom outer tunnel corners must assemble without capping the bore")
+
+        val report = MeshTopologyIntegrity.inspect(result)
+        assertTrue("Simultaneous four-corner tunnel bevels must remain closed: $report", report.isValidClosedSurface)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.windingConflicts)
+        assertEquals("The genus-one through-bore must remain open", 0, result.vertices.size - result.edges.size + result.faces.size)
+        assertTrue("All output coordinates must be finite", result.vertices.all {
+            it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
+        })
+        assertEquals("The source tunnel must remain unchanged", original, tube)
+    }
+
 }
