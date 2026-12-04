@@ -271,35 +271,61 @@ object MeshBevelJunctionBuilder {
         if(arcs.size!=2||arcs.any{it.points.size<2||it.points.any{p->!finite(p)}}) return null
         val sharedFaces=setOf(arcs[0].firstFace,arcs[0].secondFace)
             .intersect(setOf(arcs[1].firstFace,arcs[1].secondFace))
-        if(sharedFaces.size!=1) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=shared-faces faces=$sharedFaces arcs=${arcs.map{it.firstFace to it.secondFace}}") ; return null }
-        val commonFace=sharedFaces.single()
-        val outerFaceA=if(arcs[0].firstFace==commonFace) arcs[0].secondFace else arcs[0].firstFace
-        val outerFaceB=if(arcs[1].firstFace==commonFace) arcs[1].secondFace else arcs[1].firstFace
-        if(outerFaceA==outerFaceB) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=same-outer outer=$outerFaceA") ; return null }
-        val faceA=topology.faces.getOrNull(outerFaceA)?:return null
-        val faceB=topology.faces.getOrNull(outerFaceB)?:return null
-        // At a tunnel's inner/outer rim corner, the two outer faces can meet
-        // only at this source vertex (rather than sharing a source edge).
-        // The sampled bevel arcs still form a valid corner transition when
-        // their endpoints on the common face coincide; require both outer
-        // faces to be incident to this vertex, then let geometric and final
-        // manifold validation decide whether the transition is safe.
-        if(vertexIndex !in faceA.vertices || vertexIndex !in faceB.vertices) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=outer-not-incident outer=$outerFaceA/$outerFaceB faces=${faceA.vertices}/${faceB.vertices}") ; return null }
-        val first=ordered(arcs[0],commonFace)?:return null
-        val second=ordered(arcs[1],outerFaceB)?:return null
-        if(first.size<2||second.size<2||!close(first.first(),second.last())) {
-            println("BEVEL_TWO_ARC_DIAG vertex=$vertexIndex shared=$sharedFaces outer=$outerFaceA/$outerFaceB arc0=${arcs[0].firstFace}/${arcs[0].secondFace} arc1=${arcs[1].firstFace}/${arcs[1].secondFace} firstStart=${first.firstOrNull()} firstEnd=${first.lastOrNull()} secondStart=${second.firstOrNull()} secondEnd=${second.lastOrNull()} close=${first.firstOrNull()?.let { p -> second.lastOrNull()?.let { q -> close(p,q) } }}")
-            return null
-        }
-        val boundary=ArrayList<Vector3>(first.size+second.size+1)
-        first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
         val original=topology.vertices.getOrNull(vertexIndex)?:return null
-        if(!close(boundary.last(),original)) boundary+=original
-        second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
+        val boundary=ArrayList<Vector3>()
+        val incident:List<Int>
+
+        if(sharedFaces.size==1) {
+            val commonFace=sharedFaces.single()
+            val outerFaceA=if(arcs[0].firstFace==commonFace) arcs[0].secondFace else arcs[0].firstFace
+            val outerFaceB=if(arcs[1].firstFace==commonFace) arcs[1].secondFace else arcs[1].firstFace
+            if(outerFaceA==outerFaceB) return null
+            val faceA=topology.faces.getOrNull(outerFaceA)?:return null
+            val faceB=topology.faces.getOrNull(outerFaceB)?:return null
+            if(vertexIndex !in faceA.vertices||vertexIndex !in faceB.vertices) return null
+            val first=ordered(arcs[0],commonFace)?:return null
+            val second=ordered(arcs[1],outerFaceB)?:return null
+            if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
+            first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
+            if(!close(boundary.last(),original)) boundary+=original
+            second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
+            incident=listOf(commonFace,outerFaceA,outerFaceB)
+        } else if(sharedFaces.isEmpty()) {
+            data class Endpoint(val arcIndex:Int,val face:Int,val point:Vector3)
+            val endpoints=arcs.flatMapIndexed { index,arc ->
+                listOf(Endpoint(index,arc.firstFace,arc.points.first()),
+                    Endpoint(index,arc.secondFace,arc.points.last()))
+            }
+            val matches=endpoints.flatMapIndexed { index,a ->
+                endpoints.drop(index+1).filter { b ->
+                    a.arcIndex!=b.arcIndex&&
+                        shareCoplanarSeam(topology,vertexIndex,a.face,b.face)&&
+                        close(a.point,b.point)
+                }.map { b -> a to b }
+            }
+            if(matches.size!=1) return null
+            val (matchA,matchB)=matches.single()
+            val unmatchedA=endpoints.singleOrNull { it.arcIndex==matchA.arcIndex&&it.face!=matchA.face }?:return null
+            val unmatchedB=endpoints.singleOrNull { it.arcIndex==matchB.arcIndex&&it.face!=matchB.face }?:return null
+            val faceA=topology.faces.getOrNull(unmatchedA.face)?:return null
+            val faceB=topology.faces.getOrNull(unmatchedB.face)?:return null
+            if(vertexIndex !in faceA.vertices||vertexIndex !in faceB.vertices) return null
+
+            // Traverse arc A from the matched coplanar seam toward its unmatched
+            // face, then the original corner, then arc B back to the matched seam.
+            val first=ordered(arcs[matchA.arcIndex],matchA.face)?:return null
+            val second=ordered(arcs[matchB.arcIndex],unmatchedB.face)?:return null
+            if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
+            first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
+            if(!close(boundary.last(),original)) boundary+=original
+            second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
+            incident=listOf(matchA.face,unmatchedA.face,unmatchedB.face,matchB.face)
+        } else return null
+
         if(boundary.size>1&&close(boundary.first(),boundary.last())) boundary.removeAt(boundary.lastIndex)
         if(boundary.size<3||boundary.any{!finite(it)}||
             boundary.indices.any { i -> (i+1 until boundary.size).any { j -> close(boundary[i],boundary[j]) } }
-        ) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=boundary-invalid size=${boundary.size} boundary=$boundary") ; return null }
+        ) return null
         val origin=boundary.first()
         var areaTwice=0f
         for(i in 1 until boundary.lastIndex) {
@@ -309,8 +335,8 @@ object MeshBevelJunctionBuilder {
             val nx=uy*vz-uz*vy; val ny=uz*vx-ux*vz; val nz=ux*vy-uy*vx
             areaTwice+=sqrt(nx*nx+ny*ny+nz*nz)
         }
-        if(!areaTwice.isFinite()||areaTwice<=0.000001f) { println("BEVEL_TWO_ARC_REJECT vertex=$vertexIndex stage=area area=$areaTwice boundary=$boundary") ; return null }
-        return JunctionLoop(vertexIndex,boundary,listOf(commonFace,outerFaceA,outerFaceB))
+        if(!areaTwice.isFinite()||areaTwice<=0.000001f) return null
+        return JunctionLoop(vertexIndex,boundary,incident.distinct())
     }
 
     private fun completeCycleLoop(vertexIndex:Int,arcs:List<Arc>):JunctionLoop? {
