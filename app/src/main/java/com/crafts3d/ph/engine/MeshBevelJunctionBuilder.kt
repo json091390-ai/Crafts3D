@@ -106,7 +106,13 @@ object MeshBevelJunctionBuilder {
                     shareCoplanarSeam(topology,vertexIndex,face,other) &&
                     endpointPoint[other]?.let{close(point,it)}==true
             }
-            if(matches.size!=1) return null
+            if(matches.size!=1) {
+                val seamCandidates=endpoints.filter { other ->
+                    other!=face && shareCoplanarSeam(topology,vertexIndex,face,other)
+                }
+                println("BEVEL_SEAM_DIAG vertex=$vertexIndex face=$face point=${point.x},${point.y},${point.z} endpoints=$endpoints seamCandidates=$seamCandidates matches=$matches")
+                return null
+            }
             candidates[face]=matches
         }
         val paired=HashSet<Int>()
