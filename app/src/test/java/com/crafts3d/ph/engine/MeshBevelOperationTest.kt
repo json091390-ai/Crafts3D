@@ -100,6 +100,13 @@ class MeshBevelOperationTest {
                 (edge.a == cut.a && edge.b == cut.b) || (edge.a == cut.b && edge.b == cut.a)
             }
         })
+        val cutDegree = result.cutEdges.flatMap { listOf(it.a, it.b) }.groupingBy { it }.eachCount()
+        val cutTrace = result.cutEdges.map { edge ->
+            val a = result.vertices[edge.a]
+            val b = result.vertices[edge.b]
+            "${edge.a}-${edge.b}:[${a.x},${a.y},${a.z}]->[${b.x},${b.y},${b.z}]"
+        }
+        println("EXTRUDED_BEVEL_RESULT_CUTS count=${result.cutEdges.size} degrees=$cutDegree edges=$cutTrace")
         assertTrue("Both permanent cut loops must survive bevel", result.cutEdges.size >= 16)
         assertEquals("Preview must not mutate the extruded source", 8, source.cutEdges.size)
         assertTrue(MeshTopologyIntegrity.inspect(source).isValidClosedSurface)
