@@ -58,6 +58,31 @@ class MeshBevelOperationTest {
         val junctions = MeshBevelJunctionBuilder.build(source, profiles!!)
         assertNotNull("Extruded mesh bevel junction analysis must complete", junctions)
         println("EXTRUDED_BEVEL_JUNCTION_DIAGNOSTIC incomplete=${junctions!!.incompleteVertexIndices} loops=${junctions.loops.map { it.vertexIndex to it.boundary.size }}")
+        junctions.incompleteVertexIndices.forEach { vertex ->
+            val incident = profiles!!.filter { it.edge.a == vertex || it.edge.b == vertex }
+            val details = incident.map { profile ->
+                val endpoint = if (profile.edge.a == vertex) profile.pointsAtA else profile.pointsAtB
+                val first = endpoint.first(); val second = endpoint.last()
+                "edge=${profile.edge.a}-${profile.edge.b},faces=${profile.firstFaceIndex}/${profile.secondFaceIndex}," +
+                    "first=${profile.firstFaceIndex}:${first.x},${first.y},${first.z}," +
+                    "second=${profile.secondFaceIndex}:${second.x},${second.y},${second.z}"
+            }
+            val faceEndpoints = incident.flatMap { profile ->
+                val endpoint = if (profile.edge.a == vertex) profile.pointsAtA else profile.pointsAtB
+                listOf(profile.firstFaceIndex to endpoint.first(), profile.secondFaceIndex to endpoint.last())
+            }.groupBy({ it.first }, { it.second })
+            val gaps = faceEndpoints.map { (face, points) ->
+                val distances = points.indices.flatMap { i ->
+                    (i + 1 until points.size).map { j ->
+                        val a = points[i]; val b = points[j]
+                        val dx = a.x - b.x; val dy = a.y - b.y; val dz = a.z - b.z
+                        kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+                    }
+                }
+                "face=$face endpointCount=${points.size} pairDistances=$distances"
+            }
+            println("EXTRUDED_BEVEL_VERTEX_DETAIL vertex=$vertex profiles=$details faceGaps=$gaps")
+        }
         assertTrue(
             "Extruded mesh must have complete bevel corner junctions; incomplete vertices: ${junctions!!.incompleteVertexIndices}",
             junctions.incompleteVertexIndices.isEmpty()
