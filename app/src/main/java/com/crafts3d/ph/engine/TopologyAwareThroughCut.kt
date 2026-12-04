@@ -194,16 +194,49 @@ object TopologyAwareThroughCut {
         if ((firstCaps + secondCaps).distinct().size != 4) return null
         val removed = (firstCaps + secondCaps).toSet()
 
-        // The locked face boundaries are the actual opening boundaries.
-        // Use their existing topology vertices directly: adding inset loops
-        // would leave an unwanted annular cap and shrink the opening.
-        val firstBoundaryIds = firstFace.vertices
-        val secondBoundaryIds = secondFace.vertices
-        val output = ArrayList<Float>(source.size + 36)
+        // Keep a very narrow transition lip so the opening occupies almost
+        // the entire locked-face solid while retaining a valid manifold rim.
+        // The previous 0.65 inset left a visibly small hole in the center.
+        val insetFactor = 0.98f
+        fun inset(points: List<Vector3>): List<Vector3> {
+            val c = center(points)
+            return points.map { point ->
+                Vector3(
+                    c.x + (point.x - c.x) * insetFactor,
+                    c.y + (point.y - c.y) * insetFactor,
+                    c.z + (point.z - c.z) * insetFactor
+                )
+            }
+        }
+        val bevelDepth = distance * 0.01f
+        val firstInner = inset(firstPoints).map { point ->
+            Vector3(
+                point.x + direction.x * bevelDepth,
+                point.y + direction.y * bevelDepth,
+                point.z + direction.z * bevelDepth
+            )
+        }
+        val secondInner = inset(secondPoints).map { point ->
+            Vector3(
+                point.x - direction.x * bevelDepth,
+                point.y - direction.y * bevelDepth,
+                point.z - direction.z * bevelDepth
+            )
+        }
+        if (triangleAreaTwice(firstInner[0], firstInner[1], firstInner[2]) <= 0.00001f ||
+            triangleAreaTwice(firstInner[0], firstInner[2], firstInner[3]) <= 0.00001f ||
+            triangleAreaTwice(secondInner[0], secondInner[1], secondInner[2]) <= 0.00001f ||
+            triangleAreaTwice(secondInner[0], secondInner[2], secondInner[3]) <= 0.00001f
+        ) return null
+
+        val output = ArrayList<Float>(source.size + 180)
         for (offset in source.indices step 9) {
             if (offset !in removed) for (index in 0 until 9) output += source[offset + index]
         }
 
+        val vertices = topology.vertices + firstInner + secondInner
+        val firstInnerIds = (0..3).map { topology.vertices.size + it }
+        val secondInnerIds = (0..3).map { topology.vertices.size + 4 + it }
         val edges = topology.edges.toMutableList()
         val cutEdges = topology.cutEdges.toMutableList()
         fun addEdge(target: MutableList<MeshEdge>, a: Int, b: Int) {
@@ -227,37 +260,40 @@ object TopologyAwareThroughCut {
             return true
         }
 
-        // Four full-width tunnel walls replace both caps. Their boundary edges
-        // share the original face perimeter exactly, so no center cap remains.
+        // Narrow transition rings plus four connected tunnel walls replace
+        // both caps; the actual opening remains 98% of each locked face width.
+        for (index in 0..3) {
+            val next = (index + 1) % 4
+            if (!addQuad(
+                    listOf(firstFace.vertices[index], firstFace.vertices[next], firstInnerIds[next], firstInnerIds[index]),
+                    listOf(firstPoints[index], firstPoints[next], firstInner[next], firstInner[index])
+                )
+            ) return null
+            if (!addQuad(
+                    listOf(secondFace.vertices[index], secondFace.vertices[next], secondInnerIds[next], secondInnerIds[index]),
+                    listOf(secondPoints[index], secondPoints[next], secondInner[next], secondInner[index])
+                )
+            ) return null
+        }
+
         for (index in 0..3) {
             val next = (index + 1) % 4
             val mapped = mapping[index]
             val mappedNext = mapping[next]
             if (!addQuad(
-                    listOf(
-                        firstBoundaryIds[index],
-                        firstBoundaryIds[next],
-                        secondBoundaryIds[mappedNext],
-                        secondBoundaryIds[mapped]
-                    ),
-                    listOf(
-                        firstPoints[index],
-                        firstPoints[next],
-                        secondPoints[mappedNext],
-                        secondPoints[mapped]
-                    )
+                    listOf(firstInnerIds[index], firstInnerIds[next], secondInnerIds[mappedNext], secondInnerIds[mapped]),
+                    listOf(firstInner[index], firstInner[next], secondInner[mappedNext], secondInner[mapped])
                 )
             ) return null
         }
 
-        // Keep permanent black cut outlines on the exact opening boundaries.
+        // Permanent cut outlines follow the near-full-size opening boundaries.
         for (index in 0..3) {
             val next = (index + 1) % 4
-            addEdge(cutEdges, firstBoundaryIds[index], firstBoundaryIds[next])
-            addEdge(cutEdges, secondBoundaryIds[index], secondBoundaryIds[next])
+            addEdge(cutEdges, firstInnerIds[index], firstInnerIds[next])
+            addEdge(cutEdges, secondInnerIds[index], secondInnerIds[next])
         }
 
-        val vertices = topology.vertices
         val faces = topology.faces.toMutableList()
         faces.removeAt(maxOf(firstIndex, secondIndex))
         faces.removeAt(minOf(firstIndex, secondIndex))
