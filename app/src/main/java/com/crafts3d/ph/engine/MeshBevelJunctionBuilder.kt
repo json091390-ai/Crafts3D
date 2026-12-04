@@ -321,9 +321,26 @@ object MeshBevelJunctionBuilder {
             if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
             weldAliases += first.first() to second.last()
             first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
-            // The source corner is removed from this four-face fan. The
-            // face trimmer replaces it with the two unmatched offset endpoints,
-            // which this patch joins across the unselected source edge.
+            // The unmatched faces share one unselected source edge at
+            // this corner. Its far endpoint remains part of both face patches,
+            // so the corner patch must follow that real edge endpoint rather
+            // than bridge the two offset points directly.
+            val unmatchedFaceA=topology.faces[unmatchedA.face]
+            val unmatchedFaceB=topology.faces[unmatchedB.face]
+            val sharedEdgeEnds=unmatchedFaceA.vertices.indices.mapNotNull { i ->
+                val a=unmatchedFaceA.vertices[i]
+                val b=unmatchedFaceA.vertices[(i+1)%unmatchedFaceA.vertices.size]
+                if(vertexIndex !in listOf(a,b)) null
+                else if(unmatchedFaceB.vertices.indices.any { j ->
+                    val c=unmatchedFaceB.vertices[j]
+                    val d=unmatchedFaceB.vertices[(j+1)%unmatchedFaceB.vertices.size]
+                    (a==c&&b==d)||(a==d&&b==c)
+                }) if(a==vertexIndex) b else a else null
+            }.distinct()
+            if(sharedEdgeEnds.size!=1) return null
+            val farEndpoint=topology.vertices.getOrNull(sharedEdgeEnds.single())?:return null
+            if(!finite(farEndpoint)) return null
+            if(!close(boundary.last(),farEndpoint)) boundary+=farEndpoint
             second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
             incident=listOf(matchA.face,unmatchedA.face,unmatchedB.face,matchB.face)
             println("BEVEL_TWO_ARC_ACCEPT vertex=$vertexIndex match=${matchA.face}/${matchB.face} unmatched=${unmatchedA.face}/${unmatchedB.face} first=${first.first()} secondLast=${second.last()} boundary=$boundary aliases=$weldAliases")
