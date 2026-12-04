@@ -173,8 +173,24 @@ object MeshBevelJunctionBuilder {
                     println("BEVEL_CYCLE_REJECT vertex=$vertexIndex stage=walk-arc-invalid current=$current arc=${link.arcIndex} points=${points.size}")
                     return null
                 }
-                points.forEach { point ->
-                    if(boundary.isEmpty()||!close(boundary.last(),point)) boundary+=point
+                // Two distinct bevel arcs can describe the exact same corner
+                // profile in opposite traversal directions (common at an
+                // extruded coplanar seam). In that case the second arc closes
+                // the existing polygon; replaying its interior points creates
+                // a repeated midpoint and a zero-area junction.
+                val closesExistingProfile = boundary.size >= 2 &&
+                    points.size == boundary.size &&
+                    close(points.first(), boundary.last()) &&
+                    close(points.last(), boundary.first()) &&
+                    points.indices.all { index ->
+                        close(points[index], boundary[boundary.lastIndex - index])
+                    }
+                if (closesExistingProfile) {
+                    boundary += points.last()
+                } else {
+                    points.forEach { point ->
+                        if(boundary.isEmpty()||!close(boundary.last(),point)) boundary+=point
+                    }
                 }
             } else {
                 val here=endpointPoint[current]?:run {
