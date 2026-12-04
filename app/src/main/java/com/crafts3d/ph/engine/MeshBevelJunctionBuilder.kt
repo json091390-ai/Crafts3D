@@ -287,7 +287,10 @@ object MeshBevelJunctionBuilder {
         if(vertexIndex !in faceA.vertices || vertexIndex !in faceB.vertices) return null
         val first=ordered(arcs[0],commonFace)?:return null
         val second=ordered(arcs[1],outerFaceB)?:return null
-        if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
+        if(first.size<2||second.size<2||!close(first.first(),second.last())) {
+            println("BEVEL_TWO_ARC_DIAG vertex=$vertexIndex shared=$sharedFaces outer=$outerFaceA/$outerFaceB arc0=${arcs[0].firstFace}/${arcs[0].secondFace} arc1=${arcs[1].firstFace}/${arcs[1].secondFace} firstStart=${first.firstOrNull()} firstEnd=${first.lastOrNull()} secondStart=${second.firstOrNull()} secondEnd=${second.lastOrNull()} close=${first.firstOrNull()?.let { p -> second.lastOrNull()?.let { q -> close(p,q) } }}")
+            return null
+        }
         val boundary=ArrayList<Vector3>(first.size+second.size+1)
         first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
         val original=topology.vertices.getOrNull(vertexIndex)?:return null
