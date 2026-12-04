@@ -105,7 +105,9 @@ object MeshBevelAdjacencyPlanner {
                 }
             }
             val safeRadius = minOf(edgeLength, adjacentMinimum) * 0.45f
-            if (!safeRadius.isFinite() || safeRadius <= 0f || radius > safeRadius) return null
+            // Treat the exact limit as unsafe too: bevel construction needs
+            // a strict margin to avoid coincident offset rings at the limit.
+            if (!safeRadius.isFinite() || safeRadius <= 0f || radius >= safeRadius) return null
 
             val selectedForward = if (selected.a == canonical.a) adjacent[0].forward
                 else !adjacent[0].forward
