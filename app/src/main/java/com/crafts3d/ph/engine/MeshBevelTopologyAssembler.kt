@@ -99,15 +99,15 @@ object MeshBevelTopologyAssembler {
         source: MeshTopology,
         profiles: List<MeshBevelProfileBuilder.EdgeProfile>
     ): MeshTopology? {
-        if (!source.isValid() || profiles.isEmpty()) return null
-        val facePatches = MeshBevelFaceTrimmer.build(source, profiles) ?: return null
-        val strips = MeshBevelStripBuilder.build(source, profiles) ?: return null
-        val junctions = MeshBevelJunctionBuilder.build(source, profiles) ?: return null
+        if (!source.isValid() || profiles.isEmpty()) { println("BEVEL_ASSEMBLY_REJECT stage=input"); return null }
+        val facePatches = MeshBevelFaceTrimmer.build(source, profiles) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=face-patches"); return null }
+        val strips = MeshBevelStripBuilder.build(source, profiles) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=strips"); return null }
+        val junctions = MeshBevelJunctionBuilder.build(source, profiles) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=junctions"); return null }
         // Until partial endpoint transition patches are implemented, fail
         // closed rather than leaving an open boundary or inventing a cap.
         if (junctions.incompleteVertexIndices.isNotEmpty() ||
             junctions.loops.isEmpty()
-        ) return null
+        ) { println("BEVEL_ASSEMBLY_REJECT stage=incomplete-junctions loops=${junctions.loops.size} incomplete=${junctions.incompleteVertexIndices}"); return null }
 
         val selectedKeys = profiles.map { edgeKey(it.edge.a, it.edge.b) }.toSet()
         val profileByEdge = profiles.associateBy { edgeKey(it.edge.a, it.edge.b) }
@@ -136,22 +136,22 @@ object MeshBevelTopologyAssembler {
         fun addPolygon(points: List<Vector3>): Boolean {
             val polygon = ArrayList<Int>(points.size)
             points.forEach { point ->
-                val index = vertexIndex(point) ?: return false
+                val index = vertexIndex(point) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=vertex-weld point=$point"); return false }
                 if (polygon.lastOrNull() != index) polygon += index
             }
             if (polygon.size > 1 && polygon.first() == polygon.last()) polygon.removeAt(polygon.lastIndex)
-            if (polygon.size < 3 || polygon.distinct().size != polygon.size) return false
+            if (polygon.size < 3 || polygon.distinct().size != polygon.size) { println("BEVEL_ASSEMBLY_REJECT stage=polygon-invalid size=${polygon.size} distinct=${polygon.distinct().size}"); return false }
             rawPolygons += polygon
             return true
         }
 
-        facePatches.patches.forEach { if (!addPolygon(it.boundary)) return null }
+        facePatches.patches.forEach { if (!addPolygon(it.boundary)) { println("BEVEL_ASSEMBLY_REJECT stage=face-patch face=${it.sourceFaceIndex} points=${it.boundary.size}"); return null } }
         strips.strips.forEach { strip ->
-            strip.quads.forEach { if (!addPolygon(it.vertices)) return null }
+            strip.quads.forEachIndexed { qi, q -> if (!addPolygon(q.vertices)) { println("BEVEL_ASSEMBLY_REJECT stage=strip edge=${strip.edge} quad=$qi"); return null } }
         }
-        junctions.loops.forEach { if (!addPolygon(it.boundary)) return null }
+        junctions.loops.forEach { if (!addPolygon(it.boundary)) { println("BEVEL_ASSEMBLY_REJECT stage=junction vertex=${it.vertexIndex} points=${it.boundary.size}"); return null } }
 
-        val oriented = polygonsAreOrientable(rawPolygons) ?: return null
+        val oriented = polygonsAreOrientable(rawPolygons) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=orientability polygons=${rawPolygons.size}"); return null }
         val faces = oriented.map { MeshFace(it) }
         val edgeSet = linkedSetOf<EdgeKey>()
         faces.forEach { face ->
@@ -190,8 +190,8 @@ object MeshBevelTopologyAssembler {
             }
             return result
         }
-        val cutEdges = remapOverlay(source.cutEdges) ?: return null
-        val subdivisionEdges = remapOverlay(source.subdivisionEdges) ?: return null
+        val cutEdges = remapOverlay(source.cutEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=cut-overlay"); return null }
+        val subdivisionEdges = remapOverlay(source.subdivisionEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=subdivision-overlay"); return null }
         val result = MeshTopology(
             vertices = vertices,
             edges = edges,
@@ -200,7 +200,7 @@ object MeshBevelTopologyAssembler {
             subdivisionEdges = subdivisionEdges,
             subdivisionLevel = source.subdivisionLevel
         )
-        if (!result.isValid() || !MeshTopologyIntegrity.inspect(result).isValidClosedSurface) return null
+        if (!result.isValid() || !MeshTopologyIntegrity.inspect(result).isValidClosedSurface) { val report=MeshTopologyIntegrity.inspect(result); println("BEVEL_ASSEMBLY_REJECT stage=topology-valid valid=${result.isValid()} report=$report"); return null }
         // Local edge consistency alone cannot distinguish a globally inverted
         // shell. Preserve the source solid's signed-volume orientation and
         // reject collapsed/near-zero-volume output rather than accepting it.
@@ -210,7 +210,8 @@ object MeshBevelTopologyAssembler {
             kotlin.math.abs(sourceVolume) <= 0.000001 ||
             kotlin.math.abs(resultVolume) <= 0.000001 ||
             sourceVolume * resultVolume <= 0.0
-        ) return null
+        ) { println("BEVEL_ASSEMBLY_REJECT stage=volume source=$sourceVolume result=$resultVolume"); return null }
+        println("BEVEL_ASSEMBLY_ACCEPT vertices=${result.vertices.size} edges=${result.edges.size} faces=${result.faces.size}")
         return result
     }
 }
