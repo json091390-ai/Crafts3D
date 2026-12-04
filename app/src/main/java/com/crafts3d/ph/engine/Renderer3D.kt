@@ -84,7 +84,6 @@ class Renderer3D(
     /** Remove only the temporary renderer preview; the committed scene mesh is untouched. */
     fun clearBevelPreview(objectId: String) {
         bevelPreviewTopologies = bevelPreviewTopologies - objectId
-        bevelPreviewMeshes.remove(objectId)
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -134,6 +133,8 @@ class Renderer3D(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // GL-thread-only cache cleanup avoids racing the UI thread that clears previews.
+        bevelPreviewMeshes.keys.retainAll(bevelPreviewTopologies.keys)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val state = camera.snapshot()
         updateProjectionForCameraDistance(state.distance)
