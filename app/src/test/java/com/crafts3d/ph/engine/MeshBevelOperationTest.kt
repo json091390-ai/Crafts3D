@@ -1,6 +1,9 @@
 package com.crafts3d.ph.engine
 
 import com.crafts3d.ph.scene.PrimitiveMesh
+import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.SceneObject
+import com.crafts3d.ph.scene.SceneObjectType
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -187,6 +190,64 @@ class MeshBevelOperationTest {
         assertEquals(preview.replacement, applied)
         val changed = cube.copy(subdivisionLevel = cube.subdivisionLevel + 1)
         assertNull(MeshBevelOperation.apply(changed, preview))
+    }
+
+    private fun trianglePositions(topology: com.crafts3d.ph.scene.MeshTopology): List<Float> = buildList {
+        topology.faces.forEach { face ->
+            for (index in 1 until face.vertices.size - 1) {
+                listOf(face.vertices[0], face.vertices[index], face.vertices[index + 1]).forEach { vertexIndex ->
+                    val vertex = topology.vertices[vertexIndex]
+                    add(vertex.x)
+                    add(vertex.y)
+                    add(vertex.z)
+                }
+            }
+        }
+    }
+
+    @Test fun applyPreservesSceneIdentitySmoothingAndTopologyOverlays() {
+        val source = cube.copy(
+            cutEdges = listOf(cube.edges.first()),
+            subdivisionEdges = listOf(cube.edges.last())
+        )
+        val preview = MeshBevelOperation.previewAll(source, 0.08f, 2)
+        assertNotNull("Overlay-bearing source must produce a complete bevel preview", preview)
+        val replacement = MeshBevelOperation.apply(source, preview!!)!!
+        assertTrue("Cut-edge overlays must be remapped onto real result edges", replacement.cutEdges.isNotEmpty())
+        assertTrue("Subdivision overlays must be remapped onto real result edges", replacement.subdivisionEdges.isNotEmpty())
+        assertTrue((replacement.cutEdges + replacement.subdivisionEdges).all { overlay ->
+            replacement.edges.any { edge ->
+                (edge.a == overlay.a && edge.b == overlay.b) || (edge.a == overlay.b && edge.b == overlay.a)
+            }
+        })
+
+        val scene = SceneManager()
+        val parent = SceneObject(name = "Parent", type = SceneObjectType.GROUP)
+        assertTrue(scene.addObject(parent))
+        val item = SceneObject(
+            name = "Bevel Target",
+            type = SceneObjectType.SHAPE,
+            parentId = parent.id,
+            meshPositions = trianglePositions(source),
+            meshTopology = source,
+            smoothSurface = true
+        )
+        assertTrue(scene.addObject(item))
+        assertTrue(scene.selectObject(item.id))
+
+        val committedPositions = trianglePositions(replacement)
+        assertTrue("Committed render positions must be a triangle list", committedPositions.size >= 9 && committedPositions.size % 9 == 0)
+        assertTrue(scene.updateMeshGeometry(item.id, committedPositions, replacement, item.smoothSurface))
+
+        val updated = scene.getObject(item.id)!!
+        assertEquals("Scene object identity must not change on Apply", item.id, updated.id)
+        assertEquals("Scene Tree name must remain stable", item.name, updated.name)
+        assertEquals("Scene Tree parent must remain stable", parent.id, updated.parentId)
+        assertEquals("Project membership must remain stable", item.projectId, updated.projectId)
+        assertTrue("Smooth shading must remain enabled after Apply", updated.smoothSurface)
+        assertEquals(replacement.cutEdges, updated.meshTopology!!.cutEdges)
+        assertEquals(replacement.subdivisionEdges, updated.meshTopology!!.subdivisionEdges)
+        assertEquals(item.id, scene.selectedObjectId())
     }
 
     @Test fun cancelKeepsTheCurrentSourceTopologyUnchanged() {
