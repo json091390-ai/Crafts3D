@@ -134,7 +134,6 @@ class TopologyAwareFaceExtrudeTest {
         assertNull(TopologyAwareFaceExtrude.extrude(source,topology,frontFace,Float.NaN))
         assertNull(TopologyAwareFaceExtrude.extrude(source.copyOfRange(9,source.size),topology,frontFace,0.5f))
     }
-}
 
     @Test fun movingExtrudedCapRebuildsFromStableBaselineWithoutTopologyDrift() {
         val source = cubePositions()
@@ -193,4 +192,4 @@ class TopologyAwareFaceExtrudeTest {
             )
         )
     }
-
+}
