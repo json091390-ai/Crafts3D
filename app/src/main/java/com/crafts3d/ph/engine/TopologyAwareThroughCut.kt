@@ -310,8 +310,8 @@ object TopologyAwareThroughCut {
         return Result(
             positions = output.toFloatArray(),
             topology = updated,
-            firstOpening = faceArray(firstPoints),
-            secondOpening = faceArray(secondPoints)
+            firstOpening = faceArray(firstInner),
+            secondOpening = faceArray(secondInner)
         )
     }
 }
