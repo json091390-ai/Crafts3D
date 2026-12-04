@@ -28,19 +28,12 @@ class TopologyAwareFaceDrivenThroughCutTest {
         return extrusion.topology.copy(vertices=vertices) to cap
     }
 
-    @Test fun commitsCongruentFullFaceThroughCutAsClosedManifold() {
+    @Test fun rejectsCutThatConsumesTheEntireCubeFaceFootprint() {
+        // A cube's front and opposite faces have identical full-size footprints.
+        // A full-face tunnel would consume the complete cross-section and overlap
+        // the four exterior side faces; it is not a valid closed-manifold hole.
         val (topology,cap)=extrudedAndDraggedThroughCube()
-        val result=TopologyAwareFaceDrivenThroughCut.commit(topology,cap)
-        assertNotNull(result)
-        result!!
-        assertTrue(result.topology.isValid())
-        val report=MeshTopologyIntegrity.inspect(result.topology)
-        assertTrue(report.toString(),report.isValidClosedSurface)
-        assertEquals(8,result.topology.vertices.size)
-        assertEquals(8,result.topology.faces.size)
-        assertEquals(12,result.topology.edges.size)
-        assertEquals(0,result.topology.faces.count { f -> f.vertices.any { it >= 8 } })
-        assertTrue(result.positions.isNotEmpty())
+        assertNull(TopologyAwareFaceDrivenThroughCut.commit(topology,cap))
     }
 
     @Test fun rejectsCapThatHasNotPassedTargetFace() {
