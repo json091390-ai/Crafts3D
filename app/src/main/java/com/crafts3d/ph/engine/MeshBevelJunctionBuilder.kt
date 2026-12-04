@@ -327,6 +327,7 @@ object MeshBevelJunctionBuilder {
             if(!close(boundary.last(),original)) boundary+=original
             second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
             incident=listOf(matchA.face,unmatchedA.face,unmatchedB.face,matchB.face)
+            println("BEVEL_TWO_ARC_ACCEPT vertex=$vertexIndex match=${matchA.face}/${matchB.face} unmatched=${unmatchedA.face}/${unmatchedB.face} first=${first.first()} secondLast=${second.last()} boundary=$boundary aliases=$weldAliases")
         } else return null
 
         if(boundary.size>1&&close(boundary.first(),boundary.last())) boundary.removeAt(boundary.lastIndex)
