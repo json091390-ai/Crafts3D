@@ -864,7 +864,21 @@ class FullscreenEditor(
                 val liveTopology = live?.meshTopology ?: if (live?.meshPositions == null)
                     MeshTopologyFactory.create(item.primitive) else null
                 val replacement = liveTopology?.let { MeshBevelOperation.apply(it, candidate) }
-                val positions = replacement?.vertices?.flatMap { listOf(it.x, it.y, it.z) }
+                val positions = replacement?.let { mesh ->
+                    buildList {
+                        mesh.faces.forEach { face ->
+                            for (index in 1 until face.vertices.size - 1) {
+                                listOf(face.vertices[0], face.vertices[index], face.vertices[index + 1])
+                                    .forEach { vertexIndex ->
+                                        val vertex = mesh.vertices[vertexIndex]
+                                        add(vertex.x)
+                                        add(vertex.y)
+                                        add(vertex.z)
+                                    }
+                            }
+                        }
+                    }
+                }
                 if (live == null || replacement == null || positions == null ||
                     !scene.updateMeshGeometry(item.id, positions, replacement, live.smoothSurface)
                 ) {
