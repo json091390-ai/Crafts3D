@@ -231,7 +231,7 @@ object MeshBevelTopologyAssembler {
                 }
                 components += component
             }
-            println("BEVEL_POLYGON_DIAG V=${vertices.size} E=${edgeUses.size} F=${rawPolygons.size} chi=${vertices.size-edgeUses.size+rawPolygons.size} components=${components.map{it.size}} polygons=${rawPolygons.mapIndexed{i,p->"${i}:${p}"}}")
+            println("BEVEL_POLYGON_DIAG V=${vertices.size} E=${edgeUses.size} F=${rawPolygons.size} chi=${vertices.size-edgeUses.size+rawPolygons.size} components=${components.map{it.size}} polygons=${rawPolygons.mapIndexed{i,p->"${i}:${p}"}} coords=${vertices.mapIndexed{i,p->"${i}:${p.x},${p.y},${p.z}"}}")
         }
         val oriented = polygonsAreOrientable(rawPolygons) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=orientability polygons=${rawPolygons.size}"); return null }
         val faces = oriented.map { MeshFace(it) }
