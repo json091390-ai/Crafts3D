@@ -56,7 +56,11 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
+    private val cameraInput = CameraInputController(camera, scene, meshSelectionState,
+        onFaceDrivenExtrudeDrag = { inwardDeltaPixels ->
+            post { updateFaceDrivenExtrudePreview(inwardDeltaPixels) }
+        }
+    ) { inwardDeltaPixels ->
         post {
             // The Scale-axis drag directly controls paired inward travel.
             // There is deliberately no center/200% clamp: the user decides when to stop.
@@ -103,6 +107,20 @@ class FullscreenEditor(
     /** Pre-first-stage reference retained only to reset an unfinished paired operation. */
     private var pairedSourceBaseline: InwardPreviewState? = null
     private var inwardPreview: InwardPreviewState? = null
+    private data class FaceDrivenExtrudePreview(
+        val objectId: String,
+        val sourcePositions: List<Float>,
+        val sourceTopology: com.crafts3d.ph.scene.MeshTopology,
+        val sourceFace: FloatArray,
+        val extrudedTopology: com.crafts3d.ph.scene.MeshTopology,
+        val originalCap: FloatArray,
+        val direction: FloatArray,
+        val smoothSurface: Boolean,
+        val depth: Float = 0f,
+        val previewTopology: com.crafts3d.ph.scene.MeshTopology = extrudedTopology,
+        val previewCap: FloatArray = originalCap.copyOf()
+    )
+    private var faceDrivenExtrudePreview: FaceDrivenExtrudePreview? = null
     /** Object whose complete face set is armed for the Subdivide Tools action. */
     private var subdivideSelectAllObjectId: String? = null
     private lateinit var editingModePanel: HorizontalScrollView
@@ -680,6 +698,8 @@ class FullscreenEditor(
                 meshSelectionState.snapshot() == null
             ) {
                 Toast.makeText(context, "Enter Face Mode and select a face first", Toast.LENGTH_SHORT).show()
+            } else if (faceDrivenExtrudePreview != null) {
+                performFaceDrivenThroughCut()
             } else if (pairedTunnelReady != null) {
                 performThroughCut()
             } else {
@@ -836,6 +856,10 @@ class FullscreenEditor(
 
     /** Extrude a selected quad only when render geometry and explicit topology agree. */
     private fun performFaceExtrude() {
+        if (faceDrivenExtrudePreview != null) {
+            cancelFaceDrivenExtrudePreview()
+            return
+        }
         if (inwardPreview != null) {
             Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
             return
@@ -943,8 +967,98 @@ class FullscreenEditor(
             Toast.makeText(context, "Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
             return
         }
+        val sourceCenter = faceCenterForCut(selection.positions)
+        val capCenter = faceCenterForCut(result.extrudedFace)
+        val direction = floatArrayOf(
+            capCenter[0] - sourceCenter[0], capCenter[1] - sourceCenter[1], capCenter[2] - sourceCenter[2]
+        )
+        val magnitude = kotlin.math.sqrt(direction.sumOf { (it * it).toDouble() }).toFloat()
+        if (!magnitude.isFinite() || magnitude <= 0.0001f) {
+            scene.updateMeshGeometry(item.id, source.toList(), topology, smoothSurface = item.smoothSurface)
+            Toast.makeText(context, "Extrude direction is ambiguous — mesh restored", Toast.LENGTH_SHORT).show()
+            return
+        }
+        for (i in direction.indices) direction[i] /= magnitude
+        faceDrivenExtrudePreview = FaceDrivenExtrudePreview(
+            objectId = item.id,
+            sourcePositions = source.toList(),
+            sourceTopology = topology,
+            sourceFace = selection.positions.copyOf(),
+            extrudedTopology = result.topology,
+            originalCap = result.extrudedFace.copyOf(),
+            direction = direction,
+            smoothSurface = item.smoothSurface
+        )
+        cameraInput.setFaceDrivenExtrudeDragEnabled(true)
         meshSelectionState.select(item.id, result.extrudedFace)
-        Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Face extruded — drag upward to push the cap inward; Face Delete commits the hole", Toast.LENGTH_LONG).show()
+    }
+
+    /** Rebuild each drag frame from the immutable extrusion topology to avoid accumulated drift. */
+    private fun updateFaceDrivenExtrudePreview(deltaPixels: Float): Boolean {
+        val pending = faceDrivenExtrudePreview ?: return false
+        val item = scene.getObject(pending.objectId) ?: return false
+        val viewportHeight = glView.height.coerceAtLeast(1).toFloat()
+        val cameraDistance = camera.snapshot().distance.coerceAtLeast(0.1f)
+        val requestedDepth = (pending.depth + deltaPixels * cameraDistance * 2f / viewportHeight).coerceAtLeast(0f)
+        if (!requestedDepth.isFinite()) return false
+        val movedCap = pending.originalCap.copyOf()
+        for (i in 0..3) for (axis in 0..2) {
+            val index = i * 3 + axis
+            movedCap[index] -= pending.direction[axis] * requestedDepth
+        }
+        val moved = TopologyAwareFaceExtrude.moveExtrudedCap(
+            pending.extrudedTopology, pending.originalCap, movedCap
+        ) ?: return false
+        if (!scene.updateMeshGeometry(
+                pending.objectId, moved.positions.toList(), moved.topology,
+                smoothSurface = pending.smoothSurface
+            )) return false
+        faceDrivenExtrudePreview = pending.copy(
+            depth = requestedDepth, previewTopology = moved.topology, previewCap = moved.extrudedFace
+        )
+        return true
+    }
+
+    private fun cancelFaceDrivenExtrudePreview() {
+        val pending = faceDrivenExtrudePreview ?: return
+        scene.updateMeshGeometry(
+            pending.objectId, pending.sourcePositions, pending.sourceTopology,
+            smoothSurface = pending.smoothSurface
+        )
+        faceDrivenExtrudePreview = null
+        cameraInput.setFaceDrivenExtrudeDragEnabled(false)
+        meshSelectionState.select(pending.objectId, pending.sourceFace)
+        refreshEditingModePanel()
+        Toast.makeText(context, "Face extrusion cancelled — original mesh restored", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun performFaceDrivenThroughCut() {
+        val pending = faceDrivenExtrudePreview ?: return
+        val item = scene.getObject(pending.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareFaceDrivenThroughCut.commit(
+            pending.previewTopology, pending.previewCap
+        )
+        if (result == null) {
+            Toast.makeText(context, "Cap has not passed a supported opposite face, or the cut is ambiguous — continue dragging; mesh unchanged", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!scene.updateMeshGeometry(
+                pending.objectId, result.positions.toList(), result.topology,
+                smoothSurface = pending.smoothSurface
+            )) {
+            Toast.makeText(context, "Through-hole commit failed — preview preserved", Toast.LENGTH_SHORT).show()
+            return
+        }
+        faceDrivenExtrudePreview = null
+        cameraInput.setFaceDrivenExtrudeDragEnabled(false)
+        meshSelectionState.clear()
+        refreshEditingModePanel()
+        Toast.makeText(context, "Face Delete completed — exact-profile through-hole created", Toast.LENGTH_SHORT).show()
     }
 
     private fun faceCenterForCut(face: FloatArray): FloatArray {
