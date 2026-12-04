@@ -28,6 +28,22 @@ object MeshBevelTopologyAssembler {
     )
     private fun edgeKey(a: Int, b: Int) = EdgeKey(minOf(a, b), maxOf(a, b))
 
+    /** Signed volume is a global winding check for a closed oriented surface. */
+    private fun signedVolume(topology: MeshTopology): Double {
+        var sixVolume = 0.0
+        topology.faces.forEach { face ->
+            val origin = topology.vertices[face.vertices[0]]
+            for (i in 1 until face.vertices.lastIndex) {
+                val b = topology.vertices[face.vertices[i]]
+                val c = topology.vertices[face.vertices[i + 1]]
+                sixVolume += origin.x.toDouble() * (b.y.toDouble() * c.z - b.z.toDouble() * c.y) +
+                    origin.y.toDouble() * (b.z.toDouble() * c.x - b.x.toDouble() * c.z) +
+                    origin.z.toDouble() * (b.x.toDouble() * c.y - b.y.toDouble() * c.x)
+            }
+        }
+        return sixVolume / 6.0
+    }
+
     private fun polygonsAreOrientable(polygons: List<List<Int>>): List<List<Int>>? {
         val uses = HashMap<EdgeKey, MutableList<EdgeUse>>()
         polygons.forEachIndexed { faceIndex, polygon ->
@@ -170,6 +186,16 @@ object MeshBevelTopologyAssembler {
             subdivisionLevel = source.subdivisionLevel
         )
         if (!result.isValid() || !MeshTopologyIntegrity.inspect(result).isValidClosedSurface) return null
+        // Local edge consistency alone cannot distinguish a globally inverted
+        // shell. Preserve the source solid's signed-volume orientation and
+        // reject collapsed/near-zero-volume output rather than accepting it.
+        val sourceVolume = signedVolume(source)
+        val resultVolume = signedVolume(result)
+        if (!sourceVolume.isFinite() || !resultVolume.isFinite() ||
+            kotlin.math.abs(sourceVolume) <= 0.000001 ||
+            kotlin.math.abs(resultVolume) <= 0.000001 ||
+            sourceVolume * resultVolume <= 0.0
+        ) return null
         return result
     }
 }
