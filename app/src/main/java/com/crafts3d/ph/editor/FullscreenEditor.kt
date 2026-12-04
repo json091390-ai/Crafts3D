@@ -23,6 +23,7 @@ import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
+import com.crafts3d.ph.engine.TopologyAwareFaceDrivenThroughCut
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedOutwardExtrude
 import com.crafts3d.ph.engine.TopologyAwareThroughCut
