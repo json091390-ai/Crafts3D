@@ -141,16 +141,35 @@ object MeshBevelTopologyAssembler {
 
         val vertices = ArrayList<Vector3>()
         val indexByPoint = HashMap<PointKey, Int>()
+        val weldAliasByPoint = HashMap<PointKey, PointKey>()
+        junctions.loops.forEach { loop ->
+            loop.weldAliases.forEach { (canonical, alias) ->
+                val canonicalKey = pointKey(canonical)
+                val aliasKey = pointKey(alias)
+                if (canonicalKey != aliasKey) {
+                    val existing = weldAliasByPoint.put(aliasKey, canonicalKey)
+                    if (existing != null && existing != canonicalKey) return null
+                }
+            }
+        }
+        fun canonicalPointKey(point: Vector3): PointKey {
+            var key = pointKey(point)
+            val visited = HashSet<PointKey>()
+            while (visited.add(key)) key = weldAliasByPoint[key] ?: return key
+            return key
+        }
         fun vertexIndex(point: Vector3): Int? {
             if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()) return null
-            val key = pointKey(point)
+            val rawKey = pointKey(point)
+            val key = canonicalPointKey(point)
             val existing = indexByPoint[key]
             if (existing != null) {
                 val stored = vertices[existing]
                 val dx = stored.x - point.x
                 val dy = stored.y - point.y
                 val dz = stored.z - point.z
-                if (dx * dx + dy * dy + dz * dz > WELD_TOLERANCE * WELD_TOLERANCE * 3f) return null
+                val tolerance = if (rawKey != key) 0.0001f else WELD_TOLERANCE
+                if (dx * dx + dy * dy + dz * dz > tolerance * tolerance * 3f) return null
                 return existing
             }
             val index = vertices.size
