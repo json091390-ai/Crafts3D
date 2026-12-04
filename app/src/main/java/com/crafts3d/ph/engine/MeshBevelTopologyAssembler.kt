@@ -1,0 +1,175 @@
+package com.crafts3d.ph.engine
+
+import com.crafts3d.ph.scene.MeshEdge
+import com.crafts3d.ph.scene.MeshFace
+import com.crafts3d.ph.scene.MeshTopology
+import com.crafts3d.ph.scene.Vector3
+import kotlin.math.roundToLong
+
+/**
+ * Stitches the detached bevel patches into one replacement polygon topology.
+ *
+ * This first safe assembly path accepts only selections for which every
+ * touched vertex has a complete bevel junction cycle. It deliberately rejects
+ * partial endpoint junctions and any permanent overlay edge that would be
+ * destroyed by beveling; it never fills an opening or guesses a replacement.
+ */
+object MeshBevelTopologyAssembler {
+    private const val WELD_TOLERANCE = 0.00001f
+
+    private data class PointKey(val x: Long, val y: Long, val z: Long)
+    private data class EdgeKey(val low: Int, val high: Int)
+    private data class EdgeUse(val faceIndex: Int, val forward: Boolean)
+
+    private fun pointKey(point: Vector3) = PointKey(
+        (point.x / WELD_TOLERANCE).roundToLong(),
+        (point.y / WELD_TOLERANCE).roundToLong(),
+        (point.z / WELD_TOLERANCE).roundToLong()
+    )
+    private fun edgeKey(a: Int, b: Int) = EdgeKey(minOf(a, b), maxOf(a, b))
+
+    private fun polygonsAreOrientable(polygons: List<List<Int>>): List<List<Int>>? {
+        val uses = HashMap<EdgeKey, MutableList<EdgeUse>>()
+        polygons.forEachIndexed { faceIndex, polygon ->
+            if (polygon.size < 3 || polygon.distinct().size != polygon.size) return null
+            polygon.indices.forEach { i ->
+                val a = polygon[i]
+                val b = polygon[(i + 1) % polygon.size]
+                if (a == b) return null
+                uses.getOrPut(edgeKey(a, b)) { mutableListOf() }
+                    .add(EdgeUse(faceIndex, a < b))
+            }
+        }
+        if (uses.values.any { it.size != 2 }) return null
+
+        val adjacency = Array(polygons.size) { mutableListOf<Pair<Int, Boolean>>() }
+        uses.values.forEach { pair ->
+            val first = pair[0]
+            val second = pair[1]
+            // If both uses currently have the same direction, exactly one
+            // polygon must be reversed; otherwise both keep their winding.
+            val mustDiffer = first.forward == second.forward
+            adjacency[first.faceIndex] += second.faceIndex to mustDiffer
+            adjacency[second.faceIndex] += first.faceIndex to mustDiffer
+        }
+
+        val flips = arrayOfNulls<Boolean>(polygons.size)
+        for (root in polygons.indices) {
+            if (flips[root] != null) continue
+            flips[root] = false
+            val queue = ArrayDeque<Int>()
+            queue.add(root)
+            while (queue.isNotEmpty()) {
+                val current = queue.removeFirst()
+                val currentFlip = flips[current]!!
+                adjacency[current].forEach { (neighbor, mustDiffer) ->
+                    val expected = currentFlip xor mustDiffer
+                    val existing = flips[neighbor]
+                    if (existing == null) {
+                        flips[neighbor] = expected
+                        queue.add(neighbor)
+                    } else if (existing != expected) {
+                        return null
+                    }
+                }
+            }
+        }
+        return polygons.mapIndexed { index, polygon ->
+            if (flips[index] == true) polygon.asReversed() else polygon
+        }
+    }
+
+    fun build(
+        source: MeshTopology,
+        profiles: List<MeshBevelProfileBuilder.EdgeProfile>
+    ): MeshTopology? {
+        if (!source.isValid() || profiles.isEmpty()) return null
+        val facePatches = MeshBevelFaceTrimmer.build(source, profiles) ?: return null
+        val strips = MeshBevelStripBuilder.build(source, profiles) ?: return null
+        val junctions = MeshBevelJunctionBuilder.build(source, profiles) ?: return null
+        // Until partial endpoint transition patches are implemented, fail
+        // closed rather than leaving an open boundary or inventing a cap.
+        if (junctions.incompleteVertexIndices.isNotEmpty() ||
+            junctions.loops.isEmpty()
+        ) return null
+
+        val selectedKeys = profiles.map { edgeKey(it.edge.a, it.edge.b) }.toSet()
+        // A permanent overlay may only survive if its exact source edge
+        // remains present in the assembled result. Never silently discard it.
+        if ((source.cutEdges + source.subdivisionEdges).any {
+            edgeKey(it.a, it.b) in selectedKeys
+        }) return null
+
+        val vertices = ArrayList<Vector3>()
+        val indexByPoint = HashMap<PointKey, Int>()
+        fun vertexIndex(point: Vector3): Int? {
+            if (!point.x.isFinite() || !point.y.isFinite() || !point.z.isFinite()) return null
+            val key = pointKey(point)
+            val existing = indexByPoint[key]
+            if (existing != null) {
+                val stored = vertices[existing]
+                val dx = stored.x - point.x
+                val dy = stored.y - point.y
+                val dz = stored.z - point.z
+                if (dx * dx + dy * dy + dz * dz > WELD_TOLERANCE * WELD_TOLERANCE * 3f) return null
+                return existing
+            }
+            val index = vertices.size
+            vertices += point
+            indexByPoint[key] = index
+            return index
+        }
+
+        val rawPolygons = ArrayList<List<Int>>()
+        fun addPolygon(points: List<Vector3>): Boolean {
+            val polygon = ArrayList<Int>(points.size)
+            points.forEach { point ->
+                val index = vertexIndex(point) ?: return false
+                if (polygon.lastOrNull() != index) polygon += index
+            }
+            if (polygon.size > 1 && polygon.first() == polygon.last()) polygon.removeAt(polygon.lastIndex)
+            if (polygon.size < 3 || polygon.distinct().size != polygon.size) return false
+            rawPolygons += polygon
+            return true
+        }
+
+        facePatches.patches.forEach { if (!addPolygon(it.boundary)) return null }
+        strips.strips.forEach { strip ->
+            strip.quads.forEach { if (!addPolygon(it.vertices)) return null }
+        }
+        junctions.loops.forEach { if (!addPolygon(it.boundary)) return null }
+
+        val oriented = polygonsAreOrientable(rawPolygons) ?: return null
+        val faces = oriented.map { MeshFace(it) }
+        val edgeSet = linkedSetOf<EdgeKey>()
+        faces.forEach { face ->
+            face.vertices.indices.forEach { i ->
+                edgeSet += edgeKey(face.vertices[i], face.vertices[(i + 1) % face.vertices.size])
+            }
+        }
+        val edges = edgeSet.map { MeshEdge(it.low, it.high) }
+
+        fun remapOverlay(overlay: List<MeshEdge>): List<MeshEdge>? {
+            val result = ArrayList<MeshEdge>(overlay.size)
+            overlay.forEach { edge ->
+                val a = indexByPoint[pointKey(source.vertices[edge.a])] ?: return null
+                val b = indexByPoint[pointKey(source.vertices[edge.b])] ?: return null
+                if (a == b || edges.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) return null
+                result += MeshEdge(a, b)
+            }
+            return result
+        }
+        val cutEdges = remapOverlay(source.cutEdges) ?: return null
+        val subdivisionEdges = remapOverlay(source.subdivisionEdges) ?: return null
+        val result = MeshTopology(
+            vertices = vertices,
+            edges = edges,
+            faces = faces,
+            cutEdges = cutEdges,
+            subdivisionEdges = subdivisionEdges,
+            subdivisionLevel = source.subdivisionLevel
+        )
+        if (!result.isValid() || !MeshTopologyIntegrity.inspect(result).isValidClosedSurface) return null
+        return result
+    }
+}
