@@ -35,6 +35,7 @@ class TopologyAwareThroughCutTest {
         assertEquals(16, result.topology.faces.size)
         assertEquals(8, result.topology.cutEdges.size)
         assertEquals(source.size + 180, result.positions.size)
+        assertEquals(topology.vertices.size + 8, result.topology.vertices.size)
         assertTrue(result.topology.subdivisionEdges.isEmpty())
     }
 
@@ -78,7 +79,7 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(24, result.topology.faces.size)
+        assertEquals(inward.topology.faces.size + 10, result.topology.faces.size)
         assertEquals(24, result.topology.cutEdges.size)
     }
 
@@ -138,27 +139,48 @@ class TopologyAwareThroughCutTest {
 
 
     @Test
-    fun throughCutUsesBeveledOpeningTransitionsInsteadOfFlatCoplanarFrames() {
+    fun throughCutCreatesNearFullSizeOpeningInsteadOfSmallCenterHole() {
         val first = face(topology, 1)
         val second = face(topology, 0)
         val result = TopologyAwareThroughCut.cutThrough(source, topology, first, second)!!
-        fun center(values: FloatArray) = com.crafts3d.ph.scene.Vector3(
-            (values[0] + values[3] + values[6] + values[9]) / 4f,
-            (values[1] + values[4] + values[7] + values[10]) / 4f,
-            (values[2] + values[5] + values[8] + values[11]) / 4f
+        val firstCenter = com.crafts3d.ph.scene.Vector3(
+            (first[0] + first[3] + first[6] + first[9]) / 4f,
+            (first[1] + first[4] + first[7] + first[10]) / 4f,
+            (first[2] + first[5] + first[8] + first[11]) / 4f
         )
-        val a = center(first)
-        val b = center(second)
-        val dx = b.x - a.x
-        val dy = b.y - a.y
-        val dz = b.z - a.z
-        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-        val openingOffsetX = result.firstOpening[0] - first[0]
-        val openingOffsetY = result.firstOpening[1] - first[1]
-        val openingOffsetZ = result.firstOpening[2] - first[2]
-        val axialOffset = (openingOffsetX * dx + openingOffsetY * dy + openingOffsetZ * dz) / length
-        assertTrue("Opening lip must be bevelled into the tunnel, not coplanar", axialOffset > 0.0001f)
-        assertEquals("Both caps are removed and bevel/tunnel walls replace them", source.size + 180, result.positions.size)
-        assertTrue(MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
+        val secondCenter = com.crafts3d.ph.scene.Vector3(
+            (second[0] + second[3] + second[6] + second[9]) / 4f,
+            (second[1] + second[4] + second[7] + second[10]) / 4f,
+            (second[2] + second[5] + second[8] + second[11]) / 4f
+        )
+        val axis = com.crafts3d.ph.scene.Vector3(
+            secondCenter.x - firstCenter.x,
+            secondCenter.y - firstCenter.y,
+            secondCenter.z - firstCenter.z
+        )
+        val length = kotlin.math.sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z)
+        val nx = axis.x / length
+        val ny = axis.y / length
+        val nz = axis.z / length
+        val originalX = first[0] - firstCenter.x
+        val originalY = first[1] - firstCenter.y
+        val originalZ = first[2] - firstCenter.z
+        val openingX = result.firstOpening[0] - firstCenter.x
+        val openingY = result.firstOpening[1] - firstCenter.y
+        val openingZ = result.firstOpening[2] - firstCenter.z
+        val originalAxial = originalX * nx + originalY * ny + originalZ * nz
+        val openingAxial = openingX * nx + openingY * ny + openingZ * nz
+        val originalTx = originalX - nx * originalAxial
+        val originalTy = originalY - ny * originalAxial
+        val originalTz = originalZ - nz * originalAxial
+        val openingTx = openingX - nx * openingAxial
+        val openingTy = openingY - ny * openingAxial
+        val openingTz = openingZ - nz * openingAxial
+        val originalWidth = kotlin.math.sqrt(originalTx * originalTx + originalTy * originalTy + originalTz * originalTz)
+        val openingWidth = kotlin.math.sqrt(openingTx * openingTx + openingTy * openingTy + openingTz * openingTz)
+        assertTrue("The opening must occupy nearly the entire locked face", openingWidth / originalWidth > 0.97f)
+        assertEquals("Both caps are replaced by transition and tunnel walls", 16, result.topology.faces.size)
+        assertEquals("Only narrow transition loops are added", topology.vertices.size + 8, result.topology.vertices.size)
+        assertTrue("The opening must remain a closed manifold", MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
     }
 }

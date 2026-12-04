@@ -61,12 +61,10 @@ class FullscreenEditor(
             // The Scale-axis drag directly controls paired inward travel.
             // There is deliberately no center/200% clamp: the user decides when to stop.
             val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
-            val wasFaceDeleteEnabled = canDeletePairedFaces()
+            // The user controls the full travel range. Face Delete is never
+            // gated by a calculated boundary distance or an over-travel warning.
             if (nextDepth.isFinite() && updateInwardPreview(nextDepth)) {
                 inwardTravelDepth = nextDepth
-                if (wasFaceDeleteEnabled != canDeletePairedFaces() &&
-                    ::editingModePanel.isInitialized && ::editingToolsRow.isInitialized
-                ) refreshEditingModePanel()
             }
         }
     }
@@ -690,14 +688,6 @@ class FullscreenEditor(
         }
     }
 
-    /** Face Delete is enabled only after both caps have reached the opposite source ends. */
-    private fun canDeletePairedFaces(): Boolean {
-        val baseline = pairedTunnelReady ?: return false
-        val requiredTravel = baseline.firstOutwardDepth +
-            baseline.secondOutwardDepth + baseline.oppositeFaceDistance
-        return inwardTravelDepth + 0.0001f >= requiredTravel
-    }
-
     /**
      * Rebuild the live inward preview from the immutable second-outward baseline.
      * Scale-axis drag controls depth directly; Face Delete later commits a clean
@@ -1020,11 +1010,6 @@ class FullscreenEditor(
         val item = scene.getObject(pair.objectId)
         if (item == null || item.locked) {
             Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        if (!canDeletePairedFaces()) {
-            Toast.makeText(context, "Pull both locked faces through to the opposite ends before Face Delete", Toast.LENGTH_SHORT).show()
             return
         }
 

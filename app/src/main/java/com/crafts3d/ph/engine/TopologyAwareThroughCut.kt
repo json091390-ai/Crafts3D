@@ -7,11 +7,11 @@ import com.crafts3d.ph.scene.Vector3
 import kotlin.math.sqrt
 
 /**
- * Opens a real tunnel between two opposing quad faces.
+ * Opens a tunnel between two opposing quad faces.
  *
- * The selected caps are replaced by inset annular face rings and four connected
- * tunnel walls. Keeping the rings is essential: directly joining the original
- * outer face boundaries would overlap the object's existing side surfaces.
+ * Both selected caps are removed and replaced by narrow transition rings plus
+ * connected tunnel walls. The opening spans 98% of the locked-face width,
+ * avoiding the previous small center opening while preserving a closed manifold.
  * Ambiguous, non-manifold, or degenerate input fails closed.
  */
 object TopologyAwareThroughCut {
@@ -195,9 +195,10 @@ object TopologyAwareThroughCut {
         if ((firstCaps + secondCaps).distinct().size != 4) return null
         val removed = (firstCaps + secondCaps).toSet()
 
-        // Inset each opening toward its face center. The bevelled transition
-        // keeps tunnel walls clear of the object's existing side surfaces.
-        val insetFactor = 0.65f
+        // Keep a very narrow transition lip so the opening occupies almost
+        // the entire locked-face solid while retaining a valid manifold rim.
+        // The previous 0.65 inset left a visibly small hole in the center.
+        val insetFactor = 0.98f
         fun inset(points: List<Vector3>): List<Vector3> {
             val c = center(points)
             return points.map { point ->
@@ -208,9 +209,7 @@ object TopologyAwareThroughCut {
                 )
             }
         }
-        // Pull the inset loops slightly into the tunnel so the opening
-        // transition is a bevel, not a flat coplanar square frame.
-        val bevelDepth = distance * 0.08f
+        val bevelDepth = distance * 0.01f
         val firstInner = inset(firstPoints).map { point ->
             Vector3(
                 point.x + direction.x * bevelDepth,
@@ -249,7 +248,7 @@ object TopologyAwareThroughCut {
 
         val addedFaces = mutableListOf<MeshFace>()
 
-        fun addQuad(ids: List<Int>, points: List<Vector3>) : Boolean {
+        fun addQuad(ids: List<Int>, points: List<Vector3>): Boolean {
             if (ids.size != 4 || points.size != 4 ||
                 triangleAreaTwice(points[0], points[1], points[2]) <= 0.00001f ||
                 triangleAreaTwice(points[0], points[2], points[3]) <= 0.00001f
@@ -262,7 +261,8 @@ object TopologyAwareThroughCut {
             return true
         }
 
-        // Annular rings around both openings; preserve each original face winding.
+        // Narrow transition rings plus four connected tunnel walls replace
+        // both caps; the actual opening remains 98% of each locked face width.
         for (index in 0..3) {
             val next = (index + 1) % 4
             if (!addQuad(
@@ -277,8 +277,6 @@ object TopologyAwareThroughCut {
             ) return null
         }
 
-        // Tunnel walls join the corresponding inner loops. Their winding follows
-        // the existing face loops, so every shared edge has opposite orientation.
         for (index in 0..3) {
             val next = (index + 1) % 4
             val mapped = mapping[index]
@@ -290,8 +288,7 @@ object TopologyAwareThroughCut {
             ) return null
         }
 
-        // Permanent cut outlines belong to the actual inner openings, not the
-        // temporary triangulation diagonals or the original outer face perimeter.
+        // Permanent cut outlines follow the near-full-size opening boundaries.
         for (index in 0..3) {
             val next = (index + 1) % 4
             addEdge(cutEdges, firstInnerIds[index], firstInnerIds[next])
