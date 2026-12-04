@@ -108,6 +108,14 @@ class MeshBevelOperationTest {
     @Test fun previewAllPreservesOpenBoreOnHollowTube() {
         val tube=hollowSquareTube()
         assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+        val plan=MeshBevelAdjacencyPlanner.planAll(tube,0.05f,2)
+        val profiles=plan?.let { MeshBevelProfileBuilder.build(tube,it) }
+        val facePatches=profiles?.let { MeshBevelFaceTrimmer.build(tube,it) }
+        val strips=profiles?.let { MeshBevelStripBuilder.build(tube,it) }
+        val junctions=profiles?.let { MeshBevelJunctionBuilder.build(tube,it) }
+        println("TUBE_BEVEL_DIAGNOSTIC edges=${plan?.edges?.size} profiles=${profiles?.size} patches=${facePatches?.patches?.size} strips=${strips?.quadCount} junctions=${junctions?.loops?.map { it.vertexIndex to it.boundary.size }} incomplete=${junctions?.incompleteVertexIndices}")
+        val assembled=profiles?.let { MeshBevelTopologyAssembler.build(tube,it) }
+        println("TUBE_BEVEL_ASSEMBLY result=${assembled!=null} vertices=${assembled?.vertices?.size} edges=${assembled?.edges?.size} faces=${assembled?.faces?.size}")
         val preview=MeshBevelOperation.previewAll(tube,0.05f,2)
         assertNotNull("Preview pipeline must bevel outer and inner tunnel rims",preview)
         val result=preview!!.replacement
