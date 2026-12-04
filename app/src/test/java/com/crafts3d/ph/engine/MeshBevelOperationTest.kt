@@ -7,6 +7,49 @@ import org.junit.Test
 class MeshBevelOperationTest {
     private val cube = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
 
+    private fun hollowSquareTube(): com.crafts3d.ph.scene.MeshTopology {
+        val points = listOf(
+            com.crafts3d.ph.scene.Vector3(-2f,-2f,-1f), com.crafts3d.ph.scene.Vector3(2f,-2f,-1f),
+            com.crafts3d.ph.scene.Vector3(2f,2f,-1f), com.crafts3d.ph.scene.Vector3(-2f,2f,-1f),
+            com.crafts3d.ph.scene.Vector3(-1f,-1f,-1f), com.crafts3d.ph.scene.Vector3(1f,-1f,-1f),
+            com.crafts3d.ph.scene.Vector3(1f,1f,-1f), com.crafts3d.ph.scene.Vector3(-1f,1f,-1f),
+            com.crafts3d.ph.scene.Vector3(-2f,-2f,1f), com.crafts3d.ph.scene.Vector3(2f,-2f,1f),
+            com.crafts3d.ph.scene.Vector3(2f,2f,1f), com.crafts3d.ph.scene.Vector3(-2f,2f,1f),
+            com.crafts3d.ph.scene.Vector3(-1f,-1f,1f), com.crafts3d.ph.scene.Vector3(1f,-1f,1f),
+            com.crafts3d.ph.scene.Vector3(1f,1f,1f), com.crafts3d.ph.scene.Vector3(-1f,1f,1f)
+        )
+        val faces = ArrayList<com.crafts3d.ph.scene.MeshFace>()
+        for (i in 0..3) {
+            val n=(i+1)%4
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(i,4+i,4+n,n))
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(8+i,8+n,12+n,12+i))
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(i,n,8+n,8+i))
+            faces += com.crafts3d.ph.scene.MeshFace(listOf(4+i,12+i,12+n,4+n))
+        }
+        val keys=linkedSetOf<Pair<Int,Int>>()
+        faces.forEach { face -> face.vertices.indices.forEach { i ->
+            val a=face.vertices[i]; val b=face.vertices[(i+1)%face.vertices.size]
+            keys += if(a<b) a to b else b to a
+        } }
+        return com.crafts3d.ph.scene.MeshTopology(
+            points, keys.map { com.crafts3d.ph.scene.MeshEdge(it.first,it.second) }, faces
+        )
+    }
+
+    @Test fun previewAllPreservesOpenBoreOnHollowTube() {
+        val tube=hollowSquareTube()
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+        val preview=MeshBevelOperation.previewAll(tube,0.05f,2)
+        assertNotNull("Preview pipeline must bevel outer and inner tunnel rims",preview)
+        val result=preview!!.replacement
+        val report=MeshTopologyIntegrity.inspect(result)
+        assertTrue(report.isValidClosedSurface)
+        assertEquals(0,report.boundaryEdges)
+        assertEquals(0,report.nonManifoldEdges)
+        assertEquals(0,result.vertices.size-result.edges.size+result.faces.size)
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+    }
+
     @Test fun previewBuildsDetachedReplacementWithoutMutatingSource() {
         val before = cube.copy(
             vertices = cube.vertices.toList(),
