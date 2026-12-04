@@ -69,7 +69,7 @@ object MeshBevelJunctionBuilder {
         val a=faceNormal(topology,firstFace)?:return false
         val b=faceNormal(topology,secondFace)?:return false
         val cosine=a.x*b.x+a.y*b.y+a.z*b.z
-        return cosine.isFinite()&&cosine>=0.99999f
+        return cosine.isFinite()&&kotlin.math.abs(cosine)>=0.99999f
     }
 
     /**
