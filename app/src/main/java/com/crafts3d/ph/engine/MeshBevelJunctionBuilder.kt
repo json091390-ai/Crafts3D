@@ -321,10 +321,9 @@ object MeshBevelJunctionBuilder {
             if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
             weldAliases += first.first() to second.last()
             first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
-            // The two unmatched endpoints lie on opposite sides of the
-            // unselected source edge fan and each face patch retains the
-            // original corner as its shared boundary vertex.
-            if(!close(boundary.last(),original)) boundary+=original
+            // The source corner is removed from this four-face fan. The
+            // face trimmer replaces it with the two unmatched offset endpoints,
+            // which this patch joins across the unselected source edge.
             second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
             incident=listOf(matchA.face,unmatchedA.face,unmatchedB.face,matchB.face)
             println("BEVEL_TWO_ARC_ACCEPT vertex=$vertexIndex match=${matchA.face}/${matchB.face} unmatched=${unmatchedA.face}/${unmatchedB.face} first=${first.first()} secondLast=${second.last()} boundary=$boundary aliases=$weldAliases")
