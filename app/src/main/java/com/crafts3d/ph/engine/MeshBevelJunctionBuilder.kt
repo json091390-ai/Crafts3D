@@ -317,7 +317,10 @@ object MeshBevelJunctionBuilder {
             val second=ordered(arcs[matchB.arcIndex],unmatchedB.face)?:return null
             if(first.size<2||second.size<2||!close(first.first(),second.last())) return null
             first.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
-            if(!close(boundary.last(),original)) boundary+=original
+            // The unmatched endpoints are the trimmed ends of the unselected
+            // source edge between the two outer faces. Join them directly;
+            // retaining the original source vertex would add a spurious
+            // topological split and change the tunnel's Euler characteristic.
             second.forEach { if(boundary.isEmpty()||!close(boundary.last(),it)) boundary+=it }
             incident=listOf(matchA.face,unmatchedA.face,unmatchedB.face,matchB.face)
         } else return null
