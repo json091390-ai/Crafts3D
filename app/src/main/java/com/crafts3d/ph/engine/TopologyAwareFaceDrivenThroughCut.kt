@@ -128,22 +128,36 @@ object TopologyAwareFaceDrivenThroughCut {
                 else -> face
             }
         }
+        // Compact the vertex table so the removed cap cannot leave orphan vertices.
+        val usedIds=outputFaces.flatMap { it.vertices }.toSortedSet()
+        val remap=usedIds.withIndex().associate { it.value to it.index }
+        val compactVertices=usedIds.map { topology.vertices[it] }
+        val compactFaces=outputFaces.map { face -> MeshFace(face.vertices.map { remap.getValue(it) }) }
         val pairs=linkedSetOf<Pair<Int,Int>>()
-        outputFaces.forEach { f -> f.vertices.indices.forEach { i ->
+        compactFaces.forEach { f -> f.vertices.indices.forEach { i ->
             val a=f.vertices[i]; val b=f.vertices[(i+1)%f.vertices.size]
             pairs += if(a<b) a to b else b to a
         } }
         val edges=pairs.map { MeshEdge(it.first,it.second) }
         val edgeKeys=pairs.map { edgeKey(it.first,it.second) }.toSet()
-        val cuts=topology.cutEdges.filter { edgeKey(it.a,it.b) in edgeKeys }.toMutableList()
+        val cuts=topology.cutEdges.mapNotNull { e ->
+            val a=remap[e.a] ?: return@mapNotNull null
+            val b=remap[e.b] ?: return@mapNotNull null
+            if(edgeKey(a,b) in edgeKeys) MeshEdge(a,b) else null
+        }.toMutableList()
         val target=topology.faces[targetIndex]
         target.vertices.indices.forEach { i ->
-            val a=target.vertices[i]; val b=target.vertices[(i+1)%target.vertices.size]
+            val a=remap[target.vertices[i]] ?: return null
+            val b=remap[target.vertices[(i+1)%target.vertices.size]] ?: return null
             if(cuts.none { edgeKey(it.a,it.b)==edgeKey(a,b) }) cuts += MeshEdge(a,b)
         }
         val updated=MeshTopology(
-            vertices=topology.vertices, edges=edges, faces=outputFaces, cutEdges=cuts,
-            subdivisionEdges=topology.subdivisionEdges.filter { edgeKey(it.a,it.b) in edgeKeys },
+            vertices=compactVertices, edges=edges, faces=compactFaces, cutEdges=cuts,
+            subdivisionEdges=topology.subdivisionEdges.mapNotNull { e ->
+                val a=remap[e.a] ?: return@mapNotNull null
+                val b=remap[e.b] ?: return@mapNotNull null
+                if(edgeKey(a,b) in edgeKeys) MeshEdge(a,b) else null
+            },
             subdivisionLevel=topology.subdivisionLevel
         )
         if(!updated.isValid() || !MeshTopologyIntegrity.inspect(updated).isValidClosedSurface) return null
