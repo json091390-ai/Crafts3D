@@ -626,6 +626,9 @@ class FullscreenEditor(
         }
 
         addIcon(GlossyIcon.SELECT, "Selected Object", !faceSelectedSection) {
+            // Leaving Face Mode must never strand a pending face-extrude drag.
+            // Restore the source mesh and release the one-finger drag capture first.
+            if (faceDrivenExtrudePreview != null) cancelFaceDrivenExtrudePreview()
             faceSelectedSection = false
             cameraInput.setComponentSelectionEnabled(false)
             meshSelectionState.clear()
@@ -688,7 +691,10 @@ class FullscreenEditor(
         // Extrude and Face Delete are fixed permanent controls. Neither is
         // conditional on a face selection, paired-face stage, or pending preview.
         addIcon(GlossyIcon.EXTRUDE, "Extrude selected face(s)") {
-            if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.FACE &&
+            // Keep cancellation available even if the selected cap loses selection.
+            if (faceDrivenExtrudePreview != null) {
+                cancelFaceDrivenExtrudePreview()
+            } else if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.FACE &&
                 meshSelectionState.snapshot() != null
             ) performFaceExtrude()
             else Toast.makeText(context, "Enter Face Mode and select a face to Extrude", Toast.LENGTH_SHORT).show()
