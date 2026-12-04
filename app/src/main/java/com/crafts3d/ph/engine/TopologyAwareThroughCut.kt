@@ -7,11 +7,12 @@ import com.crafts3d.ph.scene.Vector3
 import kotlin.math.sqrt
 
 /**
- * Opens the complete dual-face solid between two opposing quad faces.
+ * Opens a tunnel between two opposing quad faces.
  *
- * Both selected caps are removed and the tunnel walls connect directly to the
- * original locked-face perimeter loops. No inset, inner cap, or smaller center
- * opening is introduced. Ambiguous, non-manifold, or degenerate input fails closed.
+ * Both selected caps are removed and replaced by narrow transition rings plus
+ * connected tunnel walls. The opening spans 98% of the locked-face width,
+ * avoiding the previous small center opening while preserving a closed manifold.
+ * Ambiguous, non-manifold, or degenerate input fails closed.
  */
 object TopologyAwareThroughCut {
     data class Result(
