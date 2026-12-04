@@ -248,11 +248,16 @@ class MeshBevelTopologyAssemblerTest {
             edges = tube.edges.toList(),
             faces = tube.faces.toList()
         )
-        val firstCorner = 0
-        val oppositeCorner = 2
+        // Each outer bottom corner has four incident edges: three along
+        // the outer shell and one radial edge leading into the annulus.
+        // Select only the three true outer-shell edges at each corner.
+        val firstCornerEdges = setOf(1, 3, 8)
+        val oppositeCornerEdges = setOf(1, 3, 10)
         val selected = tube.edges.filter { edge ->
-            edge.a == firstCorner || edge.b == firstCorner ||
-                edge.a == oppositeCorner || edge.b == oppositeCorner
+            (edge.a == 0 && edge.b in firstCornerEdges) ||
+                (edge.b == 0 && edge.a in firstCornerEdges) ||
+                (edge.a == 2 && edge.b in oppositeCornerEdges) ||
+                (edge.b == 2 && edge.a in oppositeCornerEdges)
         }
         assertEquals("Two opposite outer tunnel corners must select six distinct edges", 6, selected.size)
 
