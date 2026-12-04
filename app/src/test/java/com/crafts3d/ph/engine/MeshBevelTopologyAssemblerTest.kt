@@ -180,6 +180,34 @@ class MeshBevelTopologyAssemblerTest {
         assertTrue("The source tunnel must remain unchanged and closed",MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
     }
 
+    @Test fun everyEligibleAdjacentTunnelEdgePairPreservesClosedThroughBore() {
+        val tube=hollowSquareTube()
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+        var testedPairs=0
+        tube.edges.forEachIndexed { firstIndex, first ->
+            tube.edges.drop(firstIndex+1).forEachIndexed pairLoop@{ offset, second ->
+                val shared=setOf(first.a,first.b).intersect(setOf(second.a,second.b))
+                if(shared.size!=1) return@pairLoop
+                val plan=MeshBevelAdjacencyPlanner.plan(tube,listOf(first,second),0.025f,2)
+                    ?: return@pairLoop
+                val pairLabel="$firstIndex/${firstIndex+1+offset}"
+                val profiles=MeshBevelProfileBuilder.build(tube,plan)
+                    ?: throw AssertionError("Adjacent tunnel edge pair $pairLabel must build profiles")
+                val result=MeshBevelTopologyAssembler.build(tube,profiles)
+                    ?: throw AssertionError("Adjacent tunnel edge pair $pairLabel must assemble without capping the bore")
+                val report=MeshTopologyIntegrity.inspect(result)
+                assertTrue("Adjacent tunnel edge pair $pairLabel must remain closed: $report",report.isValidClosedSurface)
+                assertEquals("Pair $pairLabel must have no boundary edges",0,report.boundaryEdges)
+                assertEquals("Pair $pairLabel must have no non-manifold edges",0,report.nonManifoldEdges)
+                assertEquals("Pair $pairLabel must have no winding conflicts",0,report.windingConflicts)
+                assertEquals("Pair $pairLabel must preserve the genus-one through-bore",0,result.vertices.size-result.edges.size+result.faces.size)
+                testedPairs++
+            }
+        }
+        assertTrue("The tunnel must provide multiple eligible adjacent edge pairs",testedPairs>=8)
+        assertTrue("The source tunnel must remain unchanged and closed",MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+    }
+
     @Test fun allEdgeBevelPreservesThroughTunnelWithoutCappingTheBore() {
         val tube=hollowSquareTube()
         assertTrue(tube.isValid())
