@@ -15,12 +15,17 @@ class MeshBevelJunctionBuilderTest {
         result.loops.forEach{assertTrue(it.boundary.size>=3);assertEquals(3,it.incidentFaceIndices.size)}
     }
 
-    @Test fun partialSingleEdgeSelectionIsNotInventedIntoCornerCaps() {
+    @Test fun singleSelectedEdgeBuildsSampledEndpointTransitions() {
         val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(cube.edges.first()),0.1f,3)!!
         val profiles=MeshBevelProfileBuilder.build(cube,plan)!!
         val result=MeshBevelJunctionBuilder.build(cube,profiles)
-        assertNotNull(result);assertTrue(result!!.loops.isEmpty())
-        assertEquals(2,result.incompleteVertexIndices.size)
+        assertNotNull(result)
+        assertTrue(result!!.incompleteVertexIndices.isEmpty())
+        assertEquals(2,result.loops.size)
+        result.loops.forEach { junction ->
+            assertEquals(profiles.single().pointsAtA.size + 1,junction.boundary.size)
+            assertEquals(2,junction.incidentFaceIndices.size)
+        }
     }
 
     @Test fun rejectsDuplicateMalformedAndIncorrectFaceAdjacency() {
