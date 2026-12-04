@@ -524,6 +524,11 @@ class FullscreenEditor(
         minimumTouchTargetDp = 36
     ).apply {
         setOnClickListener {
+            val collapsingEditorTools = editingModeExpanded
+            // Do not hide the only visible cancel control while a cap drag is pending.
+            if (collapsingEditorTools && faceDrivenExtrudePreview != null) {
+                cancelFaceDrivenExtrudePreview()
+            }
             editingModeExpanded = !editingModeExpanded
             cameraInput.setComponentSelectionEnabled(editingModeExpanded && faceSelectedSection)
             renderer.setEditingMode(editingModeExpanded)
