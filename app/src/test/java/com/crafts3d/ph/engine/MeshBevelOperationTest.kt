@@ -1,5 +1,6 @@
 package com.crafts3d.ph.engine
 
+import com.crafts3d.ph.scene.MeshEdge
 import com.crafts3d.ph.scene.PrimitiveMesh
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
@@ -269,4 +270,44 @@ class MeshBevelOperationTest {
         assertTrue(MeshTopologyIntegrity.inspect(preview!!.replacement).isValidClosedSurface)
         assertEquals(before,cube)
     }
+
+    @Test fun allEdgeTunnelBevelPreservesBothThroughBoreRimCutLoops() {
+        val base = hollowSquareTube()
+        val innerRimCuts = listOf(
+            MeshEdge(4, 5), MeshEdge(5, 6), MeshEdge(6, 7), MeshEdge(7, 4),
+            MeshEdge(12, 13), MeshEdge(13, 14), MeshEdge(14, 15), MeshEdge(15, 12)
+        )
+        val source = base.copy(cutEdges = innerRimCuts)
+        val original = source.copy(
+            vertices = source.vertices.toList(),
+            edges = source.edges.toList(),
+            faces = source.faces.toList(),
+            cutEdges = source.cutEdges.toList()
+        )
+        assertTrue(MeshTopologyIntegrity.inspect(source).isValidClosedSurface)
+
+        val preview = MeshBevelOperation.previewAll(source, 0.025f, 2)
+        assertNotNull("All-edge bevel must retain both open-bore rim overlays", preview)
+        val replacement = preview!!.replacement
+        val report = MeshTopologyIntegrity.inspect(replacement)
+        assertTrue("Beveled tunnel must remain a closed manifold: $report", report.isValidClosedSurface)
+        assertEquals(0, report.boundaryEdges)
+        assertEquals(0, report.nonManifoldEdges)
+        assertEquals(0, report.windingConflicts)
+        assertEquals("The through-bore genus must remain one", 0,
+            replacement.vertices.size - replacement.edges.size + replacement.faces.size)
+
+        assertTrue("Every remapped bore-rim overlay must reference a real mesh edge", replacement.cutEdges.all { cut ->
+            replacement.edges.any { edge ->
+                (edge.a == cut.a && edge.b == cut.b) || (edge.a == cut.b && edge.b == cut.a)
+            }
+        })
+        assertEquals("Both inner rim loops must remain represented by two eight-edge strip rims",
+            16, replacement.cutEdges.size)
+        val degrees = replacement.cutEdges.flatMap { listOf(it.a, it.b) }.groupingBy { it }.eachCount()
+        assertTrue("Both remapped bore-rim loops must remain closed", degrees.values.all { it == 2 })
+        assertEquals("Preview must not mutate source cut metadata", original, source)
+    }
+
+
 }
