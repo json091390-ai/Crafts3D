@@ -32,9 +32,10 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(16, result.topology.faces.size)
+        assertEquals(8, result.topology.faces.size)
         assertEquals(8, result.topology.cutEdges.size)
-        assertEquals(source.size + 180, result.positions.size)
+        assertEquals(source.size + 36, result.positions.size)
+        assertEquals(topology.vertices.size, result.topology.vertices.size)
         assertTrue(result.topology.subdivisionEdges.isEmpty())
     }
 
@@ -78,8 +79,8 @@ class TopologyAwareThroughCutTest {
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(24, result.topology.faces.size)
-        assertEquals(24, result.topology.cutEdges.size)
+        assertEquals(inward.topology.faces.size + 2, result.topology.faces.size)
+        assertEquals(inward.topology.cutEdges.size + 8, result.topology.cutEdges.size)
     }
 
     @Test
@@ -138,27 +139,15 @@ class TopologyAwareThroughCutTest {
 
 
     @Test
-    fun throughCutUsesBeveledOpeningTransitionsInsteadOfFlatCoplanarFrames() {
+    fun throughCutUsesTheEntireLockedFaceBoundaryWithoutInsetOrCenterCap() {
         val first = face(topology, 1)
         val second = face(topology, 0)
         val result = TopologyAwareThroughCut.cutThrough(source, topology, first, second)!!
-        fun center(values: FloatArray) = com.crafts3d.ph.scene.Vector3(
-            (values[0] + values[3] + values[6] + values[9]) / 4f,
-            (values[1] + values[4] + values[7] + values[10]) / 4f,
-            (values[2] + values[5] + values[8] + values[11]) / 4f
-        )
-        val a = center(first)
-        val b = center(second)
-        val dx = b.x - a.x
-        val dy = b.y - a.y
-        val dz = b.z - a.z
-        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-        val openingOffsetX = result.firstOpening[0] - first[0]
-        val openingOffsetY = result.firstOpening[1] - first[1]
-        val openingOffsetZ = result.firstOpening[2] - first[2]
-        val axialOffset = (openingOffsetX * dx + openingOffsetY * dy + openingOffsetZ * dz) / length
-        assertTrue("Opening lip must be bevelled into the tunnel, not coplanar", axialOffset > 0.0001f)
-        assertEquals("Both caps are removed and bevel/tunnel walls replace them", source.size + 180, result.positions.size)
-        assertTrue(MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
+        assertEquals("The opening must match the full first locked-face boundary", first.toList(), result.firstOpening.toList())
+        assertEquals("The opening must match the full second locked-face boundary", second.toList(), result.secondOpening.toList())
+        assertEquals("Only the two caps are replaced by four full-width tunnel walls", 8, result.topology.faces.size)
+        assertEquals("No inset vertices or smaller inner opening may be created", topology.vertices.size, result.topology.vertices.size)
+        assertEquals("Only four tunnel-wall quads are added", source.size + 36, result.positions.size)
+        assertTrue("The full opening must remain a closed manifold", MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
     }
 }
