@@ -2,6 +2,7 @@ package com.crafts3d.ph.editor
 
 import android.content.ContentResolver
 import android.content.Context
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +13,10 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.RadioGroup
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.Editable
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -32,6 +37,8 @@ import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.TopologyAwareLoopCut
 import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
+import com.crafts3d.ph.engine.MeshBevelOperation
+import com.crafts3d.ph.engine.MeshEdgeSelectionMapper
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
@@ -674,6 +681,7 @@ class FullscreenEditor(
             ) performFaceExtrude()
             else Toast.makeText(context, "Enter Face Mode and select a face to Extrude", Toast.LENGTH_SHORT).show()
         }
+        addIcon(GlossyIcon.BEVEL, "Bevel edges") { showBevelPanel() }
         addDivider()
         addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove selected face or create a clear through-hole") {
             if (!faceSelectedSection || meshSelectionState.mode() != MeshSelectionMode.FACE ||
