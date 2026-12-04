@@ -208,6 +208,38 @@ class MeshBevelTopologyAssemblerTest {
         assertTrue("The source tunnel must remain unchanged and closed",MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
     }
 
+    @Test fun everyEligibleThreeEdgeTunnelCornerPreservesClosedThroughBore() {
+        val tube=hollowSquareTube()
+        assertTrue(MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+        var testedTriples=0
+        tube.vertices.indices.forEach { vertex ->
+            val incident=tube.edges.filter { it.a==vertex||it.b==vertex }
+            if(incident.size<3) return@forEach
+            for(first in 0 until incident.size-2) {
+                for(second in first+1 until incident.size-1) {
+                    for(third in second+1 until incident.size) {
+                        val selected=listOf(incident[first],incident[second],incident[third])
+                        val plan=MeshBevelAdjacencyPlanner.plan(tube,selected,0.015f,2)
+                            ?: continue
+                        val profiles=MeshBevelProfileBuilder.build(tube,plan)
+                            ?: throw AssertionError("Three-edge tunnel corner at vertex $vertex must build profiles")
+                        val result=MeshBevelTopologyAssembler.build(tube,profiles)
+                            ?: throw AssertionError("Three-edge tunnel corner at vertex $vertex must assemble without capping the bore")
+                        val report=MeshTopologyIntegrity.inspect(result)
+                        assertTrue("Three-edge tunnel corner at vertex $vertex must remain closed: $report",report.isValidClosedSurface)
+                        assertEquals(0,report.boundaryEdges)
+                        assertEquals(0,report.nonManifoldEdges)
+                        assertEquals(0,report.windingConflicts)
+                        assertEquals("Three-edge tunnel corner at vertex $vertex must preserve genus one",0,result.vertices.size-result.edges.size+result.faces.size)
+                        testedTriples++
+                    }
+                }
+            }
+        }
+        assertTrue("The hollow tunnel must expose multiple eligible three-edge corners",testedTriples>=8)
+        assertTrue("The source tunnel must remain unchanged and closed",MeshTopologyIntegrity.inspect(tube).isValidClosedSurface)
+    }
+
     @Test fun allEdgeBevelPreservesThroughTunnelWithoutCappingTheBore() {
         val tube=hollowSquareTube()
         assertTrue(tube.isValid())
