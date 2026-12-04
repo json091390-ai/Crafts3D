@@ -55,6 +55,24 @@ class MeshBevelTopologyAssemblerTest {
         assertEquals(0,report.windingConflicts)
     }
 
+    @Test fun everyCubeEdgeCanBeBeveledIndividuallyAsAClosedManifold() {
+        cube.edges.forEachIndexed { index, edge ->
+            val plan=MeshBevelAdjacencyPlanner.plan(cube,listOf(edge),0.1f,3)
+            assertNotNull("Edge $index must produce a bevel plan",plan)
+            val profiles=MeshBevelProfileBuilder.build(cube,plan!!)
+            assertNotNull("Edge $index must produce a profile",profiles)
+            val result=MeshBevelTopologyAssembler.build(cube,profiles!!)
+            assertNotNull("Edge $index must assemble",result)
+            val report=MeshTopologyIntegrity.inspect(result!!)
+            assertTrue("Edge $index must be a closed manifold: $report",report.isValidClosedSurface)
+            assertEquals("Edge $index must have no boundary edges",0,report.boundaryEdges)
+            assertEquals("Edge $index must have no non-manifold edges",0,report.nonManifoldEdges)
+            assertEquals("Edge $index must have no winding conflicts",0,report.windingConflicts)
+        }
+        assertTrue("The source cube must remain unchanged and valid",cube.isValid())
+        assertTrue(MeshTopologyIntegrity.inspect(cube).isValidClosedSurface)
+    }
+
     @Test fun remapsPermanentCutEdgeOverlayToBothBevelStripRims() {
         val edge=cube.edges.first()
         val withCut=cube.copy(cutEdges=listOf(MeshEdge(edge.a,edge.b)))
