@@ -57,6 +57,7 @@ class MeshBevelOperationTest {
         assertNotNull("Extruded mesh circular profiles must be constructible", profiles)
         val junctions = MeshBevelJunctionBuilder.build(source, profiles!!)
         assertNotNull("Extruded mesh bevel junction analysis must complete", junctions)
+        println("EXTRUDED_BEVEL_JUNCTION_DIAGNOSTIC incomplete=${junctions!!.incompleteVertexIndices} loops=${junctions.loops.map { it.vertexIndex to it.boundary.size }}")
         assertTrue(
             "Extruded mesh must have complete bevel corner junctions; incomplete vertices: ${junctions!!.incompleteVertexIndices}",
             junctions.incompleteVertexIndices.isEmpty()
