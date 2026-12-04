@@ -56,7 +56,23 @@ object MeshBevelTopologyAssembler {
                     .add(EdgeUse(faceIndex, a < b))
             }
         }
-        if (uses.values.any { it.size != 2 }) return null
+        val invalidUses = uses.entries.filter { it.value.size != 2 }
+        if (invalidUses.isNotEmpty()) {
+            invalidUses.forEach { (edge, edgeUses) ->
+                val details = edgeUses.joinToString(";") { use ->
+                    "face=${use.faceIndex},forward=${use.forward},polygon=${polygons[use.faceIndex]}"
+                }
+                println(
+                    "BEVEL_EDGE_USE_CONFLICT edge=${edge.low}-${edge.high} " +
+                        "useCount=${edgeUses.size} uses=[${details}]"
+                )
+            }
+            println(
+                "BEVEL_EDGE_USE_SUMMARY invalidEdges=${invalidUses.size} " +
+                    "counts=${invalidUses.groupingBy { it.value.size }.eachCount()}"
+            )
+            return null
+        }
 
         val adjacency = Array(polygons.size) { mutableListOf<Pair<Int, Boolean>>() }
         uses.forEach { (edge, pair) ->
