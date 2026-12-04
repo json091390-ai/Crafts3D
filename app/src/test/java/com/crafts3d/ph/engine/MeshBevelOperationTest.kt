@@ -51,8 +51,19 @@ class MeshBevelOperationTest {
         val source = extruded!!.topology
         assertEquals("Original and cap perimeter overlays must both remain", 8, source.cutEdges.size)
 
+        val plan = MeshBevelAdjacencyPlanner.planAll(source, 0.05f, 2)
+        assertNotNull("Extruded mesh adjacency planning must succeed", plan)
+        val profiles = MeshBevelProfileBuilder.build(source, plan!!)
+        assertNotNull("Extruded mesh circular profiles must be constructible", profiles)
+        val junctions = MeshBevelJunctionBuilder.build(source, profiles!!)
+        assertNotNull("Extruded mesh bevel junction analysis must complete", junctions)
+        assertTrue(
+            "Extruded mesh must have complete bevel corner junctions; incomplete vertices: ${junctions!!.incompleteVertexIndices}",
+            junctions.incompleteVertexIndices.isEmpty()
+        )
+
         val preview = MeshBevelOperation.previewAll(source, 0.05f, 2)
-        assertNotNull("Bevel must support the real extruded mesh, not only isolated overlay edges", preview)
+        assertNotNull("Bevel must assemble the real extruded mesh, not only isolated overlay edges", preview)
         val result = preview!!.replacement
         val report = MeshTopologyIntegrity.inspect(result)
         assertTrue("Extruded bevel must remain a closed manifold", report.isValidClosedSurface)
