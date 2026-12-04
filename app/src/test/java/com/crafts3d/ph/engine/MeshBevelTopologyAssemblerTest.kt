@@ -48,12 +48,21 @@ class MeshBevelTopologyAssemblerTest {
         assertNull(MeshBevelTopologyAssembler.build(cube,profiles))
     }
 
-    @Test fun rejectsBevelThatWouldDiscardPermanentCutEdgeMetadata() {
+    @Test fun remapsPermanentCutEdgeOverlayToBothBevelStripRims() {
         val edge=cube.edges.first()
         val withCut=cube.copy(cutEdges=listOf(MeshEdge(edge.a,edge.b)))
         val plan=MeshBevelAdjacencyPlanner.planAll(withCut,0.1f,2)!!
         val profiles=MeshBevelProfileBuilder.build(withCut,plan)!!
-        assertNull(MeshBevelTopologyAssembler.build(withCut,profiles))
+        val result=MeshBevelTopologyAssembler.build(withCut,profiles)
+        assertNotNull("Bevel must preserve permanent cut-edge meaning",result)
+        val output=result!!
+        assertEquals("One source cut edge maps to both strip boundary rims",2,output.cutEdges.size)
+        assertTrue(output.cutEdges.all { overlay ->
+            output.edges.any { (it.a==overlay.a&&it.b==overlay.b)||(it.a==overlay.b&&it.b==overlay.a) }
+        })
+        assertTrue(output.isValid())
+        assertTrue(MeshTopologyIntegrity.inspect(output).isValidClosedSurface)
+        assertEquals(listOf(MeshEdge(edge.a,edge.b)),withCut.cutEdges)
     }
 
     @Test fun sourceMeshIsNeverMutatedDuringAssembly() {
