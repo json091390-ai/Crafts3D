@@ -316,51 +316,16 @@ object MeshBevelJunctionBuilder {
         }
         val loops=ArrayList<JunctionLoop>(); val incomplete=ArrayList<Int>()
         arcsByVertex.forEach { (vertex,arcs) ->
-            // A single selected edge terminates at a real source vertex. Its
-            // two face-offset endpoints and that source vertex form the local
-            // triangular corner transition shared by the face patches and
-            // the bevel strip. This is a surface transition, not a cap across
-            // an opening: it uses only the two incident faces of this edge.
-            if (arcs.size == 1) {
-                val arc = arcs.single()
-                val first = arc.points.first()
-                val last = arc.points.last()
-                val original = topology.vertices[vertex]
-                val ax = original.x - first.x
-                val ay = original.y - first.y
-                val az = original.z - first.z
-                val bx = last.x - first.x
-                val by = last.y - first.y
-                val bz = last.z - first.z
-                val cx = ay * bz - az * by
-                val cy = az * bx - ax * bz
-                val cz = ax * by - ay * bx
-                val areaTwice = sqrt(cx * cx + cy * cy + cz * cz)
-                if (finite(first) && finite(last) && finite(original) &&
-                    !close(first, last) && !close(first, original) &&
-                    !close(last, original) && areaTwice.isFinite() &&
-                    areaTwice > 0.000001f
-                ) {
-                    loops += JunctionLoop(
-                        vertex,
-                        listOf(first, original, last),
-                        listOf(arc.firstFace, arc.secondFace)
-                    )
-                } else {
-                    incomplete += vertex
-                }
+            val complete=completeCycleLoop(vertex,arcs)
+            if (complete != null) {
+                loops += complete
             } else {
-                val complete=completeCycleLoop(vertex,arcs)
-                if (complete != null) {
-                    loops += complete
-                } else {
-                    val seamResult=coplanarSeamCycleLoop(topology,vertex,arcs)
-                    when {
-                        seamResult == null -> incomplete += vertex
-                        seamResult.redundantProfile -> Unit
-                        seamResult.loop != null -> loops += seamResult.loop
-                        else -> incomplete += vertex
-                    }
+                val seamResult=coplanarSeamCycleLoop(topology,vertex,arcs)
+                when {
+                    seamResult == null -> incomplete += vertex
+                    seamResult.redundantProfile -> Unit
+                    seamResult.loop != null -> loops += seamResult.loop
+                    else -> incomplete += vertex
                 }
             }
         }
