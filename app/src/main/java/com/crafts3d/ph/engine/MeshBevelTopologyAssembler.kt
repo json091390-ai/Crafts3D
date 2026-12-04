@@ -200,11 +200,15 @@ object MeshBevelTopologyAssembler {
         val edges = edgeSet.map { MeshEdge(it.low, it.high) }
 
         fun remapOverlay(overlay: List<MeshEdge>): List<MeshEdge>? {
-            val result = ArrayList<MeshEdge>(overlay.size)
+            val result = ArrayList<MeshEdge>(overlay.size * 2)
+            var profiled = 0
+            var direct = 0
+            var generated = 0
             overlay.forEach { edge ->
                 val sourceKey = edgeKey(edge.a, edge.b)
                 val profile = profileByEdge[sourceKey]
                 if (profile != null) {
+                    profiled++
                     // A beveled source edge becomes a rounded strip. Preserve
                     // its permanent overlay on both longitudinal strip rims
                     // rather than dropping metadata or pointing at a vanished
@@ -217,17 +221,20 @@ object MeshBevelTopologyAssembler {
                         val a = indexByPoint[pointKey(aPoint)] ?: return null
                         val b = indexByPoint[pointKey(bPoint)] ?: return null
                         if (a == b || edges.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) return null
-                        if (result.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) result += MeshEdge(a, b)
+                        if (result.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) { result += MeshEdge(a, b); generated++ }
                     }
                 } else {
+                    direct++
                     val a = indexByPoint[pointKey(source.vertices[edge.a])] ?: return null
                     val b = indexByPoint[pointKey(source.vertices[edge.b])] ?: return null
                     if (a == b || edges.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) return null
                     if (result.none { edgeKey(it.a, it.b) == edgeKey(a, b) }) result += MeshEdge(a, b)
                 }
             }
+            println("BEVEL_OVERLAY_REMAP input=${overlay.size} profiled=$profiled direct=$direct generated=$generated output=${result.size}")
             return result
         }
+        println("BEVEL_OVERLAY_SOURCE cut=${source.cutEdges} profiles=${profileByEdge.keys.size}")
         val cutEdges = remapOverlay(source.cutEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=cut-overlay"); return null }
         val subdivisionEdges = remapOverlay(source.subdivisionEdges) ?: run { println("BEVEL_ASSEMBLY_REJECT stage=subdivision-overlay"); return null }
         val result = MeshTopology(
