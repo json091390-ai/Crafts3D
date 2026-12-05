@@ -29,7 +29,7 @@ class MeshComponentSelectionState {
         facePairListener = listener
     }
 
-    /** Records one confirmed quad-face tap. First selects, second arms, third locks only an opposing face. */
+    /** Records one confirmed quad-face tap. First selects; second locks one face; a single tap on its opposite upgrades to dual lock. */
     @Synchronized
     fun recordFaceTap(objectId: String, positions: FloatArray): FacePairSnapshot {
         if (objectId.isBlank() || positions.size != 12 || positions.any { !it.isFinite() }) {
@@ -45,15 +45,15 @@ class MeshComponentSelectionState {
                 FacePairSnapshot(objectId, FacePairStage.FIRST_FACE_SELECTED, positions.copyOf(), null)
             currentPair.stage == FacePairStage.PAIR_LOCKED -> currentPair
             currentPair.stage == FacePairStage.FIRST_FACE_SELECTED && sameFirst ->
-                currentPair.copy(stage = FacePairStage.FIRST_FACE_ARMED, message = "Tap the opposing face")
+                currentPair.copy(stage = FacePairStage.SINGLE_FACE_LOCKED, message = "Single face locked — tap the opposite face for Dual Face Lock")
             currentPair.stage == FacePairStage.FIRST_FACE_SELECTED ->
                 FacePairSnapshot(objectId, FacePairStage.FIRST_FACE_SELECTED, positions.copyOf(), null)
-            currentPair.stage == FacePairStage.FIRST_FACE_ARMED && sameFirst ->
-                currentPair.copy(message = "Now tap the opposing face")
-            currentPair.stage == FacePairStage.FIRST_FACE_ARMED && isOpposingFacePair(first!!, positions) ->
+            currentPair.stage == FacePairStage.SINGLE_FACE_LOCKED && sameFirst ->
+                currentPair.copy(message = "Single face remains locked — tap the opposite face for Dual Face Lock")
+            currentPair.stage == FacePairStage.SINGLE_FACE_LOCKED && isOpposingFacePair(first!!, positions) ->
                 FacePairSnapshot(objectId, FacePairStage.PAIR_LOCKED, first.copyOf(), positions.copyOf(), "Opposing faces locked")
-            currentPair.stage == FacePairStage.FIRST_FACE_ARMED ->
-                currentPair.copy(message = "That face is not opposite — pair remains armed")
+            currentPair.stage == FacePairStage.SINGLE_FACE_LOCKED ->
+                currentPair.copy(message = "Single face remains locked — selected face is not opposite")
             else -> currentPair
         }
         revision++
@@ -65,6 +65,21 @@ class MeshComponentSelectionState {
         firstFace = facePair.firstFace?.copyOf(),
         secondFace = facePair.secondFace?.copyOf()
     )
+
+    /** Refreshes the persistent single-face lock after its selected cap is transformed. */
+    @Synchronized
+    fun updateSingleLockedFaceGeometry(face: FloatArray): Boolean {
+        if (facePair.stage != FacePairStage.SINGLE_FACE_LOCKED ||
+            face.size != 12 || face.any { !it.isFinite() }
+        ) return false
+        facePair = facePair.copy(
+            firstFace = face.copyOf(),
+            message = "Single face remains locked"
+        )
+        revision++
+        facePairListener?.invoke()
+        return true
+    }
 
     /** Refreshes the locked pair after a geometry operation moves both selected caps. */
     @Synchronized
@@ -138,11 +153,11 @@ class MeshComponentSelectionState {
     }
 }
 
-/** Persistent mobile-safe two-face pairing protocol. Geometry is never changed by selection. */
+/** Persistent mobile-safe single/dual face locking protocol. Selection never changes geometry. */
 enum class FacePairStage {
     EMPTY,
     FIRST_FACE_SELECTED,
-    FIRST_FACE_ARMED,
+    SINGLE_FACE_LOCKED,
     PAIR_LOCKED
 }
 

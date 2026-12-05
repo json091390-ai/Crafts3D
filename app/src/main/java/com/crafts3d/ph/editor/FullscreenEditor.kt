@@ -23,6 +23,8 @@ import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
+import com.crafts3d.ph.engine.TopologyAwareSingleFaceSecondStage
+import com.crafts3d.ph.engine.TopologyAwareSingleFaceThroughCut
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedOutwardExtrude
 import com.crafts3d.ph.engine.TopologyAwareThroughCut
@@ -103,6 +105,17 @@ class FullscreenEditor(
     /** Pre-first-stage reference retained only to reset an unfinished paired operation. */
     private var pairedSourceBaseline: InwardPreviewState? = null
     private var inwardPreview: InwardPreviewState? = null
+    /** Single-face extrusion progresses from a connected first stage to a frozen-wall second stage. */
+    private data class SingleFaceExtrudeState(
+        val objectId: String,
+        val stage: Int,
+        val capFace: FloatArray,
+        val frozenStageOnePositions: List<Float>? = null,
+        val frozenStageOneTopology: com.crafts3d.ph.scene.MeshTopology? = null,
+        val frozenCapFace: FloatArray? = null,
+        val smoothSurface: Boolean = false
+    )
+    private var singleFaceExtrudeState: SingleFaceExtrudeState? = null
     /** Object whose complete face set is armed for the Subdivide Tools action. */
     private var subdivideSelectAllObjectId: String? = null
     private lateinit var editingModePanel: HorizontalScrollView
@@ -224,7 +237,8 @@ class FullscreenEditor(
         meshSelectionState.setFacePairChangeListener {
             post {
                 // Any reset/new first-face selection starts a fresh paired Extrude cycle.
-                if (meshSelectionState.facePairSnapshot().stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+                val currentPair = meshSelectionState.facePairSnapshot()
+                if (currentPair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
                     // Restore the clean second-outward mesh before discarding its baseline.
                     if (inwardPreview != null) cancelInwardPreview()
                     pairedOutwardExtrudeObjectId = null
@@ -233,6 +247,24 @@ class FullscreenEditor(
                     pairedSourceBaseline = null
                     pairedTunnelReady = null
                     inwardTravelDepth = 0f
+                }
+                singleFaceExtrudeState?.let { state ->
+                    if (currentPair.stage != com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED ||
+                        currentPair.objectId != state.objectId
+                    ) {
+                        singleFaceExtrudeState = null
+                    } else {
+                        val selected = meshSelectionState.snapshot()
+                        val lockedFace = currentPair.firstFace
+                        if (selected?.objectId == state.objectId && lockedFace != null) {
+                            if (selected.positions.contentEquals(lockedFace)) {
+                                singleFaceExtrudeState = state.copy(capFace = lockedFace.copyOf())
+                            } else {
+                                // A different face was tapped; do not treat it as the staged cap.
+                                singleFaceExtrudeState = null
+                            }
+                        }
+                    }
                 }
                 if (::selectionLabel.isInitialized) refreshSelectionState()
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
@@ -484,8 +516,8 @@ class FullscreenEditor(
         val pair = meshSelectionState.facePairSnapshot()
         val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
             when (pair.stage) {
-                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face 1 selected — tap again to arm"
-                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> " • ${pair.message ?: "Armed — tap opposite face"}"
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face selected — double tap to lock"
+                com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED -> " • ${pair.message ?: "1 face LOCKED — tap opposite face for Dual Face Lock"}"
                 com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> " • 2 faces LOCKED"
                 else -> ""
             }
@@ -611,6 +643,7 @@ class FullscreenEditor(
             cameraInput.setComponentSelectionEnabled(false)
             meshSelectionState.clear()
             meshSelectionState.unlockFacePair()
+            singleFaceExtrudeState = null
             pairedOutwardExtrudeObjectId = null
         }
         addIcon(GlossyIcon.FACE_SELECT, "Face Mode", faceSelectedSection) {
@@ -682,6 +715,8 @@ class FullscreenEditor(
                 Toast.makeText(context, "Enter Face Mode and select a face first", Toast.LENGTH_SHORT).show()
             } else if (pairedTunnelReady != null) {
                 performThroughCut()
+            } else if (singleFaceExtrudeState?.stage == 2) {
+                performSingleFaceThroughCut()
             } else {
                 performSingleFaceDelete()
             }
@@ -863,6 +898,62 @@ class FullscreenEditor(
             return
         }
         val pair = meshSelectionState.facePairSnapshot()
+        if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED && pair.objectId == item.id) {
+            val currentState = singleFaceExtrudeState?.takeIf { state ->
+                state.objectId == item.id && state.capFace.contentEquals(selection.positions)
+            }
+            if (currentState == null) {
+                val result = TopologyAwareFaceExtrude.extrude(source, topology, selection.positions, 0.5f)
+                if (result == null || !scene.updateMeshGeometry(item.id, result.positions.toList(), result.topology)) {
+                    Toast.makeText(context, "First single-face Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                singleFaceExtrudeState = SingleFaceExtrudeState(
+                    objectId = item.id,
+                    stage = 1,
+                    capFace = result.extrudedFace.copyOf()
+                )
+                if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED &&
+                    pair.objectId == item.id
+                ) meshSelectionState.updateSingleLockedFaceGeometry(result.extrudedFace)
+                meshSelectionState.select(item.id, result.extrudedFace)
+                Toast.makeText(context, "1st Extrude complete — Cap Face and Side Walls move/scale together", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            if (currentState.stage == 1) {
+                // Snapshot the exact first-stage geometry now, after the user's
+                // Gizmo alignment and scaling. The second-stage cap is detached
+                // from the wall tips so subsequent transforms cannot move them.
+                val result = TopologyAwareSingleFaceSecondStage.begin(
+                    source, topology, selection.positions
+                )
+                if (result == null || !scene.updateMeshGeometry(
+                        item.id, result.positions.toList(), result.topology, smoothSurface = item.smoothSurface
+                    )
+                ) {
+                    Toast.makeText(context, "2nd Extrude could not freeze the aligned Side Walls — mesh was preserved", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                singleFaceExtrudeState = currentState.copy(
+                    stage = 2,
+                    capFace = result.independentCap.copyOf(),
+                    frozenStageOnePositions = source.toList(),
+                    frozenStageOneTopology = topology,
+                    frozenCapFace = selection.positions.copyOf(),
+                    smoothSurface = item.smoothSurface
+                )
+                if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED &&
+                    pair.objectId == item.id
+                ) meshSelectionState.updateSingleLockedFaceGeometry(result.independentCap)
+                meshSelectionState.select(item.id, result.independentCap)
+                Toast.makeText(context, "2nd Extrude active — Side Walls frozen; only Cap Face moves inward", Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            Toast.makeText(context, "2nd Extrude is active — move the Cap Face inward; Side Walls stay frozen", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
             pair.objectId == item.id && pair.firstFace != null && pair.secondFace != null
         ) {
@@ -994,6 +1085,48 @@ class FullscreenEditor(
         meshSelectionState.clear()
         refreshEditingModePanel()
         Toast.makeText(context, "Face Delete completed — selected face opened", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Commit the single-face tunnel from the exact frozen first-stage mesh.
+     * The moving cap is only the crossing control; the tunnel is connected
+     * from the frozen outer cap loop to the opposing cube face, preserving
+     * every aligned first-stage Side Wall.
+     */
+    private fun performSingleFaceThroughCut() {
+        val state = singleFaceExtrudeState?.takeIf { it.stage == 2 }
+        if (state == null || state.frozenStageOnePositions == null ||
+            state.frozenStageOneTopology == null || state.frozenCapFace == null
+        ) {
+            Toast.makeText(context, "Complete both single-face Extrude stages first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(state.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareSingleFaceThroughCut.commit(
+            state.frozenStageOnePositions.toFloatArray(),
+            state.frozenStageOneTopology,
+            state.frozenCapFace,
+            state.capFace
+        )
+        if (result == null || !scene.updateMeshGeometry(
+                item.id,
+                result.cut.positions.toList(),
+                result.cut.topology,
+                smoothSurface = state.smoothSurface
+            )
+        ) {
+            Toast.makeText(context, "Move the Cap Face completely through the opposite face first — mesh was preserved", Toast.LENGTH_LONG).show()
+            return
+        }
+        meshSelectionState.unlockFacePair()
+        meshSelectionState.clear()
+        singleFaceExtrudeState = null
+        refreshEditingModePanel()
+        Toast.makeText(context, "Face Delete completed — through-hole committed; frozen Side Walls preserved", Toast.LENGTH_LONG).show()
     }
 
     /** Remove both locked caps and connect their boundary loops with real tunnel walls. */

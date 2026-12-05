@@ -608,6 +608,14 @@ class CameraInputController(
                 return
             }
         }
+        if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED &&
+            pair.objectId == objectId && result.selectionPositions.size == 12
+        ) {
+            if (meshSelection.updateSingleLockedFaceGeometry(result.selectionPositions)) {
+                meshSelection.select(objectId, result.selectionPositions)
+                return
+            }
+        }
         meshSelection.select(objectId, result.selectionPositions)
     }
 
