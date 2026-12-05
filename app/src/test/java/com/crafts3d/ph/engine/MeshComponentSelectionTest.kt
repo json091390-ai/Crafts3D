@@ -49,7 +49,7 @@ class MeshComponentSelectionTest {
     }
 
     @Test
-    fun adjacentFaceIsRejectedAndPairRemainsArmed() {
+    fun adjacentFaceIsRejectedAndSingleFaceLockRemainsActive() {
         val state = MeshComponentSelectionState()
         val right = floatArrayOf(
             1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f
@@ -73,7 +73,7 @@ class MeshComponentSelectionTest {
     }
 
     @Test
-    fun tappingDifferentFaceBeforeArmingRestartsFirstFaceSelection() {
+    fun tappingDifferentFaceBeforeLockRestartsFirstFaceSelection() {
         val state = MeshComponentSelectionState()
         state.recordFaceTap("cube", front)
         val next = state.recordFaceTap("cube", back)
