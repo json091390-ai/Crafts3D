@@ -45,7 +45,9 @@ class SceneTreeAdapter(
             }
         }
 
-        manager.items().forEach { item ->
+        // Keep the internal Default Perspective Camera available to the renderer,
+        // but never expose it as a user-managed Scene List object.
+        manager.items().filterNot { manager.isDefaultCamera(it.id) }.forEach { item ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -126,13 +128,15 @@ class SceneTreeAdapter(
                 }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28))) }
             }
 
-            if (item.typeLabel == "CAMERA") {
+            if (item.typeLabel == "CAMERA" && item.selected) {
+                // The selected Camera exposes an explicit viewfinder action.
+                // Merely selecting it never changes the viewport camera.
                 actionIcon(
                     GlossyIcon.CAMERA,
-                    if (item.activeCamera) "Active Camera" else "Use as Active Camera",
-                    selected = item.activeCamera
+                    "Enter ${item.name} FPV",
+                    selected = false
                 ) {
-                    if (!item.activeCamera) onActivateCamera(item.id)
+                    onActivateCamera(item.id)
                 }
             }
             actionIcon(if (item.visible) GlossyIcon.EYE else GlossyIcon.EYE_OFF, "Toggle visibility") {
