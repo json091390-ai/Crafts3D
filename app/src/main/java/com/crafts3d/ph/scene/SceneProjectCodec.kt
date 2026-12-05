@@ -140,6 +140,27 @@ object SceneProjectCodec {
             .put("distance", state.distance.toDouble())
             .put("target", vectorJson(state.target))
             .put("fieldOfView", state.fieldOfView.toDouble())
+            .put("landscapeProfile", compositionProfileJson(state.landscapeProfile))
+            .put("portraitProfile", compositionProfileJson(state.portraitProfile))
+            .put("selectedComposition", state.selectedComposition.name)
+    }
+
+    private fun compositionProfileJson(profile: CameraCompositionProfile) = JSONObject()
+        .put("positionX", profile.positionX.toDouble())
+        .put("positionY", profile.positionY.toDouble())
+        .put("zoom", profile.zoom.toDouble())
+        .put("fieldOfView", profile.fieldOfView.toDouble())
+
+    private fun readCompositionProfile(value: JSONObject?): CameraCompositionProfile? {
+        if (value == null) return CameraCompositionProfile()
+        return try {
+            CameraCompositionProfile(
+                positionX = value.optDouble("positionX", 0.0).toFloat(),
+                positionY = value.optDouble("positionY", 0.0).toFloat(),
+                zoom = value.optDouble("zoom", 1.0).toFloat(),
+                fieldOfView = value.optDouble("fieldOfView", 45.0).toFloat()
+            ).takeIf { it.isValid() }
+        } catch (_: Exception) { null }
     }
 
     private fun readCameraPerspective(value: JSONObject): CameraPerspectiveState? = try {
@@ -148,7 +169,12 @@ object SceneProjectCodec {
             pitch = value.getDouble("pitch").toFloat(),
             distance = value.getDouble("distance").toFloat(),
             target = readVector(value.getJSONObject("target")),
-            fieldOfView = value.getDouble("fieldOfView").toFloat()
+            fieldOfView = value.getDouble("fieldOfView").toFloat(),
+            landscapeProfile = readCompositionProfile(value.optJSONObject("landscapeProfile")) ?: return null,
+            portraitProfile = readCompositionProfile(value.optJSONObject("portraitProfile")) ?: return null,
+            selectedComposition = runCatching {
+                CameraCompositionMode.valueOf(value.optString("selectedComposition", "LANDSCAPE"))
+            }.getOrElse { return null }
         ).takeIf { it.isValid() }
     } catch (_: Exception) {
         null
