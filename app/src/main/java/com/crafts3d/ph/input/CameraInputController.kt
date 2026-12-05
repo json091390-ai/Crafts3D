@@ -56,6 +56,7 @@ class CameraInputController(
     private var pairedScaleDragAccumulation = 0f
     private var pairedScaleInwardEnabled = false
     private var componentSelectionEnabled = false
+    private var panHandEnabled = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -176,8 +177,10 @@ class CameraInputController(
                     if (moved) {
                         val selected = scene.selectedObject()
                         if (transformMode == TransformMode.SELECT && activeAxis == null) {
-                            camera.moveHorizontal(dx)
-                            camera.tilt(dy)
+                            if (panHandEnabled) camera.pan(dx, dy) else {
+                                camera.moveHorizontal(dx)
+                                camera.tilt(dy)
+                            }
                         } else if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
                             val t = selected.transform
                             val world = scene.worldTransform(selected.id) ?: t
