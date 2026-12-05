@@ -513,7 +513,7 @@ class SceneManager {
      * Replaces the complete scene only after validating the incoming project and
      * every object reference. A failed validation leaves the current scene intact.
      */
-    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>): Boolean =
+    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>, restoredActiveCameraId: String? = null): Boolean =
         synchronized(lock) {
             if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
             if (restoredObjects.map { it.id }.distinct().size != restoredObjects.size) return@synchronized false
@@ -547,7 +547,7 @@ class SceneManager {
             restoredObjects.forEach { objects[it.id] = it }
             projectIdentity = identity.copy(name = identity.name.trim())
             selectedObjectId = null
-            activeCameraId = activeCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
+            activeCameraId = restoredActiveCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
                 ?: CameraPerspectiveState.DEFAULT_CAMERA_ID.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
             true
         }
