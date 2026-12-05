@@ -48,7 +48,7 @@ class CameraInputController(
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
-    private var compositionMode = CameraCompositionMode.LANDSCAPE
+    private var compositionMode = CameraCompositionMode.FULL_LANDSCAPE
     private var frameLeft = 0f
     private var frameTop = 0f
     private var frameWidth = 1f
@@ -92,8 +92,12 @@ class CameraInputController(
     }
 
     private fun updateCompositionFrame() {
-        val aspect = if (compositionMode == CameraCompositionMode.PORTRAIT) 9f / 16f else 16f / 9f
         val screenAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val aspect = when (compositionMode) {
+            CameraCompositionMode.FULL_LANDSCAPE -> screenAspect
+            CameraCompositionMode.LANDSCAPE -> 16f / 9f
+            CameraCompositionMode.PORTRAIT -> 9f / 16f
+        }
         if (screenAspect > aspect) {
             frameHeight = viewportHeight.toFloat()
             frameWidth = (frameHeight * aspect).coerceAtMost(viewportWidth.toFloat())
