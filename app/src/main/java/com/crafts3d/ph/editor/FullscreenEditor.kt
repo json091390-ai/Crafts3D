@@ -140,6 +140,8 @@ class FullscreenEditor(
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
     private var cameraFpvGestureMoved = false
+    // Lock a one-finger orbit swipe to its dominant axis to prevent diagonal drift.
+    private var cameraFpvGestureAxis = 0 // 0 undecided, 1 horizontal, 2 vertical
     private var cameraFpvMultiTouchGesture = false
     private var cameraFpvLastPinchDistance = 0f
     private var cameraFpvLastLeftX = 0f
@@ -437,11 +439,13 @@ class FullscreenEditor(
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
                 cameraFpvGestureMoved = false
+                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
                 cameraFpvLastPinchDistance = 0f
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 cameraFpvGestureMoved = true
+                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = true
                 if (event.pointerCount >= 2) {
                     val dx = event.getX(0) - event.getX(1)
@@ -502,8 +506,19 @@ class FullscreenEditor(
                     val dx = event.x - cameraFpvLastX
                     val dy = event.y - cameraFpvLastY
                     if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) cameraFpvGestureMoved = true
-                    if (cameraFpvGestureMoved) {
-                        orbitFpvCamera(id, dx, -dy)
+                    if (cameraFpvGestureAxis == 0 &&
+                        (kotlin.math.abs(dx) > 2f || kotlin.math.abs(dy) > 2f)
+                    ) {
+                        cameraFpvGestureAxis = if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) 1 else 2
+                    }
+                    if (cameraFpvGestureMoved && cameraFpvGestureAxis != 0) {
+                        // Match the MainViewport's straight-axis feel: a horizontal swipe
+                        // changes yaw only; a vertical swipe changes pitch only.
+                        orbitFpvCamera(
+                            id,
+                            if (cameraFpvGestureAxis == 1) dx else 0f,
+                            if (cameraFpvGestureAxis == 2) -dy else 0f
+                        )
                     }
                 }
                 cameraFpvLastX = event.x
@@ -520,12 +535,14 @@ class FullscreenEditor(
                 }
                 cameraFpvLastPinchDistance = 0f
                 cameraFpvGestureMoved = false
+                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
                 glView.requestRender()
             }
             MotionEvent.ACTION_CANCEL -> {
                 cameraFpvLastPinchDistance = 0f
                 cameraFpvGestureMoved = false
+                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
             }
         }
