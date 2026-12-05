@@ -28,7 +28,7 @@ data class CameraPerspectiveState(
     val fieldOfView: Float = 45f,
     val landscapeProfile: CameraCompositionProfile = CameraCompositionProfile(),
     val portraitProfile: CameraCompositionProfile = CameraCompositionProfile(),
-    val selectedComposition: CameraCompositionMode = CameraCompositionMode.FULL_LANDSCAPE
+    val selectedComposition: CameraCompositionMode = CameraCompositionMode.LANDSCAPE
 ) {
     fun isValid(): Boolean =
         yaw.isFinite() &&
