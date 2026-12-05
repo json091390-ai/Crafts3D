@@ -59,6 +59,17 @@ class TopologyAwareSingleFaceSecondStageTest {
         second!!
         assertTrue(second.topology.isValid())
         assertEquals(first.positions.size + 72, second.positions.size)
+        // Eight new render triangles form four actual quad tunnel walls.
+        val wallStart = second.positions.size - 72
+        val outerKeys = (0 until 12 step 3).map { pointKey(first.extrudedFace, it) }.toSet()
+        val capKeys = (0 until 12 step 3).map { pointKey(second.independentCap, it) }.toSet()
+        val wallTriangles = (wallStart until second.positions.size step 9).map { offset ->
+            (0..2).map { pointKey(second.positions, offset + it * 3) }
+        }
+        assertEquals(8, wallTriangles.size)
+        assertTrue(wallTriangles.all { triangle ->
+            triangle.any { it in outerKeys } && triangle.any { it in capKeys }
+        })
         assertEquals(first.topology.vertices.size + 4, second.topology.vertices.size)
         assertEquals(first.topology.faces.size + 4, second.topology.faces.size)
         assertEquals(12, second.independentCap.size)
