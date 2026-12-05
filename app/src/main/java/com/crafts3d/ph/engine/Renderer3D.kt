@@ -64,6 +64,7 @@ class Renderer3D(
     private var viewportWidth = 1
     private var viewportHeight = 1
     @Volatile private var compositionMode = CameraCompositionMode.LANDSCAPE
+    @Volatile private var fpvCameraId: String? = null
     private var frameWidth = 1
     private var frameHeight = 1
     private var frameLeft = 0
@@ -78,6 +79,7 @@ class Renderer3D(
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
     fun setCompositionMode(mode: CameraCompositionMode) { compositionMode = mode }
+    fun setFpvCameraId(id: String?) { fpvCameraId = id }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
@@ -140,30 +142,63 @@ class Renderer3D(
         frameLeft = (viewportWidth - frameWidth) / 2
         frameBottom = (viewportHeight - frameHeight) / 2
         GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
+        val fpvId = fpvCameraId
         val state = camera.snapshot()
-        updateProjectionForCameraDistance(state.distance)
-        val yaw = Math.toRadians(state.yaw.toDouble())
-        val pitch = Math.toRadians(state.pitch.toDouble())
-        val horizontal = state.distance * cos(pitch).toFloat()
-        val eyeX = state.targetX + horizontal * sin(yaw).toFloat()
-        val eyeY = state.targetY + state.distance * sin(pitch).toFloat()
-        val eyeZ = state.targetZ + horizontal * cos(yaw).toFloat()
-        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, state.targetX, state.targetY, state.targetZ, 0f, 1f, 0f)
+        if (fpvId != null) {
+            val fpvObject = scene.getObject(fpvId)
+            val world = fpvObject?.let { scene.worldTransform(it.id) }
+            if (fpvObject == null || world == null || fpvObject.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+                fpvCameraId = null
+            } else {
+                val orientation = FloatArray(16)
+                Matrix.setIdentityM(orientation, 0)
+                Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
+                Matrix.rotateM(orientation, 0, world.rotation.y, 0f, 1f, 0f)
+                Matrix.rotateM(orientation, 0, world.rotation.z, 0f, 0f, 1f)
+                val forward = FloatArray(4)
+                val up = FloatArray(4)
+                Matrix.multiplyMV(forward, 0, orientation, 0, floatArrayOf(0f, 0f, -1f, 0f), 0)
+                Matrix.multiplyMV(up, 0, orientation, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
+                Matrix.perspectiveM(
+                    projection, 0, fpvObject.cameraPerspective?.fieldOfView ?: 45f,
+                    frameWidth.toFloat() / frameHeight, 0.01f, 10000f
+                )
+                Matrix.setLookAtM(
+                    view, 0,
+                    world.position.x, world.position.y, world.position.z,
+                    world.position.x + forward[0], world.position.y + forward[1], world.position.z + forward[2],
+                    up[0], up[1], up[2]
+                )
+            }
+        } else {
+            updateProjectionForCameraDistance(state.distance)
+            val yaw = Math.toRadians(state.yaw.toDouble())
+            val pitch = Math.toRadians(state.pitch.toDouble())
+            val horizontal = state.distance * cos(pitch).toFloat()
+            val eyeX = state.targetX + horizontal * sin(yaw).toFloat()
+            val eyeY = state.targetY + state.distance * sin(pitch).toFloat()
+            val eyeZ = state.targetZ + horizontal * cos(yaw).toFloat()
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, state.targetX, state.targetY, state.targetZ, 0f, 1f, 0f)
+        }
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
 
         GLES30.glUseProgram(program)
         Matrix.setIdentityM(model, 0)
         setMvp(model)
-        drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
+        if (fpvCameraId == null) drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
 
         val selected = scene.selectedObject()
-        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP }.forEach { item ->
-            drawSceneObject(item)
+        scene.allObjects().filter {
+            scene.isEffectivelyVisible(it.id) &&
+                it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
+                !(fpvCameraId != null && it.id == fpvCameraId)
+        }.forEach { item -> drawSceneObject(item) }
+        if (fpvCameraId == null) {
+            drawMeshComponentSelection()
+            drawFacePairSelection()
+            if (selected != null) drawGizmo(selected)
+            drawCompositionFrame()
         }
-        drawMeshComponentSelection()
-        drawFacePairSelection()
-        if (selected != null) drawGizmo(selected)
-        drawCompositionFrame()
     }
 
     /** Draw a 16:9 or 9:16 guide over the full landscape display without rotating the app. */
