@@ -105,7 +105,7 @@ class Renderer3D(
         val state = camera.snapshot()
         val near = maxOf(0.00001f, distance * 0.0005f)
         val sceneExtent = scene.allObjects()
-            .filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP }
+            .filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP && it.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA }
             .mapNotNull { item ->
                 val world = scene.worldTransform(item.id) ?: return@mapNotNull null
                 val dx = world.position.x - state.targetX
@@ -137,7 +137,7 @@ class Renderer3D(
         drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
 
         val selected = scene.selectedObject()
-        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP }.forEach { item ->
+        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP && it.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA }.forEach { item ->
             drawSceneObject(item)
         }
         drawMeshComponentSelection()
