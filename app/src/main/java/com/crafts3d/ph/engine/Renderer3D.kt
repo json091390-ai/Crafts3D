@@ -83,6 +83,66 @@ class Renderer3D(
     fun setCompositionMode(mode: CameraCompositionMode) { compositionMode = mode }
     fun setFpvCameraId(id: String?) { fpvCameraId = id }
 
+    /** Approximate touch picking for visible scene-object centers in the active Camera FPV. */
+    fun pickObjectAtScreen(screenX: Float, screenY: Float): String? {
+        val id = fpvCameraId ?: return null
+        val cameraObject = scene.getObject(id) ?: return null
+        val world = scene.worldTransform(id) ?: return null
+        val orientation = FloatArray(16)
+        Matrix.setIdentityM(orientation, 0)
+        Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
+        Matrix.rotateM(orientation, 0, world.rotation.y, 0f, 1f, 0f)
+        Matrix.rotateM(orientation, 0, world.rotation.z, 0f, 0f, 1f)
+        val forward = FloatArray(4)
+        val up = FloatArray(4)
+        Matrix.multiplyMV(forward, 0, orientation, 0, floatArrayOf(0f, 0f, -1f, 0f), 0)
+        Matrix.multiplyMV(up, 0, orientation, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
+        val viewMatrix = FloatArray(16)
+        Matrix.setLookAtM(
+            viewMatrix, 0,
+            world.position.x, world.position.y, world.position.z,
+            world.position.x + forward[0], world.position.y + forward[1], world.position.z + forward[2],
+            up[0], up[1], up[2]
+        )
+        val projectionMatrix = FloatArray(16)
+        val fov = cameraObject.cameraPerspective?.fieldOfView ?: 45f
+        val width = viewportWidth.coerceAtLeast(1)
+        val height = viewportHeight.coerceAtLeast(1)
+        Matrix.perspectiveM(projectionMatrix, 0, fov, width.toFloat() / height, 0.01f, 10000f)
+        val viewProjectionMatrix = FloatArray(16)
+        Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+        var bestId: String? = null
+        var bestDistance = Float.MAX_VALUE
+        var bestDepth = Float.MAX_VALUE
+        scene.allObjects().forEach { item ->
+            if (item.id == id || item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA ||
+                item.type == com.crafts3d.ph.scene.SceneObjectType.GROUP ||
+                !item.selectable || !scene.isEffectivelyVisible(item.id)) return@forEach
+            val objectWorld = scene.worldTransform(item.id) ?: return@forEach
+            val clip = FloatArray(4)
+            Matrix.multiplyMV(clip, 0, viewProjectionMatrix, 0,
+                floatArrayOf(objectWorld.position.x, objectWorld.position.y, objectWorld.position.z, 1f), 0)
+            if (clip[3] <= 0.0001f) return@forEach
+            val ndcX = clip[0] / clip[3]
+            val ndcY = clip[1] / clip[3]
+            val px = (ndcX + 1f) * 0.5f * width
+            val py = (1f - ndcY) * 0.5f * height
+            val dx = px - screenX
+            val dy = py - screenY
+            val scale = maxOf(kotlin.math.abs(objectWorld.scale.x), kotlin.math.abs(objectWorld.scale.y), kotlin.math.abs(objectWorld.scale.z))
+            val projectedRadius = scale * height / (2f * kotlin.math.tan(Math.toRadians((fov * 0.5f).toDouble())).toFloat() * clip[3])
+            val hitRadius = maxOf(28f, projectedRadius * 1.25f + 8f)
+            val distanceSquared = dx * dx + dy * dy
+            if (distanceSquared <= hitRadius * hitRadius &&
+                (distanceSquared < bestDistance || (distanceSquared == bestDistance && clip[3] < bestDepth))) {
+                bestId = item.id
+                bestDistance = distanceSquared
+                bestDepth = clip[3]
+            }
+        }
+        return bestId
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -203,10 +263,10 @@ class Renderer3D(
                 it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
+        if (selected != null) drawGizmo(selected)
         if (fpvCameraId == null) {
             drawMeshComponentSelection()
             drawFacePairSelection()
-            if (selected != null) drawGizmo(selected)
             if (compositionMode != CameraCompositionMode.FULL_LANDSCAPE) drawCompositionFrame()
         }
     }
@@ -612,7 +672,6 @@ class Renderer3D(
         }
         addLine(positions, colors, -10f, 0.002f, 0f, 10f, 0.002f, 0f, 0.85f, 0.29f, 0.29f)
         addLine(positions, colors, 0f, 0.002f, -10f, 0f, 0.002f, 10f, 0.28f, 0.72f, 0.43f)
-        addLine(positions, colors, 0f, 0f, 0f, 0f, 5f, 0f, 0.30f, 0.52f, 1f)
         gridPositions = floatBuffer(positions.toFloatArray())
         gridColors = floatBuffer(colors.toFloatArray())
         gridVertexCount = positions.size / 3
