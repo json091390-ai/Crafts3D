@@ -415,7 +415,11 @@ class Renderer3D(
             item.meshPositions?.let { positions ->
                 val cached = editedMeshes[item.id]
                 if (cached != null && cached.first == positions) cached.second
-                else PrimitiveMeshFactory.createFromPositions(item.primitive, positions).also {
+                else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+                    PrimitiveMeshFactory.createFromSmoothPositions(positions)
+                } else {
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions)
+                }).also {
                     editedMeshes[item.id] = positions.toList() to it
                 }
             } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
