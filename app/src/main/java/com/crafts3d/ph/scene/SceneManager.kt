@@ -47,7 +47,7 @@ class SceneManager {
                 objects[existing.id] = existing.copy(
                     cameraPerspective = existing.cameraPerspective ?: CameraPerspectiveState(),
                     meshPositions = existing.meshPositions ?: MovieCameraMesh.create(),
-                    materialColor = existing.materialColor ?: 0xFF465365.toInt()
+                    materialColor = existing.materialColor ?: 0xFF252A31.toInt()
                 )
             }
             if (activeCameraId == null || objects[activeCameraId]?.type != SceneObjectType.CAMERA) {
@@ -95,7 +95,7 @@ class SceneManager {
             projectId = projectIdentity.id,
             cameraPerspective = CameraPerspectiveState(),
             meshPositions = MovieCameraMesh.create(),
-            materialColor = 0xFF465365.toInt()
+            materialColor = 0xFF252A31.toInt()
         )
         objects[camera.id] = camera
         camera
