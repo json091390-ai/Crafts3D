@@ -84,11 +84,9 @@ class SceneManager {
         val cameraIndex = objects.values.count { it.type == SceneObjectType.CAMERA }
         val cameraX = 3f + (cameraIndex - 1).coerceAtLeast(0) * 2f
         val cameraY = 2f
-        val cameraZ = 3f
+        val cameraZ = 5f
         val cameraYaw = Math.toDegrees(kotlin.math.atan2(cameraX.toDouble(), cameraZ.toDouble())).toFloat()
-        val cameraPitch = -Math.toDegrees(
-            kotlin.math.atan2(cameraY.toDouble(), kotlin.math.sqrt((cameraX * cameraX + cameraZ * cameraZ).toDouble()))
-        ).toFloat()
+        val cameraPitch = -20f
         val camera = SceneObject(
             name = name,
             type = SceneObjectType.CAMERA,
