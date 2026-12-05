@@ -59,6 +59,7 @@ class SceneManager {
             id = CameraPerspectiveState.DEFAULT_CAMERA_ID,
             name = CameraPerspectiveState.DEFAULT_CAMERA_NAME,
             type = SceneObjectType.CAMERA,
+            transform = Transform3D(position = Vector3(-3f, 0f, 0f)),
             selectable = true,
             projectId = projectIdentity.id,
             cameraPerspective = CameraPerspectiveState(),
@@ -80,9 +81,11 @@ class SceneManager {
             name = "Camera ${number.toString().padStart(2, '0')}"
             number++
         } while (name in existingNames)
+        val cameraIndex = objects.values.count { it.type == SceneObjectType.CAMERA }
         val camera = SceneObject(
             name = name,
             type = SceneObjectType.CAMERA,
+            transform = Transform3D(position = Vector3(3f + (cameraIndex - 1).coerceAtLeast(0) * 2f, 0f, 0f)),
             projectId = projectIdentity.id,
             cameraPerspective = CameraPerspectiveState(),
             meshPositions = MovieCameraMesh.create(),
