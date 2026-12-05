@@ -170,8 +170,9 @@ class FullscreenEditor(
             } else {
                 val normalHandled = cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    // Selecting or touching a Camera never enters FPV automatically.
-                    // FPV is entered only through the explicit viewfinder action in Scene Tree.
+                    // Keep Scene List, viewport selection and the visible Gizmo on the
+                    // same authoritative SceneManager selection after every completed touch.
+                    if (::sceneTree.isInitialized) sceneTree.refresh()
                     refreshSelectionState()
                     if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
                 }
@@ -440,6 +441,7 @@ class FullscreenEditor(
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
                 cameraFpvGestureMoved = false
+                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
                 cameraFpvLastPinchDistance = 0f
             }
@@ -488,10 +490,18 @@ class FullscreenEditor(
                         cameraFpvGestureMoved = true
                     }
                     if (cameraFpvGestureMoved) {
-                        // Orbit the Added Camera around the current focal point.
-                        // Horizontal sensitivity depends only on swipe delta, never
-                        // on the finger's starting position on the screen.
-                        orbitFpvCamera(id, dx, dy, perspective)
+                        // Lock each one-finger gesture to its dominant orbit axis.
+                        // This prevents a nearly straight swipe from introducing
+                        // unintended pitch/yaw drift while keeping full orbit control.
+                        if (cameraFpvGestureAxis == 0 &&
+                            maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= dp(4)
+                        ) {
+                            cameraFpvGestureAxis =
+                                if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) 1 else 2
+                        }
+                        val orbitDeltaX = if (cameraFpvGestureAxis == 2) 0f else dx
+                        val orbitDeltaY = if (cameraFpvGestureAxis == 1) 0f else dy
+                        orbitFpvCamera(id, orbitDeltaX, orbitDeltaY, perspective)
                     }
                 }
                 cameraFpvLastX = event.x
