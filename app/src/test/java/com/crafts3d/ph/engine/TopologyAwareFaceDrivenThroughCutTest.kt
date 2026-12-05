@@ -20,29 +20,34 @@ class TopologyAwareFaceDrivenThroughCutTest {
     private fun extrudedAndDraggedThroughCube(): Pair<com.crafts3d.ph.scene.MeshTopology, FloatArray> {
         val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
         val extrusion = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)
-        assertNotNull("Inset center-face extrusion should succeed", extrusion)
+        assertNotNull("Full-face extrusion should succeed", extrusion)
         extrusion!!
         val cap = extrusion.extrudedFace.copyOf()
-        // Move only the inset center cap past the opposite cube surface.
-        for (i in 0..3) cap[i * 3 + 2] = -1.5f
+        // Scale the terminal cap inward for a valid through-cut profile, then pass it
+        // beyond the opposite face. The connecting side walls deform with this cap.
+        for (i in 0..3) {
+            cap[i * 3] *= 0.82f
+            cap[i * 3 + 1] *= 0.82f
+            cap[i * 3 + 2] = -1.5f
+        }
         val moved = TopologyAwareFaceExtrude.moveExtrudedCap(
             extrusion.topology, extrusion.extrudedFace, cap
         )
-        assertNotNull("Dragged center-cap preview must rebuild from the stable extrusion baseline", moved)
+        assertNotNull("Dragged cap preview must rebuild from the stable extrusion baseline", moved)
         return moved!!.topology to moved.extrudedFace
     }
 
-    @Test fun splitsOppositeTargetQuadAndCommitsExactInsetProfileThroughHole() {
+    @Test fun splitsOppositeTargetQuadAndCommitsScaledCapProfileThroughHole() {
         val (topology, cap) = extrudedAndDraggedThroughCube()
         val result = TopologyAwareFaceDrivenThroughCut.commit(topology, cap)
-        assertNotNull("The center-face profile should pass through the opposite face", result)
+        assertNotNull("The scaled cap profile should pass through the opposite face", result)
         result!!
-        assertEquals(16, result.topology.faces.size)
+        assertEquals(12, result.topology.faces.size)
         val integrity = MeshTopologyIntegrity.inspect(result.topology)
         assertTrue("expected closed manifold, got $integrity", integrity.isValidClosedSurface)
         assertTrue(result.positions.isNotEmpty())
         assertEquals(0, result.positions.size % 9)
-        // The opening remains the inset profile, not the original outer cap footprint.
+        // The opening follows the scaled cap profile, not the original face footprint.
         val backOpening = result.topology.cutEdges.map { edge ->
             result.topology.vertices[edge.a] to result.topology.vertices[edge.b]
         }.filter { a -> a.first.z == -1f && a.second.z == -1f }
@@ -56,7 +61,10 @@ class TopologyAwareFaceDrivenThroughCutTest {
     @Test fun rejectsCapThatHasNotPassedTargetFace() {
         val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
         val extrusion = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)!!
-        assertNull(TopologyAwareFaceDrivenThroughCut.commit(extrusion.topology, extrusion.extrudedFace))
+        val scaledCap = extrusion.extrudedFace.copyOf().also { cap ->
+            for (i in 0..3) { cap[i * 3] *= 0.82f; cap[i * 3 + 1] *= 0.82f }
+        }
+        assertNull(TopologyAwareFaceDrivenThroughCut.commit(extrusion.topology, scaledCap))
     }
 
     @Test fun rejectsAmbiguousOrMalformedCap() {
