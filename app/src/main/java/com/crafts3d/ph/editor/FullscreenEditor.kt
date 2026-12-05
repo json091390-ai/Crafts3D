@@ -137,6 +137,8 @@ class FullscreenEditor(
     private lateinit var cameraFpvToolbar: LinearLayout
     private lateinit var cameraFpvSwitchIcon: GlossyIconView
     private var cameraFpvCameraId: String? = null
+    /** Orbit target is retained while the active Camera itself becomes the Scene selection. */
+    private var cameraFpvOrbitTargetId: String? = null
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
     private var cameraFpvStartX = 0f
@@ -393,6 +395,10 @@ class FullscreenEditor(
         cameraFpvSavedVisibility = (0 until childCount).map { getChildAt(it) to getChildAt(it).visibility }
         cameraFpvPreviousComposition = selectedComposition
         selectedComposition = item.cameraPerspective.selectedComposition
+        // Preserve the previously selected Shape as the orbit center before selecting the Camera.
+        cameraFpvOrbitTargetId = scene.selectedObject()?.takeIf {
+            it.id != id && it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
+        }?.id
         cameraFpvCameraId = id
         scene.selectObject(id)
         renderer.setFpvCameraId(id)
@@ -407,6 +413,7 @@ class FullscreenEditor(
     private fun exitCameraFpv() {
         renderer.setFpvCameraId(null)
         cameraFpvCameraId = null
+        cameraFpvOrbitTargetId = null
         selectedComposition = cameraFpvPreviousComposition ?: CameraCompositionMode.FULL_LANDSCAPE
         cameraFpvPreviousComposition = null
         cameraFpvSavedVisibility?.forEach { (child, visibility) ->
@@ -518,6 +525,10 @@ class FullscreenEditor(
                 if (!cameraFpvGestureMoved && !cameraFpvMultiTouchGesture) {
                     val hitId = renderer.pickObjectAtScreen(event.x, event.y)
                     if (hitId != null && hitId != id && scene.selectObject(hitId)) {
+                        val hit = scene.getObject(hitId)
+                        cameraFpvOrbitTargetId = hit?.takeIf {
+                            it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
+                        }?.id
                         sceneTree.refresh()
                         refreshSelectionState()
                     }
@@ -548,10 +559,14 @@ class FullscreenEditor(
         perspective: com.crafts3d.ph.scene.CameraPerspectiveState
     ) {
         if (!deltaX.isFinite() || !deltaY.isFinite()) return
-        val selectedTarget = scene.selectedObject()?.takeIf {
-            it.id != id &&
-                it.type != SceneObjectType.CAMERA &&
-                it.type != SceneObjectType.GROUP
+        // The active FPV Camera is selected for editor state, so never use that
+        // selection as the orbit center. Retain the pre-FPV Shape, or follow a
+        // Shape explicitly tapped while FPV is active. Missing/deleted targets
+        // safely fall back to World Origin.
+        val targetId = cameraFpvOrbitTargetId
+        val selectedTarget = targetId?.let { scene.getObject(it) }?.takeIf {
+            it.id != id && it.type != SceneObjectType.CAMERA &&
+                it.type != SceneObjectType.GROUP && scene.isEffectivelyVisible(it.id)
         }
         val center = selectedTarget?.let { scene.worldTransform(it.id)?.position }
             ?: com.crafts3d.ph.scene.Vector3()
