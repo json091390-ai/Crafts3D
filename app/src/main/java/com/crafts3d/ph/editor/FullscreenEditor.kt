@@ -516,9 +516,10 @@ class FullscreenEditor(
                             cameraFpvGestureAxis =
                                 if (kotlin.math.abs(totalOrbitX) >= kotlin.math.abs(totalOrbitY)) 1 else 2
                         }
-                        val orbitDeltaX = if (cameraFpvGestureAxis == 2) 0f else dx
-                        val orbitDeltaY = if (cameraFpvGestureAxis == 1) 0f else dy
-                        orbitFpvCamera(id, orbitDeltaX, orbitDeltaY, perspective)
+                        // Added Camera FPV uses a single horizontal orbit track in landscape.
+                        // Vertical finger movement never tilts or translates the Camera.
+                        val orbitDeltaX = if (cameraFpvGestureAxis == 1) dx else 0f
+                        orbitFpvCamera(id, orbitDeltaX, 0f, perspective)
                     }
                 }
                 cameraFpvLastX = event.x
