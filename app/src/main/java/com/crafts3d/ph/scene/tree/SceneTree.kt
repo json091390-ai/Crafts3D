@@ -17,7 +17,8 @@ class SceneTree(
     context: Context,
     scene: SceneManager,
     private val onSelectionChanged: () -> Unit = {},
-    private val onActivateCamera: (String) -> Unit = {}
+    private val onActivateCamera: (String) -> Unit = {},
+    private val onSceneChanged: () -> Unit = {}
 ) : LinearLayout(context) {
     private val manager = SceneTreeManager(scene)
     private val renderer = SceneTreeRenderer(context)
@@ -92,7 +93,7 @@ class SceneTree(
                 manager = manager,
                 renderer = renderer,
                 onSelectionChanged = onSelectionChanged,
-                onChanged = { refresh() },
+                onChanged = { refresh(); onSceneChanged() },
                 onActivateCamera = onActivateCamera
             ).buildRows()
         )
