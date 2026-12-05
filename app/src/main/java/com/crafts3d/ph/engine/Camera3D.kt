@@ -78,7 +78,7 @@ class Camera3D {
     @Synchronized
     fun tilt(deltaPixels: Float) {
         if (!deltaPixels.isFinite()) return
-        pitch = (pitch - deltaPixels * ORBIT_DEGREES_PER_PIXEL).coerceIn(-80f, 80f)
+        pitch = (pitch + deltaPixels * ORBIT_DEGREES_PER_PIXEL).coerceIn(-80f, 80f)
     }
 
     /** Two-finger vertical pan translates the camera and focal point in world Y. */
