@@ -195,6 +195,8 @@ class Renderer3D(
         scene.allObjects().filter {
             scene.isEffectivelyVisible(it.id) &&
                 it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
+                // The permanent Default Camera is an internal viewport controller, not a scene prop.
+                it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
         if (fpvCameraId == null) {
