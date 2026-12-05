@@ -111,33 +111,84 @@ class Renderer3D(
         Matrix.perspectiveM(projectionMatrix, 0, fov, width.toFloat() / height, 0.01f, 10000f)
         val viewProjectionMatrix = FloatArray(16)
         Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+        val inverseViewProjection = FloatArray(16)
+        if (!Matrix.invertM(inverseViewProjection, 0, viewProjectionMatrix, 0)) return null
+        val ndcX = screenX / width * 2f - 1f
+        val ndcY = 1f - screenY / height * 2f
+        fun unproject(z: Float): FloatArray? {
+            val point = FloatArray(4)
+            Matrix.multiplyMV(point, 0, inverseViewProjection, 0, floatArrayOf(ndcX, ndcY, z, 1f), 0)
+            if (kotlin.math.abs(point[3]) < 0.000001f) return null
+            return floatArrayOf(point[0] / point[3], point[1] / point[3], point[2] / point[3], 1f)
+        }
+        val nearPoint = unproject(-1f) ?: return null
+        val farPoint = unproject(1f) ?: return null
         var bestId: String? = null
-        var bestDistance = Float.MAX_VALUE
-        var bestDepth = Float.MAX_VALUE
+        var bestDistance = Float.POSITIVE_INFINITY
         scene.allObjects().forEach { item ->
             if (item.id == id || item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA ||
                 item.type == com.crafts3d.ph.scene.SceneObjectType.GROUP ||
                 !item.selectable || !scene.isEffectivelyVisible(item.id)) return@forEach
-            val objectWorld = scene.worldTransform(item.id) ?: return@forEach
-            val clip = FloatArray(4)
-            Matrix.multiplyMV(clip, 0, viewProjectionMatrix, 0,
-                floatArrayOf(objectWorld.position.x, objectWorld.position.y, objectWorld.position.z, 1f), 0)
-            if (clip[3] <= 0.0001f) return@forEach
-            val ndcX = clip[0] / clip[3]
-            val ndcY = clip[1] / clip[3]
-            val px = (ndcX + 1f) * 0.5f * width
-            val py = (1f - ndcY) * 0.5f * height
-            val dx = px - screenX
-            val dy = py - screenY
-            val scale = maxOf(kotlin.math.abs(objectWorld.scale.x), kotlin.math.abs(objectWorld.scale.y), kotlin.math.abs(objectWorld.scale.z))
-            val projectedRadius = scale * height / (2f * kotlin.math.tan(Math.toRadians((fov * 0.5f).toDouble())).toFloat() * clip[3])
-            val hitRadius = maxOf(28f, projectedRadius * 1.25f + 8f)
-            val distanceSquared = dx * dx + dy * dy
-            if (distanceSquared <= hitRadius * hitRadius &&
-                (distanceSquared < bestDistance || (distanceSquared == bestDistance && clip[3] < bestDepth))) {
+            val worldMatrix = scene.worldMatrix(item.id) ?: return@forEach
+            val inverseWorld = FloatArray(16)
+            if (!Matrix.invertM(inverseWorld, 0, worldMatrix, 0)) return@forEach
+            val localNear = FloatArray(4)
+            val localFar = FloatArray(4)
+            Matrix.multiplyMV(localNear, 0, inverseWorld, 0, nearPoint, 0)
+            Matrix.multiplyMV(localFar, 0, inverseWorld, 0, farPoint, 0)
+            val origin = floatArrayOf(localNear[0], localNear[1], localNear[2])
+            val direction = floatArrayOf(
+                localFar[0] - localNear[0],
+                localFar[1] - localNear[1],
+                localFar[2] - localNear[2]
+            )
+            val mesh = if (item.smoothSurface && item.meshTopology != null) {
+                PrimitiveMeshFactory.createFromTopology(item.meshTopology)
+            } else {
+                item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
+                    ?: primitiveMeshes[item.primitive]
+                    ?: PrimitiveMeshFactory.create(item.primitive)
+            }
+            val buffer = mesh.positions.duplicate().apply { position(0) }
+            val vertices = FloatArray(buffer.remaining()).also { buffer.get(it) }
+            val triangleCount = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) {
+                (vertices.size / 3 - 2).coerceAtLeast(0)
+            } else vertices.size / 9
+            var nearestHit = Float.POSITIVE_INFINITY
+            for (triangle in 0 until triangleCount) {
+                val a = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) triangle * 3 else triangle * 9
+                val b = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) (triangle + 1) * 3 else a + 3
+                val c = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) (triangle + 2) * 3 else a + 6
+                if (c + 2 >= vertices.size) continue
+                val v0 = floatArrayOf(vertices[a], vertices[a + 1], vertices[a + 2])
+                val v1 = floatArrayOf(vertices[b], vertices[b + 1], vertices[b + 2])
+                val v2 = floatArrayOf(vertices[c], vertices[c + 1], vertices[c + 2])
+                val edge1 = floatArrayOf(v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2])
+                val edge2 = floatArrayOf(v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2])
+                val p = floatArrayOf(
+                    direction[1] * edge2[2] - direction[2] * edge2[1],
+                    direction[2] * edge2[0] - direction[0] * edge2[2],
+                    direction[0] * edge2[1] - direction[1] * edge2[0]
+                )
+                val determinant = edge1[0] * p[0] + edge1[1] * p[1] + edge1[2] * p[2]
+                if (kotlin.math.abs(determinant) < 0.000001f) continue
+                val inverseDeterminant = 1f / determinant
+                val tVector = floatArrayOf(origin[0] - v0[0], origin[1] - v0[1], origin[2] - v0[2])
+                val u = (tVector[0] * p[0] + tVector[1] * p[1] + tVector[2] * p[2]) * inverseDeterminant
+                if (u < 0f || u > 1f) continue
+                val q = floatArrayOf(
+                    tVector[1] * edge1[2] - tVector[2] * edge1[1],
+                    tVector[2] * edge1[0] - tVector[0] * edge1[2],
+                    tVector[0] * edge1[1] - tVector[1] * edge1[0]
+                )
+                val v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverseDeterminant
+                if (v < 0f || u + v > 1f) continue
+                val distance = (edge2[0] * q[0] + edge2[1] * q[1] + edge2[2] * q[2]) * inverseDeterminant
+                if (distance >= 0f && distance < nearestHit) nearestHit = distance
+            }
+            if (nearestHit < bestDistance) {
+                bestDistance = nearestHit
                 bestId = item.id
-                bestDistance = distanceSquared
-                bestDepth = clip[3]
             }
         }
         return bestId
