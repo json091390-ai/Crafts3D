@@ -57,7 +57,9 @@ class SceneManager {
             type = SceneObjectType.CAMERA,
             selectable = true,
             projectId = projectIdentity.id,
-            cameraPerspective = CameraPerspectiveState()
+            cameraPerspective = CameraPerspectiveState(),
+            meshPositions = MovieCameraMesh.create(),
+            materialColor = 0xFF465365.toInt()
         )
         objects[camera.id] = camera
         if (activeCameraId == null) activeCameraId = camera.id
