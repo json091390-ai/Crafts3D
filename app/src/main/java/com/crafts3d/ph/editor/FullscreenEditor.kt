@@ -88,7 +88,7 @@ class FullscreenEditor(
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var panHandEnabled = false
-    private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
+    private var selectedComposition = CameraCompositionMode.LANDSCAPE
     private var lastActiveCameraId: String? = com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
     private var menuExpanded = false
     private var globalAxis = true
