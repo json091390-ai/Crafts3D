@@ -483,16 +483,16 @@ class FullscreenEditor(
         val state = activeCameraPerspective() ?: return
         val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
         addCameraAdjustmentSlider("Position X", -100, 100, (profile.positionX * 10f).toInt()) { v ->
-            updateSelectedProfile(profile.copy(positionX = v / 10f), refreshPanel = false)
+            updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = v / 10f), refreshPanel = false)
         }
         addCameraAdjustmentSlider("Position Y", -100, 100, (profile.positionY * 10f).toInt()) { v ->
-            updateSelectedProfile(profile.copy(positionY = v / 10f), refreshPanel = false)
+            updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionY = v / 10f), refreshPanel = false)
         }
         addCameraAdjustmentSlider("Zoom", 25, 400, (profile.zoom * 100f).toInt()) { v ->
-            updateSelectedProfile(profile.copy(zoom = v / 100f), refreshPanel = false)
+            updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(zoom = v / 100f), refreshPanel = false)
         }
         addCameraAdjustmentSlider("Field of View", 10, 120, profile.fieldOfView.toInt()) { v ->
-            updateSelectedProfile(profile.copy(fieldOfView = v.toFloat()), refreshPanel = false)
+            updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(fieldOfView = v.toFloat()), refreshPanel = false)
         }
         val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         fun action(label: String, onClick: () -> Unit) {
@@ -503,13 +503,13 @@ class FullscreenEditor(
             }
             actions.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
         }
-        action("Center") { updateSelectedProfile(profile.copy(positionX = 0f, positionY = 0f)) }
+        action("Center") { updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = 0f, positionY = 0f)) }
         action("Fit Subject") {
             val selected = scene.selectedObject()
             val center = selected?.let { scene.worldTransform(it.id)?.position }
             if (center != null) {
                 val base = activeCameraPerspective() ?: return@action
-                updateSelectedProfile(profile.copy(positionX = center.x - base.target.x, positionY = center.y - base.target.y))
+                updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = center.x - base.target.x, positionY = center.y - base.target.y))
             }
         }
         action("Reset") { updateSelectedProfile(CameraCompositionProfile()) }
@@ -543,6 +543,11 @@ class FullscreenEditor(
 
     private fun activeCameraPerspective() =
         scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective }
+
+    private fun selectedCompositionProfile(): CameraCompositionProfile? {
+        val state = activeCameraPerspective() ?: return null
+        return if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+    }
 
     private fun updateSelectedProfile(profile: CameraCompositionProfile, refreshPanel: Boolean = true) {
         val id = scene.activeCameraId() ?: return
@@ -578,8 +583,14 @@ class FullscreenEditor(
         renderer.setCompositionMode(selectedComposition)
     }
 
-    private fun cameraListPanelParams() = responsivePanelParams(0, 236, 112)
-    private fun cameraSettingsPanelParams() = responsivePanelParams(0, 286, 112)
+    private fun cameraListPanelParams() = LayoutParams(dp(236), LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(104), dp(12), 0)
+    }
+    private fun cameraSettingsPanelParams() = LayoutParams(dp(286), LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(104), dp(12), 0)
+    }
     private fun cameraPerspectiveToolbarParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(52), dp(8), 0)
