@@ -137,7 +137,11 @@ class CameraInputController(
                 else if (selectedAtDown != null && gizmoPositions != null)
                     componentWorldCenter(selectedAtDown.id, gizmoPositions)
                 else selectedWorld?.position
-                activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null && transformMode != TransformMode.SELECT)
+                activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null &&
+                    transformMode != TransformMode.SELECT &&
+                    event.x >= frameLeft && event.x <= frameLeft + frameWidth &&
+                    event.y >= frameTop && event.y <= frameTop + frameHeight
+                )
                     GizmoAxisPicker.hitTest(
                         camera,
                         gizmoCenter.x,
