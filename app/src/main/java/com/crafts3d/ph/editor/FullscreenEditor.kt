@@ -154,9 +154,9 @@ class FullscreenEditor(
 
     init {
         setBackgroundColor(Color.rgb(9, 13, 22))
-        // Register the permanent Default Camera before building the SCList.
+        // A fresh editor opens with an empty user scene. The internal Default Camera
+        // remains available for MainViewport rendering but is hidden from the SCList.
         scene.ensureDefaultCamera()
-        scene.addObject(SceneObject(name = "Cube", type = SceneObjectType.SHAPE, materialColor = 0xFFD9DEE7.toInt()))
         glView.apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
