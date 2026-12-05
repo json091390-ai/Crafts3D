@@ -70,6 +70,10 @@ class CameraInputController(
         componentSelectionEnabled = enabled
     }
 
+    fun setPanHandEnabled(enabled: Boolean) {
+        panHandEnabled = enabled
+    }
+
     fun setViewportSize(width: Int, height: Int) {
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
