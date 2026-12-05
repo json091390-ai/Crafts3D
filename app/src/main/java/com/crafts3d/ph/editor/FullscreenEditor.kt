@@ -311,9 +311,42 @@ class FullscreenEditor(
     /** Ask the Activity to launch Android's SAF open-document picker. */
     fun requestLoadProject() = onLoadRequested()
 
+    /** Copy the current viewport rig into the Active Camera's persisted scene data. */
+    private fun syncActiveCameraPerspectiveToScene() {
+        val id = scene.activeCameraId() ?: return
+        val state = camera.snapshot()
+        scene.updateCameraPerspective(
+            id,
+            com.crafts3d.ph.scene.CameraPerspectiveState(
+                yaw = state.yaw,
+                pitch = state.pitch,
+                distance = state.distance,
+                target = com.crafts3d.ph.scene.Vector3(state.targetX, state.targetY, state.targetZ),
+                fieldOfView = state.fieldOfView
+            )
+        )
+    }
+
+    /** Restore the viewport rig from the Active Camera after project load or a camera switch. */
+    private fun restoreActiveCameraPerspectiveFromScene() {
+        val state = scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective } ?: return
+        camera.restore(
+            com.crafts3d.ph.engine.CameraSnapshot(
+                yaw = state.yaw,
+                pitch = state.pitch,
+                distance = state.distance,
+                targetX = state.target.x,
+                targetY = state.target.y,
+                targetZ = state.target.z,
+                fieldOfView = state.fieldOfView
+            )
+        )
+    }
+
     /** Serialize a stable scene snapshot and write it to the selected SAF URI. */
     fun saveProjectTo(uri: Uri, resolver: ContentResolver) {
         val identity = scene.projectIdentity()
+        syncActiveCameraPerspectiveToScene()
         val snapshot = scene.allObjects()
         val payload = runCatching { SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId()) }
             .getOrElse {
@@ -353,6 +386,7 @@ class FullscreenEditor(
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
+                    restoreActiveCameraPerspectiveFromScene()
                     projectNameInput.setText(document.identity.name)
                     refreshSelectionState()
                 }
