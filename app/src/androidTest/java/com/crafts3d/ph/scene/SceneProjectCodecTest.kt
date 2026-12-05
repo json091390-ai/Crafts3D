@@ -83,7 +83,7 @@ class SceneProjectCodecTest {
             .replace(",\"meshPositions\":null", "")
             .replace(Regex(",\"meshPositions\":\\[[^]]*\\]"), "")
         assertNotNull(SceneProjectCodec.decode(legacy))
-        assertNull(SceneProjectCodec.decode(encoded.replace("\"schemaVersion\":2", "\"schemaVersion\":999")))
+        assertNull(SceneProjectCodec.decode(encoded.replace("\"schemaVersion\":6", "\"schemaVersion\":999")))
     }
 
     @Test
@@ -117,7 +117,7 @@ class SceneProjectCodecTest {
         assertEquals(rig.id, restoredCamera.parentId)
 
         val target = SceneManager()
-        assertTrue(target.replaceScene(decoded.identity, decoded.objects))
+        assertTrue(target.replaceScene(decoded.identity, decoded.objects, decoded.activeCameraId))
         assertEquals(additional.id, target.activeCameraId())
         assertNull(target.removeObject(defaultCamera.id))
         assertNotNull(target.getObject(defaultCamera.id))
