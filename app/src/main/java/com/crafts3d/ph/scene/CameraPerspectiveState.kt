@@ -17,8 +17,7 @@ data class CameraCompositionProfile(
         positionX.isFinite() && positionX in -100_000f..100_000f &&
             positionY.isFinite() && positionY in -100_000f..100_000f &&
             zoom.isFinite() && zoom in 0.01f..100f &&
-            fieldOfView.isFinite() && fieldOfView in 10f..120f &&
-            landscapeProfile.isValid() && portraitProfile.isValid()
+            fieldOfView.isFinite() && fieldOfView in 10f..120f
 }
 
 data class CameraPerspectiveState(
@@ -36,7 +35,8 @@ data class CameraPerspectiveState(
             pitch.isFinite() && pitch in -89f..89f &&
             distance.isFinite() && distance in 0.0001f..1_000_000f &&
             target.x.isFinite() && target.y.isFinite() && target.z.isFinite() &&
-            fieldOfView.isFinite() && fieldOfView in 10f..120f
+            fieldOfView.isFinite() && fieldOfView in 10f..120f &&
+            landscapeProfile.isValid() && portraitProfile.isValid()
 
     companion object {
         const val DEFAULT_CAMERA_ID = "crafts3d-default-camera"
