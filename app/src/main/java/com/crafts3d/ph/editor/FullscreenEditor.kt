@@ -483,16 +483,16 @@ class FullscreenEditor(
         val state = activeCameraPerspective() ?: return
         val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
         addCameraAdjustmentSlider("Position X", -100, 100, (profile.positionX * 10f).toInt()) { v ->
-            updateSelectedProfile(profile.copy(positionX = v / 10f))
+            updateSelectedProfile(profile.copy(positionX = v / 10f), refreshPanel = false)
         }
         addCameraAdjustmentSlider("Position Y", -100, 100, (profile.positionY * 10f).toInt()) { v ->
-            updateSelectedProfile(profile.copy(positionY = v / 10f))
+            updateSelectedProfile(profile.copy(positionY = v / 10f), refreshPanel = false)
         }
         addCameraAdjustmentSlider("Zoom", 25, 400, (profile.zoom * 100f).toInt()) { v ->
-            updateSelectedProfile(profile.copy(zoom = v / 100f))
+            updateSelectedProfile(profile.copy(zoom = v / 100f), refreshPanel = false)
         }
         addCameraAdjustmentSlider("Field of View", 10, 120, profile.fieldOfView.toInt()) { v ->
-            updateSelectedProfile(profile.copy(fieldOfView = v.toFloat()))
+            updateSelectedProfile(profile.copy(fieldOfView = v.toFloat()), refreshPanel = false)
         }
         val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         fun action(label: String, onClick: () -> Unit) {
@@ -544,7 +544,7 @@ class FullscreenEditor(
     private fun activeCameraPerspective() =
         scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective }
 
-    private fun updateSelectedProfile(profile: CameraCompositionProfile) {
+    private fun updateSelectedProfile(profile: CameraCompositionProfile, refreshPanel: Boolean = true) {
         val id = scene.activeCameraId() ?: return
         val current = scene.getObject(id)?.cameraPerspective ?: return
         val previousProfile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) current.landscapeProfile else current.portraitProfile
@@ -559,7 +559,7 @@ class FullscreenEditor(
             distance = (view.distance * previousProfile.zoom / profile.zoom).coerceIn(0.0001f, 1_000_000f),
             fieldOfView = profile.fieldOfView
         ))
-        refreshCameraSettingsPanel()
+        if (refreshPanel) refreshCameraSettingsPanel()
     }
 
     private fun applySelectedComposition() {
