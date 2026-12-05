@@ -200,7 +200,6 @@ class FullscreenEditor(
                     restoreActiveCameraPerspectiveFromScene()
                     refreshCameraListPanel()
                     sceneTree.refresh()
-                    refreshCameraListPanel()
                     refreshSelectionState()
                 }
             }
@@ -428,6 +427,7 @@ class FullscreenEditor(
                 textSize = 11f
                 setOnClickListener {
                     scene.selectObject(item.id)
+                    sceneTree.refresh()
                     refreshSelectionState()
                     refreshCameraListPanel()
                 }
