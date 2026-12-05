@@ -202,6 +202,9 @@ class FullscreenEditor(
                     sceneTree.refresh()
                     refreshSelectionState()
                 }
+            },
+            onSceneChanged = {
+                refreshCameraListPanel()
             }
         ).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
