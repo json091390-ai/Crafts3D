@@ -408,7 +408,15 @@ class CameraInputController(
 
         var hitId: String? = null
         var nearest = Float.POSITIVE_INFINITY
-        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.selectable && !it.locked }.forEach { item ->
+        scene.allObjects().filter {
+            scene.isEffectivelyVisible(it.id) &&
+                it.selectable && !it.locked &&
+                // The internal Default Camera is intentionally hidden from Scene List
+                // and rendering; it must never be a viewport hit-test candidate.
+                it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
+                // Groups are hierarchy containers, not rendered/selectable geometry.
+                it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP
+        }.forEach { item ->
             val world = scene.worldTransform(item.id) ?: return@forEach
             val p = world.position
             val s = world.scale
