@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
@@ -82,6 +83,7 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var cameraSettingsPanel: LinearLayout
+    private lateinit var cameraSettingsScroll: ScrollView
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var panHandEnabled = false
@@ -175,8 +177,13 @@ class FullscreenEditor(
         addView(buildCameraPerspectiveToolbar(), cameraPerspectiveToolbarParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
         addView(cameraListPanel, cameraListPanelParams())
-        cameraSettingsPanel = buildCameraSettingsPanel().apply { visibility = View.GONE }
-        addView(cameraSettingsPanel, cameraSettingsPanelParams())
+        cameraSettingsPanel = buildCameraSettingsPanel()
+        cameraSettingsScroll = ScrollView(context).apply {
+            addView(cameraSettingsPanel)
+            visibility = View.GONE
+            isFillViewport = true
+        }
+        addView(cameraSettingsScroll, cameraSettingsPanelParams())
         projectMenu = buildProjectMenuPanel().apply { visibility = View.GONE }
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
@@ -348,7 +355,7 @@ class FullscreenEditor(
                 cameraListExpanded = !cameraListExpanded
                 cameraListPanel.visibility = if (cameraListExpanded) View.VISIBLE else View.GONE
                 if (cameraListExpanded) {
-                    cameraSettingsPanel.visibility = View.GONE
+                    cameraSettingsScroll.visibility = View.GONE
                     cameraSettingsExpanded = false
                     projectMenu.visibility = View.GONE
                     shapeLibrary.visibility = View.GONE
@@ -372,7 +379,7 @@ class FullscreenEditor(
         val settingsButton = GlossyIconView(context, GlossyIcon.TRANSFORM, "Camera View Settings").apply {
             setOnClickListener {
                 cameraSettingsExpanded = !cameraSettingsExpanded
-                cameraSettingsPanel.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
+                cameraSettingsScroll.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
                 if (cameraSettingsExpanded) {
                     cameraListPanel.visibility = View.GONE
                     cameraListExpanded = false
@@ -599,7 +606,7 @@ class FullscreenEditor(
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
     }
-    private fun cameraSettingsPanelParams() = LayoutParams(dp(286), LayoutParams.WRAP_CONTENT).apply {
+    private fun cameraSettingsPanelParams() = LayoutParams(dp(286), dp(236)).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
     }
