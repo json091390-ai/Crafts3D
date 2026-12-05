@@ -417,10 +417,20 @@ class FullscreenEditor(
                 setOnClickListener {
                     cameraFpvTool = mode
                     for (index in 0 until childCount) {
-                        val active = getChildAt(index).contentDescription == label
-                        getChildAt(index).alpha = if (active) 1f else 0.62f
+                        val target = getChildAt(index)
+                        val active = target.contentDescription == label
+                        val isExit = target.contentDescription == "Exit Camera FPV"
+                        target.alpha = if (active || isExit) 1f else 0.62f
+                        if (target is TextView) {
+                            target.background = roundedBackground(
+                                when {
+                                    isExit -> Color.rgb(95, 45, 52)
+                                    active -> Color.rgb(48, 91, 132)
+                                    else -> Color.rgb(29, 40, 56)
+                                }, 9
+                            )
+                        }
                     }
-                    background = roundedBackground(Color.rgb(48, 91, 132), 9)
                 }
             }
             addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
