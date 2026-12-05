@@ -97,6 +97,7 @@ class SceneTreeAdapter(
                 val objectGlyph = when (item.typeLabel) {
                     "GROUP" -> GlossyIcon.GROUP
                     "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
+                    "CAMERA" -> GlossyIcon.CAMERA
                     else -> GlossyIcon.TRANSFORM
                 }
                 addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
