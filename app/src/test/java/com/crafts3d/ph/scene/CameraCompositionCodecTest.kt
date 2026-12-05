@@ -23,6 +23,24 @@ class CameraCompositionCodecTest {
     }
 
     @Test
+    fun movieCameraMeshIsCompleteFiniteTriangleGeometryForDefaultAndAddedCameras() {
+        val scene = SceneManager()
+        val defaultCamera = scene.ensureDefaultCamera()
+        val addedCamera = scene.addCamera() ?: error("Camera creation failed")
+
+        listOf(defaultCamera, addedCamera).forEach { camera ->
+            val positions = camera.meshPositions ?: error("Camera mesh missing")
+            assertTrue(positions.isNotEmpty())
+            assertEquals(0, positions.size % 9)
+            assertTrue(positions.all { it.isFinite() })
+            assertTrue(camera.selectable)
+            assertEquals(SceneObjectType.CAMERA, camera.type)
+        }
+        assertTrue(defaultCamera.meshPositions !== addedCamera.meshPositions)
+        assertTrue(defaultCamera.id != addedCamera.id)
+    }
+
+    @Test
     fun cameraHierarchyIsPersistedAndCyclesAreRejectedBySceneReplacementValidation() {
         val scene = SceneManager()
         scene.ensureDefaultCamera()
