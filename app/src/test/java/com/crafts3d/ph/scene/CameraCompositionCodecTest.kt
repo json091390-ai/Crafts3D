@@ -23,6 +23,50 @@ class CameraCompositionCodecTest {
     }
 
     @Test
+    fun cameraParentAndUnparentPreserveWorldTransformAndRejectCycles() {
+        val scene = SceneManager()
+        scene.ensureDefaultCamera()
+        val parent = SceneObject(
+            name = "Camera Support",
+            type = SceneObjectType.OBJECT,
+            transform = Transform3D(
+                position = Vector3(2f, 1f, -3f),
+                rotation = Vector3(0f, 25f, 0f),
+                scale = Vector3(1.5f, 1.5f, 1.5f)
+            ),
+            projectId = scene.projectIdentity().id
+        )
+        assertTrue(scene.addObject(parent))
+        val camera = scene.addCamera() ?: error("Camera creation failed")
+        assertTrue(scene.updateWorldPosition(camera.id, Vector3(4f, 2f, 1f)))
+        val before = scene.worldTransform(camera.id) ?: error("Camera world transform missing")
+
+        assertTrue(scene.setParent(camera.id, parent.id))
+        val parented = scene.worldTransform(camera.id) ?: error("Parented camera transform missing")
+        assertEquals(before.position.x, parented.position.x, 0.001f)
+        assertEquals(before.position.y, parented.position.y, 0.001f)
+        assertEquals(before.position.z, parented.position.z, 0.001f)
+
+        assertTrue(scene.setParent(camera.id, null))
+        val unparented = scene.worldTransform(camera.id) ?: error("Unparented camera transform missing")
+        assertEquals(before.position.x, unparented.position.x, 0.001f)
+        assertEquals(before.position.y, unparented.position.y, 0.001f)
+        assertEquals(before.position.z, unparented.position.z, 0.001f)
+        assertTrue(!scene.setParent(parent.id, camera.id))
+    }
+
+    @Test
+    fun selectingCameraForEditingDoesNotSwitchActiveCamera() {
+        val scene = SceneManager()
+        scene.ensureDefaultCamera()
+        val camera = scene.addCamera() ?: error("Camera creation failed")
+        val activeBefore = scene.activeCameraId()
+        assertTrue(scene.selectObject(camera.id))
+        assertEquals(activeBefore, scene.activeCameraId())
+        assertEquals(camera.id, scene.selectedObjectId())
+    }
+
+    @Test
     fun deletingActiveAdditionalCameraFallsBackToDefaultCamera() {
         val scene = SceneManager()
         scene.ensureDefaultCamera()
