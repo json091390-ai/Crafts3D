@@ -546,6 +546,9 @@ class FullscreenEditor(
 
     private fun syncCameraFocusToSelection() {
         val selected = scene.selectedObject() ?: return
+        // Selecting a Camera in SCList is for editing its object/properties only.
+        // Viewport perspective changes only through an explicit Active Camera switch.
+        if (selected.type == SceneObjectType.CAMERA) return
         val center = scene.worldTransform(selected.id)?.position ?: selected.transform.position
         camera.setOrbitTarget(center.x, center.y, center.z)
     }
