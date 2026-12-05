@@ -659,7 +659,7 @@ class FullscreenEditor(
                         }
                     }
                 }
-                row.addView(eye, LinearLayout.LayoutParams(dp(40), dp(40)))
+                row.addView(eye, LinearLayout.LayoutParams(dp(44), dp(44)))
 
                 val delete = com.crafts3d.ph.ui.CameraListSvgIconView(
                     context,
@@ -687,7 +687,7 @@ class FullscreenEditor(
                             .show()
                     }
                 }
-                row.addView(delete, LinearLayout.LayoutParams(dp(40), dp(40)))
+                row.addView(delete, LinearLayout.LayoutParams(dp(44), dp(44)))
             }
             cameraListPanel.addView(row)
         }
