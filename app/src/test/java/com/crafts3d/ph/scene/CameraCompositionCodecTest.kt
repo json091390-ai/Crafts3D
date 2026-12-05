@@ -23,6 +23,16 @@ class CameraCompositionCodecTest {
     }
 
     @Test
+    fun deletingActiveAdditionalCameraFallsBackToDefaultCamera() {
+        val scene = SceneManager()
+        scene.ensureDefaultCamera()
+        val additional = scene.addCamera() ?: error("Camera creation failed")
+        assertTrue(scene.activateCamera(additional.id))
+        assertTrue(scene.removeObject(additional.id) != null)
+        assertEquals(CameraPerspectiveState.DEFAULT_CAMERA_ID, scene.activeCameraId())
+    }
+
+    @Test
     fun landscapeAndPortraitProfilesRoundTripIndependently() {
         val scene = SceneManager()
         scene.ensureDefaultCamera()
