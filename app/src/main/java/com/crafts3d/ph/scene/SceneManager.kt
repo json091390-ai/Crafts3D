@@ -543,6 +543,8 @@ class SceneManager {
             restoredObjects.forEach { objects[it.id] = it }
             projectIdentity = identity.copy(name = identity.name.trim())
             selectedObjectId = null
+            activeCameraId = activeCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
+                ?: CameraPerspectiveState.DEFAULT_CAMERA_ID.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
             true
         }
 
