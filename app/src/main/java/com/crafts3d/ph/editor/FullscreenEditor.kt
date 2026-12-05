@@ -1006,29 +1006,29 @@ class FullscreenEditor(
         )
         cameraInput.setFaceDrivenExtrudeDragEnabled(true)
         meshSelectionState.select(item.id, result.extrudedFace)
-        Toast.makeText(context, "Face extruded — drag upward to push the cap inward; Face Delete commits the hole", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Face extruded — drag the inset center face inward; surrounding cap ring stays in place. Face Delete commits the hole", Toast.LENGTH_LONG).show()
     }
 
     /**
      * Keep the live through-cut baseline synchronized when Gizmo Scale X/Y/Z
-     * changes the selected cap. The surrounding ring/walls stay in the edited
-     * topology, and subsequent inward drags rebuild from this scaled cap.
+     * changes the inset center face. The surrounding cap/ring and connecting
+     * walls stay in the edited topology; only the center face is dragged inward.
      */
     private fun updateFaceDrivenExtrudeCapTransform(
         objectId: String,
         topology: com.crafts3d.ph.scene.MeshTopology?,
-        selectedCap: FloatArray
+        selectedCenterFace: FloatArray
     ) {
         val pending = faceDrivenExtrudePreview ?: return
         if (pending.objectId != objectId || topology == null ||
-            selectedCap.size != 12 || selectedCap.any { !it.isFinite() }
+            selectedCenterFace.size != 12 || selectedCenterFace.any { !it.isFinite() }
         ) return
         faceDrivenExtrudePreview = pending.copy(
             extrudedTopology = topology,
-            originalCap = selectedCap.copyOf(),
+            originalCap = selectedCenterFace.copyOf(),
             depth = 0f,
             previewTopology = topology,
-            previewCap = selectedCap.copyOf()
+            previewCap = selectedCenterFace.copyOf()
         )
     }
 
