@@ -720,6 +720,8 @@ class CameraInputController(
 
     private fun syncOrbitTargetToSelection() {
         val selected = scene.selectedObject() ?: return
+        // Selecting an added Camera opens its independent FPV; never re-anchor MainViewport.
+        if (selected.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) return
 
         // Use the selected mesh's local bounds center, transformed into world space.
         // This keeps orbit/zoom focused on the visible shape even after asymmetric edits.
