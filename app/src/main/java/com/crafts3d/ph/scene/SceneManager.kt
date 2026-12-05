@@ -82,10 +82,20 @@ class SceneManager {
             number++
         } while (name in existingNames)
         val cameraIndex = objects.values.count { it.type == SceneObjectType.CAMERA }
+        val cameraX = 3f + (cameraIndex - 1).coerceAtLeast(0) * 2f
+        val cameraY = 2f
+        val cameraZ = 3f
+        val cameraYaw = Math.toDegrees(kotlin.math.atan2(cameraX.toDouble(), cameraZ.toDouble())).toFloat()
+        val cameraPitch = -Math.toDegrees(
+            kotlin.math.atan2(cameraY.toDouble(), kotlin.math.sqrt((cameraX * cameraX + cameraZ * cameraZ).toDouble()))
+        ).toFloat()
         val camera = SceneObject(
             name = name,
             type = SceneObjectType.CAMERA,
-            transform = Transform3D(position = Vector3(3f + (cameraIndex - 1).coerceAtLeast(0) * 2f, 0f, 0f)),
+            transform = Transform3D(
+                position = Vector3(cameraX, cameraY, cameraZ),
+                rotation = Vector3(cameraPitch, cameraYaw, 0f)
+            ),
             projectId = projectIdentity.id,
             cameraPerspective = CameraPerspectiveState(),
             meshPositions = MovieCameraMesh.create(),
