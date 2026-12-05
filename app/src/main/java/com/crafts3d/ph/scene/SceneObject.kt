@@ -4,12 +4,13 @@ import java.util.UUID
 
 /**
  * A transformable item in the 3D scene.
- * Shapes, imported objects and characters share this common scene representation.
+ * Shapes, imported objects, characters, and cameras share this common scene representation.
  */
 enum class SceneObjectType {
     SHAPE,
     OBJECT,
     CHARACTER,
+    CAMERA,
     GROUP
 }
 
@@ -52,5 +53,7 @@ data class SceneObject(
     /** Optional per-object material color; null preserves legacy primitive palette. */
     val materialColor: Int? = null,
     /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
-    val smoothSurface: Boolean = false
+    val smoothSurface: Boolean = false,
+    /** Present only for CAMERA scene objects; stores their independent view/perspective. */
+    val cameraPerspective: CameraPerspectiveState? = null
 )
