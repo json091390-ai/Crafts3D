@@ -42,6 +42,8 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.SceneProjectCodec
+import com.crafts3d.ph.scene.CameraCompositionMode
+import com.crafts3d.ph.scene.CameraCompositionProfile
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
@@ -78,6 +80,12 @@ class FullscreenEditor(
     private lateinit var selectionLabel: TextView
     private lateinit var sceneTree: SceneTree
     private lateinit var transformInspector: TransformInspector
+    private lateinit var cameraListPanel: LinearLayout
+    private lateinit var cameraSettingsPanel: LinearLayout
+    private var cameraListExpanded = false
+    private var cameraSettingsExpanded = false
+    private var panHandEnabled = false
+    private var selectedComposition = CameraCompositionMode.LANDSCAPE
     private var menuExpanded = false
     private var globalAxis = true
     private var editingModeExpanded = false
@@ -164,6 +172,11 @@ class FullscreenEditor(
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
+        addView(buildCameraPerspectiveToolbar(), cameraPerspectiveToolbarParams())
+        cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
+        addView(cameraListPanel, cameraListPanelParams())
+        cameraSettingsPanel = buildCameraSettingsPanel().apply { visibility = View.GONE }
+        addView(cameraSettingsPanel, cameraSettingsPanelParams())
         projectMenu = buildProjectMenuPanel().apply { visibility = View.GONE }
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
@@ -173,11 +186,24 @@ class FullscreenEditor(
             transformInspector.refresh()
         }.apply { visibility = View.GONE }
         addView(transformInspector, transformInspectorParams())
-        sceneTree = SceneTree(context, scene) {
-            // Keep SCList selection synchronized with the viewport and focus only on explicit list selection.
-            syncCameraFocusToSelection()
-            refreshSelectionState()
-        }.apply { visibility = View.GONE }
+        sceneTree = SceneTree(
+            context = context,
+            scene = scene,
+            onSelectionChanged = {
+                // Selecting a camera for editing never changes the Active Camera.
+                syncCameraFocusToSelection()
+                refreshSelectionState()
+            },
+            onActivateCamera = { id ->
+                if (scene.activateCamera(id)) {
+                    syncActiveCameraPerspectiveToScene()
+                    restoreActiveCameraPerspectiveFromScene()
+                    refreshCameraListPanel()
+                    sceneTree.refresh()
+                    refreshSelectionState()
+                }
+            }
+        ).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(projectMenuIcon())
         addView(iconButton("☷", "Scene Tree") {
@@ -310,6 +336,243 @@ class FullscreenEditor(
 
     /** Ask the Activity to launch Android's SAF open-document picker. */
     fun requestLoadProject() = onLoadRequested()
+
+    private fun buildCameraPerspectiveToolbar(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val listButton = GlossyIconView(context, GlossyIcon.CAMERA, "Camera List").apply {
+            setOnClickListener {
+                cameraListExpanded = !cameraListExpanded
+                cameraListPanel.visibility = if (cameraListExpanded) View.VISIBLE else View.GONE
+                if (cameraListExpanded) {
+                    cameraSettingsPanel.visibility = View.GONE
+                    cameraSettingsExpanded = false
+                    refreshCameraListPanel()
+                }
+            }
+        }
+        addView(listButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val panButton = GlossyIconView(context, GlossyIcon.MOVE, "Pan Hand").apply {
+            isSelected = panHandEnabled
+            setOnClickListener {
+                panHandEnabled = !panHandEnabled
+                isSelected = panHandEnabled
+                invalidate()
+                cameraInput.setPanHandEnabled(panHandEnabled)
+            }
+        }
+        addView(panButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val settingsButton = GlossyIconView(context, GlossyIcon.TRANSFORM, "Camera View Settings").apply {
+            setOnClickListener {
+                cameraSettingsExpanded = !cameraSettingsExpanded
+                cameraSettingsPanel.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
+                if (cameraSettingsExpanded) {
+                    cameraListPanel.visibility = View.GONE
+                    cameraListExpanded = false
+                    refreshCameraSettingsPanel()
+                }
+            }
+        }
+        addView(settingsButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        // Reserved controls: intentionally visible and inert until their behavior is specified.
+        addView(GlossyIconView(context, GlossyIcon.CLOSE, "Reserved Camera Control 1"), LinearLayout.LayoutParams(dp(44), dp(44)))
+        addView(GlossyIconView(context, GlossyIcon.COLLAPSE, "Reserved Camera Control 2"), LinearLayout.LayoutParams(dp(44), dp(44)))
+    }
+
+    private fun buildCameraListPanel(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        background = roundedBackground(Color.argb(238, 17, 24, 38), 12)
+        addView(TextView(context).apply {
+            text = "CAMERA LIST"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+        }, LinearLayout.LayoutParams(-1, dp(28)))
+        refreshCameraListPanel()
+    }
+
+    private fun refreshCameraListPanel() {
+        if (!::cameraListPanel.isInitialized) return
+        while (cameraListPanel.childCount > 1) cameraListPanel.removeViewAt(1)
+        val add = TextView(context).apply {
+            text = "+ Add Camera"
+            setTextColor(Color.rgb(150, 205, 255))
+            textSize = 12f
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            setOnClickListener {
+                val added = scene.addCamera()
+                if (added != null) {
+                    sceneTree.refresh()
+                    refreshCameraListPanel()
+                }
+            }
+        }
+        cameraListPanel.addView(add)
+        scene.allObjects().filter { it.type == SceneObjectType.CAMERA }.forEach { item ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val name = TextView(context).apply {
+                text = (if (item.id == scene.activeCameraId()) "● " else "○ ") + item.name
+                setTextColor(if (item.id == scene.activeCameraId()) Color.rgb(110, 195, 255) else Color.WHITE)
+                textSize = 11f
+                setOnClickListener {
+                    scene.selectObject(item.id)
+                    refreshSelectionState()
+                    refreshCameraListPanel()
+                }
+            }
+            row.addView(name, LinearLayout.LayoutParams(0, dp(36), 1f))
+            val view = TextView(context).apply {
+                text = if (item.id == scene.activeCameraId()) "ACTIVE" else "VIEW"
+                setTextColor(Color.rgb(150, 205, 255))
+                textSize = 10f
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                setOnClickListener {
+                    if (scene.activateCamera(item.id)) {
+                        syncActiveCameraPerspectiveToScene()
+                        restoreActiveCameraPerspectiveFromScene()
+                        sceneTree.refresh()
+                        refreshCameraListPanel()
+                    }
+                }
+            }
+            row.addView(view)
+            cameraListPanel.addView(row)
+        }
+    }
+
+    private fun buildCameraSettingsPanel(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        background = roundedBackground(Color.argb(240, 17, 24, 38), 12)
+        refreshCameraSettingsPanel()
+    }
+
+    private fun refreshCameraSettingsPanel() {
+        if (!::cameraSettingsPanel.isInitialized) return
+        cameraSettingsPanel.removeAllViews()
+        val heading = TextView(context).apply {
+            text = "CAMERA VIEW ADJUSTMENT"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+        }
+        cameraSettingsPanel.addView(heading)
+        val modes = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        fun modeButton(mode: CameraCompositionMode, label: String) {
+            val button = TextView(context).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = roundedBackground(
+                    if (selectedComposition == mode) Color.rgb(40, 93, 140) else Color.rgb(35, 45, 60), 7
+                )
+                setOnClickListener {
+                    selectedComposition = mode
+                    applySelectedComposition()
+                    refreshCameraSettingsPanel()
+                }
+            }
+            modes.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
+        }
+        modeButton(CameraCompositionMode.LANDSCAPE, "Landscape 16:9")
+        modeButton(CameraCompositionMode.PORTRAIT, "Portrait 9:16")
+        cameraSettingsPanel.addView(modes)
+        val state = activeCameraPerspective() ?: return
+        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        addCameraAdjustmentSlider("Position X", -100, 100, (profile.positionX * 10f).toInt()) { v ->
+            updateSelectedProfile(profile.copy(positionX = v / 10f))
+        }
+        addCameraAdjustmentSlider("Position Y", -100, 100, (profile.positionY * 10f).toInt()) { v ->
+            updateSelectedProfile(profile.copy(positionY = v / 10f))
+        }
+        addCameraAdjustmentSlider("Zoom", 25, 400, (profile.zoom * 100f).toInt()) { v ->
+            updateSelectedProfile(profile.copy(zoom = v / 100f))
+        }
+        addCameraAdjustmentSlider("Field of View", 10, 120, profile.fieldOfView.toInt()) { v ->
+            updateSelectedProfile(profile.copy(fieldOfView = v.toFloat()))
+        }
+        val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        fun action(label: String, onClick: () -> Unit) {
+            val button = TextView(context).apply {
+                text = label; gravity = Gravity.CENTER; textSize = 10f; setTextColor(Color.WHITE)
+                background = roundedBackground(Color.rgb(42, 55, 72), 7)
+                setOnClickListener { onClick() }
+            }
+            actions.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
+        }
+        action("Center") { updateSelectedProfile(profile.copy(positionX = 0f, positionY = 0f)) }
+        action("Fit Subject") {
+            val selected = scene.selectedObject()
+            val center = selected?.let { scene.worldTransform(it.id)?.position }
+            if (center != null) {
+                val base = activeCameraPerspective() ?: return@action
+                updateSelectedProfile(profile.copy(positionX = center.x - base.target.x, positionY = center.y - base.target.y))
+            }
+        }
+        action("Reset") { updateSelectedProfile(CameraCompositionProfile()) }
+        cameraSettingsPanel.addView(actions)
+    }
+
+    private fun addCameraAdjustmentSlider(label: String, min: Int, max: Int, initial: Int, changed: (Int) -> Unit) {
+        val row = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val title = TextView(context).apply {
+            text = "$label: $initial"
+            setTextColor(Color.LTGRAY)
+            textSize = 10f
+        }
+        row.addView(title)
+        val slider = SeekBar(context).apply {
+            this.max = max - min
+            progress = (initial - min).coerceIn(0, this.max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val value = min + progress
+                    title.text = "$label: $value"
+                    if (fromUser) changed(value)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        row.addView(slider)
+        cameraSettingsPanel.addView(row)
+    }
+
+    private fun activeCameraPerspective() =
+        scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective }
+
+    private fun updateSelectedProfile(profile: CameraCompositionProfile) {
+        val id = scene.activeCameraId() ?: return
+        val current = scene.getObject(id)?.cameraPerspective ?: return
+        val next = if (selectedComposition == CameraCompositionMode.LANDSCAPE)
+            current.copy(landscapeProfile = profile, selectedComposition = selectedComposition)
+        else current.copy(portraitProfile = profile, selectedComposition = selectedComposition)
+        scene.updateCameraPerspective(id, next)
+        applySelectedComposition()
+        refreshCameraSettingsPanel()
+    }
+
+    private fun applySelectedComposition() {
+        val state = activeCameraPerspective() ?: return
+        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        val base = camera.snapshot()
+        camera.restore(base.copy(
+            targetX = base.targetX + profile.positionX,
+            targetY = base.targetY + profile.positionY,
+            distance = (base.distance / profile.zoom).coerceIn(0.0001f, 1_000_000f),
+            fieldOfView = profile.fieldOfView
+        ))
+    }
+
+    private fun cameraListPanelParams() = responsivePanelParams(0, 236, 112)
+    private fun cameraSettingsPanelParams() = responsivePanelParams(0, 286, 112)
+    private fun cameraPerspectiveToolbarParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(52), dp(8), 0)
+    }
 
     /** Copy the current viewport rig into the Active Camera's persisted scene data. */
     private fun syncActiveCameraPerspectiveToScene() {
