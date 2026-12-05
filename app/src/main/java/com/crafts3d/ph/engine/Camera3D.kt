@@ -11,7 +11,8 @@ data class CameraSnapshot(
     val distance: Float,
     val targetX: Float,
     val targetY: Float,
-    val targetZ: Float
+    val targetZ: Float,
+    val fieldOfView: Float = 45f
 )
 
 class Camera3D {
@@ -24,9 +25,27 @@ class Camera3D {
     private var targetX = 0f
     private var targetY = 0f
     private var targetZ = 0f
+    private var fieldOfView = 45f
 
     @Synchronized
-    fun snapshot() = CameraSnapshot(yaw, pitch, distance, targetX, targetY, targetZ)
+    fun snapshot() = CameraSnapshot(yaw, pitch, distance, targetX, targetY, targetZ, fieldOfView)
+
+    /** Restore a previously persisted camera view without changing scene objects. */
+    @Synchronized
+    fun restore(snapshot: CameraSnapshot) {
+        if (!snapshot.yaw.isFinite() || !snapshot.pitch.isFinite() ||
+            !snapshot.distance.isFinite() || !snapshot.targetX.isFinite() ||
+            !snapshot.targetY.isFinite() || !snapshot.targetZ.isFinite() ||
+            !snapshot.fieldOfView.isFinite()
+        ) return
+        yaw = snapshot.yaw
+        pitch = snapshot.pitch.coerceIn(-89f, 89f)
+        distance = snapshot.distance.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        targetX = snapshot.targetX
+        targetY = snapshot.targetY
+        targetZ = snapshot.targetZ
+        fieldOfView = snapshot.fieldOfView.coerceIn(10f, 120f)
+    }
 
     @Synchronized
     fun orbit(deltaX: Float, deltaY: Float) {
