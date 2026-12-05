@@ -53,7 +53,13 @@ class TopologyAwareSingleFaceSecondStageTest {
             }
         }
         // Independent cap is separated just enough not to match wall-tip vertices.
-        assertTrue(kotlin.math.abs(second.independentCap[2] - first.extrudedFace[2]) > 0.0011f)
+        val separationX = second.independentCap[0] - first.extrudedFace[0]
+        val separationY = second.independentCap[1] - first.extrudedFace[1]
+        val separationZ = second.independentCap[2] - first.extrudedFace[2]
+        val separationDistance = kotlin.math.sqrt(
+            separationX * separationX + separationY * separationY + separationZ * separationZ
+        )
+        assertTrue(separationDistance > 0.0011f)
     }
 
     @Test
