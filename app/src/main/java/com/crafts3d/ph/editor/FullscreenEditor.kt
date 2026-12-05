@@ -224,8 +224,8 @@ class FullscreenEditor(
             onSceneChanged = {
                 val currentActiveId = scene.activeCameraId()
                 if (currentActiveId != lastActiveCameraId) {
+                    // Active-camera metadata must never replace the untouched MainViewport rig.
                     lastActiveCameraId = currentActiveId
-                    restoreActiveCameraPerspectiveFromScene()
                 }
                 refreshCameraListPanel()
             }
@@ -405,16 +405,38 @@ class FullscreenEditor(
         setPadding(dp(4), dp(4), dp(4), dp(4))
         background = roundedBackground(Color.argb(205, 12, 18, 30), 12)
         fun tool(glyph: String, label: String, mode: CameraFpvTool) {
-            addView(iconButton(glyph, label) {
-                cameraFpvTool = mode
-                for (index in 0 until childCount) getChildAt(index).alpha = if (getChildAt(index).contentDescription == label) 1f else 0.62f
-            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            val button = TextView(context).apply {
+                text = glyph
+                contentDescription = label
+                gravity = Gravity.CENTER
+                textSize = 23f
+                setTextColor(Color.WHITE)
+                background = roundedBackground(
+                    if (cameraFpvTool == mode) Color.rgb(48, 91, 132) else Color.rgb(29, 40, 56), 9
+                )
+                setOnClickListener {
+                    cameraFpvTool = mode
+                    for (index in 0 until childCount) {
+                        val active = getChildAt(index).contentDescription == label
+                        getChildAt(index).alpha = if (active) 1f else 0.62f
+                    }
+                    background = roundedBackground(Color.rgb(48, 91, 132), 9)
+                }
+            }
+            addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         tool("↔", "Move Camera", CameraFpvTool.MOVE)
         tool("◎", "Look Around", CameraFpvTool.LOOK)
         tool("＋", "Zoom Camera", CameraFpvTool.ZOOM)
-        addView(iconButton("×", "Exit Camera FPV") { exitCameraFpv() },
-            LinearLayout.LayoutParams(dp(44), dp(44)))
+        addView(TextView(context).apply {
+            text = "×"
+            contentDescription = "Exit Camera FPV"
+            gravity = Gravity.CENTER
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            background = roundedBackground(Color.rgb(95, 45, 52), 9)
+            setOnClickListener { exitCameraFpv() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
     /** FPV gestures edit only the selected Camera Object's persisted world pose. */
@@ -844,7 +866,7 @@ class FullscreenEditor(
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
-                    restoreActiveCameraPerspectiveFromScene()
+                    // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
                     refreshSelectionState()
