@@ -28,6 +28,13 @@ internal fun rotationDragDegrees(dx: Float, dy: Float, screenUnitX: Float, scree
 internal fun shouldOrbitSingleFingerDrag(mode: TransformMode, gizmoHandleHit: Boolean): Boolean =
     mode == TransformMode.SELECT || !gizmoHandleHit
 
+/** A single-face cap owns a drag only when the touch starts on that cap, not on a Gizmo or empty viewport. */
+internal fun shouldCaptureFaceDrivenExtrudeDrag(
+    extrusionActive: Boolean,
+    selectedFaceHit: Boolean,
+    gizmoHandleHit: Boolean
+): Boolean = extrusionActive && selectedFaceHit && !gizmoHandleHit
+
 class CameraInputController(
     private val camera: Camera3D,
     private val scene: SceneManager,
@@ -130,8 +137,11 @@ class CameraInputController(
                         globalAxis = globalAxis
                     )
                 else null
-                faceDrivenDragCaptured = faceDrivenExtrudeDragEnabled && activeAxis == null &&
-                    isTouchOnSelectedFace(event.x, event.y)
+                faceDrivenDragCaptured = shouldCaptureFaceDrivenExtrudeDrag(
+                    faceDrivenExtrudeDragEnabled,
+                    isTouchOnSelectedFace(event.x, event.y),
+                    activeAxis != null
+                )
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
