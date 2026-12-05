@@ -16,7 +16,8 @@ import com.crafts3d.ph.ui.GlossyIconView
 class SceneTree(
     context: Context,
     scene: SceneManager,
-    private val onSelectionChanged: () -> Unit = {}
+    private val onSelectionChanged: () -> Unit = {},
+    private val onActivateCamera: (String) -> Unit = {}
 ) : LinearLayout(context) {
     private val manager = SceneTreeManager(scene)
     private val renderer = SceneTreeRenderer(context)
@@ -85,6 +86,15 @@ class SceneTree(
 
     fun refresh() {
         rows.removeAllViews()
-        rows.addView(SceneTreeAdapter(context, manager, renderer, onSelectionChanged) { refresh() }.buildRows())
+        rows.addView(
+            SceneTreeAdapter(
+                context = context,
+                manager = manager,
+                renderer = renderer,
+                onSelectionChanged = onSelectionChanged,
+                onChanged = { refresh() },
+                onActivateCamera = onActivateCamera
+            ).buildRows()
+        )
     }
 }
