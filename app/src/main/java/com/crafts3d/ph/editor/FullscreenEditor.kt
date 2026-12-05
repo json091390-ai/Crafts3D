@@ -135,6 +135,7 @@ class FullscreenEditor(
     private lateinit var viewportHint: View
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
     private lateinit var cameraFpvToolbar: LinearLayout
+    private lateinit var cameraFpvSwitchIcon: GlossyIconView
     private var cameraFpvCameraId: String? = null
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
@@ -330,6 +331,11 @@ class FullscreenEditor(
             }
         }
         addView(selectionLabel, bottomLeftParams())
+        cameraFpvSwitchIcon = buildCameraFpvSwitchIcon().apply { visibility = View.GONE }
+        addView(cameraFpvSwitchIcon, LayoutParams(dp(44), dp(44)).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(8), 0, dp(8), dp(12))
+        })
         viewportHint = buildHint().apply { visibility = View.GONE }
         addView(viewportHint, bottomCenterParams())
         editingModePanel = buildEditingModePanel().apply { visibility = View.GONE }
@@ -1155,6 +1161,18 @@ class FullscreenEditor(
         visibility = View.GONE
     }
 
+    private fun buildCameraFpvSwitchIcon() = GlossyIconView(
+        context, GlossyIcon.CAMERA, "Enter selected Camera FPV"
+    ).apply {
+        setOnClickListener {
+            val selectedCamera = scene.selectedObject()?.takeIf {
+                it.type == SceneObjectType.CAMERA &&
+                    it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
+            }
+            selectedCamera?.let { enterCameraFpv(it.id) }
+        }
+    }
+
     private fun syncCameraFocusToSelection() {
         val selected = scene.selectedObject() ?: return
         // Selecting a Camera in SCList is for editing its object/properties only.
@@ -1167,6 +1185,12 @@ class FullscreenEditor(
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
         selectionLabel.visibility = View.GONE
+        if (::cameraFpvSwitchIcon.isInitialized) {
+            val selectedAddedCamera = selected?.type == SceneObjectType.CAMERA &&
+                selected.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
+            cameraFpvSwitchIcon.visibility = if (selectedAddedCamera && cameraFpvCameraId == null) View.VISIBLE else View.GONE
+            cameraFpvSwitchIcon.isEnabled = selectedAddedCamera && cameraFpvCameraId == null
+        }
         val pair = meshSelectionState.facePairSnapshot()
         val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
             when (pair.stage) {
