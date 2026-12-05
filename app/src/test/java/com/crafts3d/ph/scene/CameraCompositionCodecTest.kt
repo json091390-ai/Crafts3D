@@ -135,6 +135,48 @@ class CameraCompositionCodecTest {
     }
 
     @Test
+    fun multipleCameraIdentitiesNamesAndViewStatesSurviveProjectRoundTrip() {
+        val scene = SceneManager()
+        val defaultCamera = scene.ensureDefaultCamera()
+        val first = scene.addCamera() ?: error("First camera creation failed")
+        val second = scene.addCamera() ?: error("Second camera creation failed")
+
+        val firstState = (first.cameraPerspective ?: error("First camera state missing")).copy(
+            yaw = 12f,
+            pitch = 18f,
+            distance = 9f,
+            target = Vector3(1f, 2f, 3f),
+            fieldOfView = 51f
+        )
+        val secondState = (second.cameraPerspective ?: error("Second camera state missing")).copy(
+            yaw = 84f,
+            pitch = -22f,
+            distance = 15f,
+            target = Vector3(-4f, 5f, -6f),
+            fieldOfView = 67f
+        )
+        assertTrue(scene.updateCameraPerspective(first.id, firstState))
+        assertTrue(scene.updateCameraPerspective(second.id, secondState))
+        assertTrue(scene.activateCamera(second.id))
+
+        val payload = SceneProjectCodec.encode(
+            scene.projectIdentity(),
+            scene.allObjects(),
+            scene.activeCameraId()
+        )
+        val decoded = SceneProjectCodec.decode(payload)
+        assertNotNull(decoded)
+
+        val restoredObjects = decoded!!.objects.associateBy { it.id }
+        assertEquals(CameraPerspectiveState.DEFAULT_CAMERA_ID, restoredObjects[defaultCamera.id]?.id)
+        assertEquals("Camera 01", restoredObjects[first.id]?.name)
+        assertEquals("Camera 02", restoredObjects[second.id]?.name)
+        assertEquals(firstState, restoredObjects[first.id]?.cameraPerspective)
+        assertEquals(secondState, restoredObjects[second.id]?.cameraPerspective)
+        assertEquals(second.id, decoded.activeCameraId)
+    }
+
+    @Test
     fun schemaFiveProjectWithoutCameraDataStillLoadsAndCanReceiveDefaultCamera() {
         val scene = SceneManager()
         val shape = SceneObject(name = "Legacy Cube", type = SceneObjectType.SHAPE, projectId = scene.projectIdentity().id)
