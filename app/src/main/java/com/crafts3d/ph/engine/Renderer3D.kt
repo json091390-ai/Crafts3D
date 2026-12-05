@@ -137,7 +137,7 @@ class Renderer3D(
         drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
 
         val selected = scene.selectedObject()
-        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP && it.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA }.forEach { item ->
+        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP }.forEach { item ->
             drawSceneObject(item)
         }
         drawMeshComponentSelection()
