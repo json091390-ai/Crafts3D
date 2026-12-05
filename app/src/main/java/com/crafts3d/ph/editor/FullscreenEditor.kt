@@ -235,7 +235,8 @@ class FullscreenEditor(
         meshSelectionState.setFacePairChangeListener {
             post {
                 // Any reset/new first-face selection starts a fresh paired Extrude cycle.
-                if (meshSelectionState.facePairSnapshot().stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+                val currentPair = meshSelectionState.facePairSnapshot()
+                if (currentPair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
                     // Restore the clean second-outward mesh before discarding its baseline.
                     if (inwardPreview != null) cancelInwardPreview()
                     pairedOutwardExtrudeObjectId = null
@@ -244,6 +245,24 @@ class FullscreenEditor(
                     pairedSourceBaseline = null
                     pairedTunnelReady = null
                     inwardTravelDepth = 0f
+                }
+                singleFaceExtrudeState?.let { state ->
+                    if (currentPair.stage != com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED ||
+                        currentPair.objectId != state.objectId
+                    ) {
+                        singleFaceExtrudeState = null
+                    } else {
+                        val selected = meshSelectionState.snapshot()
+                        val lockedFace = currentPair.firstFace
+                        if (selected?.objectId == state.objectId && lockedFace != null) {
+                            if (selected.positions.contentEquals(lockedFace)) {
+                                singleFaceExtrudeState = state.copy(capFace = lockedFace.copyOf())
+                            } else {
+                                // A different face was tapped; do not treat it as the staged cap.
+                                singleFaceExtrudeState = null
+                            }
+                        }
+                    }
                 }
                 if (::selectionLabel.isInitialized) refreshSelectionState()
                 if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
@@ -877,7 +896,7 @@ class FullscreenEditor(
             return
         }
         val pair = meshSelectionState.facePairSnapshot()
-        if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED) {
+        if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED && pair.objectId == item.id) {
             val currentState = singleFaceExtrudeState?.takeIf { state ->
                 state.objectId == item.id && state.capFace.contentEquals(selection.positions)
             }
