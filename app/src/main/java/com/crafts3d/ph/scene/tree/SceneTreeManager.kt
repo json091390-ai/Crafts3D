@@ -12,6 +12,7 @@ class SceneTreeManager(private val scene: SceneManager) {
     fun items(): List<SceneTreeItem> {
         val all = scene.allObjects()
         val selected = scene.selectedObjectId()
+        val activeCamera = scene.activeCameraId()
         val parentIds = all.mapNotNull { it.parentId }.toSet()
         val visibleIds = if (searchQuery.isBlank()) null else all
             .filter { it.name.contains(searchQuery, ignoreCase = true) }
@@ -54,7 +55,8 @@ class SceneTreeManager(private val scene: SceneManager) {
                 item.id, item.name, item.type.name, item.parentId,
                 item.visible, item.locked, item.id == selected, depth,
                 item.id in parentIds, ancestorContinues,
-                !flat.drop(index + 1).any { it.first.parentId == item.parentId }
+                !flat.drop(index + 1).any { it.first.parentId == item.parentId },
+                item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA && item.id == activeCamera
             )
         }
     }
@@ -80,4 +82,5 @@ class SceneTreeManager(private val scene: SceneManager) {
     fun rename(id: String, name: String) = scene.renameObject(id, name)
     fun duplicate(id: String): SceneObject? = scene.duplicateObject(id)
     fun delete(id: String) = scene.removeSubtree(id)
+    fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
 }
