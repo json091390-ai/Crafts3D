@@ -53,6 +53,8 @@ class Renderer3D(
     private lateinit var scaleColors: FloatBuffer
     private lateinit var selectionPositions: FloatBuffer
     private lateinit var selectionColors: FloatBuffer
+    private lateinit var cameraBrandPositions: FloatBuffer
+    private lateinit var cameraBrandColors: FloatBuffer
     private var gridVertexCount = 0
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -100,6 +102,7 @@ class Renderer3D(
         }
         buildGizmo()
         buildSelectionOutline()
+        buildCameraBranding()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -403,6 +406,54 @@ class Renderer3D(
         }
         if (scene.selectedObjectId() == item.id) {
         }
+        // The C3D mark is a separate silver overlay so it keeps its finish
+        // even when the complete camera body receives the selection tint.
+        if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+            drawC3DBranding()
+        }
+    }
+
+    /** Small silver C3D wordmark placed on the front-right camera fascia. */
+    private fun buildCameraBranding() {
+        val z = -0.322f
+        val positions = floatArrayOf(
+            // C
+            0.555f,0.165f,z, 0.490f,0.165f,z,
+            0.490f,0.165f,z, 0.465f,0.140f,z,
+            0.465f,0.140f,z, 0.465f,0.065f,z,
+            0.465f,0.065f,z, 0.490f,0.040f,z,
+            0.490f,0.040f,z, 0.555f,0.040f,z,
+            // 3
+            0.575f,0.165f,z, 0.655f,0.165f,z,
+            0.655f,0.165f,z, 0.655f,0.105f,z,
+            0.655f,0.105f,z, 0.590f,0.105f,z,
+            0.590f,0.105f,z, 0.655f,0.105f,z,
+            0.655f,0.105f,z, 0.655f,0.040f,z,
+            0.655f,0.040f,z, 0.575f,0.040f,z,
+            // D
+            0.685f,0.165f,z, 0.685f,0.040f,z,
+            0.685f,0.165f,z, 0.730f,0.165f,z,
+            0.730f,0.165f,z, 0.765f,0.130f,z,
+            0.765f,0.130f,z, 0.765f,0.075f,z,
+            0.765f,0.075f,z, 0.730f,0.040f,z,
+            0.730f,0.040f,z, 0.685f,0.040f,z
+        )
+        cameraBrandPositions = floatBuffer(positions)
+        cameraBrandColors = floatBuffer(FloatArray(positions.size) { index ->
+            when (index % 3) {
+                0 -> 0.82f
+                1 -> 0.86f
+                else -> 0.92f
+            }
+        })
+    }
+
+    private fun drawC3DBranding() {
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glLineWidth(2.5f)
+        drawGeometry(cameraBrandPositions, cameraBrandColors, cameraBrandPositions.capacity() / 3, GLES30.GL_LINES)
+        GLES30.glLineWidth(2f)
+        GLES30.glDepthFunc(GLES30.GL_LESS)
     }
 
     private fun componentCenter(positions: FloatArray): com.crafts3d.ph.scene.Vector3? {
