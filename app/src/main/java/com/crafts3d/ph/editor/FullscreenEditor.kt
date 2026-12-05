@@ -195,8 +195,8 @@ class FullscreenEditor(
                 refreshSelectionState()
             },
             onActivateCamera = { id ->
+                syncActiveCameraPerspectiveToScene()
                 if (scene.activateCamera(id)) {
-                    syncActiveCameraPerspectiveToScene()
                     restoreActiveCameraPerspectiveFromScene()
                     refreshCameraListPanel()
                     sceneTree.refresh()
@@ -430,8 +430,8 @@ class FullscreenEditor(
                 textSize = 10f
                 setPadding(dp(6), dp(6), dp(6), dp(6))
                 setOnClickListener {
+                    syncActiveCameraPerspectiveToScene()
                     if (scene.activateCamera(item.id)) {
-                        syncActiveCameraPerspectiveToScene()
                         restoreActiveCameraPerspectiveFromScene()
                         sceneTree.refresh()
                         refreshCameraListPanel()
@@ -575,6 +575,7 @@ class FullscreenEditor(
             fieldOfView = profile.fieldOfView
         ))
         scene.updateCameraPerspective(scene.activeCameraId() ?: return, state.copy(selectedComposition = selectedComposition))
+        renderer.setCompositionMode(selectedComposition)
     }
 
     private fun cameraListPanelParams() = responsivePanelParams(0, 236, 112)
@@ -609,6 +610,7 @@ class FullscreenEditor(
     private fun restoreActiveCameraPerspectiveFromScene() {
         val state = scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective } ?: return
         selectedComposition = state.selectedComposition
+        renderer.setCompositionMode(selectedComposition)
         val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
         camera.restore(
             com.crafts3d.ph.engine.CameraSnapshot(
