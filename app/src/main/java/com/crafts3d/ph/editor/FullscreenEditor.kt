@@ -484,8 +484,8 @@ class FullscreenEditor(
         val pair = meshSelectionState.facePairSnapshot()
         val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
             when (pair.stage) {
-                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face 1 selected — tap again to arm"
-                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> " • ${pair.message ?: "Armed — tap opposite face"}"
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face selected — double tap to lock"
+                com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED -> " • ${pair.message ?: "1 face LOCKED — tap opposite face for Dual Face Lock"}"
                 com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> " • 2 faces LOCKED"
                 else -> ""
             }
