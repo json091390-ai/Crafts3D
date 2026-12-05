@@ -64,7 +64,7 @@ class SceneManager {
             projectId = projectIdentity.id,
             cameraPerspective = CameraPerspectiveState(),
             meshPositions = MovieCameraMesh.create(),
-            materialColor = 0xFF465365.toInt()
+            materialColor = 0xFF252A31.toInt()
         )
         objects[camera.id] = camera
         if (activeCameraId == null) activeCameraId = camera.id
@@ -81,18 +81,16 @@ class SceneManager {
             name = "Camera ${number.toString().padStart(2, '0')}"
             number++
         } while (name in existingNames)
-        val cameraIndex = objects.values.count { it.type == SceneObjectType.CAMERA }
-        val cameraX = 3f + (cameraIndex - 1).coerceAtLeast(0) * 2f
+        // Every newly added camera starts from the user's fixed transform defaults.
+        val cameraX = 0f
         val cameraY = 2f
         val cameraZ = 5f
-        val cameraYaw = Math.toDegrees(kotlin.math.atan2(cameraX.toDouble(), cameraZ.toDouble())).toFloat()
-        val cameraPitch = -20f
         val camera = SceneObject(
             name = name,
             type = SceneObjectType.CAMERA,
             transform = Transform3D(
                 position = Vector3(cameraX, cameraY, cameraZ),
-                rotation = Vector3(cameraPitch, cameraYaw, 0f)
+                rotation = Vector3(-20f, 0f, 0f)
             ),
             projectId = projectIdentity.id,
             cameraPerspective = CameraPerspectiveState(),
