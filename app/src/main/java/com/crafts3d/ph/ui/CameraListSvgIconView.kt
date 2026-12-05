@@ -15,15 +15,14 @@ import com.caverock.androidsvg.SVG
 class CameraListSvgIconView @JvmOverloads constructor(
     context: Context,
     private val svgMarkup: String,
-    tintColor: Int,
     contentLabel: String,
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
     private val icon = SVG.getFromString(svgMarkup)
-    private val iconTint = tintColor
 
     init {
         contentDescription = contentLabel
+        setWillNotDraw(false)
         isClickable = true
         isFocusable = true
         val density = resources.displayMetrics.density
