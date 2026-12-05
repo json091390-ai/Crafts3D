@@ -14,11 +14,11 @@ class MeshComponentSelectionTest {
     )
 
     @Test
-    fun requiresThreeTapsAndLocksOnlyADistinctOppositeFace() {
+    fun doubleTapLocksSingleFaceThenOppositeTapUpgradesToDualLock() {
         val state = MeshComponentSelectionState()
 
         assertEquals(FacePairStage.FIRST_FACE_SELECTED, state.recordFaceTap("cube", front).stage)
-        assertEquals(FacePairStage.FIRST_FACE_ARMED, state.recordFaceTap("cube", front.copyOf()).stage)
+        assertEquals(FacePairStage.SINGLE_FACE_LOCKED, state.recordFaceTap("cube", front.copyOf()).stage)
         val locked = state.recordFaceTap("cube", back)
         assertEquals(FacePairStage.PAIR_LOCKED, locked.stage)
         assertNotNull(locked.firstFace)
@@ -26,7 +26,7 @@ class MeshComponentSelectionTest {
     }
 
     @Test
-    fun adjacentFaceIsRejectedAndPairRemainsArmed() {
+    fun adjacentFaceIsRejectedAndSingleLockRemains() {
         val state = MeshComponentSelectionState()
         val right = floatArrayOf(
             1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f
@@ -38,7 +38,7 @@ class MeshComponentSelectionTest {
 
         assertEquals(FacePairStage.FIRST_FACE_ARMED, result.stage)
         assertNull(result.secondFace)
-        assertEquals("That face is not opposite — pair remains armed", result.message)
+        assertEquals("Single face remains locked — selected face is not opposite", result.message)
     }
 
     @Test
@@ -50,7 +50,7 @@ class MeshComponentSelectionTest {
     }
 
     @Test
-    fun tappingDifferentFaceBeforeArmingRestartsFirstFaceSelection() {
+    fun tappingDifferentFaceBeforeSingleLockRestartsFirstFaceSelection() {
         val state = MeshComponentSelectionState()
         state.recordFaceTap("cube", front)
         val next = state.recordFaceTap("cube", back)
