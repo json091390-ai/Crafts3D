@@ -28,12 +28,12 @@ internal fun rotationDragDegrees(dx: Float, dy: Float, screenUnitX: Float, scree
 internal fun shouldOrbitSingleFingerDrag(mode: TransformMode, gizmoHandleHit: Boolean): Boolean =
     mode == TransformMode.SELECT || !gizmoHandleHit
 
-/** A single-face cap owns a drag only when the touch starts on that cap, not on a Gizmo or empty viewport. */
+/** Only the inset center face owns the inward drag; the surrounding cap/ring is not draggable. */
 internal fun shouldCaptureFaceDrivenExtrudeDrag(
     extrusionActive: Boolean,
-    selectedFaceHit: Boolean,
+    selectedCenterFaceHit: Boolean,
     gizmoHandleHit: Boolean
-): Boolean = extrusionActive && selectedFaceHit && !gizmoHandleHit
+): Boolean = extrusionActive && selectedCenterFaceHit && !gizmoHandleHit
 
 class CameraInputController(
     private val camera: Camera3D,
@@ -139,7 +139,7 @@ class CameraInputController(
                 else null
                 faceDrivenDragCaptured = shouldCaptureFaceDrivenExtrudeDrag(
                     faceDrivenExtrudeDragEnabled,
-                    isTouchOnSelectedFace(event.x, event.y),
+                    isTouchOnSelectedCenterFace(event.x, event.y),
                     activeAxis != null
                 )
             }
@@ -197,7 +197,7 @@ class CameraInputController(
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
                     if (moved && faceDrivenExtrudeDragEnabled && faceDrivenDragCaptured) {
-                        // Only a drag that began on the selected cap moves it inward.
+                        // Only a drag that began on the inset center face moves it inward; ring stays fixed.
                         // Empty viewport remains available for camera orbit while the face stays locked.
                         onFaceDrivenExtrudeDrag?.invoke(-dy)
                         objectTransformed = true
@@ -364,8 +364,8 @@ class CameraInputController(
         return true
     }
 
-    /** True only when the down point ray-hits the currently selected quad cap. */
-    private fun isTouchOnSelectedFace(screenX: Float, screenY: Float): Boolean {
+    /** True only when the down point ray-hits the selected inset center quad, not its surrounding ring. */
+    private fun isTouchOnSelectedCenterFace(screenX: Float, screenY: Float): Boolean {
         val selected = meshSelection.snapshot() ?: return false
         if (selected.mode != MeshSelectionMode.FACE || selected.positions.size != 12) return false
         val item = scene.selectedObject()?.takeIf { it.id == selected.objectId } ?: return false
