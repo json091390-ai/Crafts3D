@@ -24,6 +24,7 @@ import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
 import com.crafts3d.ph.engine.TopologyAwareSingleFaceSecondStage
+import com.crafts3d.ph.engine.TopologyAwareSingleFaceThroughCut
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedOutwardExtrude
 import com.crafts3d.ph.engine.TopologyAwareThroughCut
@@ -111,6 +112,7 @@ class FullscreenEditor(
         val capFace: FloatArray,
         val frozenStageOnePositions: List<Float>? = null,
         val frozenStageOneTopology: com.crafts3d.ph.scene.MeshTopology? = null,
+        val frozenCapFace: FloatArray? = null,
         val smoothSurface: Boolean = false
     )
     private var singleFaceExtrudeState: SingleFaceExtrudeState? = null
@@ -714,7 +716,7 @@ class FullscreenEditor(
             } else if (pairedTunnelReady != null) {
                 performThroughCut()
             } else if (singleFaceExtrudeState?.stage == 2) {
-                Toast.makeText(context, "Single-face through-cut commit is not ready yet — frozen Side Walls and Cap Face were preserved", Toast.LENGTH_LONG).show()
+                performSingleFaceThroughCut()
             } else {
                 performSingleFaceDelete()
             }
@@ -938,6 +940,7 @@ class FullscreenEditor(
                     capFace = result.independentCap.copyOf(),
                     frozenStageOnePositions = source.toList(),
                     frozenStageOneTopology = topology,
+                    frozenCapFace = selection.positions.copyOf(),
                     smoothSurface = item.smoothSurface
                 )
                 if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED &&
@@ -1082,6 +1085,48 @@ class FullscreenEditor(
         meshSelectionState.clear()
         refreshEditingModePanel()
         Toast.makeText(context, "Face Delete completed — selected face opened", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Commit the single-face tunnel from the exact frozen first-stage mesh.
+     * The moving cap is only the crossing control; the tunnel is connected
+     * from the frozen outer cap loop to the opposing cube face, preserving
+     * every aligned first-stage Side Wall.
+     */
+    private fun performSingleFaceThroughCut() {
+        val state = singleFaceExtrudeState?.takeIf { it.stage == 2 }
+        if (state == null || state.frozenStageOnePositions == null ||
+            state.frozenStageOneTopology == null || state.frozenCapFace == null
+        ) {
+            Toast.makeText(context, "Complete both single-face Extrude stages first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = scene.getObject(state.objectId)
+        if (item == null || item.locked) {
+            Toast.makeText(context, "Selected object cannot be edited", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val result = TopologyAwareSingleFaceThroughCut.commit(
+            state.frozenStageOnePositions.toFloatArray(),
+            state.frozenStageOneTopology,
+            state.frozenCapFace,
+            state.capFace
+        )
+        if (result == null || !scene.updateMeshGeometry(
+                item.id,
+                result.cut.positions.toList(),
+                result.cut.topology,
+                smoothSurface = state.smoothSurface
+            )
+        ) {
+            Toast.makeText(context, "Move the Cap Face completely through the opposite face first — mesh was preserved", Toast.LENGTH_LONG).show()
+            return
+        }
+        meshSelectionState.unlockFacePair()
+        meshSelectionState.clear()
+        singleFaceExtrudeState = null
+        refreshEditingModePanel()
+        Toast.makeText(context, "Face Delete completed — through-hole committed; frozen Side Walls preserved", Toast.LENGTH_LONG).show()
     }
 
     /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
