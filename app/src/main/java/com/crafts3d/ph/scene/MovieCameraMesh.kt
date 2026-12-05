@@ -47,6 +47,32 @@ object MovieCameraMesh {
             quad(Vector3(x0,y0,z0), Vector3(x0,y0,z1), Vector3(x0,y1,z1), Vector3(x0,y1,z0), Vector3(-1f,0f,0f))
         }
 
+        /** Rectangular camera housing with clipped corners instead of sharp cube edges. */
+        fun beveledBox(cx: Float, cy: Float, cz: Float, sx: Float, sy: Float, sz: Float, bevel: Float) {
+            val x0 = cx - sx / 2f; val x1 = cx + sx / 2f
+            val y0 = cy - sy / 2f; val y1 = cy + sy / 2f
+            val z0 = cz - sz / 2f; val z1 = cz + sz / 2f
+            val b = bevel.coerceAtMost(minOf(sx, sy) * 0.22f)
+            val outline = listOf(
+                (x0 + b) to y0, (x1 - b) to y0,
+                x1 to (y0 + b), x1 to (y1 - b),
+                (x1 - b) to y1, (x0 + b) to y1,
+                x0 to (y1 - b), x0 to (y0 + b)
+            )
+            val front = outline.map { Vector3(it.first, it.second, z0) }
+            val back = outline.map { Vector3(it.first, it.second, z1) }
+            val frontCenter = Vector3(cx, cy, z0)
+            val backCenter = Vector3(cx, cy, z1)
+            for (i in outline.indices) {
+                val next = (i + 1) % outline.size
+                triangle(frontCenter, front[next], front[i], Vector3(0f, 0f, -1f))
+                triangle(backCenter, back[i], back[next], Vector3(0f, 0f, 1f))
+                val dx = outline[next].first - outline[i].first
+                val dy = outline[next].second - outline[i].second
+                quad(front[i], front[next], back[next], back[i], Vector3(dy, -dx, 0f))
+            }
+        }
+
         /** Capped cylinder with its axis along X (0), Y (1), or Z (2). */
         fun cylinder(cx: Float, cy: Float, cz: Float, radius: Float, depth: Float, axis: Int, segments: Int = 32) {
             val half = depth / 2f
@@ -99,12 +125,12 @@ object MovieCameraMesh {
         val mesh = Builder()
 
         // Compact camera body with a shallow front fascia and rear LCD housing.
-        mesh.box(0f, 0f, 0.075f, 1.58f, 0.94f, 0.78f)
-        mesh.box(0f, 0.015f, -0.265f, 1.34f, 0.70f, 0.10f)
+        mesh.beveledBox(0f, 0f, 0.075f, 1.58f, 0.94f, 0.78f, 0.095f)
+        mesh.beveledBox(0f, 0.015f, -0.265f, 1.34f, 0.70f, 0.10f, 0.055f)
         mesh.box(-0.02f, -0.015f, 0.535f, 0.82f, 0.48f, 0.045f)
 
         // Raised right-hand grip with a sculpted-looking stepped front panel.
-        mesh.box(0.78f, -0.025f, 0.12f, 0.23f, 0.70f, 0.58f)
+        mesh.beveledBox(0.78f, -0.025f, 0.12f, 0.23f, 0.70f, 0.58f, 0.065f)
         mesh.box(0.78f, -0.025f, -0.19f, 0.19f, 0.57f, 0.055f)
 
         // Centered mirrorless lens mount and stepped optical barrel.
