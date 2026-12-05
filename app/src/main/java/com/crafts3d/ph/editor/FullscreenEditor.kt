@@ -467,18 +467,15 @@ class FullscreenEditor(
                     if (world != null && cameraFpvGestureMoved) {
                         when (cameraFpvTool) {
                             CameraFpvTool.MOVE -> {
-                                val orientation = FloatArray(16)
-                                Matrix.setIdentityM(orientation, 0)
-                                Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
-                                Matrix.rotateM(orientation, 0, world.rotation.y, 0f, 1f, 0f)
-                                Matrix.rotateM(orientation, 0, world.rotation.z, 0f, 0f, 1f)
-                                val right = FloatArray(4)
-                                Matrix.multiplyMV(right, 0, orientation, 0, floatArrayOf(1f, 0f, 0f, 0f), 0)
-                                val amount = 0.008f
+                                // Keep horizontal finger swipes strictly horizontal in world space.
+                                // Do not rotate the translation vector with the camera's yaw:
+                                // a left/right swipe must never become a diagonal slide.
+                                val horizontalAmount = 0.015f
+                                val verticalAmount = 0.015f
                                 scene.updateWorldPosition(id, com.crafts3d.ph.scene.Vector3(
-                                    world.position.x + right[0] * dx * amount,
-                                    world.position.y - dy * amount,
-                                    world.position.z + right[2] * dx * amount
+                                    world.position.x + dx * horizontalAmount,
+                                    world.position.y - dy * verticalAmount,
+                                    world.position.z
                                 ))
                             }
                             CameraFpvTool.LOOK -> {
