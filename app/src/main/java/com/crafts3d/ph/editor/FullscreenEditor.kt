@@ -139,6 +139,8 @@ class FullscreenEditor(
     private var cameraFpvCameraId: String? = null
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
+    private var cameraFpvStartX = 0f
+    private var cameraFpvStartY = 0f
     private var cameraFpvGestureMoved = false
     // Lock a one-finger orbit swipe to its dominant axis to prevent diagonal drift.
     private var cameraFpvGestureAxis = 0 // 0 undecided, 1 horizontal, 2 vertical
@@ -440,6 +442,8 @@ class FullscreenEditor(
             MotionEvent.ACTION_DOWN -> {
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
+                cameraFpvStartX = event.x
+                cameraFpvStartY = event.y
                 cameraFpvGestureMoved = false
                 cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
@@ -493,11 +497,13 @@ class FullscreenEditor(
                         // Lock each one-finger gesture to its dominant orbit axis.
                         // This prevents a nearly straight swipe from introducing
                         // unintended pitch/yaw drift while keeping full orbit control.
+                        val totalOrbitX = event.x - cameraFpvStartX
+                        val totalOrbitY = event.y - cameraFpvStartY
                         if (cameraFpvGestureAxis == 0 &&
-                            maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= dp(4)
+                            maxOf(kotlin.math.abs(totalOrbitX), kotlin.math.abs(totalOrbitY)) >= dp(4)
                         ) {
                             cameraFpvGestureAxis =
-                                if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) 1 else 2
+                                if (kotlin.math.abs(totalOrbitX) >= kotlin.math.abs(totalOrbitY)) 1 else 2
                         }
                         val orbitDeltaX = if (cameraFpvGestureAxis == 2) 0f else dx
                         val orbitDeltaY = if (cameraFpvGestureAxis == 1) 0f else dy
