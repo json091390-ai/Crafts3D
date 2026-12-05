@@ -48,7 +48,7 @@ class CameraInputController(
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
-    private var compositionMode = CameraCompositionMode.LANDSCAPE
+    private var compositionMode = CameraCompositionMode.FULL_LANDSCAPE
     private var frameLeft = 0f
     private var frameTop = 0f
     private var frameWidth = 1f
@@ -136,13 +136,21 @@ class CameraInputController(
                 val pairedFacesLocked = selectedAtDown != null &&
                     pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
                     pair.objectId == selectedAtDown.id
+                val cameraGizmoCenter = if (selectedAtDown?.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+                    scene.worldMatrix(selectedAtDown.id)?.let { worldMatrix ->
+                        val offset = FloatArray(4)
+                        Matrix.multiplyMV(offset, 0, worldMatrix, 0, floatArrayOf(0f, 0.52f, 0.66f, 1f), 0)
+                        if (abs(offset[3]) > 0.000001f) Vector3(
+                            offset[0] / offset[3], offset[1] / offset[3], offset[2] / offset[3]
+                        ) else null
+                    }
+                } else null
                 val gizmoCenter = if (pairedFacesLocked && selectedAtDown != null)
                     selectedObjectBoundsWorldCenter(selectedAtDown.id) ?: selectedWorld?.position
                 else if (selectedAtDown != null && gizmoPositions != null)
                     componentWorldCenter(selectedAtDown.id, gizmoPositions)
-                else selectedWorld?.position
+                else cameraGizmoCenter ?: selectedWorld?.position
                 activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null &&
-                    transformMode != TransformMode.SELECT &&
                     event.x >= frameLeft && event.x <= frameLeft + frameWidth &&
                     event.y >= frameTop && event.y <= frameTop + frameHeight
                 )
@@ -159,6 +167,11 @@ class CameraInputController(
                         globalAxis = globalAxis
                     )
                 else null
+                // In Select mode the visible default gizmo is Move. Grabbing one of
+                // its axes promotes the interaction to Move without opening Gizmo Control.
+                if (activeAxis != null && transformMode == TransformMode.SELECT) {
+                    transformMode = TransformMode.MOVE
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
@@ -182,10 +195,12 @@ class CameraInputController(
                         camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
                     }
                     if (hasLastMidpoint) {
-                        // Two-finger translation is vertical-only; horizontal midpoint motion is ignored.
+                        // Two-finger midpoint translation pans horizontally and vertically without orbit.
                         // Pinch zoom remains independent and is calculated from pointer distance above.
+                        val panX = midpoint.first - lastMidX
                         val panY = midpoint.second - lastMidY
-                        camera.moveVertical(panY)
+                        if (abs(panX) > 0.01f) camera.pan(panX, 0f)
+                        if (abs(panY) > 0.01f) camera.moveVertical(panY)
                     }
                     lastPinchDistance = distance
                     lastMidX = midpoint.first

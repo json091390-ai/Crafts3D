@@ -17,6 +17,60 @@ data class MeshData(
 
 object PrimitiveMeshFactory {
     /** Build a lit mesh from persisted editable triangle-list positions. */
+    /**
+     * Builds a triangle-list mesh with shared-position averaged normals.
+     * Intended for dense procedural camera surfaces whose vertices are duplicated
+     * between triangles but should shade as one continuous curved surface.
+     */
+    fun createFromSmoothPositions(values: List<Float>): MeshData {
+        require(values.size >= 9 && values.size % 9 == 0 && values.all { it.isFinite() })
+        fun key(x: Float, y: Float, z: Float): Triple<Long, Long, Long> = Triple(
+            (x * 100000f).toLong(), (y * 100000f).toLong(), (z * 100000f).toLong()
+        )
+        val accumulated = HashMap<Triple<Long, Long, Long>, FloatArray>()
+        for (offset in values.indices step 9) {
+            val ax = values[offset]; val ay = values[offset + 1]; val az = values[offset + 2]
+            val bx = values[offset + 3]; val by = values[offset + 4]; val bz = values[offset + 5]
+            val cx = values[offset + 6]; val cy = values[offset + 7]; val cz = values[offset + 8]
+            val abx = bx - ax; val aby = by - ay; val abz = bz - az
+            val acx = cx - ax; val acy = cy - ay; val acz = cz - az
+            val nx = aby * acz - abz * acy
+            val ny = abz * acx - abx * acz
+            val nz = abx * acy - aby * acx
+            for (vertex in 0..2) {
+                val index = offset + vertex * 3
+                val k = key(values[index], values[index + 1], values[index + 2])
+                val normal = accumulated.getOrPut(k) { FloatArray(3) }
+                normal[0] += nx
+                normal[1] += ny
+                normal[2] += nz
+            }
+        }
+        val normals = FloatArray(values.size)
+        for (index in values.indices step 3) {
+            val normal = accumulated[key(values[index], values[index + 1], values[index + 2])]
+                ?: floatArrayOf(0f, 1f, 0f)
+            val length = kotlin.math.sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2])
+            if (length > 0.000001f) {
+                normals[index] = normal[0] / length
+                normals[index + 1] = normal[1] / length
+                normals[index + 2] = normal[2] / length
+            } else {
+                normals[index] = 0f
+                normals[index + 1] = 1f
+                normals[index + 2] = 0f
+            }
+        }
+        val colors = FloatArray(values.size) { index ->
+            when (index % 3) {
+                0 -> 0.30f
+                1 -> 0.62f
+                else -> 0.90f
+            }
+        }
+        return MeshData(floatBuffer(values.toList()), floatBuffer(colors.toList()), floatBuffer(normals.toList()), values.size / 3)
+    }
+
     fun createFromPositions(primitive: PrimitiveMesh, values: List<Float>): MeshData {
         require(values.size >= 9 && values.size % 9 == 0 && values.all { it.isFinite() })
         val positions = values.toList()

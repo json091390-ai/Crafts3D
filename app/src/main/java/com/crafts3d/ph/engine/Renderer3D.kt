@@ -53,6 +53,8 @@ class Renderer3D(
     private lateinit var scaleColors: FloatBuffer
     private lateinit var selectionPositions: FloatBuffer
     private lateinit var selectionColors: FloatBuffer
+    private lateinit var cameraBrandPositions: FloatBuffer
+    private lateinit var cameraBrandColors: FloatBuffer
     private var gridVertexCount = 0
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -63,7 +65,7 @@ class Renderer3D(
     private val model = FloatArray(16)
     private var viewportWidth = 1
     private var viewportHeight = 1
-    @Volatile private var compositionMode = CameraCompositionMode.LANDSCAPE
+    @Volatile private var compositionMode = CameraCompositionMode.FULL_LANDSCAPE
     @Volatile private var fpvCameraId: String? = null
     private var frameWidth = 1
     private var frameHeight = 1
@@ -80,6 +82,117 @@ class Renderer3D(
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
     fun setCompositionMode(mode: CameraCompositionMode) { compositionMode = mode }
     fun setFpvCameraId(id: String?) { fpvCameraId = id }
+
+    /** Approximate touch picking for visible scene-object centers in the active Camera FPV. */
+    fun pickObjectAtScreen(screenX: Float, screenY: Float): String? {
+        val id = fpvCameraId ?: return null
+        val cameraObject = scene.getObject(id) ?: return null
+        val world = scene.worldTransform(id) ?: return null
+        val orientation = FloatArray(16)
+        Matrix.setIdentityM(orientation, 0)
+        Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
+        Matrix.rotateM(orientation, 0, world.rotation.y, 0f, 1f, 0f)
+        Matrix.rotateM(orientation, 0, world.rotation.z, 0f, 0f, 1f)
+        val forward = FloatArray(4)
+        val up = FloatArray(4)
+        Matrix.multiplyMV(forward, 0, orientation, 0, floatArrayOf(0f, 0f, -1f, 0f), 0)
+        Matrix.multiplyMV(up, 0, orientation, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
+        val viewMatrix = FloatArray(16)
+        Matrix.setLookAtM(
+            viewMatrix, 0,
+            world.position.x, world.position.y, world.position.z,
+            world.position.x + forward[0], world.position.y + forward[1], world.position.z + forward[2],
+            up[0], up[1], up[2]
+        )
+        val projectionMatrix = FloatArray(16)
+        val fov = cameraObject.cameraPerspective?.fieldOfView ?: 45f
+        val width = viewportWidth.coerceAtLeast(1)
+        val height = viewportHeight.coerceAtLeast(1)
+        Matrix.perspectiveM(projectionMatrix, 0, fov, width.toFloat() / height, 0.01f, 10000f)
+        val viewProjectionMatrix = FloatArray(16)
+        Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+        val inverseViewProjection = FloatArray(16)
+        if (!Matrix.invertM(inverseViewProjection, 0, viewProjectionMatrix, 0)) return null
+        val ndcX = screenX / width * 2f - 1f
+        val ndcY = 1f - screenY / height * 2f
+        fun unproject(z: Float): FloatArray? {
+            val point = FloatArray(4)
+            Matrix.multiplyMV(point, 0, inverseViewProjection, 0, floatArrayOf(ndcX, ndcY, z, 1f), 0)
+            if (kotlin.math.abs(point[3]) < 0.000001f) return null
+            return floatArrayOf(point[0] / point[3], point[1] / point[3], point[2] / point[3], 1f)
+        }
+        val nearPoint = unproject(-1f) ?: return null
+        val farPoint = unproject(1f) ?: return null
+        var bestId: String? = null
+        var bestDistance = Float.POSITIVE_INFINITY
+        scene.allObjects().forEach { item ->
+            if (item.id == id || item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA ||
+                item.type == com.crafts3d.ph.scene.SceneObjectType.GROUP ||
+                !item.selectable || !scene.isEffectivelyVisible(item.id)) return@forEach
+            val worldMatrix = scene.worldMatrix(item.id) ?: return@forEach
+            val inverseWorld = FloatArray(16)
+            if (!Matrix.invertM(inverseWorld, 0, worldMatrix, 0)) return@forEach
+            val localNear = FloatArray(4)
+            val localFar = FloatArray(4)
+            Matrix.multiplyMV(localNear, 0, inverseWorld, 0, nearPoint, 0)
+            Matrix.multiplyMV(localFar, 0, inverseWorld, 0, farPoint, 0)
+            val origin = floatArrayOf(localNear[0], localNear[1], localNear[2])
+            val direction = floatArrayOf(
+                localFar[0] - localNear[0],
+                localFar[1] - localNear[1],
+                localFar[2] - localNear[2]
+            )
+            val mesh = if (item.smoothSurface && item.meshTopology != null) {
+                PrimitiveMeshFactory.createFromTopology(item.meshTopology)
+            } else {
+                item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
+                    ?: primitiveMeshes[item.primitive]
+                    ?: PrimitiveMeshFactory.create(item.primitive)
+            }
+            val buffer = mesh.positions.duplicate().apply { position(0) }
+            val vertices = FloatArray(buffer.remaining()).also { buffer.get(it) }
+            val triangleCount = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) {
+                (vertices.size / 3 - 2).coerceAtLeast(0)
+            } else vertices.size / 9
+            var nearestHit = Float.POSITIVE_INFINITY
+            for (triangle in 0 until triangleCount) {
+                val a = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) triangle * 3 else triangle * 9
+                val b = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) (triangle + 1) * 3 else a + 3
+                val c = if (item.meshPositions == null && item.primitive == com.crafts3d.ph.scene.PrimitiveMesh.PLANE) (triangle + 2) * 3 else a + 6
+                if (c + 2 >= vertices.size) continue
+                val v0 = floatArrayOf(vertices[a], vertices[a + 1], vertices[a + 2])
+                val v1 = floatArrayOf(vertices[b], vertices[b + 1], vertices[b + 2])
+                val v2 = floatArrayOf(vertices[c], vertices[c + 1], vertices[c + 2])
+                val edge1 = floatArrayOf(v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2])
+                val edge2 = floatArrayOf(v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2])
+                val p = floatArrayOf(
+                    direction[1] * edge2[2] - direction[2] * edge2[1],
+                    direction[2] * edge2[0] - direction[0] * edge2[2],
+                    direction[0] * edge2[1] - direction[1] * edge2[0]
+                )
+                val determinant = edge1[0] * p[0] + edge1[1] * p[1] + edge1[2] * p[2]
+                if (kotlin.math.abs(determinant) < 0.000001f) continue
+                val inverseDeterminant = 1f / determinant
+                val tVector = floatArrayOf(origin[0] - v0[0], origin[1] - v0[1], origin[2] - v0[2])
+                val u = (tVector[0] * p[0] + tVector[1] * p[1] + tVector[2] * p[2]) * inverseDeterminant
+                if (u < 0f || u > 1f) continue
+                val q = floatArrayOf(
+                    tVector[1] * edge1[2] - tVector[2] * edge1[1],
+                    tVector[2] * edge1[0] - tVector[0] * edge1[2],
+                    tVector[0] * edge1[1] - tVector[1] * edge1[0]
+                )
+                val v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverseDeterminant
+                if (v < 0f || u + v > 1f) continue
+                val distance = (edge2[0] * q[0] + edge2[1] * q[1] + edge2[2] * q[2]) * inverseDeterminant
+                if (distance >= 0f && distance < nearestHit) nearestHit = distance
+            }
+            if (nearestHit < bestDistance) {
+                bestDistance = nearestHit
+                bestId = item.id
+            }
+        }
+        return bestId
+    }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
@@ -100,6 +213,7 @@ class Renderer3D(
         }
         buildGizmo()
         buildSelectionOutline()
+        buildCameraBranding()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -200,11 +314,11 @@ class Renderer3D(
                 it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
+        if (selected != null) drawGizmo(selected)
         if (fpvCameraId == null) {
             drawMeshComponentSelection()
             drawFacePairSelection()
-            if (selected != null) drawGizmo(selected)
-            drawCompositionFrame()
+            if (compositionMode != CameraCompositionMode.FULL_LANDSCAPE) drawCompositionFrame()
         }
     }
 
@@ -301,7 +415,11 @@ class Renderer3D(
             item.meshPositions?.let { positions ->
                 val cached = editedMeshes[item.id]
                 if (cached != null && cached.first == positions) cached.second
-                else PrimitiveMeshFactory.createFromPositions(item.primitive, positions).also {
+                else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+                    PrimitiveMeshFactory.createFromSmoothPositions(positions)
+                } else {
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions)
+                }).also {
                     editedMeshes[item.id] = positions.toList() to it
                 }
             } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
@@ -315,7 +433,11 @@ class Renderer3D(
         GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glPolygonOffset(1f, 1f)
         val isSelected = scene.selectedObjectId() == item.id
-        val displayMesh = if (item.materialColor != null || isSelected) recolorMesh(item.id, mesh, item.materialColor, isSelected) else mesh
+        val displayMesh = if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+            cameraMaterialMesh(item.id, mesh, isSelected)
+        } else if (item.materialColor != null || isSelected) {
+            recolorMesh(item.id, mesh, item.materialColor, isSelected)
+        } else mesh
         drawLitGeometry(displayMesh, drawMode)
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -403,6 +525,53 @@ class Renderer3D(
         }
         if (scene.selectedObjectId() == item.id) {
         }
+        // The C3D mark is a separate silver overlay so it keeps its finish
+        // even when the complete camera body receives the selection tint.
+        if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+            drawC3DBranding()
+        }
+    }
+
+    /** Small silver C3D wordmark placed on the front-right camera fascia. */
+    private fun buildCameraBranding() {
+        val z = -0.322f
+        val positions = floatArrayOf(
+            // C
+            0.555f,0.165f,z, 0.490f,0.165f,z,
+            0.490f,0.165f,z, 0.465f,0.140f,z,
+            0.465f,0.140f,z, 0.465f,0.065f,z,
+            0.465f,0.065f,z, 0.490f,0.040f,z,
+            0.490f,0.040f,z, 0.555f,0.040f,z,
+            // 3
+            0.575f,0.165f,z, 0.655f,0.165f,z,
+            0.655f,0.165f,z, 0.655f,0.105f,z,
+            0.655f,0.105f,z, 0.590f,0.105f,z,
+            0.655f,0.105f,z, 0.655f,0.040f,z,
+            0.655f,0.040f,z, 0.575f,0.040f,z,
+            // D
+            0.685f,0.165f,z, 0.685f,0.040f,z,
+            0.685f,0.165f,z, 0.730f,0.165f,z,
+            0.730f,0.165f,z, 0.765f,0.130f,z,
+            0.765f,0.130f,z, 0.765f,0.075f,z,
+            0.765f,0.075f,z, 0.730f,0.040f,z,
+            0.730f,0.040f,z, 0.685f,0.040f,z
+        )
+        cameraBrandPositions = floatBuffer(positions)
+        cameraBrandColors = floatBuffer(FloatArray(positions.size) { index ->
+            when (index % 3) {
+                0 -> 0.82f
+                1 -> 0.86f
+                else -> 0.92f
+            }
+        })
+    }
+
+    private fun drawC3DBranding() {
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glLineWidth(2.5f)
+        drawGeometry(cameraBrandPositions, cameraBrandColors, cameraBrandPositions.capacity() / 3, GLES30.GL_LINES)
+        GLES30.glLineWidth(2f)
+        GLES30.glDepthFunc(GLES30.GL_LESS)
     }
 
     private fun componentCenter(positions: FloatArray): com.crafts3d.ph.scene.Vector3? {
@@ -441,11 +610,13 @@ class Renderer3D(
     }
 
     private fun drawGizmo(item: SceneObject) {
-        if (transformMode == TransformMode.SELECT) return
+        // A selected object always displays its Move gizmo until another transform mode is chosen.
+        val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        if (displayMode == TransformMode.SELECT) return
         val world = scene.worldTransform(item.id) ?: return
         var gizmoPosition = world.position
         val component = meshSelection.snapshot()?.takeIf {
-            transformMode != TransformMode.SELECT && it.objectId == item.id && scene.selectedObjectId() == item.id
+            displayMode != TransformMode.SELECT && it.objectId == item.id && scene.selectedObjectId() == item.id
         }
         if (component != null) {
             val pair = meshSelection.facePairSnapshot()
@@ -464,6 +635,20 @@ class Renderer3D(
                 }
             }
         }
+        // Camera gizmos sit slightly above and behind the camera housing instead of
+        // covering its lens/front face. Shape gizmo placement remains unchanged.
+        if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+            val worldMatrix = scene.worldMatrix(item.id)
+            if (worldMatrix != null) {
+                val offset = FloatArray(4)
+                Matrix.multiplyMV(offset, 0, worldMatrix, 0, floatArrayOf(0f, 0.52f, 0.66f, 1f), 0)
+                if (kotlin.math.abs(offset[3]) > 0.000001f) {
+                    gizmoPosition = com.crafts3d.ph.scene.Vector3(
+                        offset[0] / offset[3], offset[1] / offset[3], offset[2] / offset[3]
+                    )
+                }
+            }
+        }
         val p = gizmoPosition
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
@@ -478,9 +663,18 @@ class Renderer3D(
         Matrix.scaleM(model, 0, gizmoSize, gizmoSize, gizmoSize)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        when (transformMode) {
-            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
-            TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
+        when (displayMode) {
+            TransformMode.MOVE -> {
+                val count = gizmoPositions.limit() / 3
+                // The yellow center hub is useful on Shapes, but obscures the Camera body.
+                val visibleCount = if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) (count - 192).coerceAtLeast(0) else count
+                drawGeometry(gizmoPositions, gizmoColors, visibleCount, GLES30.GL_TRIANGLES)
+            }
+            TransformMode.ROTATE -> {
+                val count = rotatePositions.limit() / 3
+                val visibleCount = if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) (count - 192).coerceAtLeast(0) else count
+                drawGeometry(rotatePositions, rotateColors, visibleCount, GLES30.GL_TRIANGLES)
+            }
             TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_TRIANGLES)
             TransformMode.SELECT -> Unit
         }
@@ -490,6 +684,43 @@ class Renderer3D(
     private fun setMvp(modelMatrix: FloatArray) {
         Matrix.multiplyMM(mvp, 0, viewProjection, 0, modelMatrix, 0)
         GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+    }
+
+    /**
+     * Camera-specific vertex materials separate the optical glass, machined lens
+     * rings, matte magnesium housing, rubber grip and rear display. This keeps the
+     * single selectable Camera object while avoiding one flat color over the model.
+     */
+    private fun cameraMaterialMesh(id: String, source: MeshData, selected: Boolean): MeshData {
+        val cached = recoloredMeshes[id]
+        if (cached != null && cached.source === source && cached.materialColor == null && cached.selected == selected) {
+            return cached.result
+        }
+        val positions = source.positions.duplicate().apply { position(0) }
+        val colors = FloatArray(source.vertexCount * 3)
+        for (vertex in 0 until source.vertexCount) {
+            val x = positions.get(vertex * 3)
+            val y = positions.get(vertex * 3 + 1)
+            val z = positions.get(vertex * 3 + 2)
+            val radius = kotlin.math.sqrt(x * x + y * y)
+            val base = when {
+                z < -0.88f && radius < 0.19f -> floatArrayOf(0.025f, 0.075f, 0.115f) // optical glass
+                z < -0.76f && radius < 0.25f -> floatArrayOf(0.48f, 0.52f, 0.56f) // front retaining ring
+                z < -0.34f && radius < 0.34f -> floatArrayOf(0.12f, 0.14f, 0.16f) // lens barrel
+                x > 0.60f -> floatArrayOf(0.045f, 0.052f, 0.058f) // rubber grip
+                y > 0.48f -> floatArrayOf(0.22f, 0.24f, 0.26f) // top controls / viewfinder
+                z > 0.40f && kotlin.math.abs(x) < 0.48f -> floatArrayOf(0.018f, 0.045f, 0.065f) // rear LCD
+                else -> floatArrayOf(0.075f, 0.085f, 0.098f) // magnesium alloy body
+            }
+            val tint = if (selected) 0.12f else 0f
+            val highlight = floatArrayOf(0.10f, 0.58f, 0.82f)
+            for (channel in 0..2) {
+                colors[vertex * 3 + channel] = base[channel] + (highlight[channel] - base[channel]) * tint
+            }
+        }
+        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
+        recoloredMeshes[id] = RecoloredMeshCache(source, null, selected, result)
+        return result
     }
 
     /** Applies a per-object base material and a cyan whole-object selection tint. */
@@ -562,7 +793,6 @@ class Renderer3D(
         }
         addLine(positions, colors, -10f, 0.002f, 0f, 10f, 0.002f, 0f, 0.85f, 0.29f, 0.29f)
         addLine(positions, colors, 0f, 0.002f, -10f, 0f, 0.002f, 10f, 0.28f, 0.72f, 0.43f)
-        addLine(positions, colors, 0f, 0f, 0f, 0f, 5f, 0f, 0.30f, 0.52f, 1f)
         gridPositions = floatBuffer(positions.toFloatArray())
         gridColors = floatBuffer(colors.toFloatArray())
         gridVertexCount = positions.size / 3
