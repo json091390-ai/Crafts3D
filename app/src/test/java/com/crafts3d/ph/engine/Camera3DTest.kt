@@ -1,5 +1,6 @@
 package com.crafts3d.ph.engine
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,6 +20,7 @@ class Camera3DTest {
         assertTrue("Zoom-out should pass the old 24-unit limit", camera.snapshot().distance > 24f)
         assertTrue("Zoom-out must remain finite and within the practical safety ceiling", camera.snapshot().distance <= 1_000_000f)
     }
+
     @Test
     fun oneFingerHorizontalSwipeMovesViewRightAndLeft() {
         val camera = Camera3D()
@@ -64,6 +66,43 @@ class Camera3DTest {
     }
 
     @Test
+    fun restoreRoundTripsAllPersistedCameraViewFields() {
+        val camera = Camera3D()
+        val expected = CameraSnapshot(
+            yaw = 128f,
+            pitch = -32f,
+            distance = 18.5f,
+            targetX = 4.25f,
+            targetY = -3.5f,
+            targetZ = 9.75f,
+            fieldOfView = 62f
+        )
+
+        camera.restore(expected)
+
+        val actual = camera.snapshot()
+        assertEquals(expected.yaw, actual.yaw, 0.0001f)
+        assertEquals(expected.pitch, actual.pitch, 0.0001f)
+        assertEquals(expected.distance, actual.distance, 0.0001f)
+        assertEquals(expected.targetX, actual.targetX, 0.0001f)
+        assertEquals(expected.targetY, actual.targetY, 0.0001f)
+        assertEquals(expected.targetZ, actual.targetZ, 0.0001f)
+        assertEquals(expected.fieldOfView, actual.fieldOfView, 0.0001f)
+    }
+
+    @Test
+    fun invalidRestoreDoesNotPartiallyChangeCameraView() {
+        val camera = Camera3D()
+        camera.restore(CameraSnapshot(80f, 15f, 12f, 1f, 2f, 3f, 55f))
+        val before = camera.snapshot()
+
+        camera.restore(CameraSnapshot(20f, Float.NaN, 3f, 8f, 9f, 10f, 70f))
+
+        val after = camera.snapshot()
+        assertEquals(before, after)
+    }
+
+    @Test
     fun nonFiniteGestureDeltasDoNotCorruptCameraState() {
         val camera = Camera3D()
         val before = camera.snapshot()
@@ -75,5 +114,4 @@ class Camera3DTest {
         assertTrue(after.yaw.isFinite() && after.pitch.isFinite() && after.distance.isFinite())
         assertTrue(after.targetX == before.targetX && after.targetY == before.targetY && after.targetZ == before.targetZ)
     }
-
 }
