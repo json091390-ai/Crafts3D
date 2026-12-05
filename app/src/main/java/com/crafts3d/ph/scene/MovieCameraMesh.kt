@@ -225,9 +225,9 @@ object MovieCameraMesh {
         mesh.cylinder(0f, 0f, -0.87f, 0.225f, 0.055f, 2, 48)
         mesh.cylinder(0f, 0f, -0.906f, 0.175f, 0.025f, 2, 48)
 
-        // Top viewfinder prism, hot shoe, shutter and control dial.
-        mesh.box(-0.02f, 0.57f, 0.10f, 0.52f, 0.22f, 0.42f)
-        mesh.box(-0.02f, 0.705f, 0.10f, 0.32f, 0.055f, 0.25f)
+        // Rounded viewfinder prism and raised hot-shoe rail.
+        mesh.roundedBody(-0.02f, 0.57f, 0.10f, 0.26f, 0.11f, 0.21f, 48, 24, 0.55f)
+        mesh.roundedBody(-0.02f, 0.705f, 0.10f, 0.16f, 0.027f, 0.125f, 40, 16, 0.55f)
         mesh.cylinder(0.53f, 0.505f, 0.16f, 0.105f, 0.10f, 1, 24)
         mesh.cylinder(0.68f, 0.485f, 0.18f, 0.075f, 0.08f, 1, 24)
         mesh.roundedBody(0.34f, 0.505f, 0.16f, 0.10f, 0.035f, 0.08f, 32, 16, 0.6f)
