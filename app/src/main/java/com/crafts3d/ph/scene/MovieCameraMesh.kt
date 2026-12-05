@@ -1,7 +1,9 @@
 package com.crafts3d.ph.scene
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -73,6 +75,89 @@ object MovieCameraMesh {
             }
         }
 
+        /**
+         * High-density superellipsoid housing. Unlike a beveled box, its rounded
+         * rectangular silhouette has continuously changing surface direction.
+         */
+        fun roundedBody(
+            cx: Float, cy: Float, cz: Float,
+            sx: Float, sy: Float, sz: Float,
+            segments: Int = 64, rings: Int = 32, exponent: Float = 0.55f
+        ) {
+            fun signedPower(value: Float): Float =
+                kotlin.math.sign(value) * abs(value).pow(exponent)
+            fun point(latitude: Double, longitude: Double): Vector3 {
+                val cl = cos(latitude).toFloat()
+                val sl = sin(latitude).toFloat()
+                val co = cos(longitude).toFloat()
+                val so = sin(longitude).toFloat()
+                return Vector3(
+                    cx + sx * signedPower(cl) * signedPower(so),
+                    cy + sy * signedPower(sl),
+                    cz + sz * signedPower(cl) * signedPower(co)
+                )
+            }
+            for (lat in 0 until rings) {
+                val lat0 = -PI * 0.5 + PI * lat / rings
+                val lat1 = -PI * 0.5 + PI * (lat + 1) / rings
+                for (lon in 0 until segments) {
+                    val lon0 = 2.0 * PI * lon / segments
+                    val lon1 = 2.0 * PI * (lon + 1) / segments
+                    val a = point(lat0, lon0)
+                    val b = point(lat0, lon1)
+                    val c = point(lat1, lon1)
+                    val d = point(lat1, lon0)
+                    val centerX = (a.x + b.x + c.x + d.x) * 0.25f - cx
+                    val centerY = (a.y + b.y + c.y + d.y) * 0.25f - cy
+                    val centerZ = (a.z + b.z + c.z + d.z) * 0.25f - cz
+                    val normal = Vector3(
+                        centerX / (sx * sx),
+                        centerY / (sy * sy),
+                        centerZ / (sz * sz)
+                    )
+                    triangle(a, b, c, normal)
+                    triangle(a, c, d, normal)
+                }
+            }
+        }
+
+        /** Fine optical trim ring around the lens axis (local Z). */
+        fun torusZ(
+            cx: Float, cy: Float, cz: Float,
+            majorRadius: Float, minorRadius: Float,
+            segments: Int = 64, sides: Int = 10
+        ) {
+            fun point(u: Double, v: Double): Vector3 {
+                val radial = majorRadius + minorRadius * cos(v).toFloat()
+                return Vector3(
+                    cx + radial * cos(u).toFloat(),
+                    cy + radial * sin(u).toFloat(),
+                    cz + minorRadius * sin(v).toFloat()
+                )
+            }
+            for (i in 0 until segments) {
+                val u0 = 2.0 * PI * i / segments
+                val u1 = 2.0 * PI * (i + 1) / segments
+                for (j in 0 until sides) {
+                    val v0 = 2.0 * PI * j / sides
+                    val v1 = 2.0 * PI * (j + 1) / sides
+                    val a = point(u0, v0)
+                    val b = point(u1, v0)
+                    val c = point(u1, v1)
+                    val d = point(u0, v1)
+                    val midU = (u0 + u1) * 0.5
+                    val midV = (v0 + v1) * 0.5
+                    val normal = Vector3(
+                        (cos(midV) * cos(midU)).toFloat(),
+                        (cos(midV) * sin(midU)).toFloat(),
+                        sin(midV).toFloat()
+                    )
+                    triangle(a, b, c, normal)
+                    triangle(a, c, d, normal)
+                }
+            }
+        }
+
         /** Capped cylinder with its axis along X (0), Y (1), or Z (2). */
         fun cylinder(cx: Float, cy: Float, cz: Float, radius: Float, depth: Float, axis: Int, segments: Int = 32) {
             val half = depth / 2f
@@ -124,14 +209,13 @@ object MovieCameraMesh {
     fun create(): List<Float> {
         val mesh = Builder()
 
-        // Compact camera body with a shallow front fascia and rear LCD housing.
-        mesh.beveledBox(0f, 0f, 0.075f, 1.58f, 0.94f, 0.78f, 0.095f)
-        mesh.beveledBox(0f, 0.015f, -0.265f, 1.34f, 0.70f, 0.10f, 0.055f)
-        mesh.box(-0.02f, -0.015f, 0.535f, 0.82f, 0.48f, 0.045f)
-
-        // Raised right-hand grip with a sculpted-looking stepped front panel.
-        mesh.beveledBox(0.78f, -0.025f, 0.12f, 0.23f, 0.70f, 0.58f, 0.065f)
-        mesh.box(0.78f, -0.025f, -0.19f, 0.19f, 0.57f, 0.055f)
+        // Sculpted mirrorless housing: dense rounded surfaces replace the old cube-like body.
+        mesh.roundedBody(0f, 0f, 0.075f, 0.79f, 0.47f, 0.39f, 72, 36, 0.48f)
+        mesh.roundedBody(0f, 0.015f, -0.292f, 0.665f, 0.345f, 0.052f, 64, 28, 0.58f)
+        // Raised rear LCD surround and soft-edged hand grip.
+        mesh.roundedBody(-0.02f, -0.015f, 0.455f, 0.43f, 0.245f, 0.045f, 48, 24, 0.55f)
+        mesh.roundedBody(0.73f, -0.025f, 0.12f, 0.145f, 0.35f, 0.29f, 48, 24, 0.48f)
+        mesh.roundedBody(0.73f, -0.025f, -0.185f, 0.115f, 0.285f, 0.035f, 40, 20, 0.55f)
 
         // Centered mirrorless lens mount and stepped optical barrel.
         mesh.cylinder(0f, 0f, -0.365f, 0.355f, 0.14f, 2, 48)
@@ -146,10 +230,10 @@ object MovieCameraMesh {
         mesh.box(-0.02f, 0.705f, 0.10f, 0.32f, 0.055f, 0.25f)
         mesh.cylinder(0.53f, 0.505f, 0.16f, 0.105f, 0.10f, 1, 24)
         mesh.cylinder(0.68f, 0.485f, 0.18f, 0.075f, 0.08f, 1, 24)
-        mesh.box(0.34f, 0.505f, 0.16f, 0.20f, 0.07f, 0.16f)
+        mesh.roundedBody(0.34f, 0.505f, 0.16f, 0.10f, 0.035f, 0.08f, 32, 16, 0.6f)
 
         // Subtle bottom plate and tripod socket housing.
-        mesh.box(0f, -0.505f, 0.10f, 0.82f, 0.12f, 0.52f)
+        mesh.roundedBody(0f, -0.485f, 0.10f, 0.41f, 0.06f, 0.26f, 48, 20, 0.55f)
         mesh.cylinder(0f, -0.575f, 0.10f, 0.105f, 0.035f, 1, 24)
 
         return mesh.build()
