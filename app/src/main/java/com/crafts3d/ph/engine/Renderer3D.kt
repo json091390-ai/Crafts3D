@@ -207,7 +207,7 @@ class Renderer3D(
             drawMeshComponentSelection()
             drawFacePairSelection()
             if (selected != null) drawGizmo(selected)
-            drawCompositionFrame()
+            if (compositionMode != CameraCompositionMode.FULL_LANDSCAPE) drawCompositionFrame()
         }
     }
 
