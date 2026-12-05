@@ -45,7 +45,9 @@ class SceneTreeAdapter(
             }
         }
 
-        manager.items().forEach { item ->
+        // Keep the internal Default Perspective Camera available to the renderer,
+        // but never expose it as a user-managed Scene List object.
+        manager.items().filterNot { manager.isDefaultCamera(it.id) }.forEach { item ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
