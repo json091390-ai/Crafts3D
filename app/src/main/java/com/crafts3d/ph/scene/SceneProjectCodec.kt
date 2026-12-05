@@ -163,21 +163,26 @@ object SceneProjectCodec {
         } catch (_: Exception) { null }
     }
 
-    private fun readCameraPerspective(value: JSONObject): CameraPerspectiveState? = try {
-        CameraPerspectiveState(
-            yaw = value.getDouble("yaw").toFloat(),
-            pitch = value.getDouble("pitch").toFloat(),
-            distance = value.getDouble("distance").toFloat(),
-            target = readVector(value.getJSONObject("target")),
-            fieldOfView = value.getDouble("fieldOfView").toFloat(),
-            landscapeProfile = readCompositionProfile(value.optJSONObject("landscapeProfile")) ?: return null,
-            portraitProfile = readCompositionProfile(value.optJSONObject("portraitProfile")) ?: return null,
-            selectedComposition = runCatching {
+    private fun readCameraPerspective(value: JSONObject): CameraPerspectiveState? {
+        return try {
+            val landscape = readCompositionProfile(value.optJSONObject("landscapeProfile")) ?: return null
+            val portrait = readCompositionProfile(value.optJSONObject("portraitProfile")) ?: return null
+            val selected = runCatching {
                 CameraCompositionMode.valueOf(value.optString("selectedComposition", "LANDSCAPE"))
-            }.getOrElse { return null }
-        ).takeIf { it.isValid() }
-    } catch (_: Exception) {
-        null
+            }.getOrNull() ?: return null
+            CameraPerspectiveState(
+                yaw = value.getDouble("yaw").toFloat(),
+                pitch = value.getDouble("pitch").toFloat(),
+                distance = value.getDouble("distance").toFloat(),
+                target = readVector(value.getJSONObject("target")),
+                fieldOfView = value.getDouble("fieldOfView").toFloat(),
+                landscapeProfile = landscape,
+                portraitProfile = portrait,
+                selectedComposition = selected
+            ).takeIf { it.isValid() }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun topologyJson(topology: MeshTopology): JSONObject {
