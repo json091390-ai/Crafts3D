@@ -112,6 +112,7 @@ jobs:
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
 
       - name: Package APK and generate INFO txt
+        id: package
         run: |
           set -euo pipefail
           mkdir -p release-bundle
@@ -121,23 +122,74 @@ jobs:
           TARGET_TXT="release-bundle/${{ steps.ver.outputs.txt_name }}"
           cp "$SIGNED_APK" "$TARGET_APK"
           APK_SIZE="$(du -h "$TARGET_APK" | cut -f1)"
+          BUNDLE_SIZE="$(du -sh release-bundle | cut -f1)"
           SHORT_SHA="$(echo "${{ github.sha }}" | cut -c1-7)"
+          echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
+          echo "bundle_size=$BUNDLE_SIZE" >> "$GITHUB_OUTPUT"
           cat <<EOF > "$TARGET_TXT"
           Name Apk: ${{ steps.ver.outputs.apk_name }}
+          Package ID: com.crafts3d.ph
           Repository: ${{ github.repository }}
           App Version: ${{ steps.ver.outputs.name }}
           APK Build No.: ${{ steps.ver.outputs.code }}
           GitHub Action Run No.: ${{ github.run_number }}
           Run ID: ${{ github.run_id }}
+          Branch: ${{ github.ref_name }}
           Commit: ${SHORT_SHA} (${{ github.sha }})
           Status: Success
-          Artifact size: ${APK_SIZE}
+          APK size: ${APK_SIZE}
           EOF
           cat "$TARGET_TXT"
 
       - name: Upload ZIP artifact
+        id: upload_artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.ver.outputs.zip_name }}
           path: release-bundle/
           if-no-files-found: error
+
+      - name: Restore Build INFO on Actions Run Summary
+        if: success()
+        env:
+          BUILD_NO: ${{ steps.ver.outputs.code }}
+          APP_VERSION: ${{ steps.ver.outputs.name }}
+          APK_NAME: ${{ steps.ver.outputs.apk_name }}
+          INFO_NAME: ${{ steps.ver.outputs.txt_name }}
+          ZIP_NAME: ${{ steps.ver.outputs.zip_name }}
+          APK_SIZE: ${{ steps.package.outputs.apk_size }}
+          BUNDLE_SIZE: ${{ steps.package.outputs.bundle_size }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          PACKAGE_ID: com.crafts3d.ph
+          ARTIFACT_URL: ${{ steps.upload_artifact.outputs.artifact-url }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="$(echo "$COMMIT_SHA" | cut -c1-7)"
+          {
+            echo "# Crafts3D Build INFO"
+            echo ""
+            echo "| Item | Build Information |"
+            echo "|---|---|"
+            echo "| Result | **SUCCESS** |"
+            echo "| App | Crafts3D |"
+            echo "| Package ID | `$PACKAGE_ID` |"
+            echo "| App Version | `$APP_VERSION` |"
+            echo "| APK Build No. / versionCode | `$BUILD_NO` |"
+            echo "| GitHub Actions Run | [#$RUN_NUMBER](https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID) |"
+            echo "| Branch | `$BRANCH` |"
+            echo "| Commit | [`$SHORT_SHA`](https://github.com/$GITHUB_REPOSITORY/commit/$COMMIT_SHA) |"
+            echo "| APK File | `$APK_NAME` |"
+            echo "| APK Size | $APK_SIZE |"
+            echo "| INFO File | `$INFO_NAME` |"
+            echo "| ZIP Artifact | `$ZIP_NAME` |"
+            echo "| ZIP Contents Size | $BUNDLE_SIZE |"
+            echo ""
+            echo "## Download"
+            echo ""
+            echo "[**Download Crafts3D Build ZIP**]($ARTIFACT_URL)"
+            echo ""
+            echo "The ZIP contains the signed APK and the `$INFO_NAME` build-information file."
+          } >> "$GITHUB_STEP_SUMMARY"
