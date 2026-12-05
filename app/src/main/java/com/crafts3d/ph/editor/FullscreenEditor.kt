@@ -88,7 +88,7 @@ class FullscreenEditor(
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var panHandEnabled = false
-    private var selectedComposition = CameraCompositionMode.LANDSCAPE
+    private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
     private var lastActiveCameraId: String? = com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
     private var menuExpanded = false
     private var globalAxis = true
@@ -663,7 +663,7 @@ class FullscreenEditor(
         modeButton(CameraCompositionMode.PORTRAIT, "Portrait 9:16")
         cameraSettingsPanel.addView(modes)
         val state = activeCameraPerspective() ?: return
-        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         addCameraAdjustmentSlider("Position X", -100, 100, (profile.positionX * 10f).toInt()) { v ->
             updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = v / 10f), refreshPanel = false)
         }
@@ -742,14 +742,14 @@ class FullscreenEditor(
 
     private fun selectedCompositionProfile(): CameraCompositionProfile? {
         val state = activeCameraPerspective() ?: return null
-        return if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        return if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
     }
 
     private fun updateSelectedProfile(profile: CameraCompositionProfile, refreshPanel: Boolean = true) {
         val id = scene.activeCameraId() ?: return
         val current = scene.getObject(id)?.cameraPerspective ?: return
-        val previousProfile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) current.landscapeProfile else current.portraitProfile
-        val next = if (selectedComposition == CameraCompositionMode.LANDSCAPE)
+        val previousProfile = if (selectedComposition != CameraCompositionMode.PORTRAIT) current.landscapeProfile else current.portraitProfile
+        val next = if (selectedComposition != CameraCompositionMode.PORTRAIT)
             current.copy(landscapeProfile = profile, selectedComposition = selectedComposition)
         else current.copy(portraitProfile = profile, selectedComposition = selectedComposition)
         scene.updateCameraPerspective(id, next)
@@ -766,8 +766,8 @@ class FullscreenEditor(
     private fun applySelectedComposition() {
         val state = activeCameraPerspective() ?: return
         val previousMode = state.selectedComposition
-        val previous = if (previousMode == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
-        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        val previous = if (previousMode != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
+        val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         val view = camera.snapshot()
         camera.restore(view.copy(
             targetX = view.targetX - previous.positionX + profile.positionX,
@@ -798,7 +798,7 @@ class FullscreenEditor(
         val id = scene.activeCameraId() ?: return
         val view = camera.snapshot()
         val current = scene.getObject(id)?.cameraPerspective ?: return
-        val profile = if (current.selectedComposition == CameraCompositionMode.LANDSCAPE) current.landscapeProfile else current.portraitProfile
+        val profile = if (current.selectedComposition != CameraCompositionMode.PORTRAIT) current.landscapeProfile else current.portraitProfile
         scene.updateCameraPerspective(
             id,
             current.copy(
@@ -820,7 +820,7 @@ class FullscreenEditor(
         selectedComposition = state.selectedComposition
         renderer.setCompositionMode(selectedComposition)
         cameraInput.setCompositionMode(selectedComposition)
-        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         camera.restore(
             com.crafts3d.ph.engine.CameraSnapshot(
                 yaw = state.yaw,
