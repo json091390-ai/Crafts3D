@@ -6,15 +6,16 @@ import org.json.JSONObject
 /** Versioned, deterministic JSON representation of a complete Crafts3D scene. */
 data class SceneProjectDocument(
     val identity: ProjectIdentity,
-    val objects: List<SceneObject>
+    val objects: List<SceneObject>,
+    val activeCameraId: String? = null
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 5
+    const val CURRENT_SCHEMA_VERSION = 6
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>): String {
+    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         val root = JSONObject()
@@ -23,6 +24,7 @@ object SceneProjectCodec {
             .put("project", JSONObject()
                 .put("id", identity.id)
                 .put("name", identity.name))
+            .put("activeCameraId", activeCameraId ?: JSONObject.NULL)
         val items = JSONArray()
         objects.forEach { item ->
             val transform = item.transform
@@ -43,7 +45,8 @@ object SceneProjectCodec {
                 .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
-                .put("smoothSurface", item.smoothSurface))
+                .put("smoothSurface", item.smoothSurface)
+                .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -64,6 +67,8 @@ object SceneProjectCodec {
         )
         if (identity.id.isBlank() || identity.name.isBlank()) return null
 
+        val activeCameraValue = root.opt("activeCameraId")
+        val activeCameraId = if (activeCameraValue == null || activeCameraValue === JSONObject.NULL) null else activeCameraValue as String
         val array = root.getJSONArray("objects")
         val restored = ArrayList<SceneObject>(array.length())
         for (index in 0 until array.length()) {
@@ -71,11 +76,18 @@ object SceneProjectCodec {
             val transform = item.getJSONObject("transform")
             val parent = item.opt("parentId")
             val projectId = item.getString("projectId")
+            val objectType = SceneObjectType.valueOf(item.getString("type"))
             if (projectId != identity.id) return null
+            val cameraPerspective = if (objectType == SceneObjectType.CAMERA) {
+                readCameraPerspective(item.optJSONObject("cameraPerspective") ?: return null) ?: return null
+            } else {
+                if (item.has("cameraPerspective") && !item.isNull("cameraPerspective")) return null
+                null
+            }
             restored += SceneObject(
                 id = item.getString("id"),
                 name = item.getString("name"),
-                type = SceneObjectType.valueOf(item.getString("type")),
+                type = objectType,
                 primitive = PrimitiveMesh.valueOf(item.getString("primitive")),
                 transform = Transform3D(
                     position = readVector(transform.getJSONObject("position")),
@@ -97,7 +109,8 @@ object SceneProjectCodec {
                     } ?: return null
                 } else null,
                 materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null,
-                smoothSurface = item.optBoolean("smoothSurface", false)
+                smoothSurface = item.optBoolean("smoothSurface", false),
+                cameraPerspective = cameraPerspective
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
@@ -112,10 +125,33 @@ object SceneProjectCodec {
                 parentId = byId[parentId]?.parentId
             }
         }
-        SceneProjectDocument(identity, restored)
+        if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
+        SceneProjectDocument(identity, restored, activeCameraId)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun cameraPerspectiveJson(state: CameraPerspectiveState): JSONObject {
+        require(state.isValid())
+        return JSONObject()
+            .put("yaw", state.yaw.toDouble())
+            .put("pitch", state.pitch.toDouble())
+            .put("distance", state.distance.toDouble())
+            .put("target", vectorJson(state.target))
+            .put("fieldOfView", state.fieldOfView.toDouble())
+    }
+
+    private fun readCameraPerspective(value: JSONObject): CameraPerspectiveState? = try {
+        CameraPerspectiveState(
+            yaw = value.getDouble("yaw").toFloat(),
+            pitch = value.getDouble("pitch").toFloat(),
+            distance = value.getDouble("distance").toFloat(),
+            target = readVector(value.getJSONObject("target")),
+            fieldOfView = value.getDouble("fieldOfView").toFloat()
+        ).takeIf { it.isValid() }
+    } catch (_: Exception) {
+        null
     }
 
     private fun topologyJson(topology: MeshTopology): JSONObject {
