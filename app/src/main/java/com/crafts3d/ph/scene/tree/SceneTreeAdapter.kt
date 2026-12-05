@@ -119,14 +119,19 @@ class SceneTreeAdapter(
             }
             row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(28), 1f))
 
-            fun actionIcon(glyph: GlossyIcon, description: String, action: () -> Unit) {
+            fun actionIcon(glyph: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
                 GlossyIconView(context, glyph, description).apply {
+                    isSelected = selected
                     setOnClickListener { action(); onChanged() }
                 }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28))) }
             }
 
             if (item.typeLabel == "CAMERA") {
-                actionIcon(GlossyIcon.CAMERA, if (item.activeCamera) "Active Camera" else "Use as Active Camera") {
+                actionIcon(
+                    GlossyIcon.CAMERA,
+                    if (item.activeCamera) "Active Camera" else "Use as Active Camera",
+                    selected = item.activeCamera
+                ) {
                     if (!item.activeCamera) onActivateCamera(item.id)
                 }
             }
