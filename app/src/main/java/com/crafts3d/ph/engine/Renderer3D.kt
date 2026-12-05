@@ -551,11 +551,13 @@ class Renderer3D(
     }
 
     private fun drawGizmo(item: SceneObject) {
-        if (transformMode == TransformMode.SELECT) return
+        // In FPV, show the Move gizmo by default on a selected object even before a transform mode is chosen.
+        val displayMode = if (fpvCameraId != null && transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        if (displayMode == TransformMode.SELECT) return
         val world = scene.worldTransform(item.id) ?: return
         var gizmoPosition = world.position
         val component = meshSelection.snapshot()?.takeIf {
-            transformMode != TransformMode.SELECT && it.objectId == item.id && scene.selectedObjectId() == item.id
+            displayMode != TransformMode.SELECT && it.objectId == item.id && scene.selectedObjectId() == item.id
         }
         if (component != null) {
             val pair = meshSelection.facePairSnapshot()
@@ -588,7 +590,7 @@ class Renderer3D(
         Matrix.scaleM(model, 0, gizmoSize, gizmoSize, gizmoSize)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        when (transformMode) {
+        when (displayMode) {
             TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
             TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
             TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_TRIANGLES)
