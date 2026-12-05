@@ -188,14 +188,13 @@ class FullscreenEditor(
         val topToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
-            // Edit Mode is a separate clickable toggle, immediately left of Gizmo Control Axis.
+            addView(buildCameraPerspectiveToolbar())
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
-        addView(buildCameraPerspectiveToolbar(), cameraPerspectiveToolbarParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
         addView(cameraListPanel, cameraListPanelParams())
         cameraSettingsPanel = buildCameraSettingsPanel()
@@ -432,7 +431,7 @@ class FullscreenEditor(
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
-    /** Apply the Default MainViewport gesture mapping to this Camera only. */
+    /** Camera-only gestures: orbit, translation and pinch are deliberately separated. */
     private fun handleCameraFpvTouch(event: MotionEvent): Boolean {
         val id = cameraFpvCameraId ?: return false
         when (event.actionMasked) {
@@ -441,6 +440,7 @@ class FullscreenEditor(
                 cameraFpvLastY = event.y
                 cameraFpvGestureMoved = false
                 cameraFpvMultiTouchGesture = false
+                cameraFpvLastPinchDistance = 0f
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 cameraFpvGestureMoved = true
@@ -463,58 +463,69 @@ class FullscreenEditor(
                     val distance = kotlin.math.sqrt(dx * dx + dy * dy)
                     val midX = (event.getX(0) + event.getX(1)) * 0.5f
                     val midY = (event.getY(0) + event.getY(1)) * 0.5f
-                    val panScale = perspective.distance * 0.00095f
-                    if (cameraFpvLastPinchDistance > 0f && distance > 0f) {
-                        val zoomDelta = (cameraFpvLastPinchDistance - distance) * 0.0055f
-                        scene.updateCameraPerspective(id, perspective.copy(
-                            fieldOfView = (perspective.fieldOfView * kotlin.math.exp(zoomDelta.toDouble()).toFloat()).coerceIn(10f, 120f)
-                        ))
-                    }
-                    // Two-finger midpoint motion pans this Camera in world space; it never orbits.
-                    val yaw = Math.toRadians(world.rotation.y.toDouble())
                     val panX = midX - cameraFpvLastMidX
                     val panY = midY - cameraFpvLastMidY
-                    if (kotlin.math.abs(panX) > 0.01f || kotlin.math.abs(panY) > 0.01f) {
-                        scene.updateWorldPosition(id, world.position.copy(
-                            x = world.position.x - kotlin.math.cos(yaw).toFloat() * panX * panScale,
-                            y = world.position.y - panY * panScale,
-                            z = world.position.z + kotlin.math.sin(yaw).toFloat() * panX * panScale
-                        ))
+                    val distanceDelta = distance - cameraFpvLastPinchDistance
+                    val movement = kotlin.math.max(kotlin.math.abs(panX), kotlin.math.abs(panY))
+                    val pinchOnly = cameraFpvLastPinchDistance > 0f &&
+                        kotlin.math.abs(distanceDelta) > 1.5f &&
+                        movement < kotlin.math.max(2f, kotlin.math.abs(distanceDelta) * 0.45f)
+                    when {
+                        pinchOnly -> {
+                            val zoomDelta = -distanceDelta * 0.0055f
+                            scene.updateCameraPerspective(id, perspective.copy(
+                                fieldOfView = (perspective.fieldOfView * kotlin.math.exp(zoomDelta.toDouble()).toFloat()).coerceIn(10f, 120f)
+                            ))
+                        }
+                        kotlin.math.abs(panY) > kotlin.math.abs(panX) && kotlin.math.abs(panY) > 0.25f ->
+                            orbitFpvCamera(id, 0f, -panY)
+                        kotlin.math.abs(panX) > 0.25f -> {
+                            val yaw = Math.toRadians(world.rotation.y.toDouble())
+                            val scale = perspective.distance * 0.00095f
+                            scene.updateWorldPosition(id, world.position.copy(
+                                x = world.position.x - kotlin.math.cos(yaw).toFloat() * panX * scale,
+                                z = world.position.z + kotlin.math.sin(yaw).toFloat() * panX * scale
+                            ))
+                        }
                     }
                     cameraFpvLastPinchDistance = distance
                     cameraFpvLastMidX = midX
                     cameraFpvLastMidY = midY
+                    cameraFpvGestureMoved = true
                 } else if (!cameraFpvMultiTouchGesture) {
                     val dx = event.x - cameraFpvLastX
                     val dy = event.y - cameraFpvLastY
                     if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) cameraFpvGestureMoved = true
                     if (cameraFpvGestureMoved) {
-                        val yaw = Math.toRadians(world.rotation.y.toDouble())
-                        val moveScale = perspective.distance * 0.00095f
                         if (cameraFpvPanHandEnabled) {
-                            // Pan Hand translates the camera instead of changing its look direction.
+                            val yaw = Math.toRadians(world.rotation.y.toDouble())
+                            val scale = perspective.distance * 0.00095f
                             scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x - kotlin.math.cos(yaw).toFloat() * dx * moveScale,
-                                y = world.position.y - dy * moveScale,
-                                z = world.position.z + kotlin.math.sin(yaw).toFloat() * dx * moveScale
+                                x = world.position.x - kotlin.math.cos(yaw).toFloat() * dx * scale,
+                                y = world.position.y - dy * scale,
+                                z = world.position.z + kotlin.math.sin(yaw).toFloat() * dx * scale
                             ))
-                        } else {
-                            // Match the Default MainViewport's one-finger horizontal travel + vertical tilt.
-                            scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x + kotlin.math.cos(yaw).toFloat() * dx * moveScale,
-                                z = world.position.z - kotlin.math.sin(yaw).toFloat() * dx * moveScale
-                            ))
-                            scene.updateWorldRotation(id, world.rotation.copy(
-                                x = (world.rotation.x + dy * 0.07f).coerceIn(-89f, 89f)
-                            ))
-                        }
+                        } else orbitFpvCamera(id, dx, -dy)
                     }
                 }
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
                 glView.requestRender()
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
+                if (!cameraFpvGestureMoved && !cameraFpvMultiTouchGesture) {
+                    val hitId = renderer.pickObjectAtScreen(event.x, event.y)
+                    if (hitId != null && hitId != id && scene.selectObject(hitId)) {
+                        sceneTree.refresh()
+                        refreshSelectionState()
+                    }
+                }
+                cameraFpvLastPinchDistance = 0f
+                cameraFpvGestureMoved = false
+                cameraFpvMultiTouchGesture = false
+                glView.requestRender()
+            }
+            MotionEvent.ACTION_CANCEL -> {
                 cameraFpvLastPinchDistance = 0f
                 cameraFpvGestureMoved = false
                 cameraFpvMultiTouchGesture = false
@@ -523,10 +534,35 @@ class FullscreenEditor(
         return true
     }
 
+    /** Orbit only this Camera around the selected object, or the world origin when none is selected. */
+    private fun orbitFpvCamera(id: String, deltaYawPixels: Float, deltaPitchPixels: Float) {
+        val world = scene.worldTransform(id) ?: return
+        val selected = scene.selectedObject()?.takeIf { it.id != id }
+        val center = selected?.let { scene.worldTransform(it.id)?.position }
+            ?: com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
+        val ox = world.position.x - center.x
+        val oy = world.position.y - center.y
+        val oz = world.position.z - center.z
+        val radius = kotlin.math.sqrt(ox * ox + oy * oy + oz * oz).coerceAtLeast(0.05f)
+        var yaw = Math.toDegrees(kotlin.math.atan2(ox.toDouble(), oz.toDouble())).toFloat()
+        var pitch = Math.toDegrees(kotlin.math.asin((oy / radius).coerceIn(-0.999f, 0.999f).toDouble())).toFloat()
+        yaw += deltaYawPixels * 0.07f
+        pitch = (pitch + deltaPitchPixels * 0.07f).coerceIn(-80f, 80f)
+        val yr = Math.toRadians(yaw.toDouble())
+        val pr = Math.toRadians(pitch.toDouble())
+        val horizontal = radius * kotlin.math.cos(pr).toFloat()
+        scene.updateWorldPosition(id, com.crafts3d.ph.scene.Vector3(
+            center.x + kotlin.math.sin(yr).toFloat() * horizontal,
+            center.y + kotlin.math.sin(pr).toFloat() * radius,
+            center.z + kotlin.math.cos(yr).toFloat() * horizontal
+        ))
+        scene.updateWorldRotation(id, world.rotation.copy(x = -pitch, y = yaw, z = 0f))
+    }
+
     private fun buildCameraPerspectiveToolbar(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val listButton = GlossyIconView(context, GlossyIcon.CAMERA, "Camera List").apply {
+        addView(GlossyIconView(context, GlossyIcon.CAMERA, "Camera List").apply {
             setOnClickListener {
                 cameraListExpanded = !cameraListExpanded
                 cameraListPanel.visibility = if (cameraListExpanded) View.VISIBLE else View.GONE
@@ -540,18 +576,6 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
-        }
-        addView(listButton, LinearLayout.LayoutParams(dp(44), dp(44)))
-        // Reserved controls: visibly tappable placeholders, intentionally with no action.
-        addView(GlossyIconView(context, GlossyIcon.CLOSE, "Reserved Camera Control 1").apply {
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { /* Intentionally inert. */ }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        addView(GlossyIconView(context, GlossyIcon.COLLAPSE, "Reserved Camera Control 2").apply {
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { /* Intentionally inert. */ }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
@@ -862,11 +886,6 @@ class FullscreenEditor(
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
     }
-    private fun cameraPerspectiveToolbarParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.END
-        setMargins(0, dp(60), dp(8), 0)
-    }
-
     /** Copy the current viewport rig into the Active Camera's persisted scene data. */
     private fun syncActiveCameraPerspectiveToScene() {
         val id = scene.activeCameraId() ?: return
