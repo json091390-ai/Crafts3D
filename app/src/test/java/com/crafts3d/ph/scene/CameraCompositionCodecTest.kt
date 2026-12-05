@@ -8,6 +8,21 @@ import org.junit.Test
 
 class CameraCompositionCodecTest {
     @Test
+    fun addedCamerasAreVisibleSceneObjectsAndDoNotChangeActiveCamera() {
+        val scene = SceneManager()
+        val defaultCamera = scene.ensureDefaultCamera()
+        val first = scene.addCamera() ?: error("First camera creation failed")
+        val second = scene.addCamera() ?: error("Second camera creation failed")
+
+        assertEquals(CameraPerspectiveState.DEFAULT_CAMERA_ID, scene.activeCameraId())
+        assertEquals("Camera 01", first.name)
+        assertEquals("Camera 02", second.name)
+        assertTrue(first.meshPositions?.isNotEmpty() == true)
+        assertTrue(second.meshPositions?.isNotEmpty() == true)
+        assertTrue(scene.removeObject(defaultCamera.id) == null)
+    }
+
+    @Test
     fun landscapeAndPortraitProfilesRoundTripIndependently() {
         val scene = SceneManager()
         scene.ensureDefaultCamera()
