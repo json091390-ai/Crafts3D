@@ -126,6 +126,8 @@ class FullscreenEditor(
 
     init {
         setBackgroundColor(Color.rgb(9, 13, 22))
+        // Register the permanent Default Camera before building the SCList.
+        scene.ensureDefaultCamera()
         scene.addObject(SceneObject(name = "Cube", type = SceneObjectType.SHAPE, materialColor = 0xFFD9DEE7.toInt()))
         glView.apply {
             setEGLContextClientVersion(3)
@@ -313,7 +315,7 @@ class FullscreenEditor(
     fun saveProjectTo(uri: Uri, resolver: ContentResolver) {
         val identity = scene.projectIdentity()
         val snapshot = scene.allObjects()
-        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot) }
+        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId()) }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
                 return
@@ -347,7 +349,11 @@ class FullscreenEditor(
                 val restored = document != null &&
                     scene.replaceScene(document.identity, document.objects)
                 if (restored) {
-                    projectNameInput.setText(document!!.identity.name)
+                    scene.ensureDefaultCamera()
+                    scene.activateCamera(
+                        document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
+                    )
+                    projectNameInput.setText(document.identity.name)
                     refreshSelectionState()
                 }
                 Toast.makeText(
