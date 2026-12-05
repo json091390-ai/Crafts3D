@@ -200,6 +200,7 @@ class FullscreenEditor(
                     restoreActiveCameraPerspectiveFromScene()
                     refreshCameraListPanel()
                     sceneTree.refresh()
+                    refreshCameraListPanel()
                     refreshSelectionState()
                 }
             }
@@ -347,6 +348,10 @@ class FullscreenEditor(
                 if (cameraListExpanded) {
                     cameraSettingsPanel.visibility = View.GONE
                     cameraSettingsExpanded = false
+                    projectMenu.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
                     refreshCameraListPanel()
                 }
             }
@@ -369,6 +374,10 @@ class FullscreenEditor(
                 if (cameraSettingsExpanded) {
                     cameraListPanel.visibility = View.GONE
                     cameraListExpanded = false
+                    projectMenu.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
                     refreshCameraSettingsPanel()
                 }
             }
