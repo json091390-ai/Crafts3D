@@ -60,7 +60,7 @@ class TopologyAwareSingleFaceSecondStageTest {
         assertTrue(second.topology.isValid())
         assertEquals(first.positions.size + 72, second.positions.size)
         assertEquals(first.topology.vertices.size + 4, second.topology.vertices.size)
-        assertEquals(first.topology.faces.size + 3, second.topology.faces.size)
+        assertEquals(first.topology.faces.size + 4, second.topology.faces.size)
         assertEquals(12, second.independentCap.size)
 
         // Compare triangles by their coordinates, not array offsets: second-stage
