@@ -112,7 +112,9 @@ class SceneManager {
             (sceneObject.projectId != null && sceneObject.projectId != projectIdentity.id) ||
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
-            !isValidMeshTopology(sceneObject.meshTopology)
+            !isValidMeshTopology(sceneObject.meshTopology) ||
+            (sceneObject.type == SceneObjectType.CAMERA && sceneObject.cameraPerspective?.isValid() != true) ||
+            (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
         ) return@synchronized false
         // Independent objects and hierarchy children are both linked to the active project.
         objects[sceneObject.id] = if (sceneObject.projectId == projectIdentity.id) {
@@ -524,6 +526,8 @@ class SceneManager {
                     !isValidTransform(item.transform) ||
                     !isValidMeshPositions(item.meshPositions) ||
                     !isValidMeshTopology(item.meshTopology) ||
+                    (item.type == SceneObjectType.CAMERA && item.cameraPerspective?.isValid() != true) ||
+                    (item.type != SceneObjectType.CAMERA && item.cameraPerspective != null) ||
                     item.parentId == item.id ||
                     (item.parentId != null && !incoming.containsKey(item.parentId))
                 ) return@synchronized false
