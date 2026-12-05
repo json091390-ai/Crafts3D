@@ -14,6 +14,7 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.PrimitiveMesh
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.CameraCompositionMode
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -47,6 +48,11 @@ class CameraInputController(
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
+    private var compositionMode = CameraCompositionMode.LANDSCAPE
+    private var frameLeft = 0f
+    private var frameTop = 0f
+    private var frameWidth = 1f
+    private var frameHeight = 1f
     private var transformMode = TransformMode.SELECT
     private var globalAxis = true
     private var activeAxis: AxisHit? = null
@@ -77,6 +83,26 @@ class CameraInputController(
     fun setViewportSize(width: Int, height: Int) {
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
+        updateCompositionFrame()
+    }
+
+    fun setCompositionMode(mode: CameraCompositionMode) {
+        compositionMode = mode
+        updateCompositionFrame()
+    }
+
+    private fun updateCompositionFrame() {
+        val aspect = if (compositionMode == CameraCompositionMode.PORTRAIT) 9f / 16f else 16f / 9f
+        val screenAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        if (screenAspect > aspect) {
+            frameHeight = viewportHeight.toFloat()
+            frameWidth = (frameHeight * aspect).coerceAtMost(viewportWidth.toFloat())
+        } else {
+            frameWidth = viewportWidth.toFloat()
+            frameHeight = (frameWidth / aspect).coerceAtMost(viewportHeight.toFloat())
+        }
+        frameLeft = (viewportWidth - frameWidth) * 0.5f
+        frameTop = (viewportHeight - frameHeight) * 0.5f
     }
 
     fun onTouchEvent(event: MotionEvent): Boolean {
@@ -117,7 +143,7 @@ class CameraInputController(
                         gizmoCenter.x,
                         gizmoCenter.y,
                         gizmoCenter.z,
-                        event.x, event.y, viewportWidth, viewportHeight,
+                        event.x - frameLeft, event.y - frameTop, frameWidth.toInt().coerceAtLeast(1), frameHeight.toInt().coerceAtLeast(1),
                         rotationMode = transformMode == TransformMode.ROTATE,
                         scaleMode = transformMode == TransformMode.SCALE,
                         gizmoScaleOverride = maxOf(abs(selectedWorld.scale.x), abs(selectedWorld.scale.y), abs(selectedWorld.scale.z)).coerceAtLeast(0.05f) * 0.62f,
@@ -329,6 +355,11 @@ class CameraInputController(
     }
 
     private fun selectAt(screenX: Float, screenY: Float) {
+        if (screenX < frameLeft || screenX > frameLeft + frameWidth ||
+            screenY < frameTop || screenY > frameTop + frameHeight
+        ) return
+        val localX = screenX - frameLeft
+        val localY = screenY - frameTop
         val state = camera.snapshot()
         val yaw = Math.toRadians(state.yaw.toDouble())
         val pitch = Math.toRadians(state.pitch.toDouble())
@@ -341,10 +372,10 @@ class CameraInputController(
         val forward = normalize(floatArrayOf(state.targetX - eye[0], state.targetY - eye[1], state.targetZ - eye[2]))
         val right = normalize(cross(forward, floatArrayOf(0f, 1f, 0f)))
         val up = normalize(cross(right, forward))
-        val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        val tangent = kotlin.math.tan(Math.toRadians(22.5)).toFloat()
-        val nx = (2f * screenX / viewportWidth - 1f) * aspect * tangent
-        val ny = (1f - 2f * screenY / viewportHeight) * tangent
+        val aspect = frameWidth / frameHeight
+        val tangent = kotlin.math.tan(Math.toRadians(state.fieldOfView * 0.5)).toFloat()
+        val nx = (2f * localX / frameWidth - 1f) * aspect * tangent
+        val ny = (1f - 2f * localY / frameHeight) * tangent
         val direction = normalize(floatArrayOf(
             forward[0] + right[0] * nx + up[0] * ny,
             forward[1] + right[1] * nx + up[1] * ny,
