@@ -87,7 +87,6 @@ class FullscreenEditor(
     private lateinit var cameraSettingsScroll: ScrollView
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
-    private var panHandEnabled = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
     private var lastActiveCameraId: String? = com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
     private var menuExpanded = false
@@ -417,14 +416,6 @@ class FullscreenEditor(
                 if (cameraSettingsExpanded) refreshCameraSettingsPanel()
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        addView(GlossyIconView(context, GlossyIcon.PAN_HAND, "Pan Hand").apply {
-            isSelected = panHandEnabled
-            setOnClickListener {
-                panHandEnabled = !panHandEnabled
-                isSelected = panHandEnabled
-                invalidate()
-            }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
         addView(GlossyIconView(context, GlossyIcon.CLOSE, "Exit Camera FPV").apply {
             setOnClickListener { exitCameraFpv() }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -479,27 +470,15 @@ class FullscreenEditor(
                         val yaw = Math.toRadians(world.rotation.y.toDouble())
                         val pitch = Math.toRadians(world.rotation.x.toDouble())
                         val moveScale = perspective.distance * 0.00095f
-                        if (panHandEnabled) {
-                            val rightX = kotlin.math.cos(yaw).toFloat()
-                            val rightZ = -kotlin.math.sin(yaw).toFloat()
-                            val verticalX = kotlin.math.sin(pitch).toFloat() * kotlin.math.sin(yaw).toFloat()
-                            val verticalZ = -kotlin.math.sin(pitch).toFloat() * kotlin.math.cos(yaw).toFloat()
-                            scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x + (-dx * rightX + dy * verticalX) * moveScale,
-                                y = world.position.y - dy * kotlin.math.cos(pitch).toFloat() * moveScale,
-                                z = world.position.z + (-dx * rightZ + dy * verticalZ) * moveScale
-                            ))
-                        } else {
-                            // Match MainViewport's default one-finger mapping:
-                            // horizontal drag translates the view horizontally; vertical drag tilts.
-                            scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x + kotlin.math.cos(yaw).toFloat() * dx * moveScale,
-                                z = world.position.z - kotlin.math.sin(yaw).toFloat() * dx * moveScale
-                            ))
-                            scene.updateWorldRotation(id, world.rotation.copy(
-                                x = (world.rotation.x + dy * 0.07f).coerceIn(-89f, 89f)
-                            ))
-                        }
+                        // One-finger gestures use the default MainViewport mapping:
+                        // horizontal drag translates the view; vertical drag tilts.
+                        scene.updateWorldPosition(id, world.position.copy(
+                            x = world.position.x + kotlin.math.cos(yaw).toFloat() * dx * moveScale,
+                            z = world.position.z - kotlin.math.sin(yaw).toFloat() * dx * moveScale
+                        ))
+                        scene.updateWorldRotation(id, world.rotation.copy(
+                            x = (world.rotation.x + dy * 0.07f).coerceIn(-89f, 89f)
+                        ))
                     }
                 }
                 cameraFpvLastX = event.x
@@ -1791,7 +1770,7 @@ class FullscreenEditor(
 
     private fun buildHint(): View {
         return TextView(context).apply {
-            text = "Swipe: 1 finger moves / tilts  •  2 fingers: vertical pan + pinch zoom  •  Pan Hand: drag to pan"
+            text = "Swipe: 1 finger moves / tilts  •  2 fingers: vertical pan + pinch zoom"
             setTextColor(Color.rgb(188, 199, 216))
             textSize = 11f
             gravity = Gravity.CENTER
