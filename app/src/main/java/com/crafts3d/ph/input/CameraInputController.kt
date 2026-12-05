@@ -182,10 +182,12 @@ class CameraInputController(
                         camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
                     }
                     if (hasLastMidpoint) {
-                        // Two-finger translation is vertical-only; horizontal midpoint motion is ignored.
+                        // Two-finger midpoint translation pans horizontally and vertically without orbit.
                         // Pinch zoom remains independent and is calculated from pointer distance above.
+                        val panX = midpoint.first - lastMidX
                         val panY = midpoint.second - lastMidY
-                        camera.moveVertical(panY)
+                        if (abs(panX) > 0.01f) camera.pan(panX, 0f)
+                        if (abs(panY) > 0.01f) camera.moveVertical(panY)
                     }
                     lastPinchDistance = distance
                     lastMidX = midpoint.first
