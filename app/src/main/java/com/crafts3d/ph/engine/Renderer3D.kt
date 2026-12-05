@@ -602,8 +602,8 @@ class Renderer3D(
     }
 
     private fun drawGizmo(item: SceneObject) {
-        // In FPV, show the Move gizmo by default on a selected object even before a transform mode is chosen.
-        val displayMode = if (fpvCameraId != null && transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        // A selected object always displays its Move gizmo until another transform mode is chosen.
+        val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
         if (displayMode == TransformMode.SELECT) return
         val world = scene.worldTransform(item.id) ?: return
         var gizmoPosition = world.position
@@ -627,6 +627,20 @@ class Renderer3D(
                 }
             }
         }
+        // Camera gizmos sit slightly above and behind the camera housing instead of
+        // covering its lens/front face. Shape gizmo placement remains unchanged.
+        if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+            val worldMatrix = scene.worldMatrix(item.id)
+            if (worldMatrix != null) {
+                val offset = FloatArray(4)
+                Matrix.multiplyMV(offset, 0, worldMatrix, 0, floatArrayOf(0f, 0.52f, 0.66f, 1f), 0)
+                if (kotlin.math.abs(offset[3]) > 0.000001f) {
+                    gizmoPosition = com.crafts3d.ph.scene.Vector3(
+                        offset[0] / offset[3], offset[1] / offset[3], offset[2] / offset[3]
+                    )
+                }
+            }
+        }
         val p = gizmoPosition
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
@@ -642,8 +656,17 @@ class Renderer3D(
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         when (displayMode) {
-            TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
-            TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
+            TransformMode.MOVE -> {
+                val count = gizmoPositions.limit() / 3
+                // The yellow center hub is useful on Shapes, but obscures the Camera body.
+                val visibleCount = if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) (count - 192).coerceAtLeast(0) else count
+                drawGeometry(gizmoPositions, gizmoColors, visibleCount, GLES30.GL_TRIANGLES)
+            }
+            TransformMode.ROTATE -> {
+                val count = rotatePositions.limit() / 3
+                val visibleCount = if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) (count - 192).coerceAtLeast(0) else count
+                drawGeometry(rotatePositions, rotateColors, visibleCount, GLES30.GL_TRIANGLES)
+            }
             TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_TRIANGLES)
             TransformMode.SELECT -> Unit
         }
