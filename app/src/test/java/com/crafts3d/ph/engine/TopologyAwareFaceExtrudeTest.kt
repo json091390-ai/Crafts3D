@@ -155,6 +155,29 @@ class TopologyAwareFaceExtrudeTest {
         assertNull(TopologyAwareFaceExtrude.extrude(source, topology, frontFace, 0.5f, 1f))
     }
 
+    @Test fun gizmoScaleChangesOnlyInsetCenterFaceAndLeavesOuterRingFixed() {
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val extruded = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)!!
+        val originalRing = extruded.topology.vertices.take(12)
+        val scaled = ComponentGeometryTransform.scale(
+            extruded.positions, extruded.extrudedFace,
+            scaleX = 0.5f, scaleY = 0.5f, scaleZ = 1f,
+            topology = extruded.topology
+        )
+        assertNotNull("Gizmo scale should transform the selected center cap", scaled)
+        scaled!!
+        assertTrue(MeshTopologyIntegrity.inspect(scaled.meshTopology!!).isValidClosedSurface)
+        originalRing.forEachIndexed { index, point ->
+            val actual = scaled.meshTopology.vertices[index]
+            assertEquals(point.x, actual.x, 0.0001f)
+            assertEquals(point.y, actual.y, 0.0001f)
+            assertEquals(point.z, actual.z, 0.0001f)
+        }
+        assertEquals(-0.41f, scaled.selectionPositions[0], 0.0001f)
+        assertEquals(-0.41f, scaled.selectionPositions[1], 0.0001f)
+        assertEquals(1.5f, scaled.selectionPositions[2], 0.0001f)
+    }
+
     @Test fun movingCenterCapChangesOnlyCapAndKeepsRingStationary() {
         val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
         val extruded = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)!!
