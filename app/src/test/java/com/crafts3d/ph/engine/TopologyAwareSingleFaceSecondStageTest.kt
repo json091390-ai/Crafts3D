@@ -32,11 +32,18 @@ class TopologyAwareSingleFaceSecondStageTest {
     ): List<String> {
         fun pointKey(values: FloatArray, offset: Int) =
             "${values[offset]},${values[offset + 1]},${values[offset + 2]}"
-        val excluded = (0 until 12 step 3).map { pointKey(firstCap, it) }.toSet() +
-            (independentCap?.let { cap -> (0 until 12 step 3).map { pointKey(cap, it) }.toSet() } ?: emptySet())
+        val firstRing = (0 until 12 step 3).map { pointKey(firstCap, it) }.toSet()
+        val movingRing = independentCap?.let { cap ->
+            (0 until 12 step 3).map { pointKey(cap, it) }.toSet()
+        } ?: emptySet()
         return positions.indices.step(9).mapNotNull { offset ->
             val points = (0..2).map { pointKey(positions, offset + it * 3) }
-            if (points.all { it in excluded }) null else points.sorted().joinToString("|")
+            val touchesFirst = points.any { it in firstRing }
+            val touchesMoving = points.any { it in movingRing }
+            if ((points.all { it in firstRing }) ||
+                (points.all { it in movingRing }) ||
+                (touchesFirst && touchesMoving)
+            ) null else points.sorted().joinToString("|")
         }.sorted()
     }
 
@@ -51,8 +58,9 @@ class TopologyAwareSingleFaceSecondStageTest {
         assertNotNull(second)
         second!!
         assertTrue(second.topology.isValid())
-        assertEquals(first.positions.size, second.positions.size)
+        assertEquals(first.positions.size + 72, second.positions.size)
         assertEquals(first.topology.vertices.size + 4, second.topology.vertices.size)
+        assertEquals(first.topology.faces.size + 3, second.topology.faces.size)
         assertEquals(12, second.independentCap.size)
 
         // Compare triangles by their coordinates, not array offsets: second-stage
@@ -70,6 +78,8 @@ class TopologyAwareSingleFaceSecondStageTest {
         assertEquals(4, firstCorners.size)
         assertEquals(4, secondCorners.size)
         assertTrue(firstCorners.intersect(secondCorners).isEmpty())
+        assertEquals(4, second.topology.faces.takeLast(4).size)
+        assertTrue(MeshTopologyIntegrity.inspect(second.topology).isValidClosedSurface)
     }
 
     private fun pointKey(values: FloatArray, offset: Int) =
@@ -91,16 +101,16 @@ class TopologyAwareSingleFaceSecondStageTest {
         )
         assertNotNull(moved)
         moved!!
-        // Only the four independent cap vertices change. All original side-wall
-        // triangle coordinates, including their outer rim, remain exactly fixed.
-        val capStart = second.positions.size - 18
-        for (index in second.positions.indices) {
-            if (index !in capStart until second.positions.size) {
-                assertEquals(second.positions[index], moved.meshPositions[index], 0f)
-            }
-        }
+        // Existing stage-one geometry stays fixed, while all render copies of
+        // the moving cap edge (including the four live wall tips) follow it.
+        assertEquals(
+            frozenTriangleSignatures(second.positions, first.extrudedFace, second.independentCap),
+            frozenTriangleSignatures(moved.meshPositions, first.extrudedFace, moved.selectionPositions)
+        )
         assertTrue(moved.meshTopology!!.isValid())
+        assertTrue(MeshTopologyIntegrity.inspect(moved.meshTopology!!).isValidClosedSurface)
         assertEquals(-0.75f, moved.selectionPositions[2] - second.independentCap[2], 0.0001f)
+        assertEquals(second.positions.size, moved.meshPositions.size)
     }
 
     @Test
