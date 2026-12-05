@@ -59,7 +59,7 @@ class MeshComponentSelectionTest {
         state.recordFaceTap("cube", front.copyOf())
         val result = state.recordFaceTap("cube", right)
 
-        assertEquals(FacePairStage.FIRST_FACE_ARMED, result.stage)
+        assertEquals(FacePairStage.SINGLE_FACE_LOCKED, result.stage)
         assertNull(result.secondFace)
         assertEquals("Single face remains locked — selected face is not opposite", result.message)
     }
