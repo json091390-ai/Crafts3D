@@ -591,48 +591,59 @@ class FullscreenEditor(
 
     private fun buildCameraListPanel(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-        background = roundedBackground(Color.argb(238, 17, 24, 38), 12)
+        setPadding(dp(6), dp(5), dp(6), dp(5))
+        background = roundedBackground(Color.argb(238, 17, 24, 38), 10)
         addView(TextView(context).apply {
-            text = "CAMERA LIST"
+            text = "CAMERAS"
             setTextColor(Color.WHITE)
-            textSize = 11f
-        }, LinearLayout.LayoutParams(-1, dp(28)))
+            textSize = 10f
+        }, LinearLayout.LayoutParams(-1, dp(20)))
         refreshCameraListPanel()
     }
 
     private fun refreshCameraListPanel() {
         if (!::cameraListPanel.isInitialized) return
         while (cameraListPanel.childCount > 1) cameraListPanel.removeViewAt(1)
-        val add = FrameLayout(context).apply {
+        val addCameraAction = {
+            val added = scene.addCamera()
+            if (added != null) {
+                // The new Camera is a real Scene object and becomes selected for placement.
+                scene.selectObject(added.id)
+                sceneTree.refresh()
+                refreshSelectionState()
+                refreshCameraListPanel()
+            } else {
+                Toast.makeText(context, "Could not add Camera", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val add = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             contentDescription = "Add Camera"
             isClickable = true
             isFocusable = true
-            setOnClickListener {
-                val added = scene.addCamera()
-                if (added != null) {
-                    sceneTree.refresh()
-                    refreshCameraListPanel()
-                }
-            }
-            addView(
-                GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera"),
-                FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
-            )
+            setOnClickListener { addCameraAction() }
+            addView(GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera").apply {
+                setOnClickListener { addCameraAction() }
+            }, LinearLayout.LayoutParams(dp(36), dp(36)))
             addView(TextView(context).apply {
                 text = "+"
-                textSize = 15f
+                textSize = 16f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                background = roundedBackground(Color.rgb(35, 118, 190), 9)
-                elevation = dp(3).toFloat()
-            }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(1)
-                rightMargin = dp(1)
+                background = roundedBackground(Color.rgb(35, 118, 190), 7)
+                setOnClickListener { addCameraAction() }
+            }, LinearLayout.LayoutParams(dp(24), dp(28)).apply {
+                marginStart = dp(3)
             })
         }
-        cameraListPanel.addView(add, LinearLayout.LayoutParams(dp(44), dp(44)))
-        scene.allObjects().filter { it.type == SceneObjectType.CAMERA }.forEach { item ->
+        cameraListPanel.addView(add, LinearLayout.LayoutParams(-1, dp(38)))
+        scene.allObjects()
+            .filter {
+                it.type == SceneObjectType.CAMERA &&
+                    it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
+            }
+            .forEach { item ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -892,7 +903,7 @@ class FullscreenEditor(
         }
     }
 
-    private fun cameraListPanelParams() = LayoutParams(dp(236), LayoutParams.WRAP_CONTENT).apply {
+    private fun cameraListPanelParams() = LayoutParams(dp(188), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
     }
@@ -1083,7 +1094,7 @@ class FullscreenEditor(
         val wrapper = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(5), dp(5), dp(5), dp(5))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
             background = roundedBackground(Color.argb(190, 17, 24, 38), 14)
         }
         transformMenu = LinearLayout(context).apply {
@@ -1860,8 +1871,9 @@ class FullscreenEditor(
         }
     }
 
-    private fun toolParams() = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-        bottomMargin = dp(4)
+    // Compact Gizmo Control touch targets; the other editor toolbars retain their own sizing.
+    private fun toolParams() = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+        bottomMargin = dp(2)
     }
 
     private fun roundedBackground(color: Int, radiusDp: Int) = GradientDrawable().apply {
