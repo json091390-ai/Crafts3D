@@ -77,11 +77,50 @@ class SceneProjectCodecTest {
         assertEquals(topology, restored.objects.single().meshTopology)
 
         val legacy = encoded
-            .replace("\"schemaVersion\":2", "\"schemaVersion\":1")
+            .replace("\"schemaVersion\":6", "\"schemaVersion\":5")
+            .replace(",\"activeCameraId\":null", "")
+            .replace(",\"cameraPerspective\":null", "")
             .replace(",\"meshPositions\":null", "")
             .replace(Regex(",\"meshPositions\":\\[[^]]*\\]"), "")
         assertNotNull(SceneProjectCodec.decode(legacy))
         assertNull(SceneProjectCodec.decode(encoded.replace("\"schemaVersion\":2", "\"schemaVersion\":999")))
+    }
+
+    @Test
+    fun cameraObjectsRoundTripWithPerspectiveActiveStateAndParenting() {
+        val source = SceneManager()
+        val defaultCamera = source.ensureDefaultCamera()
+        val rig = source.addGroup("Camera Rig")!!
+        val additional = source.addCamera()!!
+        assertEquals("Camera 01", additional.name)
+        assertTrue(source.setParent(additional.id, rig.id))
+        val perspective = CameraPerspectiveState(
+            yaw = 72f,
+            pitch = -18f,
+            distance = 12.5f,
+            target = Vector3(1.5f, 2.25f, -3f),
+            fieldOfView = 58f
+        )
+        assertTrue(source.updateCameraPerspective(additional.id, perspective))
+        assertTrue(source.activateCamera(additional.id))
+
+        val encoded = SceneProjectCodec.encode(
+            source.projectIdentity(),
+            source.allObjects(),
+            source.activeCameraId()
+        )
+        val decoded = SceneProjectCodec.decode(encoded)!!
+        assertEquals(additional.id, decoded.activeCameraId)
+        val restoredCamera = decoded.objects.first { it.id == additional.id }
+        assertEquals(SceneObjectType.CAMERA, restoredCamera.type)
+        assertEquals(perspective, restoredCamera.cameraPerspective)
+        assertEquals(rig.id, restoredCamera.parentId)
+
+        val target = SceneManager()
+        assertTrue(target.replaceScene(decoded.identity, decoded.objects))
+        assertEquals(additional.id, target.activeCameraId())
+        assertNull(target.removeObject(defaultCamera.id))
+        assertNotNull(target.getObject(defaultCamera.id))
     }
 
     @Test
