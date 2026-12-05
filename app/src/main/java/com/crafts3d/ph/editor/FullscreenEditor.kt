@@ -139,6 +139,8 @@ class FullscreenEditor(
     private var cameraFpvCameraId: String? = null
     /** Orbit target is retained while the active Camera itself becomes the Scene selection. */
     private var cameraFpvOrbitTargetId: String? = null
+    /** Remembers the last selected Shape even after the user selects a Camera to enter FPV. */
+    private var lastNonCameraSelectionId: String? = null
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
     private var cameraFpvStartX = 0f
@@ -398,7 +400,9 @@ class FullscreenEditor(
         // Preserve the previously selected Shape as the orbit center before selecting the Camera.
         cameraFpvOrbitTargetId = scene.selectedObject()?.takeIf {
             it.id != id && it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
-        }?.id
+        }?.id ?: lastNonCameraSelectionId?.takeIf { targetId ->
+            scene.getObject(targetId)?.let { it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP } == true
+        }
         cameraFpvCameraId = id
         scene.selectObject(id)
         renderer.setFpvCameraId(id)
@@ -529,6 +533,7 @@ class FullscreenEditor(
                         cameraFpvOrbitTargetId = hit?.takeIf {
                             it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
                         }?.id
+                        if (cameraFpvOrbitTargetId != null) lastNonCameraSelectionId = cameraFpvOrbitTargetId
                         sceneTree.refresh()
                         refreshSelectionState()
                     }
@@ -1288,6 +1293,10 @@ class FullscreenEditor(
 
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
+        // Keep the last Shape selection when the user next selects an Added Camera.
+        if (selected != null && selected.type != SceneObjectType.CAMERA && selected.type != SceneObjectType.GROUP) {
+            lastNonCameraSelectionId = selected.id
+        }
         selectionLabel.visibility = View.GONE
         if (::cameraFpvSwitchIcon.isInitialized) {
             val selectedAddedCamera = selected?.type == SceneObjectType.CAMERA &&
