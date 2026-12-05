@@ -43,8 +43,12 @@ class SceneManager {
         val existing = objects[CameraPerspectiveState.DEFAULT_CAMERA_ID]
         if (existing != null) {
             require(existing.type == SceneObjectType.CAMERA) { "Reserved Default Camera ID is already in use" }
-            if (existing.cameraPerspective == null) {
-                objects[existing.id] = existing.copy(cameraPerspective = CameraPerspectiveState())
+            if (existing.cameraPerspective == null || existing.meshPositions == null) {
+                objects[existing.id] = existing.copy(
+                    cameraPerspective = existing.cameraPerspective ?: CameraPerspectiveState(),
+                    meshPositions = existing.meshPositions ?: MovieCameraMesh.create(),
+                    materialColor = existing.materialColor ?: 0xFF465365.toInt()
+                )
             }
             if (activeCameraId == null || objects[activeCameraId]?.type != SceneObjectType.CAMERA) {
                 activeCameraId = existing.id
@@ -80,7 +84,9 @@ class SceneManager {
             name = name,
             type = SceneObjectType.CAMERA,
             projectId = projectIdentity.id,
-            cameraPerspective = CameraPerspectiveState()
+            cameraPerspective = CameraPerspectiveState(),
+            meshPositions = MovieCameraMesh.create(),
+            materialColor = 0xFF465365.toInt()
         )
         objects[camera.id] = camera
         camera
