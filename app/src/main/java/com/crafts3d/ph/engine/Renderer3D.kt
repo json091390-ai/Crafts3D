@@ -63,7 +63,7 @@ class Renderer3D(
     private val model = FloatArray(16)
     private var viewportWidth = 1
     private var viewportHeight = 1
-    @Volatile private var compositionMode = CameraCompositionMode.LANDSCAPE
+    @Volatile private var compositionMode = CameraCompositionMode.FULL_LANDSCAPE
     @Volatile private var fpvCameraId: String? = null
     private var frameWidth = 1
     private var frameHeight = 1
@@ -130,8 +130,12 @@ class Renderer3D(
     override fun onDrawFrame(gl: GL10?) {
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
-        val targetAspect = if (compositionMode == CameraCompositionMode.PORTRAIT) 9f / 16f else 16f / 9f
         val screenAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val targetAspect = when (compositionMode) {
+            CameraCompositionMode.FULL_LANDSCAPE -> screenAspect
+            CameraCompositionMode.LANDSCAPE -> 16f / 9f
+            CameraCompositionMode.PORTRAIT -> 9f / 16f
+        }
         if (screenAspect > targetAspect) {
             frameHeight = viewportHeight
             frameWidth = (frameHeight * targetAspect).toInt().coerceIn(1, viewportWidth)
@@ -185,7 +189,7 @@ class Renderer3D(
         GLES30.glUseProgram(program)
         Matrix.setIdentityM(model, 0)
         setMvp(model)
-        if (fpvCameraId == null) drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
+        drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
 
         val selected = scene.selectedObject()
         scene.allObjects().filter {
