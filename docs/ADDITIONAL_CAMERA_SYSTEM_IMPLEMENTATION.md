@@ -15,6 +15,17 @@ Baseline: `baseline/build88` / Build #88 source lineage. This work stays on `fea
 9. **Pan Hand + reduced shared zoom sensitivity** — Provide a Pan Hand navigation control. Reduce pinch zoom sensitivity slightly from the current `0.007f` baseline and use the same setting for every camera.
 10. **Camera Perspective View floating controls** — Provide a Settings icon that opens/closes a collapsible floating panel with Portrait View and Landscape View adjustment options. Show two additional clickable placeholder icons with no action yet; do not attach accidental or placeholder behavior.
 
+## Orientation composition adjustment (approved detail)
+
+Crafts3D remains **permanently locked to Landscape**. Portrait View is a camera-composition/frame mode inside the landscape editor; it must never rotate the app UI or enable Android portrait orientation.
+
+- Provide two independently stored composition profiles: **Landscape** and **Portrait**. Switching the selected profile changes the camera framing guide/output aspect only; it must not rotate the editor or move/scale scene objects.
+- Landscape profile uses a 16:9 composition frame. Portrait profile uses a 9:16 composition frame, displayed as a centered portrait frame/guide within the still-landscape MainViewport.
+- Each profile has its own **Position X**, **Position Y**, **Zoom**, and **Field of View** controls, plus **Center / Fit Subject** and **Reset** actions. Position X/Y are framing offsets (camera target/framing), not transforms on scene objects. Zoom changes camera distance; FOV adjusts lens coverage.
+- Adjusting one profile must not modify the other. Save and restore both profiles with the project, including the currently selected composition profile.
+- Keep the Active Camera perspective state distinct from the selected composition profile. These controls adjust the active camera's composition profile, not the selected camera object's transform or parent.
+- No automatic phone-orientation switching is needed because the app remains landscape-only.
+
 ## Architecture and safety constraints
 
 - A Camera Object is scene data; a Camera View/Rig is renderer navigation state. Do not render a camera as an ordinary cube/primitive.
