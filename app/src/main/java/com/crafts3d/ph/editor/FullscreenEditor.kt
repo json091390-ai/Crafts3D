@@ -229,6 +229,7 @@ class FullscreenEditor(
                 enterCameraFpv(id)
             },
             onSceneChanged = {
+                pruneDeletedObjectEditingState()
                 val currentActiveId = scene.activeCameraId()
                 if (currentActiveId != lastActiveCameraId) {
                     // Active-camera metadata must never replace the untouched MainViewport rig.
@@ -1205,6 +1206,44 @@ class FullscreenEditor(
             }
             selectedCamera?.let { enterCameraFpv(it.id) }
         }
+    }
+
+    /**
+     * Clear mesh/gizmo workflow state when its owning object or an ancestor
+     * has been deleted. This prevents stale component selections from leaking
+     * into the next object selected in the Scene List.
+     */
+    private fun pruneDeletedObjectEditingState() {
+        val trackedIds = listOfNotNull(
+            meshSelectionState.snapshot()?.objectId,
+            meshSelectionState.facePairSnapshot().objectId,
+            singleFaceExtrudeState?.objectId,
+            pairedOutwardExtrudeObjectId,
+            pairedSecondOutwardExtrudeObjectId,
+            pairedTunnelReady?.objectId,
+            pairedSourceBaseline?.objectId,
+            inwardPreview?.objectId,
+            subdivideSelectAllObjectId
+        ).distinct()
+        val removedId = trackedIds.firstOrNull { scene.getObject(it) == null } ?: return
+
+        meshSelectionState.clear()
+        meshSelectionState.unlockFacePair()
+        singleFaceExtrudeState = null
+        pairedOutwardExtrudeObjectId = null
+        pairedSecondOutwardExtrudeObjectId = null
+        pairedTunnelReady = null
+        pairedSourceBaseline = null
+        inwardPreview = null
+        inwardTravelDepth = 0f
+        subdivideSelectAllObjectId = null
+        cameraInput.setPairedScaleInwardEnabled(false)
+        faceSelectedSection = false
+        cameraInput.setComponentSelectionEnabled(false)
+        // The removed ID is intentionally read above to ensure cleanup is
+        // triggered only by an object that no longer exists in SceneManager.
+        @Suppress("UNUSED_VARIABLE")
+        val deletedObjectId = removedId
     }
 
     private fun syncCameraFocusToSelection() {
