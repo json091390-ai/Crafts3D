@@ -146,7 +146,6 @@ class FullscreenEditor(
     private var cameraFpvLastRightX = 0f
     private var cameraFpvLastMidX = 0f
     private var cameraFpvLastMidY = 0f
-    private var cameraFpvPanHandEnabled = false
     private var cameraFpvPreviousComposition: CameraCompositionMode? = null
     /** 0 = undecided, 1 = horizontal, 2 = vertical; locks MOVE to one straight axis per swipe. */
     private var cameraFpvSavedVisibility: List<Pair<View, Int>>? = null
@@ -388,7 +387,6 @@ class FullscreenEditor(
         cameraFpvSavedVisibility = (0 until childCount).map { getChildAt(it) to getChildAt(it).visibility }
         cameraFpvPreviousComposition = selectedComposition
         selectedComposition = item.cameraPerspective.selectedComposition
-        cameraFpvPanHandEnabled = false
         cameraFpvCameraId = id
         scene.selectObject(id)
         renderer.setFpvCameraId(id)
@@ -424,14 +422,6 @@ class FullscreenEditor(
                 cameraSettingsExpanded = !cameraSettingsExpanded
                 cameraSettingsScroll.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
                 if (cameraSettingsExpanded) refreshCameraSettingsPanel()
-            }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        addView(GlossyIconView(context, GlossyIcon.PAN_HAND, "Pan Hand").apply {
-            isSelected = cameraFpvPanHandEnabled
-            setOnClickListener {
-                cameraFpvPanHandEnabled = !cameraFpvPanHandEnabled
-                isSelected = cameraFpvPanHandEnabled
-                invalidate()
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         addView(GlossyIconView(context, GlossyIcon.CLOSE, "Exit Camera FPV").apply {
@@ -513,15 +503,7 @@ class FullscreenEditor(
                     val dy = event.y - cameraFpvLastY
                     if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) cameraFpvGestureMoved = true
                     if (cameraFpvGestureMoved) {
-                        if (cameraFpvPanHandEnabled) {
-                            val yaw = Math.toRadians(world.rotation.y.toDouble())
-                            val scale = perspective.distance * 0.00095f
-                            scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x - kotlin.math.cos(yaw).toFloat() * dx * scale,
-                                y = world.position.y - dy * scale,
-                                z = world.position.z + kotlin.math.sin(yaw).toFloat() * dx * scale
-                            ))
-                        } else orbitFpvCamera(id, dx, -dy)
+                        orbitFpvCamera(id, dx, -dy)
                     }
                 }
                 cameraFpvLastX = event.x
