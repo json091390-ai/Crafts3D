@@ -429,7 +429,11 @@ class Renderer3D(
         GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glPolygonOffset(1f, 1f)
         val isSelected = scene.selectedObjectId() == item.id
-        val displayMesh = if (item.materialColor != null || isSelected) recolorMesh(item.id, mesh, item.materialColor, isSelected) else mesh
+        val displayMesh = if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+            cameraMaterialMesh(item.id, mesh, isSelected)
+        } else if (item.materialColor != null || isSelected) {
+            recolorMesh(item.id, mesh, item.materialColor, isSelected)
+        } else mesh
         drawLitGeometry(displayMesh, drawMode)
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -676,6 +680,43 @@ class Renderer3D(
     private fun setMvp(modelMatrix: FloatArray) {
         Matrix.multiplyMM(mvp, 0, viewProjection, 0, modelMatrix, 0)
         GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+    }
+
+    /**
+     * Camera-specific vertex materials separate the optical glass, machined lens
+     * rings, matte magnesium housing, rubber grip and rear display. This keeps the
+     * single selectable Camera object while avoiding one flat color over the model.
+     */
+    private fun cameraMaterialMesh(id: String, source: MeshData, selected: Boolean): MeshData {
+        val cached = recoloredMeshes[id]
+        if (cached != null && cached.source === source && cached.materialColor == null && cached.selected == selected) {
+            return cached.result
+        }
+        val positions = source.positions.duplicate().apply { position(0) }
+        val colors = FloatArray(source.vertexCount * 3)
+        for (vertex in 0 until source.vertexCount) {
+            val x = positions.get(vertex * 3)
+            val y = positions.get(vertex * 3 + 1)
+            val z = positions.get(vertex * 3 + 2)
+            val radius = kotlin.math.sqrt(x * x + y * y)
+            val base = when {
+                z < -0.88f && radius < 0.19f -> floatArrayOf(0.025f, 0.075f, 0.115f) // optical glass
+                z < -0.76f && radius < 0.25f -> floatArrayOf(0.48f, 0.52f, 0.56f) // front retaining ring
+                z < -0.34f && radius < 0.34f -> floatArrayOf(0.12f, 0.14f, 0.16f) // lens barrel
+                x > 0.60f -> floatArrayOf(0.045f, 0.052f, 0.058f) // rubber grip
+                y > 0.48f -> floatArrayOf(0.22f, 0.24f, 0.26f) // top controls / viewfinder
+                z > 0.40f && kotlin.math.abs(x) < 0.48f -> floatArrayOf(0.018f, 0.045f, 0.065f) // rear LCD
+                else -> floatArrayOf(0.075f, 0.085f, 0.098f) // magnesium alloy body
+            }
+            val tint = if (selected) 0.12f else 0f
+            val highlight = floatArrayOf(0.10f, 0.58f, 0.82f)
+            for (channel in 0..2) {
+                colors[vertex * 3 + channel] = base[channel] + (highlight[channel] - base[channel]) * tint
+            }
+        }
+        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
+        recoloredMeshes[id] = RecoloredMeshCache(source, null, selected, result)
+        return result
     }
 
     /** Applies a per-object base material and a cyan whole-object selection tint. */
