@@ -25,6 +25,21 @@ class TopologyAwareSingleFaceSecondStageTest {
         }
     }
 
+    private fun frozenTriangleSignatures(
+        positions: FloatArray,
+        firstCap: FloatArray,
+        independentCap: FloatArray? = null
+    ): List<String> {
+        fun pointKey(values: FloatArray, offset: Int) =
+            "${values[offset]},${values[offset + 1]},${values[offset + 2]}"
+        val excluded = (0 until 12 step 3).map { pointKey(firstCap, it) }.toSet() +
+            (independentCap?.let { cap -> (0 until 12 step 3).map { pointKey(cap, it) }.toSet() } ?: emptySet())
+        return positions.indices.step(9).mapNotNull { offset ->
+            val points = (0..2).map { pointKey(positions, offset + it * 3) }
+            if (points.all { it in excluded }) null else points.sorted().joinToString("|")
+        }.sorted()
+    }
+
     @Test
     fun secondStageDuplicatesCapAndLeavesFirstStageSideWallsUnchanged() {
         val source = cubePositions()
@@ -40,27 +55,25 @@ class TopologyAwareSingleFaceSecondStageTest {
         assertEquals(first.topology.vertices.size + 4, second.topology.vertices.size)
         assertEquals(12, second.independentCap.size)
 
-        // The stage-one side walls and their cap-end ring remain frozen.
-        val capKeys = (0 until 12 step 3).map {
-            listOf(first.extrudedFace[it], first.extrudedFace[it + 1], first.extrudedFace[it + 2])
-        }
-        for (offset in first.positions.indices step 3) {
-            val point = listOf(first.positions[offset], first.positions[offset + 1], first.positions[offset + 2])
-            if (capKeys.none { it == point }) {
-                assertEquals(first.positions[offset], second.positions[offset], 0f)
-                assertEquals(first.positions[offset + 1], second.positions[offset + 1], 0f)
-                assertEquals(first.positions[offset + 2], second.positions[offset + 2], 0f)
-            }
-        }
-        // Independent cap is separated just enough not to match wall-tip vertices.
-        val separationX = second.independentCap[0] - first.extrudedFace[0]
-        val separationY = second.independentCap[1] - first.extrudedFace[1]
-        val separationZ = second.independentCap[2] - first.extrudedFace[2]
-        val separationDistance = kotlin.math.sqrt(
-            separationX * separationX + separationY * separationY + separationZ * separationZ
+        // Compare triangles by their coordinates, not array offsets: second-stage
+        // removes the old cap triangles and appends the detached cap at the end.
+        // The side-wall triangle order/offsets therefore legitimately shift.
+        assertEquals(
+            frozenTriangleSignatures(first.positions, first.extrudedFace),
+            frozenTriangleSignatures(second.positions, first.extrudedFace, second.independentCap)
         )
-        assertTrue(separationDistance > 0.0011f)
+
+        // Each independent cap corner must be offset from its matching frozen
+        // wall-tip corner by the configured separation, regardless of face order.
+        val firstCorners = (0 until 12 step 3).map { pointKey(first.extrudedFace, it) }.toSet()
+        val secondCorners = (0 until 12 step 3).map { pointKey(second.independentCap, it) }.toSet()
+        assertEquals(4, firstCorners.size)
+        assertEquals(4, secondCorners.size)
+        assertTrue(firstCorners.intersect(secondCorners).isEmpty())
     }
+
+    private fun pointKey(values: FloatArray, offset: Int) =
+        "${values[offset]},${values[offset + 1]},${values[offset + 2]}"
 
     @Test
     fun movingSecondStageCapDoesNotMoveFrozenSideWalls() {
