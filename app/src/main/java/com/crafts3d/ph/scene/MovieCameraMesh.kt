@@ -5,15 +5,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Procedural, reusable movie-camera prop mesh.
+ * Procedural C3D mirrorless camera prop.
  *
- * Geometry is generated as a triangle list in camera-local space. It is deliberately
- * separate from CameraPerspectiveState: this mesh is only the visible scene model;
- * the camera perspective remains the independent viewport/view controller.
+ * The mesh is a single selectable camera object. Its optical axis points toward
+ * local -Z, matching the independent Camera FPV view convention.
  */
 object MovieCameraMesh {
     private class Builder {
-        val triangles = ArrayList<Float>(12_000)
+        val triangles = ArrayList<Float>(18_000)
 
         fun triangle(a: Vector3, b: Vector3, c: Vector3, expectedNormal: Vector3) {
             val ab = Vector3(b.x - a.x, b.y - a.y, b.z - a.z)
@@ -48,8 +47,8 @@ object MovieCameraMesh {
             quad(Vector3(x0,y0,z0), Vector3(x0,y0,z1), Vector3(x0,y1,z1), Vector3(x0,y1,z0), Vector3(-1f,0f,0f))
         }
 
-        /** Adds a capped cylinder whose axis is X (0), Y (1), or Z (2). */
-        fun cylinder(cx: Float, cy: Float, cz: Float, radius: Float, depth: Float, axis: Int, segments: Int = 20) {
+        /** Capped cylinder with its axis along X (0), Y (1), or Z (2). */
+        fun cylinder(cx: Float, cy: Float, cz: Float, radius: Float, depth: Float, axis: Int, segments: Int = 32) {
             val half = depth / 2f
             fun point(angle: Double, axial: Float): Vector3 {
                 val u = (radius * cos(angle)).toFloat()
@@ -77,50 +76,56 @@ object MovieCameraMesh {
                     else -> Vector3(cos(mid).toFloat(), sin(mid).toFloat(), 0f)
                 }
                 quad(p0, p1, p2, p3, radial)
-                val centerNegative = when (axis) {
+                val negativeCenter = when (axis) {
                     0 -> Vector3(cx - half, cy, cz)
                     1 -> Vector3(cx, cy - half, cz)
                     else -> Vector3(cx, cy, cz - half)
                 }
-                val centerPositive = when (axis) {
+                val positiveCenter = when (axis) {
                     0 -> Vector3(cx + half, cy, cz)
                     1 -> Vector3(cx, cy + half, cz)
                     else -> Vector3(cx, cy, cz + half)
                 }
-                triangle(centerNegative, p1, p0, Vector3(-positive.x, -positive.y, -positive.z))
-                triangle(centerPositive, p3, p2, positive)
+                triangle(negativeCenter, p1, p0, Vector3(-positive.x, -positive.y, -positive.z))
+                triangle(positiveCenter, p3, p2, positive)
             }
         }
 
         fun build(): List<Float> = triangles.toList()
     }
 
-    /**
-     * Returns a fresh triangle-list mesh for a classic twin-reel movie camera.
-     * Lens points toward local -Z; camera body is centered at the origin.
-     */
+    /** Returns a fresh mirrorless camera body/lens mesh; the lens points local -Z. */
     fun create(): List<Float> {
         val mesh = Builder()
-        // Main camera body and rear housing.
-        mesh.box(0f, 0f, 0.08f, 1.55f, 0.92f, 0.78f)
-        mesh.box(0f, -0.02f, 0.50f, 1.18f, 0.68f, 0.12f)
-        // Lens barrel, stepped rings, and front glass bezel.
-        mesh.cylinder(0f, 0f, -0.48f, 0.30f, 0.70f, 2)
-        mesh.cylinder(0f, 0f, -0.86f, 0.30f, 0.12f, 2)
-        mesh.cylinder(0f, 0f, -0.94f, 0.20f, 0.08f, 2)
-        mesh.cylinder(0f, 0f, -0.99f, 0.14f, 0.035f, 2)
-        // Twin film reels on top with visible hubs and short supports.
-        mesh.box(-0.43f, 0.55f, 0.12f, 0.16f, 0.20f, 0.16f)
-        mesh.box(0.43f, 0.55f, 0.12f, 0.16f, 0.20f, 0.16f)
-        mesh.cylinder(-0.43f, 0.78f, 0.12f, 0.32f, 0.16f, 1, 24)
-        mesh.cylinder(0.43f, 0.78f, 0.12f, 0.32f, 0.16f, 1, 24)
-        mesh.cylinder(-0.43f, 0.875f, 0.12f, 0.105f, 0.035f, 1, 20)
-        mesh.cylinder(0.43f, 0.875f, 0.12f, 0.105f, 0.035f, 1, 20)
-        // Viewfinder, side grip, and bottom mounting shoe.
-        mesh.box(0.58f, 0.38f, 0.34f, 0.34f, 0.24f, 0.42f)
-        mesh.box(0.82f, -0.02f, 0.12f, 0.20f, 0.58f, 0.46f)
-        mesh.box(0f, -0.56f, 0.10f, 0.68f, 0.16f, 0.48f)
-        mesh.box(0f, -0.68f, 0.10f, 0.34f, 0.10f, 0.30f)
+
+        // Compact camera body with a shallow front fascia and rear LCD housing.
+        mesh.box(0f, 0f, 0.075f, 1.58f, 0.94f, 0.78f)
+        mesh.box(0f, 0.015f, 0.478f, 1.34f, 0.70f, 0.12f)
+        mesh.box(-0.02f, -0.015f, 0.535f, 0.82f, 0.48f, 0.045f)
+
+        // Raised right-hand grip with a sculpted-looking stepped front panel.
+        mesh.box(0.78f, -0.025f, 0.12f, 0.23f, 0.70f, 0.58f)
+        mesh.box(0.78f, -0.025f, -0.19f, 0.19f, 0.57f, 0.055f)
+
+        // Centered mirrorless lens mount and stepped optical barrel.
+        mesh.cylinder(0f, 0f, -0.365f, 0.355f, 0.14f, 2, 48)
+        mesh.cylinder(0f, 0f, -0.53f, 0.315f, 0.28f, 2, 48)
+        mesh.cylinder(0f, 0f, -0.705f, 0.292f, 0.105f, 2, 48)
+        mesh.cylinder(0f, 0f, -0.805f, 0.265f, 0.095f, 2, 48)
+        mesh.cylinder(0f, 0f, -0.87f, 0.225f, 0.055f, 2, 48)
+        mesh.cylinder(0f, 0f, -0.906f, 0.175f, 0.025f, 2, 48)
+
+        // Top viewfinder prism, hot shoe, shutter and control dial.
+        mesh.box(-0.02f, 0.57f, 0.10f, 0.52f, 0.22f, 0.42f)
+        mesh.box(-0.02f, 0.705f, 0.10f, 0.32f, 0.055f, 0.25f)
+        mesh.cylinder(0.53f, 0.505f, 0.16f, 0.105f, 0.10f, 1, 24)
+        mesh.cylinder(0.68f, 0.485f, 0.18f, 0.075f, 0.08f, 1, 24)
+        mesh.box(0.34f, 0.505f, 0.16f, 0.20f, 0.07f, 0.16f)
+
+        // Subtle bottom plate and tripod socket housing.
+        mesh.box(0f, -0.505f, 0.10f, 0.82f, 0.12f, 0.52f)
+        mesh.cylinder(0f, -0.575f, 0.10f, 0.105f, 0.035f, 1, 24)
+
         return mesh.build()
     }
 }
