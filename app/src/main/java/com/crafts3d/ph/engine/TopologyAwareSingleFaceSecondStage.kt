@@ -97,21 +97,24 @@ object TopologyAwareSingleFaceSecondStage {
             )
         }
         val independentIds = (0..3).map { topology.vertices.size + it }
-        val output = ArrayList<Float>(source.size)
+        // Keep the original stage-one wall rim fixed, but connect it to the
+        // independent cap immediately. These four quads are real editable and
+        // rendered geometry; their cap-side vertices follow every Gizmo move.
+        val output = ArrayList<Float>(source.size + 72)
         for (offset in source.indices step 9) {
             if (offset !in capTriangles) {
                 for (index in 0 until 9) output += source[offset + index]
             }
         }
-        fun addTriangle(a: Int, b: Int, c: Int) {
-            listOf(independentPoints[a], independentPoints[b], independentPoints[c]).forEach { point ->
+        fun addTriangle(a: Vector3, b: Vector3, c: Vector3) {
+            listOf(a, b, c).forEach { point ->
                 output += point.x
                 output += point.y
                 output += point.z
             }
         }
-        addTriangle(0, 1, 2)
-        addTriangle(0, 2, 3)
+        addTriangle(independentPoints[0], independentPoints[1], independentPoints[2])
+        addTriangle(independentPoints[0], independentPoints[2], independentPoints[3])
 
         val edges = topology.edges.toMutableList()
         val cutEdges = topology.cutEdges.toMutableList()
@@ -120,15 +123,24 @@ object TopologyAwareSingleFaceSecondStage {
                 target += MeshEdge(a, b)
             }
         }
+        val faces = topology.faces.toMutableList()
+        faces.removeAt(faceIndex)
+        faces += MeshFace(independentIds)
         for (index in 0..3) {
             val next = (index + 1) % 4
             addEdge(edges, independentIds[index], independentIds[next])
             addEdge(cutEdges, independentIds[index], independentIds[next])
+            addEdge(edges, capFace.vertices[index], independentIds[index])
+            faces += MeshFace(listOf(
+                capFace.vertices[index],
+                capFace.vertices[next],
+                independentIds[next],
+                independentIds[index]
+            ))
+            // Same winding as the connected walls created by first-stage Extrude.
+            addTriangle(capPoints[index], capPoints[next], independentPoints[next])
+            addTriangle(capPoints[index], independentPoints[next], independentPoints[index])
         }
-
-        val faces = topology.faces.toMutableList()
-        faces.removeAt(faceIndex) // leave the first-stage side-wall loop frozen and open
-        faces += MeshFace(independentIds)
         val updated = MeshTopology(
             vertices = topology.vertices + independentPoints,
             edges = edges,
@@ -138,6 +150,7 @@ object TopologyAwareSingleFaceSecondStage {
             subdivisionLevel = topology.subdivisionLevel
         )
         if (!updated.isValid()) return null
+        if (!MeshTopologyIntegrity.inspect(updated).isValidClosedSurface) return null
 
         val cap = FloatArray(12)
         independentPoints.forEachIndexed { index, point ->
