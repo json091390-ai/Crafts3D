@@ -487,16 +487,10 @@ class FullscreenEditor(
                         cameraFpvGestureMoved = true
                     }
                     if (cameraFpvGestureMoved) {
-                        // Same one-finger SELECT navigation as MainViewport:
-                        // horizontal movement translates in camera-right direction;
-                        // vertical movement adjusts camera pitch. Both axes can work
-                        // together, independent of where the swipe begins on screen.
-                        if (kotlin.math.abs(dx) > 0.01f) {
-                            moveFpvCameraHorizontal(id, dx, perspective.distance)
-                        }
-                        if (kotlin.math.abs(dy) > 0.01f) {
-                            tiltFpvCamera(id, dy)
-                        }
+                        // Orbit the Added Camera around the current focal point.
+                        // Horizontal sensitivity depends only on swipe delta, never
+                        // on the finger's starting position on the screen.
+                        orbitFpvCamera(id, dx, dy, perspective)
                     }
                 }
                 cameraFpvLastX = event.x
@@ -525,23 +519,55 @@ class FullscreenEditor(
         return true
     }
 
-    /** Translate the FPV Camera exactly like Camera3D.moveHorizontal in MainViewport. */
-    private fun moveFpvCameraHorizontal(id: String, deltaPixels: Float, distance: Float) {
+    /**
+     * Orbit the Added Camera around the selected Shape/Object, or World Origin
+     * when no non-camera object is selected. The active FPV Camera itself is
+     * never treated as the orbit target.
+     */
+    private fun orbitFpvCamera(
+        id: String,
+        deltaX: Float,
+        deltaY: Float,
+        perspective: com.crafts3d.ph.scene.CameraPerspectiveState
+    ) {
+        if (!deltaX.isFinite() || !deltaY.isFinite()) return
+        val selectedTarget = scene.selectedObject()?.takeIf {
+            it.id != id &&
+                it.type != SceneObjectType.CAMERA &&
+                it.type != SceneObjectType.GROUP
+        }
+        val center = selectedTarget?.let { scene.worldTransform(it.id)?.position }
+            ?: com.crafts3d.ph.scene.Vector3()
         val world = scene.worldTransform(id) ?: return
-        if (!deltaPixels.isFinite() || !distance.isFinite()) return
-        val yaw = Math.toRadians(world.rotation.y.toDouble())
-        val scale = distance.coerceAtLeast(0.0001f) * 0.00095f
-        scene.updateWorldPosition(id, world.position.copy(
-            x = world.position.x + kotlin.math.cos(yaw).toFloat() * deltaPixels * scale,
-            z = world.position.z - kotlin.math.sin(yaw).toFloat() * deltaPixels * scale
-        ))
-    }
+        val offsetX = world.position.x - center.x
+        val offsetY = world.position.y - center.y
+        val offsetZ = world.position.z - center.z
+        val distance = kotlin.math.sqrt(
+            offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ
+        ).coerceAtLeast(0.0001f)
 
-    /** Match Camera3D.tilt: swipe upward looks upward without changing camera position. */
-    private fun tiltFpvCamera(id: String, deltaY: Float) {
-        val world = scene.worldTransform(id) ?: return
-        val pitch = (world.rotation.x - deltaY * 0.07f).coerceIn(-80f, 80f)
-        scene.updateWorldRotation(id, world.rotation.copy(x = pitch))
+        val currentYaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat()
+        val currentPitch = Math.toDegrees(
+            kotlin.math.asin((-offsetY / distance).coerceIn(-1f, 1f).toDouble())
+        ).toFloat()
+        val yaw = currentYaw + deltaX * 0.07f
+        val pitch = (currentPitch - deltaY * 0.07f).coerceIn(-80f, 80f)
+        val yawRadians = Math.toRadians(yaw.toDouble())
+        val pitchRadians = Math.toRadians(pitch.toDouble())
+        val horizontalDistance = distance * kotlin.math.cos(pitchRadians).toFloat()
+        val position = center.copy(
+            x = center.x + kotlin.math.sin(yawRadians).toFloat() * horizontalDistance,
+            y = center.y - kotlin.math.sin(pitchRadians).toFloat() * distance,
+            z = center.z + kotlin.math.cos(yawRadians).toFloat() * horizontalDistance
+        )
+        if (!scene.updateWorldPosition(id, position)) return
+        if (!scene.updateWorldRotation(id, world.rotation.copy(x = pitch, y = yaw, z = 0f))) return
+        scene.updateCameraPerspective(id, perspective.copy(
+            yaw = yaw,
+            pitch = pitch,
+            distance = distance,
+            target = center
+        ))
     }
 
     /** Match Camera3D.pan for a two-finger midpoint drag. */
