@@ -100,7 +100,7 @@ object MovieCameraMesh {
 
         // Compact camera body with a shallow front fascia and rear LCD housing.
         mesh.box(0f, 0f, 0.075f, 1.58f, 0.94f, 0.78f)
-        mesh.box(0f, 0.015f, 0.478f, 1.34f, 0.70f, 0.12f)
+        mesh.box(0f, 0.015f, -0.265f, 1.34f, 0.70f, 0.10f)
         mesh.box(-0.02f, -0.015f, 0.535f, 0.82f, 0.48f, 0.045f)
 
         // Raised right-hand grip with a sculpted-looking stepped front panel.
