@@ -647,7 +647,6 @@ class FullscreenEditor(
                 val eye = com.crafts3d.ph.ui.CameraListSvgIconView(
                     context,
                     eyeMarkup,
-                    if (item.visible) Color.rgb(150, 205, 255) else Color.LTGRAY,
                     if (item.visible) "Hide ${item.name}" else "Show ${item.name}"
                 ).apply {
                     setOnClickListener {
@@ -665,7 +664,6 @@ class FullscreenEditor(
                 val delete = com.crafts3d.ph.ui.CameraListSvgIconView(
                     context,
                     com.crafts3d.ph.ui.CameraListSvgIconView.DELETE,
-                    Color.rgb(255, 125, 125),
                     "Delete ${item.name}"
                 ).apply {
                     setOnClickListener {
