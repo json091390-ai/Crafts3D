@@ -399,9 +399,17 @@ class FullscreenEditor(
             }
         }
         addView(settingsButton, LinearLayout.LayoutParams(dp(44), dp(44)))
-        // Reserved controls: intentionally visible and inert until their behavior is specified.
-        addView(GlossyIconView(context, GlossyIcon.CLOSE, "Reserved Camera Control 1"), LinearLayout.LayoutParams(dp(44), dp(44)))
-        addView(GlossyIconView(context, GlossyIcon.COLLAPSE, "Reserved Camera Control 2"), LinearLayout.LayoutParams(dp(44), dp(44)))
+        // Reserved controls: visibly tappable placeholders, intentionally with no action.
+        addView(GlossyIconView(context, GlossyIcon.CLOSE, "Reserved Camera Control 1").apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { /* Intentionally inert. */ }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        addView(GlossyIconView(context, GlossyIcon.COLLAPSE, "Reserved Camera Control 2").apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { /* Intentionally inert. */ }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
     private fun buildCameraListPanel(): LinearLayout = LinearLayout(context).apply {
