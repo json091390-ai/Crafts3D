@@ -48,7 +48,7 @@ class CameraInputController(
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
-    private var compositionMode = CameraCompositionMode.FULL_LANDSCAPE
+    private var compositionMode = CameraCompositionMode.LANDSCAPE
     private var frameLeft = 0f
     private var frameTop = 0f
     private var frameWidth = 1f
