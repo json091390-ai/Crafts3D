@@ -92,8 +92,12 @@ class CameraInputController(
     }
 
     private fun updateCompositionFrame() {
-        val aspect = if (compositionMode == CameraCompositionMode.PORTRAIT) 9f / 16f else 16f / 9f
         val screenAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val aspect = when (compositionMode) {
+            CameraCompositionMode.FULL_LANDSCAPE -> screenAspect
+            CameraCompositionMode.LANDSCAPE -> 16f / 9f
+            CameraCompositionMode.PORTRAIT -> 9f / 16f
+        }
         if (screenAspect > aspect) {
             frameHeight = viewportHeight.toFloat()
             frameWidth = (frameHeight * aspect).coerceAtMost(viewportWidth.toFloat())
@@ -720,6 +724,8 @@ class CameraInputController(
 
     private fun syncOrbitTargetToSelection() {
         val selected = scene.selectedObject() ?: return
+        // Selecting an added Camera opens its independent FPV; never re-anchor MainViewport.
+        if (selected.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) return
 
         // Use the selected mesh's local bounds center, transformed into world space.
         // This keeps orbit/zoom focused on the visible shape even after asymmetric edits.

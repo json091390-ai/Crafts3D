@@ -4,7 +4,7 @@ package com.crafts3d.ph.scene
  * Persisted view state owned by a Camera Object.
  * Angles are degrees; distance is a positive world-space orbit distance.
  */
-enum class CameraCompositionMode { LANDSCAPE, PORTRAIT }
+enum class CameraCompositionMode { FULL_LANDSCAPE, LANDSCAPE, PORTRAIT }
 
 /** Independent framing adjustments for one output composition; offsets never transform scene objects. */
 data class CameraCompositionProfile(

@@ -8,6 +8,7 @@ import android.os.Looper
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
+import android.opengl.Matrix
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -134,6 +135,16 @@ class FullscreenEditor(
     private lateinit var editingModeToggle: GlossyIconView
     private lateinit var viewportHint: View
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
+    private enum class CameraFpvTool { MOVE, LOOK, ZOOM }
+    private lateinit var cameraFpvToolbar: LinearLayout
+    private var cameraFpvCameraId: String? = null
+    private var cameraFpvTool = CameraFpvTool.MOVE
+    private var cameraFpvLastX = 0f
+    private var cameraFpvLastY = 0f
+    private var cameraFpvGestureMoved = false
+    /** 0 = undecided, 1 = horizontal, 2 = vertical; locks MOVE to one straight axis per swipe. */
+    private var cameraFpvMoveAxis = 0
+    private var cameraFpvSavedVisibility: List<Pair<View, Int>>? = null
 
     init {
         setBackgroundColor(Color.rgb(9, 13, 22))
@@ -148,10 +159,17 @@ class FullscreenEditor(
         }
         glView.setOnTouchListener { view, event ->
             cameraInput.setViewportSize(view.width, view.height)
-            val handled = cameraInput.onTouchEvent(event)
-            if (event.actionMasked == MotionEvent.ACTION_UP) {
-                refreshSelectionState()
-                if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+            val handled = if (cameraFpvCameraId != null) {
+                handleCameraFpvTouch(event)
+            } else {
+                val normalHandled = cameraInput.onTouchEvent(event)
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    val selectedCamera = scene.selectedObject()?.takeIf { it.type == SceneObjectType.CAMERA }
+                    if (selectedCamera != null) enterCameraFpv(selectedCamera.id)
+                    refreshSelectionState()
+                    if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+                }
+                normalHandled
             }
             handled
         }
@@ -203,20 +221,13 @@ class FullscreenEditor(
                 refreshSelectionState()
             },
             onActivateCamera = { id ->
-                syncActiveCameraPerspectiveToScene()
-                if (scene.activateCamera(id)) {
-                    lastActiveCameraId = id
-                    restoreActiveCameraPerspectiveFromScene()
-                    refreshCameraListPanel()
-                    sceneTree.refresh()
-                    refreshSelectionState()
-                }
+                enterCameraFpv(id)
             },
             onSceneChanged = {
                 val currentActiveId = scene.activeCameraId()
                 if (currentActiveId != lastActiveCameraId) {
+                    // Active-camera metadata must never replace the untouched MainViewport rig.
                     lastActiveCameraId = currentActiveId
-                    restoreActiveCameraPerspectiveFromScene()
                 }
                 refreshCameraListPanel()
             }
@@ -333,6 +344,11 @@ class FullscreenEditor(
             setMargins(dp(8), dp(8), dp(8), 0)
         })
 
+        cameraFpvToolbar = buildCameraFpvToolbar().apply { visibility = View.GONE }
+        addView(cameraFpvToolbar, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(10), dp(10), 0)
+        })
         refreshSelectionState()
     }
 
@@ -353,6 +369,157 @@ class FullscreenEditor(
 
     /** Ask the Activity to launch Android's SAF open-document picker. */
     fun requestLoadProject() = onLoadRequested()
+
+    /** A Camera Object owns its FPV; opening it never activates or replaces MainViewport's camera rig. */
+    private fun enterCameraFpv(id: String) {
+        val item = scene.getObject(id) ?: return
+        if (item.type != SceneObjectType.CAMERA || item.cameraPerspective == null) return
+        if (cameraFpvCameraId == id) return
+        if (cameraFpvCameraId != null) exitCameraFpv()
+        cameraFpvSavedVisibility = (0 until childCount).map { getChildAt(it) to getChildAt(it).visibility }
+        cameraFpvCameraId = id
+        cameraFpvTool = CameraFpvTool.MOVE
+        scene.selectObject(id)
+        renderer.setFpvCameraId(id)
+        cameraFpvSavedVisibility?.forEach { (child, _) ->
+            if (child !== glView && child !== cameraFpvToolbar) child.visibility = View.GONE
+        }
+        glView.visibility = View.VISIBLE
+        cameraFpvToolbar.visibility = View.VISIBLE
+        glView.requestRender()
+    }
+
+    private fun exitCameraFpv() {
+        renderer.setFpvCameraId(null)
+        cameraFpvCameraId = null
+        cameraFpvSavedVisibility?.forEach { (child, visibility) ->
+            if (child !== cameraFpvToolbar) child.visibility = visibility
+        }
+        cameraFpvSavedVisibility = null
+        cameraFpvToolbar.visibility = View.GONE
+        refreshSelectionState()
+        glView.requestRender()
+    }
+
+    private fun buildCameraFpvToolbar(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        setPadding(dp(4), dp(4), dp(4), dp(4))
+        background = roundedBackground(Color.argb(205, 12, 18, 30), 12)
+        fun tool(glyph: String, label: String, mode: CameraFpvTool) {
+            val button = TextView(context).apply {
+                text = glyph
+                contentDescription = label
+                gravity = Gravity.CENTER
+                textSize = 23f
+                setTextColor(Color.WHITE)
+                background = roundedBackground(
+                    if (cameraFpvTool == mode) Color.rgb(48, 91, 132) else Color.rgb(29, 40, 56), 9
+                )
+                setOnClickListener {
+                    cameraFpvTool = mode
+                    for (index in 0 until childCount) {
+                        val target = getChildAt(index)
+                        val active = target.contentDescription == label
+                        val isExit = target.contentDescription == "Exit Camera FPV"
+                        target.alpha = if (active || isExit) 1f else 0.62f
+                        if (target is TextView) {
+                            target.background = roundedBackground(
+                                when {
+                                    isExit -> Color.rgb(95, 45, 52)
+                                    active -> Color.rgb(48, 91, 132)
+                                    else -> Color.rgb(29, 40, 56)
+                                }, 9
+                            )
+                        }
+                    }
+                }
+            }
+            addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
+        tool("↔", "Move Camera", CameraFpvTool.MOVE)
+        tool("◎", "Look Around", CameraFpvTool.LOOK)
+        tool("＋", "Zoom Camera", CameraFpvTool.ZOOM)
+        addView(TextView(context).apply {
+            text = "×"
+            contentDescription = "Exit Camera FPV"
+            gravity = Gravity.CENTER
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            background = roundedBackground(Color.rgb(95, 45, 52), 9)
+            setOnClickListener { exitCameraFpv() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+    }
+
+    /** FPV gestures edit only the selected Camera Object's persisted world pose. */
+    private fun handleCameraFpvTouch(event: MotionEvent): Boolean {
+        val id = cameraFpvCameraId ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cameraFpvLastX = event.x
+                cameraFpvLastY = event.y
+                cameraFpvGestureMoved = false
+                cameraFpvMoveAxis = 0
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount == 1) {
+                    val rawDx = event.x - cameraFpvLastX
+                    val rawDy = event.y - cameraFpvLastY
+                    var dx = rawDx
+                    var dy = rawDy
+                    if (kotlin.math.abs(rawDx) > 1f || kotlin.math.abs(rawDy) > 1f) cameraFpvGestureMoved = true
+                    if (cameraFpvTool == CameraFpvTool.MOVE) {
+                        if (cameraFpvMoveAxis == 0 && maxOf(kotlin.math.abs(rawDx), kotlin.math.abs(rawDy)) >= dp(4)) {
+                            cameraFpvMoveAxis = if (kotlin.math.abs(rawDx) >= kotlin.math.abs(rawDy)) 1 else 2
+                        }
+                        when (cameraFpvMoveAxis) {
+                            1 -> dy = 0f
+                            2 -> dx = 0f
+                            else -> { dx = 0f; dy = 0f }
+                        }
+                    }
+                    val world = scene.worldTransform(id)
+                    if (world != null && cameraFpvGestureMoved) {
+                        when (cameraFpvTool) {
+                            CameraFpvTool.MOVE -> {
+                                // Keep horizontal finger swipes strictly horizontal in world space.
+                                // Do not rotate the translation vector with the camera's yaw:
+                                // a left/right swipe must never become a diagonal slide.
+                                val horizontalAmount = 0.015f
+                                val verticalAmount = 0.015f
+                                scene.updateWorldPosition(id, com.crafts3d.ph.scene.Vector3(
+                                    world.position.x + dx * horizontalAmount,
+                                    world.position.y - dy * verticalAmount,
+                                    world.position.z
+                                ))
+                            }
+                            CameraFpvTool.LOOK -> {
+                                // Match the established gesture convention: swipe up looks up,
+                                // swipe down looks down; swipe right turns the lens to the right.
+                                scene.updateWorldRotation(id, world.rotation.copy(
+                                    x = (world.rotation.x - dy * 0.22f).coerceIn(-89f, 89f),
+                                    y = world.rotation.y - dx * 0.22f
+                                ))
+                            }
+                            CameraFpvTool.ZOOM -> {
+                                val cameraObject = scene.getObject(id) ?: return true
+                                val state = cameraObject.cameraPerspective ?: return true
+                                scene.updateCameraPerspective(id, state.copy(
+                                    fieldOfView = (state.fieldOfView + dy * 0.12f).coerceIn(10f, 120f)
+                                ))
+                            }
+                        }
+                        glView.requestRender()
+                    }
+                    cameraFpvLastX = event.x
+                    cameraFpvLastY = event.y
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> cameraFpvGestureMoved = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Unit
+        }
+        return true
+    }
 
     private fun buildCameraPerspectiveToolbar(): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -446,6 +613,7 @@ class FullscreenEditor(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
+            val isDefaultCamera = item.id == com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
             val name = TextView(context).apply {
                 text = (if (item.id == scene.activeCameraId()) "● " else "○ ") + item.name
                 setTextColor(if (item.id == scene.activeCameraId()) Color.rgb(110, 195, 255) else Color.WHITE)
@@ -457,23 +625,70 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
-            row.addView(name, LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
             val view = TextView(context).apply {
-                text = if (item.id == scene.activeCameraId()) "ACTIVE" else "VIEW"
+                text = "FPV"
+                contentDescription = "Enter ${item.name} FPV"
+                gravity = Gravity.CENTER
                 setTextColor(Color.rgb(150, 205, 255))
                 textSize = 10f
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                setOnClickListener {
-                    syncActiveCameraPerspectiveToScene()
-                    if (scene.activateCamera(item.id)) {
-                        lastActiveCameraId = item.id
-                        restoreActiveCameraPerspectiveFromScene()
-                        sceneTree.refresh()
-                        refreshCameraListPanel()
+                setOnClickListener { enterCameraFpv(item.id) }
+            }
+            row.addView(view, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+            // Added cameras get scalable SVG visibility and delete controls.
+            // The permanent Default Camera is protected from both actions.
+            if (!isDefaultCamera) {
+                val eyeMarkup = if (item.visible) {
+                    com.crafts3d.ph.ui.CameraListSvgIconView.EYE_VISIBLE
+                } else {
+                    com.crafts3d.ph.ui.CameraListSvgIconView.EYE_HIDDEN
+                }
+                val eye = com.crafts3d.ph.ui.CameraListSvgIconView(
+                    context,
+                    eyeMarkup,
+                    if (item.visible) "Hide ${item.name}" else "Show ${item.name}"
+                ).apply {
+                    setOnClickListener {
+                        if (cameraFpvCameraId == item.id && item.visible) exitCameraFpv()
+                        if (scene.toggleVisibility(item.id)) {
+                            sceneTree.refresh()
+                            refreshSelectionState()
+                            refreshCameraListPanel()
+                            glView.requestRender()
+                        }
                     }
                 }
+                row.addView(eye, LinearLayout.LayoutParams(dp(44), dp(44)))
+
+                val delete = com.crafts3d.ph.ui.CameraListSvgIconView(
+                    context,
+                    com.crafts3d.ph.ui.CameraListSvgIconView.DELETE,
+                    "Delete ${item.name}"
+                ).apply {
+                    setOnClickListener {
+                        android.app.AlertDialog.Builder(context)
+                            .setTitle("Delete Camera")
+                            .setMessage("Delete \"${item.name}\"? This cannot be undone.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Delete") { _, _ ->
+                                if (cameraFpvCameraId == item.id) exitCameraFpv()
+                                if (scene.removeObject(item.id) != null) {
+                                    lastActiveCameraId = scene.activeCameraId()
+                                    sceneTree.refresh()
+                                    refreshSelectionState()
+                                    refreshCameraListPanel()
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Camera deleted", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Camera could not be deleted", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .show()
+                    }
+                }
+                row.addView(delete, LinearLayout.LayoutParams(dp(44), dp(44)))
             }
-            row.addView(view)
             cameraListPanel.addView(row)
         }
     }
@@ -516,7 +731,7 @@ class FullscreenEditor(
         modeButton(CameraCompositionMode.PORTRAIT, "Portrait 9:16")
         cameraSettingsPanel.addView(modes)
         val state = activeCameraPerspective() ?: return
-        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         addCameraAdjustmentSlider("Position X", -100, 100, (profile.positionX * 10f).toInt()) { v ->
             updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = v / 10f), refreshPanel = false)
         }
@@ -595,14 +810,14 @@ class FullscreenEditor(
 
     private fun selectedCompositionProfile(): CameraCompositionProfile? {
         val state = activeCameraPerspective() ?: return null
-        return if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        return if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
     }
 
     private fun updateSelectedProfile(profile: CameraCompositionProfile, refreshPanel: Boolean = true) {
         val id = scene.activeCameraId() ?: return
         val current = scene.getObject(id)?.cameraPerspective ?: return
-        val previousProfile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) current.landscapeProfile else current.portraitProfile
-        val next = if (selectedComposition == CameraCompositionMode.LANDSCAPE)
+        val previousProfile = if (selectedComposition != CameraCompositionMode.PORTRAIT) current.landscapeProfile else current.portraitProfile
+        val next = if (selectedComposition != CameraCompositionMode.PORTRAIT)
             current.copy(landscapeProfile = profile, selectedComposition = selectedComposition)
         else current.copy(portraitProfile = profile, selectedComposition = selectedComposition)
         scene.updateCameraPerspective(id, next)
@@ -619,8 +834,8 @@ class FullscreenEditor(
     private fun applySelectedComposition() {
         val state = activeCameraPerspective() ?: return
         val previousMode = state.selectedComposition
-        val previous = if (previousMode == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
-        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        val previous = if (previousMode != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
+        val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         val view = camera.snapshot()
         camera.restore(view.copy(
             targetX = view.targetX - previous.positionX + profile.positionX,
@@ -651,7 +866,7 @@ class FullscreenEditor(
         val id = scene.activeCameraId() ?: return
         val view = camera.snapshot()
         val current = scene.getObject(id)?.cameraPerspective ?: return
-        val profile = if (current.selectedComposition == CameraCompositionMode.LANDSCAPE) current.landscapeProfile else current.portraitProfile
+        val profile = if (current.selectedComposition != CameraCompositionMode.PORTRAIT) current.landscapeProfile else current.portraitProfile
         scene.updateCameraPerspective(
             id,
             current.copy(
@@ -673,7 +888,7 @@ class FullscreenEditor(
         selectedComposition = state.selectedComposition
         renderer.setCompositionMode(selectedComposition)
         cameraInput.setCompositionMode(selectedComposition)
-        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
+        val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         camera.restore(
             com.crafts3d.ph.engine.CameraSnapshot(
                 yaw = state.yaw,
@@ -731,7 +946,7 @@ class FullscreenEditor(
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
-                    restoreActiveCameraPerspectiveFromScene()
+                    // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
                     refreshSelectionState()
