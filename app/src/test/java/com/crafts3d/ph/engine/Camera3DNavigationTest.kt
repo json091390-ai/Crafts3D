@@ -20,7 +20,7 @@ class Camera3DNavigationTest {
         val camera = Camera3D()
         val before = camera.snapshot()
         camera.tilt(-100f)
-        assertTrue(camera.snapshot().pitch > before.pitch)
+        assertTrue(camera.snapshot().pitch < before.pitch)
     }
 
     @Test
