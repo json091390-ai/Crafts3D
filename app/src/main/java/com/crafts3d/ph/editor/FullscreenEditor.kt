@@ -168,8 +168,8 @@ class FullscreenEditor(
             } else {
                 val normalHandled = cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    val selectedCamera = scene.selectedObject()?.takeIf { it.type == SceneObjectType.CAMERA }
-                    if (selectedCamera != null) enterCameraFpv(selectedCamera.id)
+                    // Selecting or touching a Camera never enters FPV automatically.
+                    // FPV is entered only through the explicit viewfinder action in Scene Tree.
                     refreshSelectionState()
                     if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
                 }
@@ -604,11 +604,10 @@ class FullscreenEditor(
     private fun refreshCameraListPanel() {
         if (!::cameraListPanel.isInitialized) return
         while (cameraListPanel.childCount > 1) cameraListPanel.removeViewAt(1)
-        val add = TextView(context).apply {
-            text = "+ Add Camera"
-            setTextColor(Color.rgb(150, 205, 255))
-            textSize = 12f
-            setPadding(dp(6), dp(8), dp(6), dp(8))
+        val add = FrameLayout(context).apply {
+            contentDescription = "Add Camera"
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 val added = scene.addCamera()
                 if (added != null) {
@@ -616,8 +615,23 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
+            addView(
+                GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera"),
+                FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
+            )
+            addView(TextView(context).apply {
+                text = "+"
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = roundedBackground(Color.rgb(35, 118, 190), 9)
+                elevation = dp(3).toFloat()
+            }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(1)
+                rightMargin = dp(1)
+            })
         }
-        cameraListPanel.addView(add)
+        cameraListPanel.addView(add, LinearLayout.LayoutParams(dp(44), dp(44)))
         scene.allObjects().filter { it.type == SceneObjectType.CAMERA }.forEach { item ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -636,16 +650,6 @@ class FullscreenEditor(
                 }
             }
             row.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
-            val view = TextView(context).apply {
-                text = "FPV"
-                contentDescription = "Enter ${item.name} FPV"
-                gravity = Gravity.CENTER
-                setTextColor(Color.rgb(150, 205, 255))
-                textSize = 10f
-                setOnClickListener { enterCameraFpv(item.id) }
-            }
-            row.addView(view, LinearLayout.LayoutParams(dp(40), dp(40)))
-
             // Added cameras get scalable SVG visibility and delete controls.
             // The permanent Default Camera is protected from both actions.
             if (!isDefaultCamera) {
