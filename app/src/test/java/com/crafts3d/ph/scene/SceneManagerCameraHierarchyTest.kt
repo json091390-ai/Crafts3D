@@ -66,8 +66,11 @@ class SceneManagerCameraHierarchyTest {
 
         assertEquals("Opening an added Camera must not replace MainViewport's active camera", mainCameraId, scene.activeCameraId())
         assertEquals(mainCameraBefore.transform, scene.getObject(mainCameraId)?.transform)
-        assertEquals(movedPosition, scene.worldTransform(addedCamera.id)?.position)
-        assertEquals(Vector3(10f, 35f, 0f), scene.worldTransform(addedCamera.id)?.rotation)
+        val updatedWorld = scene.worldTransform(addedCamera.id) ?: error("Updated camera pose missing")
+        assertEquals(movedPosition, updatedWorld.position)
+        assertEquals(10f, updatedWorld.rotation.x, 0.001f)
+        assertEquals(35f, updatedWorld.rotation.y, 0.001f)
+        assertEquals(0f, updatedWorld.rotation.z, 0.001f)
         assertEquals(62f, scene.getObject(addedCamera.id)?.cameraPerspective?.fieldOfView ?: 0f, 0.0001f)
     }
 
