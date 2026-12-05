@@ -126,13 +126,15 @@ class SceneTreeAdapter(
                 }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28))) }
             }
 
-            if (item.typeLabel == "CAMERA") {
+            if (item.typeLabel == "CAMERA" && item.selected) {
+                // The selected Camera exposes an explicit viewfinder action.
+                // Merely selecting it never changes the viewport camera.
                 actionIcon(
                     GlossyIcon.CAMERA,
-                    if (item.activeCamera) "Active Camera" else "Use as Active Camera",
-                    selected = item.activeCamera
+                    "Enter ${item.name} FPV",
+                    selected = false
                 ) {
-                    if (!item.activeCamera) onActivateCamera(item.id)
+                    onActivateCamera(item.id)
                 }
             }
             actionIcon(if (item.visible) GlossyIcon.EYE else GlossyIcon.EYE_OFF, "Toggle visibility") {
