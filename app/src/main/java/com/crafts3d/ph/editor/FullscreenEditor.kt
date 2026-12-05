@@ -142,6 +142,8 @@ class FullscreenEditor(
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
     private var cameraFpvGestureMoved = false
+    /** 0 = undecided, 1 = horizontal, 2 = vertical; locks MOVE to one straight axis per swipe. */
+    private var cameraFpvMoveAxis = 0
     private var cameraFpvSavedVisibility: List<Pair<View, Int>>? = null
 
     init {
@@ -457,12 +459,25 @@ class FullscreenEditor(
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
                 cameraFpvGestureMoved = false
+                cameraFpvMoveAxis = 0
             }
             MotionEvent.ACTION_MOVE -> {
                 if (event.pointerCount == 1) {
-                    val dx = event.x - cameraFpvLastX
-                    val dy = event.y - cameraFpvLastY
-                    if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) cameraFpvGestureMoved = true
+                    val rawDx = event.x - cameraFpvLastX
+                    val rawDy = event.y - cameraFpvLastY
+                    var dx = rawDx
+                    var dy = rawDy
+                    if (kotlin.math.abs(rawDx) > 1f || kotlin.math.abs(rawDy) > 1f) cameraFpvGestureMoved = true
+                    if (cameraFpvTool == CameraFpvTool.MOVE) {
+                        if (cameraFpvMoveAxis == 0 && maxOf(kotlin.math.abs(rawDx), kotlin.math.abs(rawDy)) >= dp(4)) {
+                            cameraFpvMoveAxis = if (kotlin.math.abs(rawDx) >= kotlin.math.abs(rawDy)) 1 else 2
+                        }
+                        when (cameraFpvMoveAxis) {
+                            1 -> dy = 0f
+                            2 -> dx = 0f
+                            else -> { dx = 0f; dy = 0f }
+                        }
+                    }
                     val world = scene.worldTransform(id)
                     if (world != null && cameraFpvGestureMoved) {
                         when (cameraFpvTool) {
