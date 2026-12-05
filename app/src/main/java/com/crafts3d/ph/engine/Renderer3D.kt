@@ -130,8 +130,10 @@ class Renderer3D(
     override fun onDrawFrame(gl: GL10?) {
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val fpvId = fpvCameraId
         val screenAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        val targetAspect = when (compositionMode) {
+        // Camera FPV fills the landscape display; MainViewport keeps its own composition guide.
+        val targetAspect = if (fpvId != null) screenAspect else when (compositionMode) {
             CameraCompositionMode.FULL_LANDSCAPE -> screenAspect
             CameraCompositionMode.LANDSCAPE -> 16f / 9f
             CameraCompositionMode.PORTRAIT -> 9f / 16f
@@ -146,7 +148,6 @@ class Renderer3D(
         frameLeft = (viewportWidth - frameWidth) / 2
         frameBottom = (viewportHeight - frameHeight) / 2
         GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
-        val fpvId = fpvCameraId
         val state = camera.snapshot()
         if (fpvId != null) {
             val fpvObject = scene.getObject(fpvId)
