@@ -166,9 +166,10 @@ class TopologyAwareFaceExtrudeTest {
         )
         assertNotNull("Gizmo scale should transform the selected center cap", scaled)
         scaled!!
-        assertTrue(MeshTopologyIntegrity.inspect(scaled.meshTopology!!).isValidClosedSurface)
+        val scaledTopology = scaled.meshTopology ?: error("Scaled center cap must retain mesh topology")
+        assertTrue(MeshTopologyIntegrity.inspect(scaledTopology).isValidClosedSurface)
         originalRing.forEachIndexed { index, point ->
-            val actual = scaled.meshTopology.vertices[index]
+            val actual = scaledTopology.vertices[index]
             assertEquals(point.x, actual.x, 0.0001f)
             assertEquals(point.y, actual.y, 0.0001f)
             assertEquals(point.z, actual.z, 0.0001f)
