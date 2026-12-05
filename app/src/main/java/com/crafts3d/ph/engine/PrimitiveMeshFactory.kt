@@ -68,7 +68,7 @@ object PrimitiveMeshFactory {
                 else -> 0.90f
             }
         }
-        return MeshData(floatBuffer(values.toList()), floatBuffer(colors), floatBuffer(normals), values.size / 3)
+        return MeshData(floatBuffer(values), floatBuffer(colors.toList()), floatBuffer(normals.toList()), values.size / 3)
     }
 
     fun createFromPositions(primitive: PrimitiveMesh, values: List<Float>): MeshData {
