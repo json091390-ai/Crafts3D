@@ -66,6 +66,21 @@ class MeshComponentSelectionState {
         secondFace = facePair.secondFace?.copyOf()
     )
 
+    /** Refreshes the persistent single-face lock after its selected cap is transformed. */
+    @Synchronized
+    fun updateSingleLockedFaceGeometry(face: FloatArray): Boolean {
+        if (facePair.stage != FacePairStage.SINGLE_FACE_LOCKED ||
+            face.size != 12 || face.any { !it.isFinite() }
+        ) return false
+        facePair = facePair.copy(
+            firstFace = face.copyOf(),
+            message = "Single face remains locked"
+        )
+        revision++
+        facePairListener?.invoke()
+        return true
+    }
+
     /** Refreshes the locked pair after a geometry operation moves both selected caps. */
     @Synchronized
     fun updateLockedFaceGeometry(firstFace: FloatArray, secondFace: FloatArray): Boolean {
@@ -138,7 +153,7 @@ class MeshComponentSelectionState {
     }
 }
 
-/** Persistent mobile-safe two-face pairing protocol. Geometry is never changed by selection. */
+/** Persistent mobile-safe single/dual face locking protocol. Selection never changes geometry. */
 enum class FacePairStage {
     EMPTY,
     FIRST_FACE_SELECTED,
