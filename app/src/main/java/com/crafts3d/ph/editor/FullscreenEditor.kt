@@ -380,7 +380,7 @@ class FullscreenEditor(
             Handler(Looper.getMainLooper()).post {
                 val document = decoded.getOrNull()
                 val restored = document != null &&
-                    scene.replaceScene(document.identity, document.objects)
+                    scene.replaceScene(document.identity, document.objects, document.activeCameraId)
                 if (restored) {
                     scene.ensureDefaultCamera()
                     scene.activateCamera(
