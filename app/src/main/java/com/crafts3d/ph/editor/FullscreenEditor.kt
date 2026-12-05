@@ -532,11 +532,25 @@ class FullscreenEditor(
         }
         action("Center") { updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = 0f, positionY = 0f)) }
         action("Fit Subject") {
-            val selected = scene.selectedObject()
-            val center = selected?.let { scene.worldTransform(it.id)?.position }
-            if (center != null) {
+            val selected = scene.selectedObject()?.takeIf { it.type != SceneObjectType.CAMERA }
+            val world = selected?.let { scene.worldTransform(it.id) }
+            if (world != null) {
                 val base = activeCameraPerspective() ?: return@action
-                updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = center.x - base.target.x, positionY = center.y - base.target.y))
+                val currentProfile = selectedCompositionProfile() ?: profile
+                val radius = maxOf(
+                    kotlin.math.abs(world.scale.x),
+                    kotlin.math.abs(world.scale.y),
+                    kotlin.math.abs(world.scale.z),
+                    0.5f
+                )
+                val halfFov = Math.toRadians(currentProfile.fieldOfView.toDouble() * 0.5)
+                val fitDistance = (radius / kotlin.math.tan(halfFov) * 1.35).toFloat().coerceAtLeast(0.01f)
+                val fitZoom = (base.distance / fitDistance).coerceIn(0.25f, 4f)
+                updateSelectedProfile(currentProfile.copy(
+                    positionX = (world.position.x - base.target.x).coerceIn(-10f, 10f),
+                    positionY = (world.position.y - base.target.y).coerceIn(-10f, 10f),
+                    zoom = fitZoom
+                ))
             }
         }
         action("Reset") { updateSelectedProfile(CameraCompositionProfile()) }
