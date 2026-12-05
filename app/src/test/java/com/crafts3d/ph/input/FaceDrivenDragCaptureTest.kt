@@ -9,7 +9,7 @@ class FaceDrivenDragCaptureTest {
     fun selectedCapDragIsCapturedDuringActiveExtrusion() {
         assertTrue(shouldCaptureFaceDrivenExtrudeDrag(
             extrusionActive = true,
-            selectedFaceHit = true,
+            selectedCenterFaceHit = true,
             gizmoHandleHit = false
         ))
     }
@@ -18,7 +18,7 @@ class FaceDrivenDragCaptureTest {
     fun emptyViewportDragRemainsAvailableForCameraOrbit() {
         assertFalse(shouldCaptureFaceDrivenExtrudeDrag(
             extrusionActive = true,
-            selectedFaceHit = false,
+            selectedCenterFaceHit = false,
             gizmoHandleHit = false
         ))
     }
@@ -27,7 +27,7 @@ class FaceDrivenDragCaptureTest {
     fun gizmoAxisDragRemainsAvailableForScale() {
         assertFalse(shouldCaptureFaceDrivenExtrudeDrag(
             extrusionActive = true,
-            selectedFaceHit = true,
+            selectedCenterFaceHit = true,
             gizmoHandleHit = true
         ))
     }
@@ -36,7 +36,7 @@ class FaceDrivenDragCaptureTest {
     fun inactiveExtrusionDoesNotCaptureSelectedFaceDrag() {
         assertFalse(shouldCaptureFaceDrivenExtrudeDrag(
             extrusionActive = false,
-            selectedFaceHit = true,
+            selectedCenterFaceHit = true,
             gizmoHandleHit = false
         ))
     }
