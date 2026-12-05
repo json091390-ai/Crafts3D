@@ -39,6 +39,26 @@ class MeshBevelAdjacencyPlannerTest {
     }
 
     @Test
+    fun rejectsSelectedCoplanarFaceTriangulationSeam() {
+        val face = cube.faces.first()
+        assertEquals(4, face.vertices.size)
+        val a = face.vertices[0]
+        val b = face.vertices[1]
+        val c = face.vertices[2]
+        val d = face.vertices[3]
+        val diagonal = MeshEdge(a, c)
+        val triangulated = cube.copy(
+            edges = cube.edges + diagonal,
+            faces = cube.faces.drop(1) + listOf(
+                com.crafts3d.ph.scene.MeshFace(listOf(a, b, c)),
+                com.crafts3d.ph.scene.MeshFace(listOf(a, c, d))
+            )
+        )
+        assertTrue(triangulated.isValid())
+        assertNull(MeshBevelAdjacencyPlanner.plan(triangulated, listOf(diagonal), 0.1f, 3))
+    }
+
+    @Test
     fun rejectsRadiusThatWouldConsumeAdjacentFaces() {
         assertNull(MeshBevelAdjacencyPlanner.plan(cube, listOf(cube.edges.first()), 0.9f, 4))
     }

@@ -44,6 +44,9 @@ class Renderer3D(
     private val smoothMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
     private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
+    // Immutable snapshots are published from the UI thread and consumed by the GL thread.
+    @Volatile private var bevelPreviewTopologies: Map<String, com.crafts3d.ph.scene.MeshTopology> = emptyMap()
+    private val bevelPreviewMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private lateinit var gizmoPositions: FloatBuffer
     private lateinit var gizmoColors: FloatBuffer
     private lateinit var rotatePositions: FloatBuffer
@@ -71,6 +74,17 @@ class Renderer3D(
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
+
+    /** Publish detached preview topology without mutating SceneManager or its source mesh. */
+    fun setBevelPreview(objectId: String, topology: com.crafts3d.ph.scene.MeshTopology) {
+        if (objectId.isBlank() || !topology.isValid()) return
+        bevelPreviewTopologies = bevelPreviewTopologies + (objectId to topology)
+    }
+
+    /** Remove only the temporary renderer preview; the committed scene mesh is untouched. */
+    fun clearBevelPreview(objectId: String) {
+        bevelPreviewTopologies = bevelPreviewTopologies - objectId
+    }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
@@ -119,6 +133,8 @@ class Renderer3D(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // GL-thread-only cache cleanup avoids racing the UI thread that clears previews.
+        bevelPreviewMeshes.keys.retainAll(bevelPreviewTopologies.keys)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val state = camera.snapshot()
         updateProjectionForCameraDistance(state.distance)
@@ -204,7 +220,14 @@ class Renderer3D(
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
-        val mesh = if (item.smoothSurface && item.meshTopology != null) {
+        val previewTopology = bevelPreviewTopologies[item.id]
+        val mesh = if (previewTopology != null) {
+            val cached = bevelPreviewMeshes[item.id]
+            if (cached != null && cached.first == previewTopology) cached.second
+            else PrimitiveMeshFactory.createFromTopology(previewTopology).also {
+                bevelPreviewMeshes[item.id] = previewTopology to it
+            }
+        } else if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
             if (cached != null && cached.first == topology) cached.second
@@ -235,12 +258,13 @@ class Renderer3D(
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         // Explicit polygon edges are authoritative for edited meshes: this keeps
         // quad boundaries visible and never renders the internal triangulation diagonal.
-        if (item.meshTopology != null || item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
+        val displayTopology = previewTopology ?: item.meshTopology
+        if (displayTopology != null || item.primitive == PrimitiveMesh.CUBE || item.meshPositions != null) {
             // Surface wireframe/grid overlays are an Editing Mode aid only.
             // Object Mode renders the clean solid mesh; the scene floor grid and
             // axes are drawn independently and are intentionally unaffected.
             val edgeValues = if (editingMode && !item.smoothSurface) {
-                item.meshTopology?.let { topology ->
+                displayTopology?.let { topology ->
                     buildList {
                         topology.edges.forEach { edge ->
                             val a = topology.vertices[edge.a]
@@ -265,7 +289,7 @@ class Renderer3D(
             }
             // Extrusion cut boundaries are a separate overlay: visible from either
             // side of the mesh and retained after later extrusions / project reloads.
-            val cutValues = item.meshTopology?.takeIf { editingMode }?.let { meshTopology ->
+            val cutValues = displayTopology?.takeIf { editingMode }?.let { meshTopology ->
                 meshTopology.cutEdges.takeIf { it.isNotEmpty() }?.let { cuts ->
                 buildList {
                     cuts.forEach { edge ->
@@ -279,7 +303,7 @@ class Renderer3D(
             }
             // Temporary subdivision grid is visible during ordinary editing,
             // but disappears after Smooth. It is never mixed into permanent cuts.
-            val subdivisionValues = item.meshTopology?.takeIf { editingMode && !item.smoothSurface }?.let { topology ->
+            val subdivisionValues = displayTopology?.takeIf { editingMode && (!item.smoothSurface || previewTopology != null) }?.let { topology ->
                 topology.subdivisionEdges.takeIf { it.isNotEmpty() }?.let { edges ->
                     buildList {
                         edges.forEach { edge ->

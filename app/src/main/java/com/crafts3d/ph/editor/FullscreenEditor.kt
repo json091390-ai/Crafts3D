@@ -2,6 +2,7 @@ package com.crafts3d.ph.editor
 
 import android.content.ContentResolver
 import android.content.Context
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +13,10 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.RadioGroup
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.Editable
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -33,6 +38,8 @@ import com.crafts3d.ph.engine.TopologyAwareSubdivide
 import com.crafts3d.ph.engine.TopologyAwareLoopCut
 import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
+import com.crafts3d.ph.engine.MeshBevelOperation
+import com.crafts3d.ph.engine.MeshEdgeSelectionMapper
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
@@ -704,6 +711,7 @@ class FullscreenEditor(
             ) performFaceExtrude()
             else Toast.makeText(context, "Enter Face Mode and select a face to Extrude", Toast.LENGTH_SHORT).show()
         }
+        addIcon(GlossyIcon.BEVEL, "Bevel edges") { showBevelPanel() }
         addDivider()
         addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove selected face or create a clear through-hole") {
             if (!faceSelectedSection || meshSelectionState.mode() != MeshSelectionMode.FACE ||
@@ -718,6 +726,207 @@ class FullscreenEditor(
                 performSingleFaceDelete()
             }
         }
+    }
+
+
+    /** Live detached Bevel preview; the scene mesh changes only after Apply. */
+    private fun showBevelPanel() {
+        val item = scene.selectedObject()
+        if (item == null || item.locked || item.type == SceneObjectType.GROUP || inwardPreview != null) {
+            Toast.makeText(context, "Select an editable shape and finish pending previews first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val source = item.meshTopology ?: if (item.meshPositions == null) MeshTopologyFactory.create(item.primitive) else null
+        if (source == null || !source.isValid()) {
+            Toast.makeText(context, "Bevel requires supported mesh topology", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selected = if (meshSelectionState.mode() == MeshSelectionMode.EDGE)
+            MeshEdgeSelectionMapper.resolve(source, meshSelectionState.snapshot()) else null
+        // Do not advertise Selected Edges unless the current selection can
+        // produce a complete, closed preview. Partial endpoint transitions are
+        // intentionally rejected by the geometry kernel until their patches
+        // are implemented; this tiny probe prevents a dead-end Apply action.
+        val selectedSupported = selected?.takeIf { it.isNotEmpty() }?.let {
+            MeshBevelOperation.previewSelected(source, it, 0.0001f, 1) != null
+        } == true
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        body.addView(TextView(context).apply {
+            text = "Mode"; setTextColor(Color.WHITE); textSize = 13f
+        })
+        val modes = RadioGroup(context).apply { orientation = RadioGroup.VERTICAL }
+        val selectedRadio = android.widget.RadioButton(context).apply {
+            text = "Selected Edges"; id = View.generateViewId()
+            isEnabled = selectedSupported
+        }
+        val allRadio = android.widget.RadioButton(context).apply {
+            text = "All Edges"; id = View.generateViewId()
+        }
+        modes.addView(selectedRadio); modes.addView(allRadio)
+        modes.check(if (selectedRadio.isEnabled) selectedRadio.id else allRadio.id)
+        body.addView(modes)
+        if (selected != null && selected.isNotEmpty() && !selectedSupported) {
+            body.addView(TextView(context).apply {
+                text = "Selected-edge bevel is unavailable for this selection yet. Use All Edges; partial edge transitions are still being implemented."
+                setTextColor(Color.rgb(255, 190, 110))
+                textSize = 11f
+                setPadding(0, dp(2), 0, dp(8))
+            })
+        }
+        fun addValueRow(labelText: String): EditText {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(context).apply {
+                text = labelText; setTextColor(Color.LTGRAY); textSize = 12f
+            }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            val edit = EditText(context).apply {
+                setSingleLine(true); inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                setText("0"); setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                background = roundedBackground(Color.argb(180, 9, 13, 22), 8)
+            }
+            row.addView(edit, LinearLayout.LayoutParams(dp(76), dp(38)))
+            body.addView(row)
+            return edit
+        }
+        val radiusEdit = addValueRow("Radius")
+        val radiusBar = SeekBar(context).apply { max = 100; progress = 0 }
+        body.addView(radiusBar)
+        val segmentsEdit = addValueRow("Segments")
+        val segmentsBar = SeekBar(context).apply { max = 12; progress = 0 }
+        body.addView(segmentsBar)
+        var radius = 0f
+        var segments = 0
+        var allEdges = !selectedRadio.isEnabled
+        var syncing = false
+        var preview: MeshBevelOperation.Preview? = null
+        fun updatePreview() {
+            preview = if (radius > 0f && segments in 1..12) {
+                if (allEdges) MeshBevelOperation.previewAll(source, radius, segments)
+                else selected?.let { MeshBevelOperation.previewSelected(source, it, radius, segments) }
+            } else null
+            val current = preview
+            if (current == null) renderer.clearBevelPreview(item.id)
+            else renderer.setBevelPreview(item.id, current.replacement)
+            glView.requestRender()
+        }
+        radiusBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                radius = value / 100f
+                syncing = true
+                radiusEdit.setText(if (value == 0) "0" else String.format(java.util.Locale.US, "%.2f", radius))
+                radiusEdit.setSelection(radiusEdit.text.length)
+                syncing = false
+                updatePreview()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) {}
+            override fun onStopTrackingTouch(bar: SeekBar?) {}
+        })
+        segmentsBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                segments = value
+                syncing = true
+                segmentsEdit.setText(value.toString())
+                segmentsEdit.setSelection(segmentsEdit.text.length)
+                syncing = false
+                updatePreview()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) {}
+            override fun onStopTrackingTouch(bar: SeekBar?) {}
+        })
+        radiusEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (syncing) return
+                radius = s?.toString()?.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+                syncing = true
+                radiusBar.progress = (radius * 100f).toInt().coerceIn(0, 100)
+                syncing = false
+                updatePreview()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        segmentsEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (syncing) return
+                segments = s?.toString()?.toIntOrNull()?.coerceIn(0, 12) ?: 0
+                syncing = true
+                segmentsBar.progress = segments
+                syncing = false
+                updatePreview()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        modes.setOnCheckedChangeListener { _, checked ->
+            allEdges = checked == allRadio.id
+            updatePreview()
+        }
+        val dialog = AlertDialog.Builder(context).setTitle("Bevel Tool").setView(body)
+            .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                // Normalize out-of-range typed values at Apply so the numeric
+                // fields and sliders show the same values used for the mesh.
+                val typedSegments = segmentsEdit.text.toString().toIntOrNull()
+                val normalizedRadius = (kotlin.math.round(radius.coerceIn(0f, 1f) * 100f) / 100f)
+                val normalizedSegments = segments.coerceIn(0, 12)
+                val valuesWereClamped = normalizedRadius != radius || typedSegments != normalizedSegments
+                radius = normalizedRadius
+                segments = normalizedSegments
+                syncing = true
+                radiusEdit.setText(if (radius == 0f) "0" else String.format(java.util.Locale.US, "%.2f", radius))
+                radiusEdit.setSelection(radiusEdit.text.length)
+                radiusBar.progress = (radius * 100f).toInt().coerceIn(0, 100)
+                segmentsEdit.setText(segments.toString())
+                segmentsEdit.setSelection(segmentsEdit.text.length)
+                segmentsBar.progress = segments
+                syncing = false
+                if (valuesWereClamped) updatePreview()
+
+                val candidate = preview
+                if (radius <= 0f || segments !in 1..12 || candidate == null) {
+                    Toast.makeText(context, "Radius must be above 0; Segments must be 1–12", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val live = scene.getObject(item.id)
+                val liveTopology = live?.meshTopology ?: if (live?.meshPositions == null)
+                    MeshTopologyFactory.create(item.primitive) else null
+                val replacement = liveTopology?.let { MeshBevelOperation.apply(it, candidate) }
+                val positions = replacement?.let { mesh ->
+                    buildList {
+                        mesh.faces.forEach { face ->
+                            for (index in 1 until face.vertices.size - 1) {
+                                listOf(face.vertices[0], face.vertices[index], face.vertices[index + 1])
+                                    .forEach { vertexIndex ->
+                                        val vertex = mesh.vertices[vertexIndex]
+                                        add(vertex.x)
+                                        add(vertex.y)
+                                        add(vertex.z)
+                                    }
+                            }
+                        }
+                    }
+                }
+                if (live == null || replacement == null || positions == null ||
+                    !scene.updateMeshGeometry(item.id, positions, replacement, live.smoothSurface)
+                ) {
+                    Toast.makeText(context, "Bevel failed — original mesh was kept", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                renderer.clearBevelPreview(item.id)
+                meshSelectionState.clear()
+                glView.requestRender()
+                dialog.dismiss()
+                Toast.makeText(context, "Bevel applied", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.setOnDismissListener { renderer.clearBevelPreview(item.id); glView.requestRender() }
+        dialog.show()
+        updatePreview()
     }
 
     /**

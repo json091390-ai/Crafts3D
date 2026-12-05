@@ -47,6 +47,32 @@ object MeshBevelAdjacencyPlanner {
         return sqrt(x * x + y * y + z * z)
     }
 
+    private fun faceNormal(topology: MeshTopology, faceIndex: Int): Vector3? {
+        val face = topology.faces.getOrNull(faceIndex) ?: return null
+        var nx = 0f
+        var ny = 0f
+        var nz = 0f
+        face.vertices.indices.forEach { index ->
+            val a = topology.vertices[face.vertices[index]]
+            val b = topology.vertices[face.vertices[(index + 1) % face.vertices.size]]
+            nx += (a.y - b.y) * (a.z + b.z)
+            ny += (a.z - b.z) * (a.x + b.x)
+            nz += (a.x - b.x) * (a.y + b.y)
+        }
+        val length = sqrt(nx * nx + ny * ny + nz * nz)
+        if (!length.isFinite() || length <= 0.00001f) return null
+        return Vector3(nx / length, ny / length, nz / length)
+    }
+
+    private fun isSharpEdge(topology: MeshTopology, firstFace: Int, secondFace: Int): Boolean {
+        val a = faceNormal(topology, firstFace) ?: return false
+        val b = faceNormal(topology, secondFace) ?: return false
+        val cosine = a.x * b.x + a.y * b.y + a.z * b.z
+        // Coplanar tessellation seams are not bevel edges. Opposing coplanar
+        // faces are also rejected rather than generating an unstable profile.
+        return cosine.isFinite() && kotlin.math.abs(cosine) < 0.99999f
+    }
+
     fun plan(
         topology: MeshTopology,
         selectedEdges: List<MeshEdge>,
@@ -88,6 +114,9 @@ object MeshBevelAdjacencyPlanner {
             if (adjacent.size != 2 || adjacent[0].faceIndex == adjacent[1].faceIndex ||
                 adjacent[0].forward == adjacent[1].forward
             ) return null
+            // A user-selected coplanar tessellation seam is not a bevel edge.
+            // Reject it here rather than allowing a later profile failure.
+            if (!isSharpEdge(topology, adjacent[0].faceIndex, adjacent[1].faceIndex)) return null
 
             val a = topology.vertices[canonical.a]
             val b = topology.vertices[canonical.b]
@@ -128,5 +157,26 @@ object MeshBevelAdjacencyPlanner {
         topology: MeshTopology,
         radius: Float,
         segments: Int
-    ): Plan? = plan(topology, topology.edges, radius, segments)
+    ): Plan? {
+        if (!topology.isValid() ||
+            !MeshTopologyIntegrity.inspect(topology).isValidClosedSurface
+        ) return null
+        val uses = HashMap<Long, MutableList<FaceUse>>()
+        topology.faces.forEachIndexed { faceIndex, face ->
+            face.vertices.indices.forEach { index ->
+                val a = face.vertices[index]
+                val b = face.vertices[(index + 1) % face.vertices.size]
+                uses.getOrPut(key(a, b)) { mutableListOf() }
+                    .add(FaceUse(faceIndex, a < b))
+            }
+        }
+        val sharpEdges = topology.edges.filter { edge ->
+            val adjacent = uses[key(edge.a, edge.b)] ?: return@filter false
+            adjacent.size == 2 &&
+                adjacent[0].forward != adjacent[1].forward &&
+                isSharpEdge(topology, adjacent[0].faceIndex, adjacent[1].faceIndex)
+        }
+        if (sharpEdges.isEmpty()) return null
+        return plan(topology, sharpEdges, radius, segments)
+    }
 }

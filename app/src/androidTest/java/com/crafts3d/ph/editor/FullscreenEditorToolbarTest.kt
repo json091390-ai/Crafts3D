@@ -172,7 +172,11 @@ class FullscreenEditorToolbarTest {
             assertTrue(findByDescription(panelView, "Face selection") != null)
             assertTrue("Extrude must always remain visible in Face Mode", findByDescription(panelView, "Extrude selected face") != null)
             assertTrue("Face Delete must always remain visible in Face Mode", findByDescription(panelView, "Face Delete — remove selected face or create a clear through-hole") != null)
-            // The two permanent actions remain present even when no face is selected.
+            val bevelIcon = findByDescription(panelView, "Bevel edges")
+            assertTrue("Bevel must remain visible in Face Mode", bevelIcon != null)
+            assertEquals("Bevel touch target width", dp(44), bevelIcon!!.layoutParams.width)
+            assertEquals("Bevel touch target height", dp(44), bevelIcon.layoutParams.height)
+            // Permanent modeling actions remain present even when no face is selected.
             val selectionField = FullscreenEditor::class.java.getDeclaredField("meshSelectionState")
             selectionField.isAccessible = true
             (selectionField.get(editor) as com.crafts3d.ph.engine.MeshComponentSelectionState).clear()
@@ -181,6 +185,7 @@ class FullscreenEditorToolbarTest {
             refresh.invoke(editor)
             assertTrue("Extrude icon must not depend on a current face selection", findByDescription(panelView, "Extrude selected face") != null)
             assertTrue("Face Delete icon must not depend on a current face selection", findByDescription(panelView, "Face Delete — remove selected face or create a clear through-hole") != null)
+            assertTrue("Bevel icon must not depend on a current edge selection", findByDescription(panelView, "Bevel edges") != null)
             assertTrue("Temporary icon label should be visible", findByDescription(panelView, "Edit Mode label: Extrude") != null)
             assertTrue("Select All stays visible in Face Mode", findByDescription(panelView, "Select All — Subdivide Tools") != null)
             assertTrue("Subdivide stays visible in Face Mode", findByDescription(panelView, "Subdivide selected shape") != null)
