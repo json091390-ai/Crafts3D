@@ -192,11 +192,11 @@ class CameraInputController(
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
                     if (moved) {
                         val selected = scene.selectedObject()
-                        if (transformMode == TransformMode.SELECT && activeAxis == null) {
-                            if (panHandEnabled) camera.pan(dx, dy) else {
-                                camera.moveHorizontal(dx)
-                                camera.tilt(dy)
-                            }
+                        if (panHandEnabled) {
+                            camera.pan(dx, dy)
+                        } else if (transformMode == TransformMode.SELECT && activeAxis == null) {
+                            camera.moveHorizontal(dx)
+                            camera.tilt(dy)
                         } else if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
                             val t = selected.transform
                             val world = scene.worldTransform(selected.id) ?: t
