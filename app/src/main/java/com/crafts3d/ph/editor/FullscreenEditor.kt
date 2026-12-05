@@ -140,6 +140,7 @@ class FullscreenEditor(
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
     private var cameraFpvGestureMoved = false
+    private var cameraFpvMultiTouchGesture = false
     private var cameraFpvLastPinchDistance = 0f
     private var cameraFpvLastMidY = 0f
     private var cameraFpvPreviousComposition: CameraCompositionMode? = null
@@ -437,9 +438,11 @@ class FullscreenEditor(
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
                 cameraFpvGestureMoved = false
+                cameraFpvMultiTouchGesture = false
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 cameraFpvGestureMoved = true
+                cameraFpvMultiTouchGesture = true
                 if (event.pointerCount >= 2) {
                     val dx = event.getX(0) - event.getX(1)
                     val dy = event.getY(0) - event.getY(1)
@@ -465,7 +468,7 @@ class FullscreenEditor(
                     }
                     cameraFpvLastPinchDistance = distance
                     cameraFpvLastMidY = midY
-                } else {
+                } else if (!cameraFpvMultiTouchGesture) {
                     val dx = event.x - cameraFpvLastX
                     val dy = event.y - cameraFpvLastY
                     if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) cameraFpvGestureMoved = true
@@ -497,6 +500,7 @@ class FullscreenEditor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 cameraFpvLastPinchDistance = 0f
                 cameraFpvGestureMoved = false
+                cameraFpvMultiTouchGesture = false
             }
         }
         return true
@@ -773,8 +777,8 @@ class FullscreenEditor(
         val current = scene.getObject(id)?.cameraPerspective ?: return
         val previousProfile = if (selectedComposition != CameraCompositionMode.PORTRAIT) current.landscapeProfile else current.portraitProfile
         val next = if (selectedComposition != CameraCompositionMode.PORTRAIT)
-            current.copy(landscapeProfile = profile, selectedComposition = selectedComposition, fieldOfView = profile.fieldOfView)
-        else current.copy(portraitProfile = profile, selectedComposition = selectedComposition, fieldOfView = profile.fieldOfView)
+            current.copy(landscapeProfile = profile, selectedComposition = selectedComposition, fieldOfView = (profile.fieldOfView * previousProfile.zoom / profile.zoom).coerceIn(10f, 120f))
+        else current.copy(portraitProfile = profile, selectedComposition = selectedComposition, fieldOfView = (profile.fieldOfView * previousProfile.zoom / profile.zoom).coerceIn(10f, 120f))
         scene.updateCameraPerspective(id, next)
         if (cameraFpvCameraId != null) {
             val world = scene.worldTransform(id)
@@ -806,7 +810,7 @@ class FullscreenEditor(
         val previous = if (previousMode != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         val targetId = cameraFpvCameraId ?: scene.activeCameraId() ?: return
-        val nextState = state.copy(selectedComposition = selectedComposition, fieldOfView = profile.fieldOfView)
+        val nextState = state.copy(selectedComposition = selectedComposition, fieldOfView = (profile.fieldOfView * previous.zoom / profile.zoom).coerceIn(10f, 120f))
         scene.updateCameraPerspective(targetId, nextState)
         if (cameraFpvCameraId != null) {
             val world = scene.worldTransform(targetId)
