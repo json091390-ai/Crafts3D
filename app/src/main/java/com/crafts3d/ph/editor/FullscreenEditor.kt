@@ -613,6 +613,7 @@ class FullscreenEditor(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
+            val isDefaultCamera = item.id == com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
             val name = TextView(context).apply {
                 text = (if (item.id == scene.activeCameraId()) "● " else "○ ") + item.name
                 setTextColor(if (item.id == scene.activeCameraId()) Color.rgb(110, 195, 255) else Color.WHITE)
@@ -624,15 +625,67 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
-            row.addView(name, LinearLayout.LayoutParams(0, dp(36), 1f))
+            row.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
             val view = TextView(context).apply {
                 text = "FPV"
+                contentDescription = "Enter ${item.name} FPV"
+                gravity = Gravity.CENTER
                 setTextColor(Color.rgb(150, 205, 255))
                 textSize = 10f
-                setPadding(dp(6), dp(6), dp(6), dp(6))
                 setOnClickListener { enterCameraFpv(item.id) }
             }
-            row.addView(view)
+            row.addView(view, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+            // Added cameras get independent visibility and delete controls.
+            // The permanent Default Camera is protected from both actions.
+            if (!isDefaultCamera) {
+                val eye = TextView(context).apply {
+                    text = if (item.visible) "◉" else "⊘"
+                    contentDescription = if (item.visible) "Hide ${item.name}" else "Show ${item.name}"
+                    gravity = Gravity.CENTER
+                    textSize = 19f
+                    setTextColor(if (item.visible) Color.rgb(150, 205, 255) else Color.LTGRAY)
+                    setOnClickListener {
+                        if (cameraFpvCameraId == item.id && item.visible) exitCameraFpv()
+                        if (scene.toggleVisibility(item.id)) {
+                            sceneTree.refresh()
+                            refreshSelectionState()
+                            refreshCameraListPanel()
+                            glView.requestRender()
+                        }
+                    }
+                }
+                row.addView(eye, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+                val delete = TextView(context).apply {
+                    text = "×"
+                    contentDescription = "Delete ${item.name}"
+                    gravity = Gravity.CENTER
+                    textSize = 22f
+                    setTextColor(Color.rgb(255, 125, 125))
+                    setOnClickListener {
+                        android.app.AlertDialog.Builder(context)
+                            .setTitle("Delete Camera")
+                            .setMessage("Delete \"${item.name}\"? This cannot be undone.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Delete") { _, _ ->
+                                if (cameraFpvCameraId == item.id) exitCameraFpv()
+                                if (scene.removeObject(item.id) != null) {
+                                    lastActiveCameraId = scene.activeCameraId()
+                                    sceneTree.refresh()
+                                    refreshSelectionState()
+                                    refreshCameraListPanel()
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Camera deleted", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Camera could not be deleted", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .show()
+                    }
+                }
+                row.addView(delete, LinearLayout.LayoutParams(dp(40), dp(40)))
+            }
             cameraListPanel.addView(row)
         }
     }
