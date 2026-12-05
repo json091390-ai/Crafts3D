@@ -636,15 +636,20 @@ class FullscreenEditor(
             }
             row.addView(view, LinearLayout.LayoutParams(dp(40), dp(40)))
 
-            // Added cameras get independent visibility and delete controls.
+            // Added cameras get scalable SVG visibility and delete controls.
             // The permanent Default Camera is protected from both actions.
             if (!isDefaultCamera) {
-                val eye = TextView(context).apply {
-                    text = if (item.visible) "◉" else "⊘"
-                    contentDescription = if (item.visible) "Hide ${item.name}" else "Show ${item.name}"
-                    gravity = Gravity.CENTER
-                    textSize = 19f
-                    setTextColor(if (item.visible) Color.rgb(150, 205, 255) else Color.LTGRAY)
+                val eyeMarkup = if (item.visible) {
+                    com.crafts3d.ph.ui.CameraListSvgIconView.EYE_VISIBLE
+                } else {
+                    com.crafts3d.ph.ui.CameraListSvgIconView.EYE_HIDDEN
+                }
+                val eye = com.crafts3d.ph.ui.CameraListSvgIconView(
+                    context,
+                    eyeMarkup,
+                    if (item.visible) Color.rgb(150, 205, 255) else Color.LTGRAY,
+                    if (item.visible) "Hide ${item.name}" else "Show ${item.name}"
+                ).apply {
                     setOnClickListener {
                         if (cameraFpvCameraId == item.id && item.visible) exitCameraFpv()
                         if (scene.toggleVisibility(item.id)) {
@@ -657,12 +662,12 @@ class FullscreenEditor(
                 }
                 row.addView(eye, LinearLayout.LayoutParams(dp(40), dp(40)))
 
-                val delete = TextView(context).apply {
-                    text = "×"
-                    contentDescription = "Delete ${item.name}"
-                    gravity = Gravity.CENTER
-                    textSize = 22f
-                    setTextColor(Color.rgb(255, 125, 125))
+                val delete = com.crafts3d.ph.ui.CameraListSvgIconView(
+                    context,
+                    com.crafts3d.ph.ui.CameraListSvgIconView.DELETE,
+                    Color.rgb(255, 125, 125),
+                    "Delete ${item.name}"
+                ).apply {
                     setOnClickListener {
                         android.app.AlertDialog.Builder(context)
                             .setTitle("Delete Camera")
