@@ -547,24 +547,34 @@ class FullscreenEditor(
     private fun updateSelectedProfile(profile: CameraCompositionProfile) {
         val id = scene.activeCameraId() ?: return
         val current = scene.getObject(id)?.cameraPerspective ?: return
+        val previousProfile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) current.landscapeProfile else current.portraitProfile
         val next = if (selectedComposition == CameraCompositionMode.LANDSCAPE)
             current.copy(landscapeProfile = profile, selectedComposition = selectedComposition)
         else current.copy(portraitProfile = profile, selectedComposition = selectedComposition)
         scene.updateCameraPerspective(id, next)
-        applySelectedComposition()
+        val view = camera.snapshot()
+        camera.restore(view.copy(
+            targetX = view.targetX + profile.positionX - previousProfile.positionX,
+            targetY = view.targetY + profile.positionY - previousProfile.positionY,
+            distance = (view.distance * previousProfile.zoom / profile.zoom).coerceIn(0.0001f, 1_000_000f),
+            fieldOfView = profile.fieldOfView
+        ))
         refreshCameraSettingsPanel()
     }
 
     private fun applySelectedComposition() {
         val state = activeCameraPerspective() ?: return
+        val previousMode = state.selectedComposition
+        val previous = if (previousMode == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
         val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
-        val base = camera.snapshot()
-        camera.restore(base.copy(
-            targetX = base.targetX + profile.positionX,
-            targetY = base.targetY + profile.positionY,
-            distance = (base.distance / profile.zoom).coerceIn(0.0001f, 1_000_000f),
+        val view = camera.snapshot()
+        camera.restore(view.copy(
+            targetX = view.targetX - previous.positionX + profile.positionX,
+            targetY = view.targetY - previous.positionY + profile.positionY,
+            distance = (view.distance * previous.zoom / profile.zoom).coerceIn(0.0001f, 1_000_000f),
             fieldOfView = profile.fieldOfView
         ))
+        scene.updateCameraPerspective(scene.activeCameraId() ?: return, state.copy(selectedComposition = selectedComposition))
     }
 
     private fun cameraListPanelParams() = responsivePanelParams(0, 236, 112)
@@ -577,15 +587,20 @@ class FullscreenEditor(
     /** Copy the current viewport rig into the Active Camera's persisted scene data. */
     private fun syncActiveCameraPerspectiveToScene() {
         val id = scene.activeCameraId() ?: return
-        val state = camera.snapshot()
+        val view = camera.snapshot()
+        val current = scene.getObject(id)?.cameraPerspective ?: return
+        val profile = if (current.selectedComposition == CameraCompositionMode.LANDSCAPE) current.landscapeProfile else current.portraitProfile
         scene.updateCameraPerspective(
             id,
-            com.crafts3d.ph.scene.CameraPerspectiveState(
-                yaw = state.yaw,
-                pitch = state.pitch,
-                distance = state.distance,
-                target = com.crafts3d.ph.scene.Vector3(state.targetX, state.targetY, state.targetZ),
-                fieldOfView = state.fieldOfView
+            current.copy(
+                yaw = view.yaw,
+                pitch = view.pitch,
+                distance = (view.distance * profile.zoom).coerceIn(0.0001f, 1_000_000f),
+                target = com.crafts3d.ph.scene.Vector3(
+                    view.targetX - profile.positionX,
+                    view.targetY - profile.positionY,
+                    view.targetZ
+                )
             )
         )
     }
@@ -593,17 +608,20 @@ class FullscreenEditor(
     /** Restore the viewport rig from the Active Camera after project load or a camera switch. */
     private fun restoreActiveCameraPerspectiveFromScene() {
         val state = scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective } ?: return
+        selectedComposition = state.selectedComposition
+        val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
         camera.restore(
             com.crafts3d.ph.engine.CameraSnapshot(
                 yaw = state.yaw,
                 pitch = state.pitch,
-                distance = state.distance,
-                targetX = state.target.x,
-                targetY = state.target.y,
+                distance = (state.distance / profile.zoom).coerceIn(0.0001f, 1_000_000f),
+                targetX = state.target.x + profile.positionX,
+                targetY = state.target.y + profile.positionY,
                 targetZ = state.target.z,
-                fieldOfView = state.fieldOfView
+                fieldOfView = profile.fieldOfView
             )
         )
+        if (::cameraSettingsPanel.isInitialized && cameraSettingsExpanded) refreshCameraSettingsPanel()
     }
 
     /** Serialize a stable scene snapshot and write it to the selected SAF URI. */
