@@ -11,6 +11,7 @@ import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.QuadFacePicker
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.MeshTopology
 import com.crafts3d.ph.scene.PrimitiveMesh
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.Vector3
@@ -27,12 +28,20 @@ internal fun rotationDragDegrees(dx: Float, dy: Float, screenUnitX: Float, scree
 internal fun shouldOrbitSingleFingerDrag(mode: TransformMode, gizmoHandleHit: Boolean): Boolean =
     mode == TransformMode.SELECT || !gizmoHandleHit
 
+/** Only the inset center face owns the inward drag; the surrounding cap/ring is not draggable. */
+internal fun shouldCaptureFaceDrivenExtrudeDrag(
+    extrusionActive: Boolean,
+    selectedCenterFaceHit: Boolean,
+    gizmoHandleHit: Boolean
+): Boolean = extrusionActive && selectedCenterFaceHit && !gizmoHandleHit
+
 class CameraInputController(
     private val camera: Camera3D,
     private val scene: SceneManager,
     private val meshSelection: MeshComponentSelectionState,
     private val onFaceDrivenExtrudeDrag: ((Float) -> Unit)? = null,
-    private val onPairedScaleDrag: ((Float) -> Unit)? = null
+    private val onPairedScaleDrag: ((Float) -> Unit)? = null,
+    private val onComponentGeometryCommitted: ((String, MeshTopology?, FloatArray) -> Unit)? = null
 ) {
     private var lastX = 0f
     private var lastY = 0f
@@ -57,6 +66,8 @@ class CameraInputController(
     private var pairedScaleDragAccumulation = 0f
     private var pairedScaleInwardEnabled = false
     private var faceDrivenExtrudeDragEnabled = false
+    /** A cap drag is captured only when the gesture starts on the selected face. */
+    private var faceDrivenDragCaptured = false
     private var componentSelectionEnabled = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
@@ -126,10 +137,16 @@ class CameraInputController(
                         globalAxis = globalAxis
                     )
                 else null
+                faceDrivenDragCaptured = shouldCaptureFaceDrivenExtrudeDrag(
+                    faceDrivenExtrudeDragEnabled,
+                    isTouchOnSelectedCenterFace(event.x, event.y),
+                    activeAxis != null
+                )
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
                 multiTouchGesture = true
+                faceDrivenDragCaptured = false
                 if (event.pointerCount >= 2) {
                     lastPinchDistance = pointerDistance(event)
                     val midpoint = pointerMidpoint(event)
@@ -179,9 +196,9 @@ class CameraInputController(
                     val dx = event.x - lastX
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
-                    if (moved && faceDrivenExtrudeDragEnabled) {
-                        // A pending face extrusion owns one-finger drags; camera orbit is
-                        // intentionally suppressed until Face Delete commits or Extrude cancels.
+                    if (moved && faceDrivenExtrudeDragEnabled && faceDrivenDragCaptured) {
+                        // Only a drag that began on the inset center face moves it inward; ring stays fixed.
+                        // Empty viewport remains available for camera orbit while the face stays locked.
                         onFaceDrivenExtrudeDrag?.invoke(-dy)
                         objectTransformed = true
                     } else if (moved) {
@@ -345,6 +362,55 @@ class CameraInputController(
             MotionEvent.ACTION_CANCEL -> resetGesture()
         }
         return true
+    }
+
+    /** True only when the down point ray-hits the selected inset center quad, not its surrounding ring. */
+    private fun isTouchOnSelectedCenterFace(screenX: Float, screenY: Float): Boolean {
+        val selected = meshSelection.snapshot() ?: return false
+        if (selected.mode != MeshSelectionMode.FACE || selected.positions.size != 12) return false
+        val item = scene.selectedObject()?.takeIf { it.id == selected.objectId } ?: return false
+        val world = scene.worldMatrix(item.id) ?: return false
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return false
+
+        val state = camera.snapshot()
+        val yaw = Math.toRadians(state.yaw.toDouble())
+        val pitch = Math.toRadians(state.pitch.toDouble())
+        val horizontal = state.distance * cos(pitch).toFloat()
+        val eye = floatArrayOf(
+            state.targetX + horizontal * sin(yaw).toFloat(),
+            state.targetY + state.distance * sin(pitch).toFloat(),
+            state.targetZ + horizontal * cos(yaw).toFloat()
+        )
+        val forward = normalize(floatArrayOf(state.targetX - eye[0], state.targetY - eye[1], state.targetZ - eye[2]))
+        val right = normalize(cross(forward, floatArrayOf(0f, 1f, 0f)))
+        val up = normalize(cross(right, forward))
+        val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        val tangent = kotlin.math.tan(Math.toRadians(22.5)).toFloat()
+        val nx = (2f * screenX / viewportWidth - 1f) * aspect * tangent
+        val ny = (1f - 2f * screenY / viewportHeight) * tangent
+        val worldDirection = normalize(floatArrayOf(
+            forward[0] + right[0] * nx + up[0] * ny,
+            forward[1] + right[1] * nx + up[1] * ny,
+            forward[2] + right[2] * nx + up[2] * ny
+        ))
+        val localOrigin4 = FloatArray(4)
+        val localDirection4 = FloatArray(4)
+        Matrix.multiplyMV(localOrigin4, 0, inverse, 0, floatArrayOf(eye[0], eye[1], eye[2], 1f), 0)
+        Matrix.multiplyMV(localDirection4, 0, inverse, 0, floatArrayOf(
+            worldDirection[0], worldDirection[1], worldDirection[2], 0f
+        ), 0)
+        val origin = floatArrayOf(localOrigin4[0], localOrigin4[1], localOrigin4[2])
+        val direction = normalize(floatArrayOf(localDirection4[0], localDirection4[1], localDirection4[2]))
+        val points = (0..3).map { index ->
+            floatArrayOf(
+                selected.positions[index * 3],
+                selected.positions[index * 3 + 1],
+                selected.positions[index * 3 + 2]
+            )
+        }
+        return intersectTriangle(origin, direction, points[0], points[1], points[2]) != null ||
+            intersectTriangle(origin, direction, points[0], points[2], points[3]) != null
     }
 
     private fun selectAt(screenX: Float, screenY: Float) {
@@ -608,6 +674,7 @@ class CameraInputController(
             scene.updateMeshPositions(objectId, result.meshPositions.toList())
         }
         if (!updated) return
+        onComponentGeometryCommitted?.invoke(objectId, result.meshTopology, result.selectionPositions.copyOf())
         val pair = meshSelection.facePairSnapshot()
         if (pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
             pair.objectId == objectId && result.selectionPositions.size == 24
@@ -805,6 +872,7 @@ class CameraInputController(
         multiTouchGesture = false
         activeAxis = null
         pairedScaleDragAccumulation = 0f
+        faceDrivenDragCaptured = false
     }
 
     private enum class PanAxis { HORIZONTAL, VERTICAL }

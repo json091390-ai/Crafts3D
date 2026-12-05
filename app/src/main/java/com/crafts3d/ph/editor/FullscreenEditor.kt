@@ -57,22 +57,25 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private val cameraInput = CameraInputController(camera, scene, meshSelectionState,
+    private val cameraInput = CameraInputController(
+        camera, scene, meshSelectionState,
         onFaceDrivenExtrudeDrag = { inwardDeltaPixels ->
             post { updateFaceDrivenExtrudePreview(inwardDeltaPixels) }
-        }
-    ) { inwardDeltaPixels ->
-        post {
-            // The Scale-axis drag directly controls paired inward travel.
-            // There is deliberately no center/200% clamp: the user decides when to stop.
-            val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
-            // The user controls the full travel range. Face Delete is never
-            // gated by a calculated boundary distance or an over-travel warning.
-            if (nextDepth.isFinite() && updateInwardPreview(nextDepth)) {
-                inwardTravelDepth = nextDepth
+        },
+        onPairedScaleDrag = { inwardDeltaPixels ->
+            post {
+                // The Scale-axis drag directly controls paired inward travel.
+                // There is deliberately no center/200% clamp: the user decides when to stop.
+                val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
+                if (nextDepth.isFinite() && updateInwardPreview(nextDepth)) {
+                    inwardTravelDepth = nextDepth
+                }
             }
+        },
+        onComponentGeometryCommitted = { objectId, topology, selectedPositions ->
+            post { updateFaceDrivenExtrudeCapTransform(objectId, topology, selectedPositions) }
         }
-    }
+    )
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
@@ -503,8 +506,8 @@ class FullscreenEditor(
         val pair = meshSelectionState.facePairSnapshot()
         val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
             when (pair.stage) {
-                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face 1 selected — tap again to arm"
-                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_ARMED -> " • ${pair.message ?: "Armed — tap opposite face"}"
+                com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED -> " • Face selected — double tap to lock one face"
+                com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED -> " • ${pair.message ?: "1 face LOCKED — tap opposite face for Dual Face Lock"}"
                 com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED -> " • 2 faces LOCKED"
                 else -> ""
             }
@@ -1003,7 +1006,30 @@ class FullscreenEditor(
         )
         cameraInput.setFaceDrivenExtrudeDragEnabled(true)
         meshSelectionState.select(item.id, result.extrudedFace)
-        Toast.makeText(context, "Face extruded — drag upward to push the cap inward; Face Delete commits the hole", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Face extruded — drag the inset center face inward; surrounding cap ring stays in place. Face Delete commits the hole", Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * Keep the live through-cut baseline synchronized when Gizmo Scale X/Y/Z
+     * changes the inset center face. The surrounding cap/ring and connecting
+     * walls stay in the edited topology; only the center face is dragged inward.
+     */
+    private fun updateFaceDrivenExtrudeCapTransform(
+        objectId: String,
+        topology: com.crafts3d.ph.scene.MeshTopology?,
+        selectedCenterFace: FloatArray
+    ) {
+        val pending = faceDrivenExtrudePreview ?: return
+        if (pending.objectId != objectId || topology == null ||
+            selectedCenterFace.size != 12 || selectedCenterFace.any { !it.isFinite() }
+        ) return
+        faceDrivenExtrudePreview = pending.copy(
+            extrudedTopology = topology,
+            originalCap = selectedCenterFace.copyOf(),
+            depth = 0f,
+            previewTopology = topology,
+            previewCap = selectedCenterFace.copyOf()
+        )
     }
 
     /** Rebuild each drag frame from the immutable extrusion topology to avoid accumulated drift. */

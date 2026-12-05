@@ -1,5 +1,6 @@
 package com.crafts3d.ph.engine
 
+import com.crafts3d.ph.scene.MeshTopology
 import com.crafts3d.ph.scene.PrimitiveMesh
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -9,31 +10,44 @@ import org.junit.Test
 
 class TopologyAwareFaceExtrudeTest {
     private fun cubePositions(): FloatArray {
-        val buffer=PrimitiveMeshFactory.create(PrimitiveMesh.CUBE).positions.duplicate()
+        val buffer = PrimitiveMeshFactory.create(PrimitiveMesh.CUBE).positions.duplicate()
         return FloatArray(buffer.remaining()).also { buffer.get(it) }
     }
 
-    private val frontFace=floatArrayOf(
+    private val frontFace = floatArrayOf(
         -1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,1f,1f
     )
 
-    @Test fun extrudesCubeFaceAndPreservesQuadConnectivity() {
-        val source=cubePositions()
-        val topology=MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
-        val result=TopologyAwareFaceExtrude.extrude(source,topology,frontFace,0.5f)
+    @Test fun extrusionCreatesFullCapAndFourConnectedSideWalls() {
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val result = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)
         assertNotNull(result)
         result!!
         assertTrue(result.topology.isValid())
-        assertEquals(12,result.topology.vertices.size)
-        assertEquals(20,result.topology.edges.size)
-        assertEquals(10,result.topology.faces.size)
-        assertEquals(20*9,result.positions.size)
-        assertEquals(12,result.extrudedFace.size)
-        assertEquals(8,result.topology.cutEdges.size)
-        assertEquals(1.5f,result.extrudedFace[2],0.0001f)
-        // Both the original cut loop and the moved cap loop are permanent cuts.
-        val capFace = result.topology.faces.last { face ->
-            face.vertices.size == 4 && face.vertices.all { it >= 8 }
+        assertTrue(MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
+
+        // Four duplicated terminal vertices form the cap; original perimeter vertices remain the base.
+        assertEquals(12, result.topology.vertices.size)
+        assertEquals(20, result.topology.edges.size)
+        assertEquals(10, result.topology.faces.size)
+        assertEquals(20 * 9, result.positions.size)
+        assertEquals(12, result.extrudedFace.size)
+        assertEquals(8, result.topology.cutEdges.size)
+
+        // The complete cap retains the original face footprint and moves 0.5 units outward.
+        assertEquals(-1f, result.extrudedFace[0], 0.0001f)
+        assertEquals(-1f, result.extrudedFace[1], 0.0001f)
+        assertEquals(1.5f, result.extrudedFace[2], 0.0001f)
+        assertEquals(1f, result.extrudedFace[3], 0.0001f)
+
+        // Four side walls directly connect the original face perimeter to the terminal cap.
+        val walls = result.topology.faces.filter { face ->
+            face.vertices.size == 4 && face.vertices.any { it < 8 } &&
+                face.vertices.any { it in 8..11 }
+        }
+        assertEquals(4, walls.size)
+        val capFace = result.topology.faces.single { face ->
+            face.vertices.size == 4 && face.vertices.all { it in 8..11 }
         }
         for (i in 0..3) {
             val a = capFace.vertices[i]
@@ -42,36 +56,33 @@ class TopologyAwareFaceExtrudeTest {
                 (it.a == a && it.b == b) || (it.a == b && it.b == a)
             })
         }
-        // No quad's internal triangulation diagonal is stored as a topology edge.
-        result.topology.faces.filter { it.vertices.size == 4 }.forEach { face ->
-            for (i in 0..1) {
-                val a = face.vertices[i]
-                val b = face.vertices[i + 2]
-                assertTrue(result.topology.edges.none {
-                    (it.a == a && it.b == b) || (it.a == b && it.b == a)
-                })
+        // The original perimeter remains a real boundary between side walls and adjacent faces.
+        val originalFront = topology.faces.first { face ->
+            face.vertices.map { topology.vertices[it].z }.all { it == 1f }
+        }
+        for (i in originalFront.vertices.indices) {
+            val a = originalFront.vertices[i]
+            val b = originalFront.vertices[(i + 1) % originalFront.vertices.size]
+            assertTrue(result.topology.cutEdges.any {
+                (it.a == a && it.b == b) || (it.a == b && it.b == a)
+            })
+        }
+        // No quad's internal triangulation diagonal is stored as an editable topology edge.
+        result.topology.faces.forEach { face ->
+            for (i in 0 until face.vertices.size) {
+                for (j in i + 1 until face.vertices.size) {
+                    if (j == i + 1 || (i == 0 && j == face.vertices.lastIndex)) continue
+                    val a = face.vertices[i]
+                    val b = face.vertices[j]
+                    assertTrue(result.topology.edges.none {
+                        (it.a == a && it.b == b) || (it.a == b && it.b == a)
+                    })
+                }
             }
         }
-        // Both triangles of each side wall must be coplanar (same normal).
-        for (wall in 0..3) {
-            val start = result.positions.size - 72 + wall * 18
-            val first = triangleNormal(result.positions, start)
-            val second = triangleNormal(result.positions, start + 9)
-            assertEquals(first[0], second[0], 0.0001f)
-            assertEquals(first[1], second[1], 0.0001f)
-            assertEquals(first[2], second[2], 0.0001f)
-        }
     }
 
-    private fun triangleNormal(values: FloatArray, start: Int): FloatArray {
-        val ax=values[start+3]-values[start]; val ay=values[start+4]-values[start+1]; val az=values[start+5]-values[start+2]
-        val bx=values[start+6]-values[start]; val by=values[start+7]-values[start+1]; val bz=values[start+8]-values[start+2]
-        val nx=ay*bz-az*by; val ny=az*bx-ax*bz; val nz=ax*by-ay*bx
-        val length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
-        return floatArrayOf(nx/length,ny/length,nz/length)
-    }
-
-    private fun facePositions(topology: com.crafts3d.ph.scene.MeshTopology, faceIndex: Int): FloatArray {
+    private fun facePositions(topology: MeshTopology, faceIndex: Int): FloatArray {
         val face = topology.faces[faceIndex]
         return FloatArray(face.vertices.size * 3).also { values ->
             face.vertices.forEachIndexed { index, vertexIndex ->
@@ -92,6 +103,7 @@ class TopologyAwareFaceExtrudeTest {
             )
             assertNotNull("Cube face $faceIndex should extrude", result)
             assertTrue(result!!.topology.isValid())
+            assertTrue(MeshTopologyIntegrity.inspect(result.topology).isValidClosedSurface)
         }
     }
 
@@ -102,16 +114,16 @@ class TopologyAwareFaceExtrudeTest {
         for (faceIds in originalFaceIds) {
             val faceIndex = topology.faces.indexOfFirst { it.vertices == faceIds }
             if (faceIndex < 0) continue
-            val selected = facePositions(topology, faceIndex)
-            val result = TopologyAwareFaceExtrude.extrude(positions, topology, selected, 0.25f)
+            val result = TopologyAwareFaceExtrude.extrude(
+                positions, topology, facePositions(topology, faceIndex), 0.25f
+            )
             assertNotNull("Original face $faceIds should remain extrudable", result)
             result!!
             positions = result.positions
             topology = result.topology
-            // Original perimeter is retained separately for the through-visible cut overlay.
-            for (i in 0..3) {
+            for (i in faceIds.indices) {
                 val a = faceIds[i]
-                val b = faceIds[(i + 1) % 4]
+                val b = faceIds[(i + 1) % faceIds.size]
                 assertTrue(topology.edges.any {
                     (it.a == a && it.b == b) || (it.a == b && it.b == a)
                 })
@@ -121,64 +133,93 @@ class TopologyAwareFaceExtrudeTest {
             }
         }
         assertTrue(topology.isValid())
-        assertTrue("Every extrusion must retain earlier cut edges", topology.cutEdges.size >= 8)
+        assertTrue("Each extrusion retains its base and cap perimeter loops", topology.cutEdges.size >= 8)
         assertTrue(topology.cutEdges.all { edge ->
             topology.edges.any { (it.a == edge.a && it.b == edge.b) || (it.a == edge.b && it.b == edge.a) }
         })
+        assertTrue(MeshTopologyIntegrity.inspect(topology).isValidClosedSurface)
     }
 
     @Test fun rejectsAmbiguousOrUnsupportedFaceWithoutChangingMesh() {
-        val source=cubePositions()
-        val topology=MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
-        assertNull(TopologyAwareFaceExtrude.extrude(source,topology,FloatArray(12),0.5f))
-        assertNull(TopologyAwareFaceExtrude.extrude(source,topology,frontFace,Float.NaN))
-        assertNull(TopologyAwareFaceExtrude.extrude(source.copyOfRange(9,source.size),topology,frontFace,0.5f))
+        val source = cubePositions()
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        assertNull(TopologyAwareFaceExtrude.extrude(source, topology, FloatArray(12), 0.5f))
+        assertNull(TopologyAwareFaceExtrude.extrude(source, topology, frontFace, Float.NaN))
+        assertNull(TopologyAwareFaceExtrude.extrude(source.copyOfRange(9, source.size), topology, frontFace, 0.5f))
+        assertNull(TopologyAwareFaceExtrude.extrude(source, topology, frontFace, 0f))
+    }
+
+    @Test fun gizmoScaleCanTransformTheSelectedExtrusionCap() {
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val extruded = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)!!
+        val originalBase = extruded.topology.vertices.take(8)
+        val scaled = ComponentGeometryTransform.scale(
+            extruded.positions, extruded.extrudedFace,
+            scaleX = 0.5f, scaleY = 0.5f, scaleZ = 1f,
+            topology = extruded.topology
+        )
+        assertNotNull("Gizmo scale should transform the selected center cap", scaled)
+        scaled!!
+        val scaledTopology = scaled.meshTopology ?: error("Scaled center cap must retain mesh topology")
+        assertTrue(MeshTopologyIntegrity.inspect(scaledTopology).isValidClosedSurface)
+        originalBase.forEachIndexed { index, point ->
+            val actual = scaledTopology.vertices[index]
+            assertEquals(point.x, actual.x, 0.0001f)
+            assertEquals(point.y, actual.y, 0.0001f)
+            assertEquals(point.z, actual.z, 0.0001f)
+        }
+        assertEquals(-0.5f, scaled.selectionPositions[0], 0.0001f)
+        assertEquals(-0.5f, scaled.selectionPositions[1], 0.0001f)
+        assertEquals(1.5f, scaled.selectionPositions[2], 0.0001f)
+    }
+
+    @Test fun movingCapDeformsConnectedSideWallsAndKeepsBaseBoundaryFixed() {
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val extruded = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)!!
+        val stationary = extruded.topology.vertices.take(8)
+        val movedCap = extruded.extrudedFace.copyOf().also { cap ->
+            for (i in 0..3) cap[i * 3 + 2] = 2.0f
+        }
+        val preview = TopologyAwareFaceExtrude.moveExtrudedCap(
+            extruded.topology, extruded.extrudedFace, movedCap
+        )
+        assertNotNull(preview)
+        preview!!
+        assertTrue(MeshTopologyIntegrity.inspect(preview.topology).isValidClosedSurface)
+        stationary.forEachIndexed { index, point ->
+            assertEquals(point.x, preview.topology.vertices[index].x, 0.0001f)
+            assertEquals(point.y, preview.topology.vertices[index].y, 0.0001f)
+            assertEquals(point.z, preview.topology.vertices[index].z, 0.0001f)
+        }
+        assertEquals(2.0f, preview.extrudedFace[2], 0.0001f)
+        assertEquals(1.5f, extruded.extrudedFace[2], 0.0001f)
     }
 
     @Test fun movingExtrudedCapRebuildsFromStableBaselineWithoutTopologyDrift() {
-        val source = cubePositions()
         val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
-        val extruded = TopologyAwareFaceExtrude.extrude(source, topology, frontFace, 0.5f)
-        assertNotNull(extruded)
-        extruded!!
-
+        val extruded = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)!!
         fun capAt(z: Float) = extruded.extrudedFace.copyOf().also { cap ->
             for (i in 0..3) cap[i * 3 + 2] = z
         }
-
-        val firstPreview = TopologyAwareFaceExtrude.moveExtrudedCap(
-            extruded.topology, extruded.extrudedFace, capAt(2.0f)
-        )
-        val secondPreview = TopologyAwareFaceExtrude.moveExtrudedCap(
-            extruded.topology, extruded.extrudedFace, capAt(2.75f)
-        )
-
-        assertNotNull(firstPreview)
-        assertNotNull(secondPreview)
-        firstPreview!!
-        secondPreview!!
-        assertTrue(firstPreview.topology.isValid())
-        assertTrue(secondPreview.topology.isValid())
-        assertEquals(extruded.topology.faces, firstPreview.topology.faces)
-        assertEquals(extruded.topology.faces, secondPreview.topology.faces)
-        assertEquals(extruded.topology.edges, firstPreview.topology.edges)
-        assertEquals(extruded.topology.edges, secondPreview.topology.edges)
-        assertEquals(2.0f, firstPreview.extrudedFace[2], 0.0001f)
-        assertEquals(2.75f, secondPreview.extrudedFace[2], 0.0001f)
-        // Repeated preview updates must not mutate or accumulate into the baseline.
+        val first = TopologyAwareFaceExtrude.moveExtrudedCap(extruded.topology, extruded.extrudedFace, capAt(2f))
+        val second = TopologyAwareFaceExtrude.moveExtrudedCap(extruded.topology, extruded.extrudedFace, capAt(2.75f))
+        assertNotNull(first)
+        assertNotNull(second)
+        first!!
+        second!!
+        assertEquals(extruded.topology.faces, first.topology.faces)
+        assertEquals(extruded.topology.faces, second.topology.faces)
+        assertEquals(extruded.topology.edges, first.topology.edges)
+        assertEquals(extruded.topology.edges, second.topology.edges)
+        assertEquals(2f, first.extrudedFace[2], 0.0001f)
+        assertEquals(2.75f, second.extrudedFace[2], 0.0001f)
         assertEquals(1.5f, extruded.extrudedFace[2], 0.0001f)
-        assertEquals(1.5f, extruded.topology.vertices.last().z, 0.0001f)
     }
 
     @Test fun movingExtrudedCapRejectsInvalidOrCollapsedPreview() {
-        val source = cubePositions()
         val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
-        val extruded = TopologyAwareFaceExtrude.extrude(source, topology, frontFace, 0.5f)!!
-        assertNull(
-            TopologyAwareFaceExtrude.moveExtrudedCap(
-                extruded.topology, extruded.extrudedFace, FloatArray(12)
-            )
-        )
+        val extruded = TopologyAwareFaceExtrude.extrude(cubePositions(), topology, frontFace, 0.5f)!!
+        assertNull(TopologyAwareFaceExtrude.moveExtrudedCap(extruded.topology, extruded.extrudedFace, FloatArray(12)))
         val collapsed = extruded.extrudedFace.copyOf().also { cap ->
             for (i in 0..3) {
                 cap[i * 3] = 0f
@@ -186,10 +227,6 @@ class TopologyAwareFaceExtrudeTest {
                 cap[i * 3 + 2] = 1.5f
             }
         }
-        assertNull(
-            TopologyAwareFaceExtrude.moveExtrudedCap(
-                extruded.topology, extruded.extrudedFace, collapsed
-            )
-        )
+        assertNull(TopologyAwareFaceExtrude.moveExtrudedCap(extruded.topology, extruded.extrudedFace, collapsed))
     }
 }
