@@ -88,6 +88,7 @@ class FullscreenEditor(
     private var cameraSettingsExpanded = false
     private var panHandEnabled = false
     private var selectedComposition = CameraCompositionMode.LANDSCAPE
+    private var lastActiveCameraId: String? = com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
     private var menuExpanded = false
     private var globalAxis = true
     private var editingModeExpanded = false
@@ -204,6 +205,7 @@ class FullscreenEditor(
             onActivateCamera = { id ->
                 syncActiveCameraPerspectiveToScene()
                 if (scene.activateCamera(id)) {
+                    lastActiveCameraId = id
                     restoreActiveCameraPerspectiveFromScene()
                     refreshCameraListPanel()
                     sceneTree.refresh()
@@ -211,6 +213,11 @@ class FullscreenEditor(
                 }
             },
             onSceneChanged = {
+                val currentActiveId = scene.activeCameraId()
+                if (currentActiveId != lastActiveCameraId) {
+                    lastActiveCameraId = currentActiveId
+                    restoreActiveCameraPerspectiveFromScene()
+                }
                 refreshCameraListPanel()
             }
         ).apply { visibility = View.GONE }
@@ -451,6 +458,7 @@ class FullscreenEditor(
                 setOnClickListener {
                     syncActiveCameraPerspectiveToScene()
                     if (scene.activateCamera(item.id)) {
+                        lastActiveCameraId = item.id
                         restoreActiveCameraPerspectiveFromScene()
                         sceneTree.refresh()
                         refreshCameraListPanel()
@@ -613,7 +621,7 @@ class FullscreenEditor(
     }
     private fun cameraPerspectiveToolbarParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.END
-        setMargins(0, dp(52), dp(8), 0)
+        setMargins(0, dp(60), dp(8), 0)
     }
 
     /** Copy the current viewport rig into the Active Camera's persisted scene data. */
@@ -702,6 +710,7 @@ class FullscreenEditor(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
                     restoreActiveCameraPerspectiveFromScene()
+                    lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
                     refreshSelectionState()
                 }
@@ -1547,7 +1556,7 @@ class FullscreenEditor(
 
     private fun buildHint(): View {
         return TextView(context).apply {
-            text = "Orbit: 1 finger  •  Pan / Zoom: 2 fingers  •  Tap Shape Library to add a 3D shape"
+            text = "Swipe: 1 finger moves / tilts  •  2 fingers: vertical pan + pinch zoom  •  Pan Hand: drag to pan"
             setTextColor(Color.rgb(188, 199, 216))
             textSize = 11f
             gravity = Gravity.CENTER
