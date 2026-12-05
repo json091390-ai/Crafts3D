@@ -141,6 +141,8 @@ class FullscreenEditor(
     private var cameraFpvGestureMoved = false
     private var cameraFpvMultiTouchGesture = false
     private var cameraFpvLastPinchDistance = 0f
+    private var cameraFpvLastLeftX = 0f
+    private var cameraFpvLastRightX = 0f
     private var cameraFpvLastMidX = 0f
     private var cameraFpvLastMidY = 0f
     private var cameraFpvPanHandEnabled = false
@@ -449,6 +451,8 @@ class FullscreenEditor(
                     val dx = event.getX(0) - event.getX(1)
                     val dy = event.getY(0) - event.getY(1)
                     cameraFpvLastPinchDistance = kotlin.math.sqrt(dx * dx + dy * dy)
+                    cameraFpvLastLeftX = minOf(event.getX(0), event.getX(1))
+                    cameraFpvLastRightX = maxOf(event.getX(0), event.getX(1))
                     cameraFpvLastMidX = (event.getX(0) + event.getX(1)) * 0.5f
                     cameraFpvLastMidY = (event.getY(0) + event.getY(1)) * 0.5f
                 }
@@ -465,14 +469,18 @@ class FullscreenEditor(
                     val midY = (event.getY(0) + event.getY(1)) * 0.5f
                     val panX = midX - cameraFpvLastMidX
                     val panY = midY - cameraFpvLastMidY
-                    val distanceDelta = distance - cameraFpvLastPinchDistance
-                    val movement = kotlin.math.max(kotlin.math.abs(panX), kotlin.math.abs(panY))
-                    val pinchOnly = cameraFpvLastPinchDistance > 0f &&
-                        kotlin.math.abs(distanceDelta) > 1.5f &&
-                        movement < kotlin.math.max(2f, kotlin.math.abs(distanceDelta) * 0.45f)
+                    val leftX = minOf(event.getX(0), event.getX(1))
+                    val rightX = maxOf(event.getX(0), event.getX(1))
+                    val leftDelta = leftX - cameraFpvLastLeftX
+                    val rightDelta = rightX - cameraFpvLastRightX
+                    // Zoom is allowed only for a deliberate horizontal spread or pinch:
+                    // left finger moves left AND right finger moves right, or both reverse.
+                    val spreadDelta = (rightDelta - leftDelta) * 0.5f
+                    val horizontalSpread = leftDelta < -1.5f && rightDelta > 1.5f
+                    val horizontalPinch = leftDelta > 1.5f && rightDelta < -1.5f
                     when {
-                        pinchOnly -> {
-                            val zoomDelta = -distanceDelta * 0.0055f
+                        horizontalSpread || horizontalPinch -> {
+                            val zoomDelta = -spreadDelta * 0.0055f
                             scene.updateCameraPerspective(id, perspective.copy(
                                 fieldOfView = (perspective.fieldOfView * kotlin.math.exp(zoomDelta.toDouble()).toFloat()).coerceIn(10f, 120f)
                             ))
@@ -489,6 +497,8 @@ class FullscreenEditor(
                         }
                     }
                     cameraFpvLastPinchDistance = distance
+                    cameraFpvLastLeftX = leftX
+                    cameraFpvLastRightX = rightX
                     cameraFpvLastMidX = midX
                     cameraFpvLastMidY = midY
                     cameraFpvGestureMoved = true
