@@ -754,7 +754,7 @@ class FullscreenEditor(
     }
 
     private fun activeCameraPerspective() =
-        scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective }
+        (cameraFpvCameraId ?: scene.activeCameraId())?.let { scene.getObject(it)?.cameraPerspective }
 
     private fun selectedCompositionProfile(): CameraCompositionProfile? {
         val state = activeCameraPerspective() ?: return null
@@ -762,20 +762,34 @@ class FullscreenEditor(
     }
 
     private fun updateSelectedProfile(profile: CameraCompositionProfile, refreshPanel: Boolean = true) {
-        val id = scene.activeCameraId() ?: return
+        val id = cameraFpvCameraId ?: scene.activeCameraId() ?: return
         val current = scene.getObject(id)?.cameraPerspective ?: return
         val previousProfile = if (selectedComposition != CameraCompositionMode.PORTRAIT) current.landscapeProfile else current.portraitProfile
         val next = if (selectedComposition != CameraCompositionMode.PORTRAIT)
-            current.copy(landscapeProfile = profile, selectedComposition = selectedComposition)
-        else current.copy(portraitProfile = profile, selectedComposition = selectedComposition)
+            current.copy(landscapeProfile = profile, selectedComposition = selectedComposition, fieldOfView = profile.fieldOfView)
+        else current.copy(portraitProfile = profile, selectedComposition = selectedComposition, fieldOfView = profile.fieldOfView)
         scene.updateCameraPerspective(id, next)
-        val view = camera.snapshot()
-        camera.restore(view.copy(
-            targetX = view.targetX + profile.positionX - previousProfile.positionX,
-            targetY = view.targetY + profile.positionY - previousProfile.positionY,
-            distance = (view.distance * previousProfile.zoom / profile.zoom).coerceIn(0.0001f, 1_000_000f),
-            fieldOfView = profile.fieldOfView
-        ))
+        if (cameraFpvCameraId != null) {
+            val world = scene.worldTransform(id)
+            if (world != null) {
+                val yaw = Math.toRadians(world.rotation.y.toDouble())
+                val dx = profile.positionX - previousProfile.positionX
+                val dy = profile.positionY - previousProfile.positionY
+                scene.updateWorldPosition(id, world.position.copy(
+                    x = world.position.x + kotlin.math.cos(yaw).toFloat() * dx - kotlin.math.sin(yaw).toFloat() * dy,
+                    y = world.position.y + dy,
+                    z = world.position.z - kotlin.math.sin(yaw).toFloat() * dx
+                ))
+            }
+        } else {
+            val view = camera.snapshot()
+            camera.restore(view.copy(
+                targetX = view.targetX + profile.positionX - previousProfile.positionX,
+                targetY = view.targetY + profile.positionY - previousProfile.positionY,
+                distance = (view.distance * previousProfile.zoom / profile.zoom).coerceIn(0.0001f, 1_000_000f),
+                fieldOfView = profile.fieldOfView
+            ))
+        }
         if (refreshPanel) refreshCameraSettingsPanel()
     }
 
@@ -784,16 +798,32 @@ class FullscreenEditor(
         val previousMode = state.selectedComposition
         val previous = if (previousMode != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
         val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
-        val view = camera.snapshot()
-        camera.restore(view.copy(
-            targetX = view.targetX - previous.positionX + profile.positionX,
-            targetY = view.targetY - previous.positionY + profile.positionY,
-            distance = (view.distance * previous.zoom / profile.zoom).coerceIn(0.0001f, 1_000_000f),
-            fieldOfView = profile.fieldOfView
-        ))
-        scene.updateCameraPerspective(scene.activeCameraId() ?: return, state.copy(selectedComposition = selectedComposition))
-        renderer.setCompositionMode(selectedComposition)
-        cameraInput.setCompositionMode(selectedComposition)
+        val targetId = cameraFpvCameraId ?: scene.activeCameraId() ?: return
+        val nextState = state.copy(selectedComposition = selectedComposition, fieldOfView = profile.fieldOfView)
+        scene.updateCameraPerspective(targetId, nextState)
+        if (cameraFpvCameraId != null) {
+            val world = scene.worldTransform(targetId)
+            if (world != null) {
+                val yaw = Math.toRadians(world.rotation.y.toDouble())
+                val dx = profile.positionX - previous.positionX
+                val dy = profile.positionY - previous.positionY
+                scene.updateWorldPosition(targetId, world.position.copy(
+                    x = world.position.x + kotlin.math.cos(yaw).toFloat() * dx - kotlin.math.sin(yaw).toFloat() * dy,
+                    y = world.position.y + dy,
+                    z = world.position.z - kotlin.math.sin(yaw).toFloat() * dx
+                ))
+            }
+        } else {
+            val view = camera.snapshot()
+            camera.restore(view.copy(
+                targetX = view.targetX - previous.positionX + profile.positionX,
+                targetY = view.targetY - previous.positionY + profile.positionY,
+                distance = (view.distance * previous.zoom / profile.zoom).coerceIn(0.0001f, 1_000_000f),
+                fieldOfView = profile.fieldOfView
+            ))
+            renderer.setCompositionMode(selectedComposition)
+            cameraInput.setCompositionMode(selectedComposition)
+        }
     }
 
     private fun cameraListPanelParams() = LayoutParams(dp(236), LayoutParams.WRAP_CONTENT).apply {
