@@ -472,9 +472,11 @@ class FullscreenEditor(
                                 ))
                             }
                             CameraFpvTool.LOOK -> {
+                                // Match the established gesture convention: swipe up looks up,
+                                // swipe down looks down; swipe right turns the lens to the right.
                                 scene.updateWorldRotation(id, world.rotation.copy(
-                                    x = (world.rotation.x + dy * 0.22f).coerceIn(-89f, 89f),
-                                    y = world.rotation.y + dx * 0.22f
+                                    x = (world.rotation.x - dy * 0.22f).coerceIn(-89f, 89f),
+                                    y = world.rotation.y - dx * 0.22f
                                 ))
                             }
                             CameraFpvTool.ZOOM -> {
