@@ -439,86 +439,64 @@ class FullscreenEditor(
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
                 cameraFpvGestureMoved = false
-                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
                 cameraFpvLastPinchDistance = 0f
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 cameraFpvGestureMoved = true
-                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = true
                 if (event.pointerCount >= 2) {
-                    val dx = event.getX(0) - event.getX(1)
-                    val dy = event.getY(0) - event.getY(1)
-                    cameraFpvLastPinchDistance = kotlin.math.sqrt(dx * dx + dy * dy)
-                    cameraFpvLastLeftX = minOf(event.getX(0), event.getX(1))
-                    cameraFpvLastRightX = maxOf(event.getX(0), event.getX(1))
+                    cameraFpvLastPinchDistance = kotlin.math.hypot(
+                        event.getX(0) - event.getX(1),
+                        event.getY(0) - event.getY(1)
+                    )
                     cameraFpvLastMidX = (event.getX(0) + event.getX(1)) * 0.5f
                     cameraFpvLastMidY = (event.getY(0) + event.getY(1)) * 0.5f
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 val world = scene.worldTransform(id) ?: return true
-                val obj = scene.getObject(id) ?: return true
-                val perspective = obj.cameraPerspective ?: return true
+                val perspective = scene.getObject(id)?.cameraPerspective ?: return true
                 if (event.pointerCount >= 2) {
-                    val dx = event.getX(0) - event.getX(1)
-                    val dy = event.getY(0) - event.getY(1)
-                    val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                    val distance = kotlin.math.hypot(
+                        event.getX(0) - event.getX(1),
+                        event.getY(0) - event.getY(1)
+                    )
                     val midX = (event.getX(0) + event.getX(1)) * 0.5f
                     val midY = (event.getY(0) + event.getY(1)) * 0.5f
                     val panX = midX - cameraFpvLastMidX
                     val panY = midY - cameraFpvLastMidY
-                    val leftX = minOf(event.getX(0), event.getX(1))
-                    val rightX = maxOf(event.getX(0), event.getX(1))
-                    val leftDelta = leftX - cameraFpvLastLeftX
-                    val rightDelta = rightX - cameraFpvLastRightX
-                    // Zoom is allowed only for a deliberate horizontal spread or pinch:
-                    // left finger moves left AND right finger moves right, or both reverse.
-                    val spreadDelta = (rightDelta - leftDelta) * 0.5f
-                    val horizontalSpread = leftDelta < -1.5f && rightDelta > 1.5f
-                    val horizontalPinch = leftDelta > 1.5f && rightDelta < -1.5f
-                    when {
-                        horizontalSpread || horizontalPinch -> {
-                            val zoomDelta = -spreadDelta * 0.0055f
-                            scene.updateCameraPerspective(id, perspective.copy(
-                                fieldOfView = (perspective.fieldOfView * kotlin.math.exp(zoomDelta.toDouble()).toFloat()).coerceIn(10f, 120f)
-                            ))
-                        }
-                        kotlin.math.abs(panY) > kotlin.math.abs(panX) && kotlin.math.abs(panY) > 0.25f ->
-                            orbitFpvCamera(id, 0f, -panY)
-                        kotlin.math.abs(panX) > 0.25f -> {
-                            val yaw = Math.toRadians(world.rotation.y.toDouble())
-                            val scale = perspective.distance * 0.00095f
-                            scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x - kotlin.math.cos(yaw).toFloat() * panX * scale,
-                                z = world.position.z + kotlin.math.sin(yaw).toFloat() * panX * scale
-                            ))
-                        }
+
+                    // Match MainViewport's two-finger workflow: pinch changes camera
+                    // distance (dolly), while midpoint movement pans independently.
+                    if (cameraFpvLastPinchDistance > 0f && distance > 0f) {
+                        val zoomAmount = (cameraFpvLastPinchDistance - distance) * 0.0055f
+                        dollyFpvCamera(id, perspective, zoomAmount)
+                    }
+                    if (kotlin.math.abs(panX) > 0.01f || kotlin.math.abs(panY) > 0.01f) {
+                        panFpvCamera(id, panX, panY, perspective.distance)
                     }
                     cameraFpvLastPinchDistance = distance
-                    cameraFpvLastLeftX = leftX
-                    cameraFpvLastRightX = rightX
                     cameraFpvLastMidX = midX
                     cameraFpvLastMidY = midY
                     cameraFpvGestureMoved = true
                 } else if (!cameraFpvMultiTouchGesture) {
                     val dx = event.x - cameraFpvLastX
                     val dy = event.y - cameraFpvLastY
-                    if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) cameraFpvGestureMoved = true
-                    if (cameraFpvGestureAxis == 0 &&
-                        (kotlin.math.abs(dx) > 2f || kotlin.math.abs(dy) > 2f)
-                    ) {
-                        cameraFpvGestureAxis = if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) 1 else 2
+                    if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) {
+                        cameraFpvGestureMoved = true
                     }
-                    if (cameraFpvGestureMoved && cameraFpvGestureAxis != 0) {
-                        // Match the MainViewport's straight-axis feel: a horizontal swipe
-                        // changes yaw only; a vertical swipe changes pitch only.
-                        orbitFpvCamera(
-                            id,
-                            if (cameraFpvGestureAxis == 1) dx else 0f,
-                            if (cameraFpvGestureAxis == 2) -dy else 0f
-                        )
+                    if (cameraFpvGestureMoved) {
+                        // Same one-finger SELECT navigation as MainViewport:
+                        // horizontal movement translates in camera-right direction;
+                        // vertical movement adjusts camera pitch. Both axes can work
+                        // together, independent of where the swipe begins on screen.
+                        if (kotlin.math.abs(dx) > 0.01f) {
+                            moveFpvCameraHorizontal(id, dx, perspective.distance)
+                        }
+                        if (kotlin.math.abs(dy) > 0.01f) {
+                            tiltFpvCamera(id, dy)
+                        }
                     }
                 }
                 cameraFpvLastX = event.x
@@ -535,43 +513,74 @@ class FullscreenEditor(
                 }
                 cameraFpvLastPinchDistance = 0f
                 cameraFpvGestureMoved = false
-                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
                 glView.requestRender()
             }
             MotionEvent.ACTION_CANCEL -> {
                 cameraFpvLastPinchDistance = 0f
                 cameraFpvGestureMoved = false
-                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
             }
         }
         return true
     }
 
-    /** Orbit only this Camera around the selected object, or the world origin when none is selected. */
-    private fun orbitFpvCamera(id: String, deltaYawPixels: Float, deltaPitchPixels: Float) {
+    /** Translate the FPV Camera exactly like Camera3D.moveHorizontal in MainViewport. */
+    private fun moveFpvCameraHorizontal(id: String, deltaPixels: Float, distance: Float) {
         val world = scene.worldTransform(id) ?: return
-        val selected = scene.selectedObject()?.takeIf { it.id != id }
-        val center = selected?.let { scene.worldTransform(it.id)?.position }
-            ?: com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
-        val ox = world.position.x - center.x
-        val oy = world.position.y - center.y
-        val oz = world.position.z - center.z
-        val radius = kotlin.math.sqrt(ox * ox + oy * oy + oz * oz).coerceAtLeast(0.05f)
-        var yaw = Math.toDegrees(kotlin.math.atan2(ox.toDouble(), oz.toDouble())).toFloat()
-        var pitch = Math.toDegrees(kotlin.math.asin((oy / radius).coerceIn(-0.999f, 0.999f).toDouble())).toFloat()
-        yaw += deltaYawPixels * 0.07f
-        pitch = (pitch + deltaPitchPixels * 0.07f).coerceIn(-80f, 80f)
-        val yr = Math.toRadians(yaw.toDouble())
-        val pr = Math.toRadians(pitch.toDouble())
-        val horizontal = radius * kotlin.math.cos(pr).toFloat()
-        scene.updateWorldPosition(id, com.crafts3d.ph.scene.Vector3(
-            center.x + kotlin.math.sin(yr).toFloat() * horizontal,
-            center.y + kotlin.math.sin(pr).toFloat() * radius,
-            center.z + kotlin.math.cos(yr).toFloat() * horizontal
+        if (!deltaPixels.isFinite() || !distance.isFinite()) return
+        val yaw = Math.toRadians(world.rotation.y.toDouble())
+        val scale = distance.coerceAtLeast(0.0001f) * 0.00095f
+        scene.updateWorldPosition(id, world.position.copy(
+            x = world.position.x + kotlin.math.cos(yaw).toFloat() * deltaPixels * scale,
+            z = world.position.z - kotlin.math.sin(yaw).toFloat() * deltaPixels * scale
         ))
-        scene.updateWorldRotation(id, world.rotation.copy(x = -pitch, y = yaw, z = 0f))
+    }
+
+    /** Match Camera3D.tilt: swipe upward looks upward without changing camera position. */
+    private fun tiltFpvCamera(id: String, deltaY: Float) {
+        val world = scene.worldTransform(id) ?: return
+        val pitch = (world.rotation.x - deltaY * 0.07f).coerceIn(-80f, 80f)
+        scene.updateWorldRotation(id, world.rotation.copy(x = pitch))
+    }
+
+    /** Match Camera3D.pan for a two-finger midpoint drag. */
+    private fun panFpvCamera(id: String, deltaX: Float, deltaY: Float, distance: Float) {
+        val world = scene.worldTransform(id) ?: return
+        if (!deltaX.isFinite() || !deltaY.isFinite() || !distance.isFinite()) return
+        val yaw = Math.toRadians(world.rotation.y.toDouble())
+        val scale = distance.coerceAtLeast(0.0001f) * 0.00095f
+        scene.updateWorldPosition(id, world.position.copy(
+            x = world.position.x - deltaX * kotlin.math.cos(yaw).toFloat() * scale,
+            y = world.position.y - deltaY * scale,
+            z = world.position.z + deltaX * kotlin.math.sin(yaw).toFloat() * scale
+        ))
+    }
+
+    /** Match Camera3D.zoom with a physical dolly, preserving FOV and camera rotation. */
+    private fun dollyFpvCamera(
+        id: String,
+        perspective: com.crafts3d.ph.scene.CameraPerspectiveState,
+        zoomAmount: Float
+    ) {
+        val world = scene.worldTransform(id) ?: return
+        if (!zoomAmount.isFinite()) return
+        val nextDistance = (perspective.distance * kotlin.math.exp(zoomAmount.toDouble()).toFloat())
+            .coerceIn(0.0001f, 1_000_000f)
+        val deltaDistance = nextDistance - perspective.distance
+        if (!deltaDistance.isFinite() || kotlin.math.abs(deltaDistance) < 0.000001f) return
+
+        val yaw = Math.toRadians(world.rotation.y.toDouble())
+        val pitch = Math.toRadians(world.rotation.x.toDouble())
+        val forwardX = -kotlin.math.sin(yaw).toFloat() * kotlin.math.cos(pitch).toFloat()
+        val forwardY = kotlin.math.sin(pitch).toFloat()
+        val forwardZ = -kotlin.math.cos(yaw).toFloat() * kotlin.math.cos(pitch).toFloat()
+        scene.updateWorldPosition(id, world.position.copy(
+            x = world.position.x - forwardX * deltaDistance,
+            y = world.position.y - forwardY * deltaDistance,
+            z = world.position.z - forwardZ * deltaDistance
+        ))
+        scene.updateCameraPerspective(id, perspective.copy(distance = nextDistance))
     }
 
     private fun buildCameraPerspectiveToolbar(): LinearLayout = LinearLayout(context).apply {
