@@ -14,9 +14,10 @@ import kotlin.math.min
 
 enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
-    MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
+    MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
-    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE
+    VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
+    SETTINGS, PAN_HAND
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -119,6 +120,11 @@ class GlossyIconView(
                 canvas.drawArc(RectF(x-u*.72f,y-u*.72f,x+u*.72f,y+u*.72f),35f,285f,false,paint)
                 canvas.drawLine(x+u*.52f,y-u*.62f,x+u*.82f,y-u*.58f,paint)
                 canvas.drawLine(x+u*.52f,y-u*.62f,x+u*.58f,y-u*.28f,paint)
+            }
+            GlossyIcon.CAMERA -> {
+                canvas.drawRoundRect(RectF(x-u*.82f,y-u*.48f,x+u*.82f,y+u*.58f),dp(3f),dp(3f),paint)
+                canvas.drawRect(RectF(x-u*.42f,y-u*.68f,x-u*.08f,y-u*.48f),paint)
+                canvas.drawCircle(x+u*.08f,y+u*.05f,u*.31f,paint)
             }
             GlossyIcon.SELECT -> {
                 path.reset(); path.moveTo(x-u*.62f,y-u*.82f); path.lineTo(x+u*.62f,y+u*.08f)
@@ -229,6 +235,42 @@ class GlossyIconView(
                 canvas.drawLine(x,y-u*.42f,x,y-u*.88f,paint)
                 canvas.drawLine(x,y-u*.88f,x-u*.25f,y-u*.62f,paint)
                 canvas.drawLine(x,y-u*.88f,x+u*.25f,y-u*.62f,paint)
+            }
+            GlossyIcon.SETTINGS -> {
+                canvas.drawCircle(x, y, u*.34f, paint)
+                canvas.drawCircle(x, y, u*.12f, paint)
+                for (i in 0 until 8) {
+                    val angle = Math.toRadians(i * 45.0)
+                    val inner = u*.48f
+                    val outer = u*.82f
+                    canvas.drawLine(
+                        x + kotlin.math.cos(angle).toFloat()*inner,
+                        y + kotlin.math.sin(angle).toFloat()*inner,
+                        x + kotlin.math.cos(angle).toFloat()*outer,
+                        y + kotlin.math.sin(angle).toFloat()*outer,
+                        paint
+                    )
+                }
+            }
+            GlossyIcon.PAN_HAND -> {
+                path.reset()
+                path.moveTo(x-u*.45f, y+u*.72f)
+                path.lineTo(x-u*.62f, y+u*.02f)
+                path.quadTo(x-u*.66f, y-u*.18f, x-u*.48f, y-u*.20f)
+                path.quadTo(x-u*.32f, y-u*.22f, x-u*.28f, y+u*.12f)
+                path.lineTo(x-u*.28f, y-u*.66f)
+                path.quadTo(x-u*.28f, y-u*.88f, x-u*.08f, y-u*.88f)
+                path.quadTo(x+u*.10f, y-u*.88f, x+u*.10f, y-u*.66f)
+                path.lineTo(x+u*.10f, y-u*.48f)
+                path.quadTo(x+u*.10f, y-u*.72f, x+u*.30f, y-u*.72f)
+                path.quadTo(x+u*.48f, y-u*.72f, x+u*.48f, y-u*.50f)
+                path.lineTo(x+u*.48f, y-u*.32f)
+                path.quadTo(x+u*.50f, y-u*.54f, x+u*.68f, y-u*.50f)
+                path.quadTo(x+u*.84f, y-u*.46f, x+u*.80f, y-u*.22f)
+                path.lineTo(x+u*.70f, y+u*.48f)
+                path.quadTo(x+u*.64f, y+u*.78f, x+u*.34f, y+u*.82f)
+                path.close()
+                canvas.drawPath(path, paint)
             }
         }
     }

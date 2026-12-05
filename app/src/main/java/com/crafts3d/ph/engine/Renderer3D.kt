@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
+import com.crafts3d.ph.scene.CameraCompositionMode
 import com.crafts3d.ph.scene.PrimitiveMesh
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -62,6 +63,11 @@ class Renderer3D(
     private val model = FloatArray(16)
     private var viewportWidth = 1
     private var viewportHeight = 1
+    @Volatile private var compositionMode = CameraCompositionMode.LANDSCAPE
+    private var frameWidth = 1
+    private var frameHeight = 1
+    private var frameLeft = 0
+    private var frameBottom = 0
     private var cachedSelectionVersion = -1L
     private var componentPositions: FloatBuffer? = null
     private var componentColors: FloatBuffer? = null
@@ -71,6 +77,7 @@ class Renderer3D(
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
+    fun setCompositionMode(mode: CameraCompositionMode) { compositionMode = mode }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
@@ -105,7 +112,7 @@ class Renderer3D(
         val state = camera.snapshot()
         val near = maxOf(0.00001f, distance * 0.0005f)
         val sceneExtent = scene.allObjects()
-            .filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP }
+            .filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP && it.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA }
             .mapNotNull { item ->
                 val world = scene.worldTransform(item.id) ?: return@mapNotNull null
                 val dx = world.position.x - state.targetX
@@ -115,11 +122,24 @@ class Renderer3D(
                 sqrt(dx * dx + dy * dy + dz * dz) + radius
             }.maxOrNull() ?: 1f
         val far = maxOf(near * 10_000f, distance + sceneExtent + 10f)
-        Matrix.perspectiveM(projection, 0, 45f, viewportWidth.toFloat() / viewportHeight, near, far)
+        Matrix.perspectiveM(projection, 0, state.fieldOfView, frameWidth.toFloat() / frameHeight, near, far)
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val targetAspect = if (compositionMode == CameraCompositionMode.PORTRAIT) 9f / 16f else 16f / 9f
+        val screenAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        if (screenAspect > targetAspect) {
+            frameHeight = viewportHeight
+            frameWidth = (frameHeight * targetAspect).toInt().coerceIn(1, viewportWidth)
+        } else {
+            frameWidth = viewportWidth
+            frameHeight = (frameWidth / targetAspect).toInt().coerceIn(1, viewportHeight)
+        }
+        frameLeft = (viewportWidth - frameWidth) / 2
+        frameBottom = (viewportHeight - frameHeight) / 2
+        GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
         val state = camera.snapshot()
         updateProjectionForCameraDistance(state.distance)
         val yaw = Math.toRadians(state.yaw.toDouble())
@@ -143,6 +163,30 @@ class Renderer3D(
         drawMeshComponentSelection()
         drawFacePairSelection()
         if (selected != null) drawGizmo(selected)
+        drawCompositionFrame()
+    }
+
+    /** Draw a 16:9 or 9:16 guide over the full landscape display without rotating the app. */
+    private fun drawCompositionFrame() {
+        GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        Matrix.setIdentityM(viewProjection, 0)
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
+        val left = frameLeft.toFloat() / viewportWidth * 2f - 1f
+        val right = (frameLeft + frameWidth).toFloat() / viewportWidth * 2f - 1f
+        val bottom = frameBottom.toFloat() / viewportHeight * 2f - 1f
+        val top = (frameBottom + frameHeight).toFloat() / viewportHeight * 2f - 1f
+        val vertices = floatArrayOf(
+            left,bottom,0f, right,bottom,0f,
+            right,bottom,0f, right,top,0f,
+            right,top,0f, left,top,0f,
+            left,top,0f, left,bottom,0f
+        )
+        val colors = FloatArray(vertices.size) { if (it % 3 == 2) 0f else 0.45f }
+        GLES30.glLineWidth(2f)
+        drawGeometry(floatBuffer(vertices), floatBuffer(colors), 8, GLES30.GL_LINES)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     /** Draw the selected vertex, edge, or face directly on the selected primitive. */

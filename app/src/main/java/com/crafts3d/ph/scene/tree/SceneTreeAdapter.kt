@@ -18,7 +18,8 @@ class SceneTreeAdapter(
     private val manager: SceneTreeManager,
     private val renderer: SceneTreeRenderer,
     private val onSelectionChanged: () -> Unit = {},
-    private val onChanged: () -> Unit
+    private val onChanged: () -> Unit,
+    private val onActivateCamera: (String) -> Unit = {}
 ) {
     private fun draggedId(event: DragEvent): String? =
         event.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
@@ -97,6 +98,7 @@ class SceneTreeAdapter(
                 val objectGlyph = when (item.typeLabel) {
                     "GROUP" -> GlossyIcon.GROUP
                     "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
+                    "CAMERA" -> GlossyIcon.CAMERA
                     else -> GlossyIcon.TRANSFORM
                 }
                 addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
@@ -117,12 +119,22 @@ class SceneTreeAdapter(
             }
             row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(28), 1f))
 
-            fun actionIcon(glyph: GlossyIcon, description: String, action: () -> Unit) {
+            fun actionIcon(glyph: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
                 GlossyIconView(context, glyph, description).apply {
+                    isSelected = selected
                     setOnClickListener { action(); onChanged() }
                 }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28))) }
             }
 
+            if (item.typeLabel == "CAMERA") {
+                actionIcon(
+                    GlossyIcon.CAMERA,
+                    if (item.activeCamera) "Active Camera" else "Use as Active Camera",
+                    selected = item.activeCamera
+                ) {
+                    if (!item.activeCamera) onActivateCamera(item.id)
+                }
+            }
             actionIcon(if (item.visible) GlossyIcon.EYE else GlossyIcon.EYE_OFF, "Toggle visibility") {
                 manager.toggleVisibility(item.id)
             }
@@ -147,7 +159,9 @@ class SceneTreeAdapter(
                     .show()
             }
             actionIcon(GlossyIcon.COPY, "Copy object") { manager.duplicate(item.id) }
-            actionIcon(GlossyIcon.DELETE, "Delete object") { manager.delete(item.id) }
+            if (!manager.isDefaultCamera(item.id)) {
+                actionIcon(GlossyIcon.DELETE, "Delete object") { manager.delete(item.id) }
+            }
 
             addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)))
         }

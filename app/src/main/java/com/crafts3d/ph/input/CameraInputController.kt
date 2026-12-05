@@ -14,6 +14,7 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.PrimitiveMesh
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.CameraCompositionMode
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -47,6 +48,11 @@ class CameraInputController(
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
+    private var compositionMode = CameraCompositionMode.LANDSCAPE
+    private var frameLeft = 0f
+    private var frameTop = 0f
+    private var frameWidth = 1f
+    private var frameHeight = 1f
     private var transformMode = TransformMode.SELECT
     private var globalAxis = true
     private var activeAxis: AxisHit? = null
@@ -56,6 +62,7 @@ class CameraInputController(
     private var pairedScaleDragAccumulation = 0f
     private var pairedScaleInwardEnabled = false
     private var componentSelectionEnabled = false
+    private var panHandEnabled = false
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -69,9 +76,33 @@ class CameraInputController(
         componentSelectionEnabled = enabled
     }
 
+    fun setPanHandEnabled(enabled: Boolean) {
+        panHandEnabled = enabled
+    }
+
     fun setViewportSize(width: Int, height: Int) {
         viewportWidth = width.coerceAtLeast(1)
         viewportHeight = height.coerceAtLeast(1)
+        updateCompositionFrame()
+    }
+
+    fun setCompositionMode(mode: CameraCompositionMode) {
+        compositionMode = mode
+        updateCompositionFrame()
+    }
+
+    private fun updateCompositionFrame() {
+        val aspect = if (compositionMode == CameraCompositionMode.PORTRAIT) 9f / 16f else 16f / 9f
+        val screenAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        if (screenAspect > aspect) {
+            frameHeight = viewportHeight.toFloat()
+            frameWidth = (frameHeight * aspect).coerceAtMost(viewportWidth.toFloat())
+        } else {
+            frameWidth = viewportWidth.toFloat()
+            frameHeight = (frameWidth / aspect).coerceAtMost(viewportHeight.toFloat())
+        }
+        frameLeft = (viewportWidth - frameWidth) * 0.5f
+        frameTop = (viewportHeight - frameHeight) * 0.5f
     }
 
     fun onTouchEvent(event: MotionEvent): Boolean {
@@ -106,13 +137,17 @@ class CameraInputController(
                 else if (selectedAtDown != null && gizmoPositions != null)
                     componentWorldCenter(selectedAtDown.id, gizmoPositions)
                 else selectedWorld?.position
-                activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null && transformMode != TransformMode.SELECT)
+                activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null &&
+                    transformMode != TransformMode.SELECT &&
+                    event.x >= frameLeft && event.x <= frameLeft + frameWidth &&
+                    event.y >= frameTop && event.y <= frameTop + frameHeight
+                )
                     GizmoAxisPicker.hitTest(
                         camera,
                         gizmoCenter.x,
                         gizmoCenter.y,
                         gizmoCenter.z,
-                        event.x, event.y, viewportWidth, viewportHeight,
+                        event.x - frameLeft, event.y - frameTop, frameWidth.toInt().coerceAtLeast(1), frameHeight.toInt().coerceAtLeast(1),
                         rotationMode = transformMode == TransformMode.ROTATE,
                         scaleMode = transformMode == TransformMode.SCALE,
                         gizmoScaleOverride = maxOf(abs(selectedWorld.scale.x), abs(selectedWorld.scale.y), abs(selectedWorld.scale.z)).coerceAtLeast(0.05f) * 0.62f,
@@ -143,28 +178,10 @@ class CameraInputController(
                         camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
                     }
                     if (hasLastMidpoint) {
-                        val panX = midpoint.first - lastMidX
+                        // Two-finger translation is vertical-only; horizontal midpoint motion is ignored.
+                        // Pinch zoom remains independent and is calculated from pointer distance above.
                         val panY = midpoint.second - lastMidY
-                        val lockedAxis = panAxis
-                        if (lockedAxis == null) {
-                            pendingPanX += panX
-                            pendingPanY += panY
-                            if (maxOf(abs(pendingPanX), abs(pendingPanY)) >= PAN_AXIS_LOCK_THRESHOLD_PX) {
-                                panAxis = if (abs(pendingPanX) >= abs(pendingPanY)) PanAxis.HORIZONTAL else PanAxis.VERTICAL
-                                when (panAxis) {
-                                    PanAxis.HORIZONTAL -> camera.pan(-pendingPanX, 0f)
-                                    PanAxis.VERTICAL -> camera.pan(0f, pendingPanY)
-                                    null -> Unit
-                                }
-                                pendingPanX = 0f
-                                pendingPanY = 0f
-                            }
-                        } else {
-                            when (lockedAxis) {
-                                PanAxis.HORIZONTAL -> camera.pan(-panX, 0f)
-                                PanAxis.VERTICAL -> camera.pan(0f, panY)
-                            }
-                        }
+                        camera.moveVertical(panY)
                     }
                     lastPinchDistance = distance
                     lastMidX = midpoint.first
@@ -175,7 +192,12 @@ class CameraInputController(
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
                     if (moved) {
                         val selected = scene.selectedObject()
-                        if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
+                        if (panHandEnabled) {
+                            camera.pan(dx, dy)
+                        } else if (transformMode == TransformMode.SELECT && activeAxis == null) {
+                            camera.moveHorizontal(dx)
+                            camera.tilt(dy)
+                        } else if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
                             val t = selected.transform
                             val world = scene.worldTransform(selected.id) ?: t
                             val axisHit = activeAxis
@@ -337,6 +359,11 @@ class CameraInputController(
     }
 
     private fun selectAt(screenX: Float, screenY: Float) {
+        if (screenX < frameLeft || screenX > frameLeft + frameWidth ||
+            screenY < frameTop || screenY > frameTop + frameHeight
+        ) return
+        val localX = screenX - frameLeft
+        val localY = screenY - frameTop
         val state = camera.snapshot()
         val yaw = Math.toRadians(state.yaw.toDouble())
         val pitch = Math.toRadians(state.pitch.toDouble())
@@ -349,10 +376,10 @@ class CameraInputController(
         val forward = normalize(floatArrayOf(state.targetX - eye[0], state.targetY - eye[1], state.targetZ - eye[2]))
         val right = normalize(cross(forward, floatArrayOf(0f, 1f, 0f)))
         val up = normalize(cross(right, forward))
-        val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        val tangent = kotlin.math.tan(Math.toRadians(22.5)).toFloat()
-        val nx = (2f * screenX / viewportWidth - 1f) * aspect * tangent
-        val ny = (1f - 2f * screenY / viewportHeight) * tangent
+        val aspect = frameWidth / frameHeight
+        val tangent = kotlin.math.tan(Math.toRadians(state.fieldOfView * 0.5)).toFloat()
+        val nx = (2f * localX / frameWidth - 1f) * aspect * tangent
+        val ny = (1f - 2f * localY / frameHeight) * tangent
         val direction = normalize(floatArrayOf(
             forward[0] + right[0] * nx + up[0] * ny,
             forward[1] + right[1] * nx + up[1] * ny,
@@ -807,7 +834,7 @@ class CameraInputController(
     private enum class PanAxis { HORIZONTAL, VERTICAL }
 
     private companion object {
-        const val ZOOM_SENSITIVITY = 0.007f
+        const val ZOOM_SENSITIVITY = 0.0055f
         const val PAN_AXIS_LOCK_THRESHOLD_PX = 9f
         const val TAP_SLOP = 12f
     }

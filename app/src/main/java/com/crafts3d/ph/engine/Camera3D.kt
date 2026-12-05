@@ -11,7 +11,8 @@ data class CameraSnapshot(
     val distance: Float,
     val targetX: Float,
     val targetY: Float,
-    val targetZ: Float
+    val targetZ: Float,
+    val fieldOfView: Float = 45f
 )
 
 class Camera3D {
@@ -24,9 +25,27 @@ class Camera3D {
     private var targetX = 0f
     private var targetY = 0f
     private var targetZ = 0f
+    private var fieldOfView = 45f
 
     @Synchronized
-    fun snapshot() = CameraSnapshot(yaw, pitch, distance, targetX, targetY, targetZ)
+    fun snapshot() = CameraSnapshot(yaw, pitch, distance, targetX, targetY, targetZ, fieldOfView)
+
+    /** Restore a previously persisted camera view without changing scene objects. */
+    @Synchronized
+    fun restore(snapshot: CameraSnapshot) {
+        if (!snapshot.yaw.isFinite() || !snapshot.pitch.isFinite() ||
+            !snapshot.distance.isFinite() || !snapshot.targetX.isFinite() ||
+            !snapshot.targetY.isFinite() || !snapshot.targetZ.isFinite() ||
+            !snapshot.fieldOfView.isFinite()
+        ) return
+        yaw = snapshot.yaw
+        pitch = snapshot.pitch.coerceIn(-89f, 89f)
+        distance = snapshot.distance.coerceIn(MIN_DISTANCE, MAX_DISTANCE)
+        targetX = snapshot.targetX
+        targetY = snapshot.targetY
+        targetZ = snapshot.targetZ
+        fieldOfView = snapshot.fieldOfView.coerceIn(10f, 120f)
+    }
 
     @Synchronized
     fun orbit(deltaX: Float, deltaY: Float) {
@@ -43,6 +62,30 @@ class Camera3D {
         targetX = x
         targetY = y
         targetZ = z
+    }
+
+    /** One-finger horizontal camera travel in the current view's right direction. */
+    @Synchronized
+    fun moveHorizontal(deltaPixels: Float) {
+        if (!deltaPixels.isFinite()) return
+        val scale = distance * PAN_SENSITIVITY
+        val yawRadians = Math.toRadians(yaw.toDouble())
+        targetX += cos(yawRadians).toFloat() * deltaPixels * scale
+        targetZ -= sin(yawRadians).toFloat() * deltaPixels * scale
+    }
+
+    /** One-finger vertical look adjustment; swipe upward looks upward. */
+    @Synchronized
+    fun tilt(deltaPixels: Float) {
+        if (!deltaPixels.isFinite()) return
+        pitch = (pitch + deltaPixels * ORBIT_DEGREES_PER_PIXEL).coerceIn(-80f, 80f)
+    }
+
+    /** Two-finger vertical pan translates the camera and focal point in world Y. */
+    @Synchronized
+    fun moveVertical(deltaPixels: Float) {
+        if (!deltaPixels.isFinite()) return
+        targetY -= deltaPixels * distance * PAN_SENSITIVITY
     }
 
     @Synchronized

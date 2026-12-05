@@ -10,6 +10,7 @@ class SceneManager {
     private val lock = Any()
     private val objects = LinkedHashMap<String, SceneObject>()
     private var selectedObjectId: String? = null
+    private var activeCameraId: String? = null
     private var projectIdentity = ProjectIdentity()
 
     /** Returns the stable identity and current display name of this scene's project. */
@@ -37,6 +38,84 @@ class SceneManager {
         group
     }
 
+    /** Ensures every live editor scene has its permanent Default Camera entry. */
+    fun ensureDefaultCamera(): SceneObject = synchronized(lock) {
+        val existing = objects[CameraPerspectiveState.DEFAULT_CAMERA_ID]
+        if (existing != null) {
+            require(existing.type == SceneObjectType.CAMERA) { "Reserved Default Camera ID is already in use" }
+            if (existing.cameraPerspective == null || existing.meshPositions == null) {
+                objects[existing.id] = existing.copy(
+                    cameraPerspective = existing.cameraPerspective ?: CameraPerspectiveState(),
+                    meshPositions = existing.meshPositions ?: MovieCameraMesh.create(),
+                    materialColor = existing.materialColor ?: 0xFF465365.toInt()
+                )
+            }
+            if (activeCameraId == null || objects[activeCameraId]?.type != SceneObjectType.CAMERA) {
+                activeCameraId = existing.id
+            }
+            return@synchronized objects.getValue(existing.id)
+        }
+        val camera = SceneObject(
+            id = CameraPerspectiveState.DEFAULT_CAMERA_ID,
+            name = CameraPerspectiveState.DEFAULT_CAMERA_NAME,
+            type = SceneObjectType.CAMERA,
+            transform = Transform3D(position = Vector3(-3f, 0f, 0f)),
+            selectable = true,
+            projectId = projectIdentity.id,
+            cameraPerspective = CameraPerspectiveState(),
+            meshPositions = MovieCameraMesh.create(),
+            materialColor = 0xFF465365.toInt()
+        )
+        objects[camera.id] = camera
+        if (activeCameraId == null) activeCameraId = camera.id
+        camera
+    }
+
+    /** Adds a new camera scene object without changing the current Active Camera. */
+    fun addCamera(): SceneObject? = synchronized(lock) {
+        if (CameraPerspectiveState.DEFAULT_CAMERA_ID !in objects) ensureDefaultCamera()
+        val existingNames = objects.values.map { it.name }.toSet()
+        var number = 1
+        var name: String
+        do {
+            name = "Camera ${number.toString().padStart(2, '0')}"
+            number++
+        } while (name in existingNames)
+        val cameraIndex = objects.values.count { it.type == SceneObjectType.CAMERA }
+        val camera = SceneObject(
+            name = name,
+            type = SceneObjectType.CAMERA,
+            transform = Transform3D(position = Vector3(3f + (cameraIndex - 1).coerceAtLeast(0) * 2f, 0f, 0f)),
+            projectId = projectIdentity.id,
+            cameraPerspective = CameraPerspectiveState(),
+            meshPositions = MovieCameraMesh.create(),
+            materialColor = 0xFF465365.toInt()
+        )
+        objects[camera.id] = camera
+        camera
+    }
+
+    fun activeCameraId(): String? = synchronized(lock) {
+        activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
+    }
+
+    /** Switches the viewport camera identity; selecting a row alone does not call this. */
+    fun activateCamera(id: String): Boolean = synchronized(lock) {
+        if (objects[id]?.type != SceneObjectType.CAMERA) return@synchronized false
+        activeCameraId = id
+        true
+    }
+
+    fun isDefaultCamera(id: String): Boolean =
+        id == CameraPerspectiveState.DEFAULT_CAMERA_ID
+
+    fun updateCameraPerspective(id: String, state: CameraPerspectiveState): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (current.type != SceneObjectType.CAMERA || !state.isValid()) return@synchronized false
+        objects[id] = current.copy(cameraPerspective = state)
+        true
+    }
+
     fun addObject(sceneObject: SceneObject): Boolean = synchronized(lock) {
         if (objects.containsKey(sceneObject.id) ||
             sceneObject.parentId == sceneObject.id ||
@@ -44,7 +123,9 @@ class SceneManager {
             (sceneObject.projectId != null && sceneObject.projectId != projectIdentity.id) ||
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
-            !isValidMeshTopology(sceneObject.meshTopology)
+            !isValidMeshTopology(sceneObject.meshTopology) ||
+            (sceneObject.type == SceneObjectType.CAMERA && sceneObject.cameraPerspective?.isValid() != true) ||
+            (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
         ) return@synchronized false
         // Independent objects and hierarchy children are both linked to the active project.
         objects[sceneObject.id] = if (sceneObject.projectId == projectIdentity.id) {
@@ -57,7 +138,7 @@ class SceneManager {
 
     fun removeObject(id: String): SceneObject? = synchronized(lock) {
         val removed = objects[id] ?: return@synchronized null
-        removeSubtreeLocked(id)
+        if (!removeSubtreeLocked(id)) return@synchronized null
         removed
     }
 
@@ -159,6 +240,7 @@ class SceneManager {
      */
     fun duplicateObject(id: String): SceneObject? = synchronized(lock) {
         val root = objects[id] ?: return@synchronized null
+        if (root.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) return@synchronized null
 
         val subtreeIds = mutableListOf<String>()
         val pending = ArrayDeque<String>()
@@ -407,8 +489,12 @@ class SceneManager {
                 objects.values.filter { it.parentId == current }.forEach { pending.add(it.id) }
             }
         }
+        // Never allow deleting the permanent Default Camera, including through
+        // deletion of an ancestor that currently owns it in the SCList hierarchy.
+        if (CameraPerspectiveState.DEFAULT_CAMERA_ID in toRemove) return false
         toRemove.forEach { objects.remove(it) }
         if (selectedObjectId in toRemove) selectedObjectId = null
+        if (activeCameraId in toRemove) activeCameraId = CameraPerspectiveState.DEFAULT_CAMERA_ID.takeIf { it in objects }
         return true
     }
 
@@ -438,7 +524,7 @@ class SceneManager {
      * Replaces the complete scene only after validating the incoming project and
      * every object reference. A failed validation leaves the current scene intact.
      */
-    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>): Boolean =
+    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>, restoredActiveCameraId: String? = null): Boolean =
         synchronized(lock) {
             if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
             if (restoredObjects.map { it.id }.distinct().size != restoredObjects.size) return@synchronized false
@@ -451,6 +537,8 @@ class SceneManager {
                     !isValidTransform(item.transform) ||
                     !isValidMeshPositions(item.meshPositions) ||
                     !isValidMeshTopology(item.meshTopology) ||
+                    (item.type == SceneObjectType.CAMERA && item.cameraPerspective?.isValid() != true) ||
+                    (item.type != SceneObjectType.CAMERA && item.cameraPerspective != null) ||
                     item.parentId == item.id ||
                     (item.parentId != null && !incoming.containsKey(item.parentId))
                 ) return@synchronized false
@@ -470,6 +558,8 @@ class SceneManager {
             restoredObjects.forEach { objects[it.id] = it }
             projectIdentity = identity.copy(name = identity.name.trim())
             selectedObjectId = null
+            activeCameraId = restoredActiveCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
+                ?: CameraPerspectiveState.DEFAULT_CAMERA_ID.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
             true
         }
 
