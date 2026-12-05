@@ -14,7 +14,7 @@ import kotlin.math.min
 
 enum class GlossyIcon {
     EYE, EYE_OFF, LOCK, UNLOCK, COPY, DELETE, SEARCH, ADD, GROUP,
-    MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
+    MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE
 }
@@ -119,6 +119,11 @@ class GlossyIconView(
                 canvas.drawArc(RectF(x-u*.72f,y-u*.72f,x+u*.72f,y+u*.72f),35f,285f,false,paint)
                 canvas.drawLine(x+u*.52f,y-u*.62f,x+u*.82f,y-u*.58f,paint)
                 canvas.drawLine(x+u*.52f,y-u*.62f,x+u*.58f,y-u*.28f,paint)
+            }
+            GlossyIcon.CAMERA -> {
+                canvas.drawRoundRect(RectF(x-u*.82f,y-u*.48f,x+u*.82f,y+u*.58f),dp(3f),dp(3f),paint)
+                canvas.drawRect(RectF(x-u*.42f,y-u*.68f,x-u*.08f,y-u*.48f),paint)
+                canvas.drawCircle(x+u*.08f,y+u*.05f,u*.31f,paint)
             }
             GlossyIcon.SELECT -> {
                 path.reset(); path.moveTo(x-u*.62f,y-u*.82f); path.lineTo(x+u*.62f,y+u*.08f)
