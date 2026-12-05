@@ -115,7 +115,7 @@ class Renderer3D(
                 sqrt(dx * dx + dy * dy + dz * dz) + radius
             }.maxOrNull() ?: 1f
         val far = maxOf(near * 10_000f, distance + sceneExtent + 10f)
-        Matrix.perspectiveM(projection, 0, 45f, viewportWidth.toFloat() / viewportHeight, near, far)
+        Matrix.perspectiveM(projection, 0, state.fieldOfView, viewportWidth.toFloat() / viewportHeight, near, far)
     }
 
     override fun onDrawFrame(gl: GL10?) {
