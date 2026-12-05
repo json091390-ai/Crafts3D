@@ -140,6 +140,9 @@ class FullscreenEditor(
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
     private var cameraFpvGestureMoved = false
+    private var cameraFpvLastPinchDistance = 0f
+    private var cameraFpvLastMidY = 0f
+    private var cameraFpvPreviousComposition: CameraCompositionMode? = null
     /** 0 = undecided, 1 = horizontal, 2 = vertical; locks MOVE to one straight axis per swipe. */
     private var cameraFpvSavedVisibility: List<Pair<View, Int>>? = null
 
@@ -374,6 +377,8 @@ class FullscreenEditor(
         if (cameraFpvCameraId == id) return
         if (cameraFpvCameraId != null) exitCameraFpv()
         cameraFpvSavedVisibility = (0 until childCount).map { getChildAt(it) to getChildAt(it).visibility }
+        cameraFpvPreviousComposition = selectedComposition
+        selectedComposition = item.cameraPerspective.selectedComposition
         cameraFpvCameraId = id
         scene.selectObject(id)
         renderer.setFpvCameraId(id)
@@ -388,6 +393,8 @@ class FullscreenEditor(
     private fun exitCameraFpv() {
         renderer.setFpvCameraId(null)
         cameraFpvCameraId = null
+        selectedComposition = cameraFpvPreviousComposition ?: CameraCompositionMode.FULL_LANDSCAPE
+        cameraFpvPreviousComposition = null
         cameraFpvSavedVisibility?.forEach { (child, visibility) ->
             if (child !== cameraFpvToolbar) child.visibility = visibility
         }
