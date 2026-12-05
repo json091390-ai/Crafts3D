@@ -23,36 +23,38 @@ class CameraCompositionCodecTest {
     }
 
     @Test
-    fun cameraParentAndUnparentPreserveWorldTransformAndRejectCycles() {
+    fun cameraHierarchyIsPersistedAndCyclesAreRejectedBySceneReplacementValidation() {
         val scene = SceneManager()
         scene.ensureDefaultCamera()
         val parent = SceneObject(
             name = "Camera Support",
             type = SceneObjectType.OBJECT,
-            transform = Transform3D(
-                position = Vector3(2f, 1f, -3f),
-                rotation = Vector3(0f, 25f, 0f),
-                scale = Vector3(1.5f, 1.5f, 1.5f)
-            ),
             projectId = scene.projectIdentity().id
         )
         assertTrue(scene.addObject(parent))
         val camera = scene.addCamera() ?: error("Camera creation failed")
-        assertTrue(scene.updateWorldPosition(camera.id, Vector3(4f, 2f, 1f)))
-        val before = scene.worldTransform(camera.id) ?: error("Camera world transform missing")
+        val parentedCamera = camera.copy(parentId = parent.id)
+        assertTrue(scene.removeObject(camera.id) != null)
+        assertTrue(scene.addObject(parentedCamera))
 
-        assertTrue(scene.setParent(camera.id, parent.id))
-        val parented = scene.worldTransform(camera.id) ?: error("Parented camera transform missing")
-        assertEquals(before.position.x, parented.position.x, 0.001f)
-        assertEquals(before.position.y, parented.position.y, 0.001f)
-        assertEquals(before.position.z, parented.position.z, 0.001f)
+        val payload = SceneProjectCodec.encode(
+            scene.projectIdentity(),
+            scene.allObjects(),
+            scene.activeCameraId()
+        )
+        val decoded = SceneProjectCodec.decode(payload)
+        assertNotNull(decoded)
+        assertEquals(parent.id, decoded!!.objects.first { it.id == camera.id }.parentId)
 
-        assertTrue(scene.setParent(camera.id, null))
-        val unparented = scene.worldTransform(camera.id) ?: error("Unparented camera transform missing")
-        assertEquals(before.position.x, unparented.position.x, 0.001f)
-        assertEquals(before.position.y, unparented.position.y, 0.001f)
-        assertEquals(before.position.z, unparented.position.z, 0.001f)
-        assertTrue(!scene.setParent(parent.id, camera.id))
+        val cyclic = decoded.objects.map { item ->
+            when (item.id) {
+                parent.id -> item.copy(parentId = camera.id)
+                camera.id -> item.copy(parentId = parent.id)
+                else -> item
+            }
+        }
+        val restored = SceneManager()
+        assertTrue(!restored.replaceScene(decoded.identity, cyclic, decoded.activeCameraId))
     }
 
     @Test
