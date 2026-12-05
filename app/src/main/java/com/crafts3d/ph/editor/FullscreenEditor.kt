@@ -600,6 +600,7 @@ class FullscreenEditor(
         ))
         scene.updateCameraPerspective(scene.activeCameraId() ?: return, state.copy(selectedComposition = selectedComposition))
         renderer.setCompositionMode(selectedComposition)
+        cameraInput.setCompositionMode(selectedComposition)
     }
 
     private fun cameraListPanelParams() = LayoutParams(dp(236), LayoutParams.WRAP_CONTENT).apply {
@@ -641,6 +642,7 @@ class FullscreenEditor(
         val state = scene.activeCameraId()?.let { scene.getObject(it)?.cameraPerspective } ?: return
         selectedComposition = state.selectedComposition
         renderer.setCompositionMode(selectedComposition)
+        cameraInput.setCompositionMode(selectedComposition)
         val profile = if (selectedComposition == CameraCompositionMode.LANDSCAPE) state.landscapeProfile else state.portraitProfile
         camera.restore(
             com.crafts3d.ph.engine.CameraSnapshot(
