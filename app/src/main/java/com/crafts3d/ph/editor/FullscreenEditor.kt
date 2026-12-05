@@ -381,6 +381,7 @@ class FullscreenEditor(
         cameraFpvSavedVisibility = (0 until childCount).map { getChildAt(it) to getChildAt(it).visibility }
         cameraFpvPreviousComposition = selectedComposition
         selectedComposition = item.cameraPerspective.selectedComposition
+        cameraFpvPanHandEnabled = false
         cameraFpvCameraId = id
         scene.selectObject(id)
         renderer.setFpvCameraId(id)
