@@ -64,6 +64,30 @@ class Camera3D {
         targetZ = z
     }
 
+    /** One-finger horizontal camera travel in the current view's right direction. */
+    @Synchronized
+    fun moveHorizontal(deltaPixels: Float) {
+        if (!deltaPixels.isFinite()) return
+        val scale = distance * PAN_SENSITIVITY
+        val yawRadians = Math.toRadians(yaw.toDouble())
+        targetX += cos(yawRadians).toFloat() * deltaPixels * scale
+        targetZ -= sin(yawRadians).toFloat() * deltaPixels * scale
+    }
+
+    /** One-finger vertical look adjustment; swipe upward looks upward. */
+    @Synchronized
+    fun tilt(deltaPixels: Float) {
+        if (!deltaPixels.isFinite()) return
+        pitch = (pitch - deltaPixels * ORBIT_DEGREES_PER_PIXEL).coerceIn(-80f, 80f)
+    }
+
+    /** Two-finger vertical pan translates the camera and focal point in world Y. */
+    @Synchronized
+    fun moveVertical(deltaPixels: Float) {
+        if (!deltaPixels.isFinite()) return
+        targetY -= deltaPixels * distance * PAN_SENSITIVITY
+    }
+
     @Synchronized
     fun zoom(amount: Float) {
         if (!amount.isFinite()) return
