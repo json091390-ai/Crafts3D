@@ -1122,7 +1122,7 @@ class FullscreenEditor(
 
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
-        selectionLabel.visibility = if (selected == null) View.GONE else View.VISIBLE
+        selectionLabel.visibility = View.GONE
         val pair = meshSelectionState.facePairSnapshot()
         val pairStatus = if (faceSelectedSection && pair.objectId == selected?.id) {
             when (pair.stage) {
