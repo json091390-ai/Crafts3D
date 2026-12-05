@@ -464,7 +464,10 @@ class FullscreenEditor(
                         scene.updateCameraPerspective(id, perspective.copy(
                             fieldOfView = (perspective.fieldOfView * kotlin.math.exp(zoomDelta.toDouble()).toFloat()).coerceIn(10f, 120f)
                         ))
-                        scene.updateWorldPosition(id, world.position.copy(y = world.position.y - (midY - cameraFpvLastMidY) * 0.012f))
+                        val panScale = perspective.distance * 0.00095f
+                        scene.updateWorldPosition(id, world.position.copy(
+                            y = world.position.y - (midY - cameraFpvLastMidY) * panScale
+                        ))
                     }
                     cameraFpvLastPinchDistance = distance
                     cameraFpvLastMidY = midY
@@ -473,22 +476,28 @@ class FullscreenEditor(
                     val dy = event.y - cameraFpvLastY
                     if (kotlin.math.abs(dx) > 1f || kotlin.math.abs(dy) > 1f) cameraFpvGestureMoved = true
                     if (cameraFpvGestureMoved) {
+                        val yaw = Math.toRadians(world.rotation.y.toDouble())
+                        val pitch = Math.toRadians(world.rotation.x.toDouble())
+                        val moveScale = perspective.distance * 0.00095f
                         if (panHandEnabled) {
-                            val yaw = Math.toRadians(world.rotation.y.toDouble())
+                            val rightX = kotlin.math.cos(yaw).toFloat()
+                            val rightZ = -kotlin.math.sin(yaw).toFloat()
+                            val verticalX = kotlin.math.sin(pitch).toFloat() * kotlin.math.sin(yaw).toFloat()
+                            val verticalZ = -kotlin.math.sin(pitch).toFloat() * kotlin.math.cos(yaw).toFloat()
                             scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x - dx * kotlin.math.cos(yaw).toFloat() * 0.012f,
-                                y = world.position.y + dy * 0.012f,
-                                z = world.position.z + dx * kotlin.math.sin(yaw).toFloat() * 0.012f
+                                x = world.position.x + (-dx * rightX + dy * verticalX) * moveScale,
+                                y = world.position.y - dy * kotlin.math.cos(pitch).toFloat() * moveScale,
+                                z = world.position.z + (-dx * rightZ + dy * verticalZ) * moveScale
                             ))
                         } else {
-                            val yaw = Math.toRadians(world.rotation.y.toDouble())
-                            val horizontal = dx * 0.012f
+                            // Match MainViewport's default one-finger mapping:
+                            // horizontal drag translates the view horizontally; vertical drag tilts.
                             scene.updateWorldPosition(id, world.position.copy(
-                                x = world.position.x + kotlin.math.cos(yaw).toFloat() * horizontal,
-                                z = world.position.z - kotlin.math.sin(yaw).toFloat() * horizontal
+                                x = world.position.x + kotlin.math.cos(yaw).toFloat() * dx * moveScale,
+                                z = world.position.z - kotlin.math.sin(yaw).toFloat() * dx * moveScale
                             ))
                             scene.updateWorldRotation(id, world.rotation.copy(
-                                x = (world.rotation.x + dy * 0.22f).coerceIn(-89f, 89f)
+                                x = (world.rotation.x + dy * 0.07f).coerceIn(-89f, 89f)
                             ))
                         }
                     }
