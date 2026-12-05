@@ -42,6 +42,22 @@ class MeshComponentSelectionTest {
     }
 
     @Test
+    fun singleFaceLockGeometryFollowsExtrudedCap() {
+        val state = MeshComponentSelectionState()
+        state.recordFaceTap("cube", front)
+        state.recordFaceTap("cube", front.copyOf())
+        val movedCap = front.copyOf().also {
+            for (index in 2 until it.size step 3) it[index] += 0.5f
+        }
+
+        assertEquals(true, state.updateSingleLockedFaceGeometry(movedCap))
+        val snapshot = state.facePairSnapshot()
+        assertEquals(FacePairStage.SINGLE_FACE_LOCKED, snapshot.stage)
+        assertEquals(movedCap.toList(), snapshot.firstFace!!.toList())
+        assertNull(snapshot.secondFace)
+    }
+
+    @Test
     fun triangleFaceCannotEnterQuadPairWorkflow() {
         val state = MeshComponentSelectionState()
         val triangle = floatArrayOf(0f, 0f, 1f, 1f, 0f, 1f, 0f, 1f, 1f)
