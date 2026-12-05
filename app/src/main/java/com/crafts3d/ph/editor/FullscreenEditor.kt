@@ -366,7 +366,7 @@ class FullscreenEditor(
             }
         }
         addView(listButton, LinearLayout.LayoutParams(dp(44), dp(44)))
-        val panButton = GlossyIconView(context, GlossyIcon.MOVE, "Pan Hand").apply {
+        val panButton = GlossyIconView(context, GlossyIcon.PAN_HAND, "Pan Hand").apply {
             isSelected = panHandEnabled
             setOnClickListener {
                 panHandEnabled = !panHandEnabled
@@ -376,7 +376,7 @@ class FullscreenEditor(
             }
         }
         addView(panButton, LinearLayout.LayoutParams(dp(44), dp(44)))
-        val settingsButton = GlossyIconView(context, GlossyIcon.TRANSFORM, "Camera View Settings").apply {
+        val settingsButton = GlossyIconView(context, GlossyIcon.SETTINGS, "Camera View Settings").apply {
             setOnClickListener {
                 cameraSettingsExpanded = !cameraSettingsExpanded
                 cameraSettingsScroll.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
