@@ -77,12 +77,10 @@ object MovieCameraMesh {
                     else -> Vector3(cos(mid).toFloat(), sin(mid).toFloat(), 0f)
                 }
                 quad(p0, p1, p2, p3, radial)
-                val centerNegative = point(0.0, -half).let {
-                    when (axis) {
-                        0 -> Vector3(cx - half, cy, cz)
-                        1 -> Vector3(cx, cy - half, cz)
-                        else -> Vector3(cx, cy, cz - half)
-                    }
+                val centerNegative = when (axis) {
+                    0 -> Vector3(cx - half, cy, cz)
+                    1 -> Vector3(cx, cy - half, cz)
+                    else -> Vector3(cx, cy, cz - half)
                 }
                 val centerPositive = when (axis) {
                     0 -> Vector3(cx + half, cy, cz)
@@ -108,7 +106,7 @@ object MovieCameraMesh {
         mesh.box(0f, -0.02f, 0.50f, 1.18f, 0.68f, 0.12f)
         // Lens barrel, stepped rings, and front glass bezel.
         mesh.cylinder(0f, 0f, -0.48f, 0.30f, 0.70f, 2)
-        mesh.cylinder(0f, 0f, -0.86f, 0. thirtyf, 0.12f, 2)
+        mesh.cylinder(0f, 0f, -0.86f, 0.30f, 0.12f, 2)
         mesh.cylinder(0f, 0f, -0.94f, 0.20f, 0.08f, 2)
         mesh.cylinder(0f, 0f, -0.99f, 0.14f, 0.035f, 2)
         // Twin film reels on top with visible hubs and short supports.
