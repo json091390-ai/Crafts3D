@@ -153,7 +153,7 @@ class CameraInputController(
                                 panAxis = if (abs(pendingPanX) >= abs(pendingPanY)) PanAxis.HORIZONTAL else PanAxis.VERTICAL
                                 when (panAxis) {
                                     PanAxis.HORIZONTAL -> camera.pan(-pendingPanX, 0f)
-                                    PanAxis.VERTICAL -> camera.pan(0f, pendingPanY)
+                                    PanAxis.VERTICAL -> camera.moveVertical(pendingPanY)
                                     null -> Unit
                                 }
                                 pendingPanX = 0f
@@ -162,7 +162,7 @@ class CameraInputController(
                         } else {
                             when (lockedAxis) {
                                 PanAxis.HORIZONTAL -> camera.pan(-panX, 0f)
-                                PanAxis.VERTICAL -> camera.pan(0f, panY)
+                                PanAxis.VERTICAL -> camera.moveVertical(panY)
                             }
                         }
                     }
@@ -175,7 +175,10 @@ class CameraInputController(
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
                     if (moved) {
                         val selected = scene.selectedObject()
-                        if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
+                        if (transformMode == TransformMode.SELECT && activeAxis == null) {
+                            camera.moveHorizontal(dx)
+                            camera.tilt(dy)
+                        } else if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
                             val t = selected.transform
                             val world = scene.worldTransform(selected.id) ?: t
                             val axisHit = activeAxis
@@ -807,7 +810,7 @@ class CameraInputController(
     private enum class PanAxis { HORIZONTAL, VERTICAL }
 
     private companion object {
-        const val ZOOM_SENSITIVITY = 0.007f
+        const val ZOOM_SENSITIVITY = 0.0055f
         const val PAN_AXIS_LOCK_THRESHOLD_PX = 9f
         const val TAP_SLOP = 12f
     }
