@@ -214,8 +214,9 @@ class CameraInputController(
                         if (panHandEnabled) {
                             camera.pan(dx, dy)
                         } else if (transformMode == TransformMode.SELECT && activeAxis == null) {
-                            camera.moveHorizontal(dx)
-                            camera.tilt(dy)
+                            // Select mode free-drag always orbits the Internal Perspective
+                            // Camera around its current focal point; it never slides the view.
+                            camera.orbit(dx, dy)
                         } else if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
                             val t = selected.transform
                             val world = scene.worldTransform(selected.id) ?: t
@@ -738,7 +739,12 @@ class CameraInputController(
     }
 
     private fun syncOrbitTargetToSelection() {
-        val selected = scene.selectedObject() ?: return
+        val selected = scene.selectedObject() ?: run {
+            // With no selected Shape/Object, the stable orbit center is MainViewport's
+            // world origin, not the previous object's stale focal point.
+            camera.setOrbitTarget(0f, 0f, 0f)
+            return
+        }
         // Selecting an added Camera opens its independent FPV; never re-anchor MainViewport.
         if (selected.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) return
 
