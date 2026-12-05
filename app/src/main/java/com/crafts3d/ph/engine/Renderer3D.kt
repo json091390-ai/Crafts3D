@@ -63,7 +63,7 @@ class Renderer3D(
     private val model = FloatArray(16)
     private var viewportWidth = 1
     private var viewportHeight = 1
-    @Volatile private var compositionMode = CameraCompositionMode.FULL_LANDSCAPE
+    @Volatile private var compositionMode = CameraCompositionMode.LANDSCAPE
     @Volatile private var fpvCameraId: String? = null
     private var frameWidth = 1
     private var frameHeight = 1
