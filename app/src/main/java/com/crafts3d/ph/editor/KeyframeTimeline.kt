@@ -13,8 +13,7 @@ import android.widget.TextView
  */
 class KeyframeTimeline(
     context: Context,
-    val state: String,
-    initialWidthPx: Int
+    val state: String
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
 
