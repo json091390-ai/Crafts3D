@@ -4,7 +4,6 @@ import android.view.View
 import android.widget.LinearLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,14 +17,16 @@ class AnimationPanelTest {
 
         assertEquals(LinearLayout.HORIZONTAL, panel.orientation)
         assertEquals("Animation Panel", panel.contentDescription)
-        assertEquals(70, (panel.timelinePanel.layoutParams?.height ?: 70) / panel.resources.displayMetrics.density.toInt().coerceAtLeast(1))
+        assertEquals(
+            (70 * panel.resources.displayMetrics.density).toInt(),
+            panel.timelinePanel.layoutParams.height
+        )
         assertEquals(View.GONE, panel.keyframeTimeline.visibility)
     }
 
     @Test
-    fun addStateCreatesAlphabeticHorizontalItemsAndSelectionShowsSharedKeyframeTimeline() {
-        val context = RuntimeEnvironment.getApplication()
-        val panel = AnimationPanel(context)
+    fun addStateCreatesAlphabeticItemsAndSelectionUpdatesTheSharedKeyframeTimeline() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
         val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")
         assertNotNull(addState)
@@ -40,7 +41,7 @@ class AnimationPanelTest {
 
         timeline.selectState("B")
         assertEquals("Keyframe Timeline for State B", panel.keyframeTimeline.contentDescription)
-        assertEquals(2, panel.childCount)
+        assertEquals(4, panel.childCount)
     }
 
     private fun findViewWithDescription(view: android.view.View, description: String): android.view.View? {
