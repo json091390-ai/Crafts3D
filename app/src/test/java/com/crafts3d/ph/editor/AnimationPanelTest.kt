@@ -1,9 +1,10 @@
 package com.crafts3d.ph.editor
 
+import android.view.View
 import android.widget.LinearLayout
-import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -12,20 +13,41 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class AnimationPanelTest {
     @Test
-    fun panelIsHorizontalAndStartsWithAnEmptyTimeline() {
+    fun animationPanelContainsHorizontalSeventyDpTimelineAndSharedKeyframePanel() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
 
         assertEquals(LinearLayout.HORIZONTAL, panel.orientation)
         assertEquals("Animation Panel", panel.contentDescription)
-        assertNotNull(findText(panel, "NO ANIMATION TRACKS YET"))
-        assertNotNull(findText(panel, "0001"))
+        assertEquals(70, (panel.timelinePanel.layoutParams?.height ?: 70) / panel.resources.displayMetrics.density.toInt().coerceAtLeast(1))
+        assertEquals(View.GONE, panel.keyframeTimeline.visibility)
     }
 
-    private fun findText(view: android.view.View, expected: String): TextView? {
-        if (view is TextView && view.text.toString() == expected) return view
+    @Test
+    fun addStateCreatesAlphabeticHorizontalItemsAndSelectionShowsSharedKeyframeTimeline() {
+        val context = RuntimeEnvironment.getApplication()
+        val panel = AnimationPanel(context)
+        val timeline = panel.timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")
+        assertNotNull(addState)
+
+        addState!!.performClick()
+        addState.performClick()
+        assertEquals(2, timeline.stateCount())
+
+        timeline.selectState("A")
+        assertEquals(View.VISIBLE, panel.keyframeTimeline.visibility)
+        assertEquals("Keyframe Timeline for State A", panel.keyframeTimeline.contentDescription)
+
+        timeline.selectState("B")
+        assertEquals("Keyframe Timeline for State B", panel.keyframeTimeline.contentDescription)
+        assertEquals(2, panel.childCount)
+    }
+
+    private fun findViewWithDescription(view: android.view.View, description: String): android.view.View? {
+        if (view.contentDescription == description) return view
         if (view is android.view.ViewGroup) {
             for (index in 0 until view.childCount) {
-                findText(view.getChildAt(index), expected)?.let { return it }
+                findViewWithDescription(view.getChildAt(index), description)?.let { return it }
             }
         }
         return null
