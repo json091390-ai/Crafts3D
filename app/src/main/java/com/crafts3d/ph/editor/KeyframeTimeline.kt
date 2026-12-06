@@ -149,7 +149,7 @@ class KeyframeTimeline(
         private val diamondOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(235, 166, 65)
             style = Paint.Style.STROKE
-            strokeWidth = dp(1.5f)
+            strokeWidth = 1.5f * density
         }
         private val playheadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(65, 160, 255)
