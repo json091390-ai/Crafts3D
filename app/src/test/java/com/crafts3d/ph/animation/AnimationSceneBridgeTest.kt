@@ -96,6 +96,44 @@ class AnimationSceneBridgeTest {
     }
 
     @Test
+    fun replacingClipDuringPlaybackRestoresPrePlaybackTransform() {
+        var sceneTransform: Transform3D? = initial
+        val bridge = AnimationSceneBridge(
+            AnimationController(),
+            readTransform = { sceneTransform },
+            writeTransform = { _, value -> sceneTransform = value; true }
+        )
+        bridge.setClip(clip())
+
+        assertTrue(bridge.play())
+        bridge.advance(1.0)
+        assertEquals(Vector3(5f, 0f, 0f), sceneTransform?.position)
+
+        bridge.setClip(null)
+
+        assertEquals(initial, sceneTransform)
+        assertFalse(bridge.isPlaying)
+    }
+
+    @Test
+    fun missingTargetDuringPlaybackDoesNotCrashAdvanceOrStop() {
+        var targetExists = true
+        val bridge = AnimationSceneBridge(
+            AnimationController(),
+            readTransform = { if (targetExists) initial else null },
+            writeTransform = { _, _ -> targetExists }
+        )
+        bridge.setClip(clip())
+        assertTrue(bridge.play())
+
+        targetExists = false
+        bridge.advance(1.0)
+        bridge.stop()
+
+        assertFalse(bridge.isPlaying)
+    }
+
+    @Test
     fun replacingClipForKeyframeAuthoringPreservesCurrentScenePoseAndFrame() {
         var sceneTransform: Transform3D? = initial
         val controller = AnimationController()
