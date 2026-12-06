@@ -606,15 +606,11 @@ class FullscreenEditor(
             z = world.position.z + shiftZ
         )
         val distance = CameraOrbitMath.distance(position, center)
-        val offsetX = position.x - center.x
-        val offsetY = position.y - center.y
-        val offsetZ = position.z - center.z
-        val yaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat()
-        val pitch = Math.toDegrees(kotlin.math.asin((offsetY / distance).coerceIn(-1f, 1f).toDouble())).toFloat()
+        val angles = CameraOrbitMath.angles(position, center)
         if (!scene.updateWorldPosition(id, position)) return
-        scene.updateWorldRotation(id, world.rotation.copy(x = -pitch, y = yaw, z = 0f))
+        scene.updateWorldRotation(id, CameraOrbitMath.lookRotationEuler(position, center))
         scene.updateCameraPerspective(id, perspective.copy(
-            yaw = yaw, pitch = pitch, distance = distance, target = center
+            yaw = angles.yaw, pitch = angles.pitch, distance = distance, target = center
         ))
     }
 
@@ -644,17 +640,11 @@ class FullscreenEditor(
         )
         val world = scene.worldTransform(id) ?: return
         val distance = CameraOrbitMath.distance(world.position, center)
-        val offsetX = world.position.x - center.x
-        val offsetY = world.position.y - center.y
-        val offsetZ = world.position.z - center.z
-        val currentYaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat()
-        val currentPitch = Math.toDegrees(
-            kotlin.math.asin((offsetY / distance).coerceIn(-1f, 1f).toDouble())
-        ).toFloat()
-        val next = CameraOrbitMath.orbit(currentYaw, currentPitch, deltaX, deltaY)
+        val current = CameraOrbitMath.angles(world.position, center)
+        val next = CameraOrbitMath.orbit(current.yaw, current.pitch, deltaX, deltaY)
         val position = CameraOrbitMath.position(center, next.yaw, next.pitch, distance)
         if (!scene.updateWorldPosition(id, position)) return
-        if (!scene.updateWorldRotation(id, world.rotation.copy(x = -next.pitch, y = next.yaw, z = 0f))) return
+        if (!scene.updateWorldRotation(id, CameraOrbitMath.lookRotationEuler(position, center))) return
         scene.updateCameraPerspective(id, perspective.copy(
             yaw = next.yaw, pitch = next.pitch, distance = distance, target = center
         ))
@@ -669,9 +659,9 @@ class FullscreenEditor(
     ) {
         val world = scene.worldTransform(id) ?: return
         if (!deltaX.isFinite() || !deltaY.isFinite()) return
-        val pitch = -world.rotation.x
+        val angles = CameraOrbitMath.angles(world.position, perspective.target)
         val distance = CameraOrbitMath.distance(world.position, perspective.target)
-        val offset = CameraOrbitMath.panOffset(world.rotation.y, pitch, deltaX, deltaY, distance)
+        val offset = CameraOrbitMath.panOffset(angles.yaw, angles.pitch, deltaX, deltaY, distance)
         val position = world.position.copy(
             x = world.position.x + offset.x,
             y = world.position.y + offset.y,
@@ -702,12 +692,12 @@ class FullscreenEditor(
         val distance = CameraOrbitMath.distance(world.position, perspective.target)
         val nextDistance = (distance * kotlin.math.exp(zoomAmount.toDouble()).toFloat())
             .coerceIn(0.0001f, 1_000_000f)
-        val yaw = world.rotation.y
-        val pitch = -world.rotation.x
-        val position = CameraOrbitMath.position(perspective.target, yaw, pitch, nextDistance)
+        val angles = CameraOrbitMath.angles(world.position, perspective.target)
+        val position = CameraOrbitMath.position(perspective.target, angles.yaw, angles.pitch, nextDistance)
         if (!scene.updateWorldPosition(id, position)) return
+        scene.updateWorldRotation(id, CameraOrbitMath.lookRotationEuler(position, perspective.target))
         scene.updateCameraPerspective(id, perspective.copy(
-            yaw = yaw, pitch = pitch, distance = nextDistance
+            yaw = angles.yaw, pitch = angles.pitch, distance = nextDistance
         ))
     }
 
