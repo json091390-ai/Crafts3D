@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.crafts3d.ph.animation.AnimationChannel
+import com.crafts3d.ph.animation.AnimationInterpolation
 
 /**
  * Native animation transport and keyframe authoring controls.
@@ -21,7 +22,9 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onStop: (() -> Unit)? = null
     var onSeek: ((Int) -> Unit)? = null
     var onLoopChanged: ((Boolean) -> Unit)? = null
-    var onAddKeyframe: ((Int, AnimationChannel) -> Unit)? = null
+    var onAddKeyframe: ((Int, AnimationChannel, AnimationInterpolation) -> Unit)? = null
+    private var selectedInterpolation = AnimationInterpolation.LINEAR
+    private lateinit var interpolationButtonLabel: TextView
     private var selectedChannel = AnimationChannel.POSITION
     private lateinit var channelButtonLabel: TextView
     private var looping = true
@@ -140,8 +143,32 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         keyframeControls.addView(channelButton, LayoutParams(dp(42), dp(22)).apply {
             marginStart = dp(4)
         })
+        val interpolationButton = transportButton("LIN", "Cycle keyframe interpolation") {
+            selectedInterpolation = when (selectedInterpolation) {
+                AnimationInterpolation.LINEAR -> AnimationInterpolation.EASE_IN
+                AnimationInterpolation.EASE_IN -> AnimationInterpolation.EASE_OUT
+                AnimationInterpolation.EASE_OUT -> AnimationInterpolation.EASE_IN_OUT
+                AnimationInterpolation.EASE_IN_OUT -> AnimationInterpolation.BOUNCE
+                AnimationInterpolation.BOUNCE -> AnimationInterpolation.ANTICIPATION
+                AnimationInterpolation.ANTICIPATION -> AnimationInterpolation.SPRING_DAMPING
+                AnimationInterpolation.SPRING_DAMPING -> AnimationInterpolation.LINEAR
+            }
+            interpolationButtonLabel.text = when (selectedInterpolation) {
+                AnimationInterpolation.LINEAR -> "LIN"
+                AnimationInterpolation.EASE_IN -> "IN"
+                AnimationInterpolation.EASE_OUT -> "OUT"
+                AnimationInterpolation.EASE_IN_OUT -> "INOUT"
+                AnimationInterpolation.BOUNCE -> "BNC"
+                AnimationInterpolation.ANTICIPATION -> "ANT"
+                AnimationInterpolation.SPRING_DAMPING -> "SPR"
+            }
+        }
+        interpolationButtonLabel = interpolationButton
+        keyframeControls.addView(interpolationButton, LayoutParams(dp(42), dp(22)).apply {
+            marginStart = dp(4)
+        })
         keyframeControls.addView(transportButton("◆", "Add keyframe for selected object and channel") {
-            onAddKeyframe?.invoke(displayedFrame, selectedChannel)
+            onAddKeyframe?.invoke(displayedFrame, selectedChannel, selectedInterpolation)
         }, LayoutParams(dp(28), dp(22)).apply {
             marginStart = dp(4)
         })
