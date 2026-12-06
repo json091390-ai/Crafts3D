@@ -6,7 +6,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -58,7 +57,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     /** Public for deterministic regression coverage; gesture input calls this same path. */
     fun resizeTimelineBefore(handleState: String, deltaPx: Int): Int {
         val handleIndex = stateNames.indexOf(handleState)
-        if (handleIndex <= 0) return timelinesByState[handleState]?.layoutParams?.width ?: 0
+        if (handleIndex <= 0) return 0
 
         val precedingState = stateNames[handleIndex - 1]
         val timeline = timelinesByState[precedingState] ?: return 0
