@@ -1,5 +1,6 @@
 package com.crafts3d.ph.editor
 
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -12,6 +13,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class AnimationPanelTest {
@@ -67,17 +70,23 @@ class AnimationPanelTest {
         val initialB = b.layoutParams.width
         val initialC = c.layoutParams.width
 
-        dragHandle(findViewWithDescription(timeline, "State A")!!)
+        dragHandle(findViewWithDescription(timeline, "State A")!!, 40f)
         assertEquals(initialA + 40, a.layoutParams.width)
         assertEquals(initialB, b.layoutParams.width)
         assertEquals(initialC, c.layoutParams.width)
 
-        dragHandle(findViewWithDescription(timeline, "State B")!!)
+        dragHandle(findViewWithDescription(timeline, "State B")!!, 40f)
         assertEquals(initialA + 40, a.layoutParams.width)
         assertEquals(initialB + 40, b.layoutParams.width)
         assertEquals(initialC, c.layoutParams.width)
 
-        dragHandle(findViewWithDescription(timeline, "State C")!!)
+        dragHandle(findViewWithDescription(timeline, "State C")!!, 40f)
+        assertEquals(initialC + 40, c.layoutParams.width)
+
+        // Dragging left shortens only the selected State's own timeline.
+        dragHandle(findViewWithDescription(timeline, "State B")!!, -25f)
+        assertEquals(initialB + 15, b.layoutParams.width)
+        assertEquals(initialA + 40, a.layoutParams.width)
         assertEquals(initialC + 40, c.layoutParams.width)
     }
 
@@ -92,6 +101,17 @@ class AnimationPanelTest {
         assertEquals(minimum, timeline.resizeTimeline("A", -10000))
         assertEquals(maximum, timeline.resizeTimeline("A", 10000))
         assertEquals(minimum, timeline.resizeTimeline("B", -10000))
+    }
+
+    @Test
+    fun everyFrameShowsItsDiamondGuideImmediatelyBeforeAnyKeyframeDataExists() {
+        val timeline = KeyframeTimeline(RuntimeEnvironment.getApplication(), "A")
+        for (frame in 1..24) {
+            assertTrue("Missing initial diamond guide at frame $frame", timeline.hasDiamondMarkerAt(frame))
+            assertFalse("Guide diamond must not imply a real keyframe at frame $frame", timeline.hasKeyframeAt(frame))
+        }
+        assertFalse(timeline.hasDiamondMarkerAt(0))
+        assertFalse(timeline.hasDiamondMarkerAt(25))
     }
 
     @Test
@@ -143,18 +163,21 @@ class AnimationPanelTest {
         assertNotNull(findViewWithDescription(timeline, "State AA"))
     }
 
-    private fun dragHandle(view: View) {
-        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 10f, 10f, 0)
+    private fun dragHandle(view: View, deltaX: Float) {
+        val startX = 50f
+        val endX = startX + deltaX
+        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, startX, 10f, 0)
         view.dispatchTouchEvent(down)
         down.recycle()
 
-        assertTrue(view.performLongClick())
+        // Trigger the real long-press timeout used by StateHandleView.
+        shadowOf(Looper.getMainLooper()).idleFor(600, TimeUnit.MILLISECONDS)
 
-        val move = MotionEvent.obtain(0L, 1L, MotionEvent.ACTION_MOVE, 50f, 10f, 0)
+        val move = MotionEvent.obtain(0L, 601L, MotionEvent.ACTION_MOVE, endX, 10f, 0)
         view.dispatchTouchEvent(move)
         move.recycle()
 
-        val up = MotionEvent.obtain(0L, 2L, MotionEvent.ACTION_UP, 50f, 10f, 0)
+        val up = MotionEvent.obtain(0L, 602L, MotionEvent.ACTION_UP, endX, 10f, 0)
         view.dispatchTouchEvent(up)
         up.recycle()
     }
