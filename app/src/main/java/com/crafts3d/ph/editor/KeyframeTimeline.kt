@@ -63,6 +63,11 @@ class KeyframeTimeline(
                 val range = (rulerView.measuredWidth - timelineScroll.width).coerceAtLeast(0)
                 if (range == 0) 0f else timelineScroll.scrollX.toFloat() / range
             }
+            thumbFractionProvider = {
+                val contentWidth = rulerView.measuredWidth
+                if (contentWidth <= 0) 1f
+                else (timelineScroll.width.toFloat() / contentWidth).coerceIn(0f, 1f)
+            }
         }
         addView(scrollbar, LayoutParams(LayoutParams.MATCH_PARENT, dp(10)))
     }
@@ -106,6 +111,19 @@ class KeyframeTimeline(
         context: Context,
         private val onScrollChangedCallback: () -> Unit
     ) : HorizontalScrollView(context) {
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            val handled = super.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            return handled
+        }
+
         override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
             super.onScrollChanged(l, t, oldl, oldt)
             onScrollChangedCallback()
@@ -124,9 +142,14 @@ class KeyframeTimeline(
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.MONOSPACE
         }
-        private val diamondPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(235, 166, 65)
+        private val diamondFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(72, 235, 166, 65)
             style = Paint.Style.FILL
+        }
+        private val diamondOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(235, 166, 65)
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1.5f)
         }
         private val playheadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(65, 160, 255)
@@ -172,10 +195,13 @@ class KeyframeTimeline(
                         canvas.drawLine(minorX, dp(9).toFloat(), minorX, baselineY, linePaint)
                     }
                 }
-                canvas.drawText(frame.toString(), x, dp(39).toFloat(), numberPaint)
             }
 
-            // Diamonds are drawn after the number text, as an overlay at the same center.
+            // Keep the playhead behind frame labels so it does not obscure the numbers.
+            val playheadX = frameCenterPx(playheadFrame)
+            canvas.drawLine(playheadX, 0f, playheadX, height.toFloat(), playheadPaint)
+
+            // The translucent diamond is centered on its frame; the number remains readable above it.
             keyframeFrames.forEach { frame ->
                 val x = frameCenterPx(frame)
                 val centerY = dp(35).toFloat()
@@ -186,12 +212,13 @@ class KeyframeTimeline(
                 diamondPath.lineTo(x, centerY + radius)
                 diamondPath.lineTo(x - radius, centerY)
                 diamondPath.close()
-                canvas.drawPath(diamondPath, diamondPaint)
+                canvas.drawPath(diamondPath, diamondFillPaint)
+                canvas.drawPath(diamondPath, diamondOutlinePaint)
             }
 
-            // The playhead is the topmost overlay and follows the supplied current frame.
-            val playheadX = frameCenterPx(playheadFrame)
-            canvas.drawLine(playheadX, 0f, playheadX, height.toFloat(), playheadPaint)
+            for (frame in 1..FRAME_COUNT) {
+                canvas.drawText(frame.toString(), frameCenterPx(frame), dp(39).toFloat(), numberPaint)
+            }
             canvas.drawCircle(playheadX, dp(3).toFloat(), dp(3).toFloat(), playheadPaint)
         }
 
@@ -216,18 +243,20 @@ class KeyframeTimeline(
             strokeCap = Paint.Cap.ROUND
         }
         var scrollFractionProvider: (() -> Float)? = null
+        var thumbFractionProvider: (() -> Float)? = null
         var onScrollFractionChanged: ((Float) -> Unit)? = null
         private var dragging = false
+        private var dragOffset = 0f
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val centerY = height / 2f
             val inset = dp(4).toFloat()
-            val trackEnd = (width - inset).coerceAtLeast(inset)
+            val trackLength = (width - inset * 2f).coerceAtLeast(0f)
+            val trackEnd = inset + trackLength
             canvas.drawLine(inset, centerY, trackEnd, centerY, trackPaint)
-            val thumbWidth = max(dp(28).toFloat(), (trackEnd - inset) * .22f)
-                .coerceAtMost(trackEnd - inset)
-            val travel = (trackEnd - inset - thumbWidth).coerceAtLeast(0f)
+            val thumbWidth = thumbWidthPx(trackLength)
+            val travel = (trackLength - thumbWidth).coerceAtLeast(0f)
             val fraction = (scrollFractionProvider?.invoke() ?: 0f).coerceIn(0f, 1f)
             val thumbStart = inset + travel * fraction
             canvas.drawLine(thumbStart, centerY, thumbStart + thumbWidth, centerY, thumbPaint)
@@ -236,7 +265,19 @@ class KeyframeTimeline(
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     dragging = true
+                    val inset = dp(4).toFloat()
+                    val trackLength = (width - inset * 2f).coerceAtLeast(0f)
+                    val thumbWidth = thumbWidthPx(trackLength)
+                    val travel = (trackLength - thumbWidth).coerceAtLeast(0f)
+                    val fraction = (scrollFractionProvider?.invoke() ?: 0f).coerceIn(0f, 1f)
+                    val thumbStart = inset + travel * fraction
+                    dragOffset = if (event.x in thumbStart..(thumbStart + thumbWidth)) {
+                        event.x - thumbStart
+                    } else {
+                        thumbWidth / 2f
+                    }
                     updateFromTouch(event.x)
                     return true
                 }
@@ -249,6 +290,7 @@ class KeyframeTimeline(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val wasDragging = dragging
                     dragging = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
                     performClick()
                     return wasDragging
                 }
@@ -261,10 +303,20 @@ class KeyframeTimeline(
             return true
         }
 
+        private fun thumbWidthPx(trackLength: Float): Float {
+            if (trackLength <= 0f) return 0f
+            val visibleFraction = (thumbFractionProvider?.invoke() ?: 1f).coerceIn(0f, 1f)
+            return max(dp(28).toFloat(), trackLength * visibleFraction).coerceAtMost(trackLength)
+        }
+
         private fun updateFromTouch(x: Float) {
             val inset = dp(4).toFloat()
-            val available = (width - inset * 2).coerceAtLeast(1f)
-            onScrollFractionChanged?.invoke(((x - inset) / available).coerceIn(0f, 1f))
+            val trackLength = (width - inset * 2f).coerceAtLeast(0f)
+            val thumbWidth = thumbWidthPx(trackLength)
+            val travel = (trackLength - thumbWidth).coerceAtLeast(0f)
+            val start = (x - dragOffset - inset).coerceIn(0f, travel)
+            val fraction = if (travel <= 0f) 0f else start / travel
+            onScrollFractionChanged?.invoke(fraction)
         }
 
         private fun dp(value: Int): Int = (value * density).toInt()
