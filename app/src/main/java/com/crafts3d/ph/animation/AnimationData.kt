@@ -68,9 +68,17 @@ data class AnimationClip(
         require(framesPerSecond in 1..240) { "FPS must be between 1 and 240" }
         require(startFrame >= 1) { "Start frame must be at least 1" }
         require(endFrame >= startFrame) { "End frame must not precede start frame" }
+        require(endFrame.toLong() - startFrame.toLong() + 1L <= MAX_FRAME_COUNT) {
+            "Animation clip cannot exceed $MAX_FRAME_COUNT frames"
+        }
         require(tracks.map { it.objectId to it.channel }.distinct().size == tracks.size) {
             "A clip can contain only one track per object and transform channel"
         }
+    }
+
+    companion object {
+        /** Keeps timeline drawing and scroll dimensions bounded on mobile devices. */
+        const val MAX_FRAME_COUNT = 1_000
     }
 }
 
