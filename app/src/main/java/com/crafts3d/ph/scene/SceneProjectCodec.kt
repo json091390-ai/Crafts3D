@@ -30,8 +30,15 @@ object SceneProjectCodec {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         require(animationClips.size <= 256) { "Too many animation clips" }
-        val objectIds = objects.map { it.id }.toSet()
-        require(animationClips.all { clip -> clip.tracks.size <= 4096 && clip.tracks.all { track -> track.objectId in objectIds && track.keyframes.size <= 100_000 && track.keyframes.all { it.frame in clip.startFrame..clip.endFrame } } }) { "Animation data references invalid or excessive scene data" }
+        val objectById = objects.associateBy { it.id }
+        val totalTracks = animationClips.sumOf { it.tracks.size }
+        val totalKeyframes = animationClips.sumOf { clip -> clip.tracks.sumOf { it.keyframes.size } }
+        require(totalTracks <= 4096 && totalKeyframes <= 100_000) { "Animation data exceeds project limits" }
+        require(animationClips.all { clip -> clip.tracks.all { track ->
+            val target = objectById[track.objectId]
+            target != null && target.type != SceneObjectType.CAMERA && target.type != SceneObjectType.GROUP &&
+                track.keyframes.all { it.frame in clip.startFrame..clip.endFrame }
+        } }) { "Animation data references invalid scene objects or frame ranges" }
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -141,7 +148,7 @@ object SceneProjectCodec {
             }
         }
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
-        val animationClips = readAnimationClips(root.optJSONArray("animationClips"), restored.map { it.id }.toSet()) ?: return null
+        val animationClips = readAnimationClips(root.optJSONArray("animationClips"), restored.associate { it.id to it.type }) ?: return null
         SceneProjectDocument(identity, restored, activeCameraId, animationClips)
         } catch (_: Exception) {
             null
@@ -167,23 +174,28 @@ object SceneProjectCodec {
     }
 
     /** Missing animationClips means a legacy project and is intentionally valid. */
-    private fun readAnimationClips(values: JSONArray?, objectIds: Set<String>): List<AnimationClip>? {
+    private fun readAnimationClips(values: JSONArray?, objectTypes: Map<String, SceneObjectType>): List<AnimationClip>? {
         if (values == null) return emptyList()
         if (values.length() > 256) return null
         return try {
+            var totalTracks = 0
+            var totalKeyframes = 0
             val clips = ArrayList<AnimationClip>(values.length())
             for (clipIndex in 0 until values.length()) {
                 val value = values.getJSONObject(clipIndex)
                 val tracksJson = value.getJSONArray("tracks")
-                if (tracksJson.length() > 4096) return null
+                totalTracks += tracksJson.length()
+                if (totalTracks > 4096) return null
                 val tracks = ArrayList<AnimationTrack>(tracksJson.length())
                 for (trackIndex in 0 until tracksJson.length()) {
                     val trackJson = tracksJson.getJSONObject(trackIndex)
                     val objectId = trackJson.getString("objectId")
-                    if (objectId !in objectIds) return null
+                    val targetType = objectTypes[objectId] ?: return null
+                    if (targetType == SceneObjectType.CAMERA || targetType == SceneObjectType.GROUP) return null
                     val channel = AnimationChannel.valueOf(trackJson.getString("channel"))
                     val keysJson = trackJson.getJSONArray("keyframes")
-                    if (keysJson.length() > 100_000) return null
+                    totalKeyframes += keysJson.length()
+                    if (totalKeyframes > 100_000) return null
                     val keys = ArrayList<AnimationKeyframe>(keysJson.length())
                     for (keyIndex in 0 until keysJson.length()) {
                         val key = keysJson.getJSONObject(keyIndex)
