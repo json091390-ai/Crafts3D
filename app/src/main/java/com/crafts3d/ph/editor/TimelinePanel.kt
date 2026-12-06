@@ -4,25 +4,33 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.roundToInt
 
 /**
- * Horizontal state strip. Each tap on + State appends the next alphabetic
- * label; selecting a label asks the single shared KeyframeTimeline to display it.
+ * Horizontal state strip. Every State owns a compact KeyframeTimeline.
+ *
+ * A State letter is also the right-edge resize handle for the timeline
+ * immediately before it: B resizes A, C resizes B, and so on.
  */
-class TimelinePanel(
-    context: Context,
-    private val onStateSelected: (String) -> Unit
-) : LinearLayout(context) {
+class TimelinePanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val statesRow = LinearLayout(context).apply {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
     private val stateNames = mutableListOf<String>()
-    private var selectedState: String? = null
+    private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
+    private val expandedStates = mutableSetOf<String>()
+
+    private val minTimelineWidth = dp(116)
+    private val maxTimelineWidth = dp(480)
+    private val defaultTimelineWidth = dp(170)
 
     init {
         orientation = HORIZONTAL
@@ -42,11 +50,22 @@ class TimelinePanel(
 
     fun stateCount(): Int = stateNames.size
 
-    fun selectState(state: String) {
-        if (state !in stateNames) return
-        selectedState = state
-        refreshStateStyles()
-        onStateSelected(state)
+    fun isStateTimelineVisible(state: String): Boolean =
+        timelinesByState[state]?.visibility == View.VISIBLE
+
+    fun timelineForState(state: String): KeyframeTimeline? = timelinesByState[state]
+
+    /** Public for deterministic regression coverage; gesture input calls this same path. */
+    fun resizeTimelineBefore(handleState: String, deltaPx: Int): Int {
+        val handleIndex = stateNames.indexOf(handleState)
+        if (handleIndex <= 0) return timelinesByState[handleState]?.layoutParams?.width ?: 0
+
+        val precedingState = stateNames[handleIndex - 1]
+        val timeline = timelinesByState[precedingState] ?: return 0
+        val currentWidth = timeline.layoutParams?.width ?: defaultTimelineWidth
+        val newWidth = (currentWidth + deltaPx).coerceIn(minTimelineWidth, maxTimelineWidth)
+        timeline.setTimelineWidthPx(newWidth)
+        return newWidth
     }
 
     private fun addStateButton() {
@@ -64,6 +83,20 @@ class TimelinePanel(
             setOnClickListener {
                 val name = alphabeticName(stateNames.size)
                 stateNames.add(name)
+
+                val stateItem = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    contentDescription = "State item $name"
+                }
+                val timeline = KeyframeTimeline(context, name, defaultTimelineWidth).apply {
+                    visibility = View.GONE
+                }
+                timelinesByState[name] = timeline
+                stateItem.addView(timeline, LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
+                    marginEnd = dp(3)
+                })
+
                 val stateView = TextView(context).apply {
                     text = name
                     textSize = 12f
@@ -75,10 +108,49 @@ class TimelinePanel(
                     contentDescription = "State $name"
                     isClickable = true
                     isFocusable = true
-                    setOnClickListener { selectState(name) }
                     tag = name
+
+                    setOnClickListener { toggleState(name) }
+
+                    // The letter is the resize handle for the preceding State's panel.
+                    setOnLongClickListener {
+                        if (stateNames.indexOf(name) <= 0) {
+                            false
+                        } else {
+                            dragging = true
+                            true
+                        }
+                    }
+                    var lastRawX = 0f
+                    setOnTouchListener { _, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                lastRawX = event.rawX
+                                false
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                if (dragging) {
+                                    val delta = (event.rawX - lastRawX).roundToInt()
+                                    if (delta != 0) {
+                                        resizeTimelineBefore(name, delta)
+                                        lastRawX = event.rawX
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                val consumed = dragging
+                                dragging = false
+                                consumed
+                            }
+                            else -> dragging
+                        }
+                    }
                 }
-                statesRow.addView(stateView, LayoutParams(dp(36), dp(34)).apply {
+                stateItem.addView(stateView, LayoutParams(dp(36), dp(34)))
+                statesRow.addView(stateItem, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)).apply {
                     marginEnd = dp(5)
                 })
                 refreshStateStyles()
@@ -92,14 +164,26 @@ class TimelinePanel(
         })
     }
 
+    private var dragging = false
+
+    private fun toggleState(state: String) {
+        val timeline = timelinesByState[state] ?: return
+        val shouldOpen = timeline.visibility != View.VISIBLE
+        timeline.visibility = if (shouldOpen) View.VISIBLE else View.GONE
+        if (shouldOpen) expandedStates.add(state) else expandedStates.remove(state)
+        refreshStateStyles()
+    }
+
     private fun refreshStateStyles() {
         for (index in 0 until statesRow.childCount) {
-            val child = statesRow.getChildAt(index) as? TextView ?: continue
-            val active = child.tag == selectedState
-            child.background = pillBackground(
+            val item = statesRow.getChildAt(index) as? LinearLayout ?: continue
+            val stateView = item.getChildAt(item.childCount - 1) as? TextView ?: continue
+            val state = stateView.tag as? String ?: continue
+            val active = state in expandedStates
+            stateView.background = pillBackground(
                 if (active) Color.argb(190, 45, 125, 220) else Color.argb(65, 100, 130, 170)
             )
-            child.setTextColor(if (active) Color.WHITE else Color.rgb(205, 220, 240))
+            stateView.setTextColor(if (active) Color.WHITE else Color.rgb(205, 220, 240))
         }
     }
 
