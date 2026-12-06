@@ -78,7 +78,7 @@ class KeyframeTimeline(
     }
 
     fun hasKeyframeAt(frame: Int): Boolean = rulerView.hasKeyframeAt(frame)
-
+\n    /** Every visible frame has a guide diamond from the moment the timeline opens. */\n    fun hasDiamondMarkerAt(frame: Int): Boolean = rulerView.hasDiamondMarkerAt(frame)\n
     /** The playback controller updates this frame; increasing moves right, decreasing moves left. */
     fun setPlayheadFrame(frame: Int) {
         rulerView.setPlayheadFrame(frame)
@@ -171,7 +171,7 @@ class KeyframeTimeline(
         }
 
         fun hasKeyframeAt(frame: Int): Boolean = frame in keyframeFrames
-
+\n        fun hasDiamondMarkerAt(frame: Int): Boolean = frame in 1..FRAME_COUNT\n
         fun setPlayheadFrame(frame: Int) {
             playheadFrame = frame.coerceIn(1, FRAME_COUNT)
             invalidate()
@@ -201,11 +201,23 @@ class KeyframeTimeline(
             val playheadX = frameCenterPx(playheadFrame)
             canvas.drawLine(playheadX, 0f, playheadX, height.toFloat(), playheadPaint)
 
-            // The translucent diamond is centered on its frame; the number remains readable above it.
-            keyframeFrames.forEach { frame ->
+            // A subtle guide diamond is visible on every frame immediately.
+            // Actual keyframes use a stronger fill/outline but remain separate data.
+            for (frame in 1..FRAME_COUNT) {
                 val x = frameCenterPx(frame)
                 val centerY = dp(35).toFloat()
                 val radius = dp(6).toFloat()
+                val isKeyframe = frame in keyframeFrames
+                diamondFillPaint.color = if (isKeyframe) {
+                    Color.argb(185, 235, 166, 65)
+                } else {
+                    Color.argb(88, 235, 166, 65)
+                }
+                diamondOutlinePaint.color = if (isKeyframe) {
+                    Color.rgb(255, 190, 80)
+                } else {
+                    Color.argb(175, 235, 166, 65)
+                }
                 diamondPath.reset()
                 diamondPath.moveTo(x, centerY - radius)
                 diamondPath.lineTo(x + radius, centerY)
