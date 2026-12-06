@@ -78,7 +78,10 @@ class KeyframeTimeline(
     }
 
     fun hasKeyframeAt(frame: Int): Boolean = rulerView.hasKeyframeAt(frame)
-\n    /** Every visible frame has a guide diamond from the moment the timeline opens. */\n    fun hasDiamondMarkerAt(frame: Int): Boolean = rulerView.hasDiamondMarkerAt(frame)\n
+
+    /** Every visible frame has a guide diamond from the moment the timeline opens. */
+    fun hasDiamondMarkerAt(frame: Int): Boolean = rulerView.hasDiamondMarkerAt(frame)
+
     /** The playback controller updates this frame; increasing moves right, decreasing moves left. */
     fun setPlayheadFrame(frame: Int) {
         rulerView.setPlayheadFrame(frame)
@@ -171,7 +174,9 @@ class KeyframeTimeline(
         }
 
         fun hasKeyframeAt(frame: Int): Boolean = frame in keyframeFrames
-\n        fun hasDiamondMarkerAt(frame: Int): Boolean = frame in 1..FRAME_COUNT\n
+
+        fun hasDiamondMarkerAt(frame: Int): Boolean = frame in 1..FRAME_COUNT
+
         fun setPlayheadFrame(frame: Int) {
             playheadFrame = frame.coerceIn(1, FRAME_COUNT)
             invalidate()
