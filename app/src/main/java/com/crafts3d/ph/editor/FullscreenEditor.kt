@@ -26,6 +26,7 @@ import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationClip
 import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationKeyframe
+import com.crafts3d.ph.animation.AnimationInterpolation
 import com.crafts3d.ph.animation.withKeyframe
 import com.crafts3d.ph.animation.AnimationController
 import com.crafts3d.ph.animation.AnimationSceneBridge
