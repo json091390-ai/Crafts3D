@@ -73,10 +73,43 @@ class AnimationGraphView(context: Context) : View(context) {
             if (right > left && event.x in left..right) {
                 val minFrame = keyframes.first().frame
                 val maxFrame = keyframes.last().frame
-                val progress = ((event.x - left) / (right - left)).coerceIn(0f, 1f)
-                val target = (minFrame + (maxFrame - minFrame) * progress).toInt()
-                val nearest = keyframes.minByOrNull { abs(it.frame - target) }
-                nearest?.let { onFrameSelected?.invoke(it.frame) }
+                val minValue = keyframes.minOf { minOf(it.value.x, it.value.y, it.value.z) }
+                val maxValue = keyframes.maxOf { maxOf(it.value.x, it.value.y, it.value.z) }
+                val valueRange = (maxValue - minValue).coerceAtLeast(1f)
+                val top = dp(14f)
+                val bottom = height - dp(18f)
+                val nearestDot = keyframes.minByOrNull { key ->
+                    val x = left + ((key.frame - minFrame).toFloat() /
+                        (maxFrame - minFrame).coerceAtLeast(1)) * (right - left)
+                    val ys = listOf(key.value.x, key.value.y, key.value.z).map { value ->
+                        bottom - ((value - minValue) / valueRange) * (bottom - top)
+                    }
+                    ys.minOf { y ->
+                        val dx = event.x - x
+                        val dy = event.y - y
+                        dx * dx + dy * dy
+                    }
+                }
+                val nearestDistance = nearestDot?.let { key ->
+                    val x = left + ((key.frame - minFrame).toFloat() /
+                        (maxFrame - minFrame).coerceAtLeast(1)) * (right - left)
+                    val ys = listOf(key.value.x, key.value.y, key.value.z).map { value ->
+                        bottom - ((value - minValue) / valueRange) * (bottom - top)
+                    }
+                    ys.minOf { y ->
+                        val dx = event.x - x
+                        val dy = event.y - y
+                        dx * dx + dy * dy
+                    }
+                } ?: Float.MAX_VALUE
+                val selected = if (nearestDistance <= dp(28f) * dp(28f)) {
+                    nearestDot
+                } else {
+                    val progress = ((event.x - left) / (right - left)).coerceIn(0f, 1f)
+                    val target = (minFrame + (maxFrame - minFrame) * progress).toInt()
+                    keyframes.minByOrNull { abs(it.frame - target) }
+                }
+                selected?.let { onFrameSelected?.invoke(it.frame) }
             }
             performClick()
             return true
