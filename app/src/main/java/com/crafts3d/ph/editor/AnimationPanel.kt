@@ -10,9 +10,8 @@ import android.widget.TextView
 import com.crafts3d.ph.animation.AnimationChannel
 
 /**
- * Part 1 of the Animation System: visual UI only.
+ * Native animation transport and keyframe authoring controls.
  * Each State owns an independent full-height KeyframeTimeline.
- * Playback, keyframe editing/data, Save/Load, and render logic remain separate work.
  */
 class AnimationPanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
@@ -120,20 +119,33 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             loopToggle?.text = if (looping) "LOOP ✓" else "LOOP —"
             onLoopChanged?.invoke(looping)
         }
-        transport.addView(loopToggle!!, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
-        val channelButton = transportButton("CHANNEL: POSITION", "Cycle animation channel") {
+        val keyframeControls = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        keyframeControls.addView(loopToggle!!, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+        val channelButton = transportButton("POS", "Cycle animation channel") {
             selectedChannel = when (selectedChannel) {
                 AnimationChannel.POSITION -> AnimationChannel.ROTATION
                 AnimationChannel.ROTATION -> AnimationChannel.SCALE
                 AnimationChannel.SCALE -> AnimationChannel.POSITION
             }
-            channelButtonLabel.text = "CHANNEL: " + selectedChannel.name
+            channelButtonLabel.text = when (selectedChannel) {
+                AnimationChannel.POSITION -> "POS"
+                AnimationChannel.ROTATION -> "ROT"
+                AnimationChannel.SCALE -> "SCL"
+            }
         }
         channelButtonLabel = channelButton
-        transport.addView(channelButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
-        transport.addView(transportButton("◆ KEY", "Add keyframe for selected object and channel") {
+        keyframeControls.addView(channelButton, LayoutParams(dp(42), dp(22)).apply {
+            marginStart = dp(4)
+        })
+        keyframeControls.addView(transportButton("◆", "Add keyframe for selected object and channel") {
             onAddKeyframe?.invoke(displayedFrame, selectedChannel)
-        }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+        }, LayoutParams(dp(28), dp(22)).apply {
+            marginStart = dp(4)
+        })
+        transport.addView(keyframeControls, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
 
         addView(transport, LayoutParams(dp(164), LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(7)
