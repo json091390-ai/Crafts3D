@@ -26,6 +26,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onSeek: ((Int) -> Unit)? = null
     var onLoopChanged: ((Boolean) -> Unit)? = null
     var onAddKeyframe: ((Int, AnimationChannel, AnimationInterpolation) -> Unit)? = null
+    var onEditKeyframe: ((Int, AnimationChannel) -> Unit)? = null
     var onGraphFrameSelected: ((Int) -> Unit)? = null
     private var selectedInterpolation = AnimationInterpolation.LINEAR
     private lateinit var interpolationButtonLabel: TextView
@@ -178,6 +179,11 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         keyframeControls.addView(transportButton("◆", "Add keyframe for selected object and channel") {
             onAddKeyframe?.invoke(displayedFrame, selectedChannel, selectedInterpolation)
         }, LayoutParams(dp(28), dp(22)).apply {
+            marginStart = dp(4)
+        })
+        keyframeControls.addView(transportButton("EDIT", "Edit selected frame keyframe values") {
+            onEditKeyframe?.invoke(displayedFrame, selectedChannel)
+        }, LayoutParams(dp(34), dp(22)).apply {
             marginStart = dp(4)
         })
         transport.addView(keyframeControls, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
