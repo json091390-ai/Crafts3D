@@ -10,13 +10,12 @@ import android.widget.TextView
 
 /**
  * Part 1 of the Animation System: visual UI only.
- * The state strip and the single shared keyframe timeline are independent
- * components; no playback, keyframe editing, animation data, or render logic.
+ * Each State owns an independent KeyframeTimeline panel.
+ * No playback, keyframe editing, animation data, Save/Load, or render logic.
  */
 class AnimationPanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     val timelinePanel: TimelinePanel
-    val keyframeTimeline: KeyframeTimeline
 
     init {
         orientation = HORIZONTAL
@@ -53,16 +52,8 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             marginEnd = dp(8)
         })
 
-        keyframeTimeline = KeyframeTimeline(context).apply {
-            visibility = View.GONE
-        }
-        timelinePanel = TimelinePanel(context) { state ->
-            keyframeTimeline.showState(state)
-        }
-        addView(timelinePanel, LayoutParams(0, dp(70), 1f).apply {
-            marginEnd = dp(8)
-        })
-        addView(keyframeTimeline, LayoutParams(dp(250), dp(70)))
+        timelinePanel = TimelinePanel(context)
+        addView(timelinePanel, LayoutParams(0, dp(70), 1f))
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
