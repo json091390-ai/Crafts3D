@@ -148,7 +148,7 @@ class SceneProjectAnimationCodecTest {
         val injected = sourceRoot.getJSONArray("animationClips").getJSONObject(0)
         injected.getJSONArray("tracks").getJSONObject(0).put("objectId", group.id)
         sourceRoot.put("animationClips", org.json.JSONArray().put(injected))
-        assertNull(SceneProjectCodec.decode(root.toString()))
+        assertNull(SceneProjectCodec.decode(sourceRoot.toString()))
         assertEquals("Rig", scene.getObject(group.id)!!.name)
     }
 
