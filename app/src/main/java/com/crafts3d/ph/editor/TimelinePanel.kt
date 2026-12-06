@@ -92,10 +92,6 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                     visibility = View.GONE
                 }
                 timelinesByState[name] = timeline
-                stateItem.addView(timeline, LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
-                    marginEnd = dp(3)
-                })
-
                 val stateView = TextView(context).apply {
                     text = name
                     textSize = 12f
@@ -148,7 +144,11 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                         }
                     }
                 }
+                // Keep the requested visual order: State letter, then its own timeline.
                 stateItem.addView(stateView, LayoutParams(dp(36), dp(34)))
+                stateItem.addView(timeline, LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
+                    marginStart = dp(3)
+                })
                 statesRow.addView(stateItem, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)).apply {
                     marginEnd = dp(5)
                 })
@@ -176,7 +176,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     private fun refreshStateStyles() {
         for (index in 0 until statesRow.childCount) {
             val item = statesRow.getChildAt(index) as? LinearLayout ?: continue
-            val stateView = item.getChildAt(item.childCount - 1) as? TextView ?: continue
+            val stateView = item.getChildAt(0) as? TextView ?: continue
             val state = stateView.tag as? String ?: continue
             val active = state in expandedStates
             stateView.background = pillBackground(
