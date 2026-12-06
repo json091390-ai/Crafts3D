@@ -15,6 +15,65 @@ data class CameraSnapshot(
     val fieldOfView: Float = 45f
 )
 
+/**
+ * Shared orbit mathematics for the Internal PerspectiveView and Added Camera FPV.
+ * Pitch uses the same convention as Camera3D: positive pitch places the eye above
+ * the focal point. Added Camera world rotation converts this to rotation.x = -pitch.
+ */
+data class CameraOrbitAngles(val yaw: Float, val pitch: Float)
+
+object CameraOrbitMath {
+    const val DEGREES_PER_PIXEL = 0.07f
+    private const val PAN_SENSITIVITY = 0.00095f
+
+    fun orbit(yaw: Float, pitch: Float, deltaX: Float, deltaY: Float): CameraOrbitAngles {
+        if (!yaw.isFinite() || !pitch.isFinite() || !deltaX.isFinite() || !deltaY.isFinite()) {
+            return CameraOrbitAngles(yaw, pitch)
+        }
+        return CameraOrbitAngles(
+            yaw = yaw + deltaX * DEGREES_PER_PIXEL,
+            pitch = (pitch - deltaY * DEGREES_PER_PIXEL).coerceIn(-80f, 80f)
+        )
+    }
+
+    fun position(target: com.crafts3d.ph.scene.Vector3, yaw: Float, pitch: Float, distance: Float)
+        : com.crafts3d.ph.scene.Vector3 {
+        val safeDistance = distance.coerceAtLeast(0.0001f)
+        val yawRadians = Math.toRadians(yaw.toDouble())
+        val pitchRadians = Math.toRadians(pitch.toDouble())
+        val horizontal = safeDistance * cos(pitchRadians).toFloat()
+        return com.crafts3d.ph.scene.Vector3(
+            target.x + sin(yawRadians).toFloat() * horizontal,
+            target.y + sin(pitchRadians).toFloat() * safeDistance,
+            target.z + cos(yawRadians).toFloat() * horizontal
+        )
+    }
+
+    /** Same screen-to-world focal-point translation used by Camera3D.pan(). */
+    fun panOffset(yaw: Float, pitch: Float, deltaX: Float, deltaY: Float, distance: Float)
+        : com.crafts3d.ph.scene.Vector3 {
+        val scale = distance.coerceAtLeast(0.0001f) * PAN_SENSITIVITY
+        val yawRadians = Math.toRadians(yaw.toDouble())
+        val pitchRadians = Math.toRadians(pitch.toDouble())
+        val rightX = cos(yawRadians).toFloat()
+        val rightZ = -sin(yawRadians).toFloat()
+        val verticalX = sin(pitchRadians).toFloat() * sin(yawRadians).toFloat()
+        val verticalZ = -sin(pitchRadians).toFloat() * cos(yawRadians).toFloat()
+        return com.crafts3d.ph.scene.Vector3(
+            (-deltaX * rightX + deltaY * verticalX) * scale,
+            -deltaY * cos(pitchRadians).toFloat() * scale,
+            (-deltaX * rightZ + deltaY * verticalZ) * scale
+        )
+    }
+
+    fun distance(position: com.crafts3d.ph.scene.Vector3, target: com.crafts3d.ph.scene.Vector3): Float {
+        val x = position.x - target.x
+        val y = position.y - target.y
+        val z = position.z - target.z
+        return kotlin.math.sqrt(x * x + y * y + z * z).coerceAtLeast(0.0001f)
+    }
+}
+
 class Camera3D {
     private var yaw = 35f
     private var pitch = 24f
@@ -49,8 +108,9 @@ class Camera3D {
 
     @Synchronized
     fun orbit(deltaX: Float, deltaY: Float) {
-        yaw += deltaX * ORBIT_DEGREES_PER_PIXEL
-        pitch = (pitch - deltaY * ORBIT_DEGREES_PER_PIXEL).coerceIn(-80f, 80f)
+        val next = CameraOrbitMath.orbit(yaw, pitch, deltaX, deltaY)
+        yaw = next.yaw
+        pitch = next.pitch
     }
 
     /**
@@ -96,16 +156,10 @@ class Camera3D {
 
     @Synchronized
     fun pan(deltaX: Float, deltaY: Float) {
-        val scale = distance * PAN_SENSITIVITY
-        val yawRadians = Math.toRadians(yaw.toDouble())
-        val pitchRadians = Math.toRadians(pitch.toDouble())
-        val rightX = cos(yawRadians).toFloat()
-        val rightZ = -sin(yawRadians).toFloat()
-        val verticalX = sin(pitchRadians).toFloat() * sin(yawRadians).toFloat()
-        val verticalZ = -sin(pitchRadians).toFloat() * cos(yawRadians).toFloat()
-        targetX += (-deltaX * rightX + deltaY * verticalX) * scale
-        targetZ += (-deltaX * rightZ + deltaY * verticalZ) * scale
-        targetY -= deltaY * cos(pitchRadians).toFloat() * scale
+        val offset = CameraOrbitMath.panOffset(yaw, pitch, deltaX, deltaY, distance)
+        targetX += offset.x
+        targetY += offset.y
+        targetZ += offset.z
     }
 
     @Synchronized
