@@ -438,6 +438,7 @@ class FullscreenEditor(
                             }.toSet()
                             post {
                                 animationPanel.setKeyframeFrames(keyframes)
+                                animationPanel.setGraphKeyframes(updatedClip.tracks.firstOrNull { it.objectId == selectedId && it.channel == channel }?.keyframes.orEmpty(), channel)
                                 animationPanel.setPlayheadFrame(frame)
                                 Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
                             }
@@ -1256,6 +1257,8 @@ class FullscreenEditor(
                     }.toSet()
                     if (::animationPanel.isInitialized) {
                         animationPanel.setKeyframeFrames(loadedKeyframes)
+                        val graphTrack = loadedClip.tracks.firstOrNull()
+                        animationPanel.setGraphKeyframes(graphTrack?.keyframes.orEmpty(), graphTrack?.channel ?: AnimationChannel.POSITION)
                         animationPanel.setPlayheadFrame(loadedClip.startFrame)
                     }
                     // Loading project camera metadata does not switch the original MainViewport.
