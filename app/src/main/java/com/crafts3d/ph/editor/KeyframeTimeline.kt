@@ -41,13 +41,14 @@ class KeyframeTimeline(
         }
 
         val contentWidth = dp(TimelineRulerView.FRAME_COUNT * TimelineRulerView.FRAME_SPACING_DP + 20)
-        timelineScroll = HorizontalScrollView(context).apply {
+        timelineScroll = TimelineScrollView(context) {
+            if (::scrollbar.isInitialized) scrollbar.invalidate()
+        }.apply {
             contentDescription = "Timeline ruler viewport for State $state"
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             isFillViewport = false
             addView(rulerView, LayoutParams(contentWidth, LayoutParams.MATCH_PARENT))
-            setOnScrollChangeListener { _, _, _, _, _ -> scrollbar.invalidate() }
         }
         addView(timelineScroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -99,6 +100,17 @@ class KeyframeTimeline(
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
+
+    /** Uses the long-standing onScrollChanged callback for API/Robolectric compatibility. */
+    private class TimelineScrollView(
+        context: Context,
+        private val onScrollChangedCallback: () -> Unit
+    ) : HorizontalScrollView(context) {
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+            super.onScrollChanged(l, t, oldl, oldt)
+            onScrollChangedCallback()
+        }
+    }
 
     private class TimelineRulerView(context: Context) : View(context) {
         private val density = resources.displayMetrics.density
