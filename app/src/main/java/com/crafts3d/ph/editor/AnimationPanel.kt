@@ -16,6 +16,14 @@ import android.widget.TextView
 class AnimationPanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     val timelinePanel: TimelinePanel
+    var onPlay: (() -> Unit)? = null
+    var onPause: (() -> Unit)? = null
+    var onStop: (() -> Unit)? = null
+    var onSeek: ((Int) -> Unit)? = null
+    var onLoopChanged: ((Boolean) -> Unit)? = null
+    private var looping = true
+    private var displayedFrame = 1
+    private lateinit var frameLabel: TextView
 
     init {
         orientation = HORIZONTAL
@@ -52,8 +60,78 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             marginEnd = dp(8)
         })
 
+        val transport = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val transportButtons = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        fun transportButton(label: String, description: String, action: () -> Unit) =
+            TextView(context).apply {
+                text = label
+                contentDescription = description
+                textSize = 10f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(225, 235, 248))
+                setPadding(dp(6), dp(4), dp(6), dp(4))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(75, 90, 125, 170))
+                    cornerRadius = dp(5).toFloat()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+        transportButtons.addView(transportButton("◀", "Previous frame") {
+            displayedFrame = (displayedFrame - 1).coerceAtLeast(1)
+            onSeek?.invoke(displayedFrame)
+            refreshFrameLabel()
+        })
+        transportButtons.addView(transportButton("▶", "Play animation") { onPlay?.invoke() })
+        transportButtons.addView(transportButton("Ⅱ", "Pause animation") { onPause?.invoke() })
+        transportButtons.addView(transportButton("■", "Stop animation") {
+            displayedFrame = 1
+            onStop?.invoke()
+            refreshFrameLabel()
+        })
+        transportButtons.addView(transportButton("▶|", "Next frame") {
+            displayedFrame = (displayedFrame + 1).coerceAtMost(24)
+            onSeek?.invoke(displayedFrame)
+            refreshFrameLabel()
+        })
+        transport.addView(transportButtons, LayoutParams(LayoutParams.WRAP_CONTENT, 0, 1f))
+        frameLabel = TextView(context).apply {
+            textSize = 9f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(165, 190, 220))
+            text = "FRAME 1 / 24"
+        }
+        transport.addView(frameLabel, LayoutParams(LayoutParams.MATCH_PARENT, dp(18)))
+        val loopToggle = transportButton("LOOP ✓", "Toggle animation loop") {
+            looping = !looping
+            text = if (looping) "LOOP ✓" else "LOOP —"
+            onLoopChanged?.invoke(looping)
+        }
+        transport.addView(loopToggle, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+
+        addView(transport, LayoutParams(dp(164), LayoutParams.MATCH_PARENT).apply {
+            marginStart = dp(7)
+            marginEnd = dp(7)
+        })
         timelinePanel = TimelinePanel(context)
         addView(timelinePanel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+    }
+
+    fun setDisplayedFrame(frame: Int) {
+        displayedFrame = frame.coerceIn(1, 24)
+        refreshFrameLabel()
+    }
+
+    private fun refreshFrameLabel() {
+        if (::frameLabel.isInitialized) frameLabel.text = "FRAME $displayedFrame / 24"
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
