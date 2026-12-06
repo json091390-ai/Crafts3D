@@ -12,10 +12,8 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 /**
- * Horizontal state strip. Every State owns a compact KeyframeTimeline.
- *
- * A State letter is also the right-edge resize handle for the timeline
- * immediately before it: B resizes A, C resizes B, and so on.
+ * Horizontal state strip. Every State owns an independent, full-height KeyframeTimeline.
+ * Long-pressing a State letter resizes that same State's timeline.
  */
 class TimelinePanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
@@ -35,7 +33,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         contentDescription = "Timeline Panel"
-        setPadding(dp(8), dp(4), dp(8), dp(4))
+        setPadding(dp(8), 0, dp(8), 0)
         background = panelBackground()
 
         val scroll = HorizontalScrollView(context).apply {
@@ -54,13 +52,10 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
 
     fun timelineForState(state: String): KeyframeTimeline? = timelinesByState[state]
 
-    /** Public for deterministic regression coverage; gesture input calls this same path. */
-    fun resizeTimelineBefore(handleState: String, deltaPx: Int): Int {
-        val handleIndex = stateNames.indexOf(handleState)
-        if (handleIndex <= 0) return 0
-
-        val precedingState = stateNames[handleIndex - 1]
-        val timeline = timelinesByState[precedingState] ?: return 0
+    /** Public for deterministic regression coverage; the State's own letter calls this path. */
+    fun resizeTimeline(state: String, deltaPx: Int): Int {
+        if (state !in stateNames) return 0
+        val timeline = timelinesByState[state] ?: return 0
         val currentWidth = timeline.layoutParams?.width ?: defaultTimelineWidth
         val newWidth = (currentWidth + deltaPx).coerceIn(minTimelineWidth, maxTimelineWidth)
         timeline.setTimelineWidthPx(newWidth)
@@ -107,14 +102,10 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
 
                     setOnClickListener { toggleState(name) }
 
-                    // The letter is the resize handle for the preceding State's panel.
+                    // Every State letter is the resize handle for its own timeline.
                     setOnLongClickListener {
-                        if (stateNames.indexOf(name) <= 0) {
-                            false
-                        } else {
-                            dragging = true
-                            true
-                        }
+                        dragging = true
+                        true
                     }
                     var lastRawX = 0f
                     setOnTouchListener { _, event ->
@@ -127,7 +118,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                                 if (dragging) {
                                     val delta = (event.rawX - lastRawX).roundToInt()
                                     if (delta != 0) {
-                                        resizeTimelineBefore(name, delta)
+                                        resizeTimeline(name, delta)
                                         lastRawX = event.rawX
                                     }
                                     true
@@ -144,21 +135,27 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                         }
                     }
                 }
-                // Keep the requested visual order: State letter, then its own timeline.
-                stateItem.addView(stateView, LayoutParams(dp(36), dp(34)))
-                stateItem.addView(timeline, LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
-                    marginStart = dp(3)
-                })
-                statesRow.addView(stateItem, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)).apply {
-                    marginEnd = dp(5)
-                })
+
+                stateItem.addView(stateView, LayoutParams(dp(36), LayoutParams.MATCH_PARENT))
+                stateItem.addView(
+                    timeline,
+                    LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
+                        marginStart = dp(3)
+                    }
+                )
+                statesRow.addView(
+                    stateItem,
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
+                        marginEnd = dp(5)
+                    }
+                )
                 refreshStateStyles()
                 (statesRow.parent as? HorizontalScrollView)?.post {
                     (statesRow.parent as? HorizontalScrollView)?.fullScroll(HorizontalScrollView.FOCUS_RIGHT)
                 }
             }
         }
-        addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, dp(36)).apply {
+        addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(6)
         })
     }
