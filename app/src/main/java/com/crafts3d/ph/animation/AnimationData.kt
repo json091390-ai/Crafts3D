@@ -115,3 +115,35 @@ fun AnimationClip.withKeyframe(
     }
     return copy(tracks = updatedTracks)
 }
+
+
+/**
+ * Returns a copy of this clip with one keyframe removed.
+ * If that was the track's final keyframe, the now-empty track is removed as well.
+ * A missing object/channel/frame is a safe no-op.
+ */
+fun AnimationClip.withoutKeyframe(
+    objectId: String,
+    channel: AnimationChannel,
+    frame: Int
+): AnimationClip {
+    require(objectId.isNotBlank()) { "Animation target object ID cannot be blank" }
+    val existing = tracks.firstOrNull {
+        it.objectId == objectId && it.channel == channel
+    } ?: return this
+    if (existing.keyframes.none { it.frame == frame }) return this
+
+    val remaining = existing.keyframes.filterNot { it.frame == frame }
+    val updatedTracks = if (remaining.isEmpty()) {
+        tracks.filterNot { it.objectId == objectId && it.channel == channel }
+    } else {
+        tracks.map {
+            if (it.objectId == objectId && it.channel == channel) {
+                it.copy(keyframes = remaining)
+            } else {
+                it
+            }
+        }
+    }
+    return copy(tracks = updatedTracks)
+}
