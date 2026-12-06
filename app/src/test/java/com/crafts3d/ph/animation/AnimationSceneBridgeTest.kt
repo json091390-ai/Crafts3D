@@ -1,0 +1,97 @@
+package com.crafts3d.ph.animation
+
+import com.crafts3d.ph.scene.Transform3D
+import com.crafts3d.ph.scene.Vector3
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AnimationSceneBridgeTest {
+
+    private val initial = Transform3D(
+        position = Vector3(4f, 5f, 6f),
+        rotation = Vector3(10f, 20f, 30f),
+        scale = Vector3(2f, 2f, 2f)
+    )
+
+    private fun clip() = AnimationClip(
+        startFrame = 1,
+        endFrame = 3,
+        framesPerSecond = 1,
+        tracks = listOf(
+            AnimationTrack(
+                objectId = "cube",
+                channel = AnimationChannel.POSITION,
+                keyframes = listOf(
+                    AnimationKeyframe(1, Vector3(0f, 0f, 0f)),
+                    AnimationKeyframe(3, Vector3(10f, 0f, 0f))
+                )
+            )
+        )
+    )
+
+    @Test
+    fun playbackAppliesSamplesAndStopRestoresOriginalTransform() {
+        var sceneTransform: Transform3D? = initial
+        val controller = AnimationController()
+        val bridge = AnimationSceneBridge(
+            controller,
+            readTransform = { if (it == "cube") sceneTransform else null },
+            writeTransform = { id, value ->
+                if (id != "cube") false else {
+                    sceneTransform = value
+                    true
+                }
+            }
+        )
+        bridge.setClip(clip())
+
+        assertTrue(bridge.play())
+        bridge.advance(1.0)
+        assertEquals(Vector3(5f, 0f, 0f), sceneTransform?.position)
+        assertEquals(initial.rotation, sceneTransform?.rotation)
+        assertEquals(initial.scale, sceneTransform?.scale)
+
+        bridge.stop()
+        assertEquals(initial, sceneTransform)
+        assertFalse(bridge.isPlaying)
+    }
+
+    @Test
+    fun seekAppliesFrameAndPauseKeepsCurrentScenePose() {
+        var sceneTransform: Transform3D? = initial
+        val bridge = AnimationSceneBridge(
+            AnimationController(),
+            readTransform = { sceneTransform },
+            writeTransform = { _, value -> sceneTransform = value; true }
+        )
+        bridge.setClip(clip())
+
+        bridge.seek(2)
+        assertEquals(Vector3(5f, 0f, 0f), sceneTransform?.position)
+        bridge.play()
+        bridge.pause()
+        bridge.advance(1.0)
+        assertEquals(Vector3(5f, 0f, 0f), sceneTransform?.position)
+
+        bridge.stop()
+        assertEquals(initial, sceneTransform)
+    }
+
+    @Test
+    fun replacingClipRestoresPreviousClipTargetsBeforeCapture() {
+        var sceneTransform: Transform3D? = initial
+        val bridge = AnimationSceneBridge(
+            AnimationController(),
+            readTransform = { sceneTransform },
+            writeTransform = { _, value -> sceneTransform = value; true }
+        )
+        bridge.setClip(clip())
+        bridge.seek(3)
+        assertEquals(Vector3(10f, 0f, 0f), sceneTransform?.position)
+
+        bridge.setClip(null)
+        assertEquals(initial, sceneTransform)
+    }
+}
