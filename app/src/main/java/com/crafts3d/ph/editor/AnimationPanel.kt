@@ -10,8 +10,8 @@ import android.widget.TextView
 
 /**
  * Part 1 of the Animation System: visual UI only.
- * Each State owns an independent KeyframeTimeline panel.
- * No playback, keyframe editing, animation data, Save/Load, or render logic.
+ * Each State owns an independent full-height KeyframeTimeline.
+ * Playback, keyframe editing/data, Save/Load, and render logic remain separate work.
  */
 class AnimationPanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
@@ -53,7 +53,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         })
 
         timelinePanel = TimelinePanel(context)
-        addView(timelinePanel, LayoutParams(0, dp(70), 1f))
+        addView(timelinePanel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
