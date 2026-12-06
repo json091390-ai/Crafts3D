@@ -75,6 +75,45 @@ class SceneProjectAnimationCodecTest {
     }
 
 
+
+    @Test
+    fun activeAnimationClipIdRoundTripsWithMultipleClips() {
+        val scene = scene()
+        val first = clip()
+        val second = clip().copy(id = "clip-2", name = "Rotate Cube")
+        val encoded = SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(),
+            animationClips = listOf(first, second),
+            activeAnimationClipId = second.id
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(listOf(first, second), decoded!!.animationClips)
+        assertEquals(second.id, decoded.activeAnimationClipId)
+    }
+
+    @Test
+    fun olderProjectWithoutActiveClipIdDefaultsToFirstClip() {
+        val scene = scene()
+        val root = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = listOf(clip())
+        ))
+        root.remove("activeAnimationClipId")
+        val decoded = SceneProjectCodec.decode(root.toString())
+        assertNotNull(decoded)
+        assertEquals("clip-1", decoded!!.activeAnimationClipId)
+    }
+
+    @Test
+    fun invalidActiveAnimationClipIdIsRejected() {
+        val scene = scene()
+        val root = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = listOf(clip())
+        ))
+        root.put("activeAnimationClipId", "missing-clip")
+        assertNull(SceneProjectCodec.decode(root.toString()))
+    }
+
     @Test
     fun malformedAnimationClipsFieldIsRejectedInsteadOfSilentlyDiscarded() {
         val scene = scene()
