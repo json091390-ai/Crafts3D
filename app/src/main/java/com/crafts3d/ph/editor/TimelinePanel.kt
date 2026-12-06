@@ -63,9 +63,9 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     /** Explicit State-scoped marker update for callers that manage multiple animation tracks. */
     fun setKeyframeFrames(state: String, frames: Set<Int>) {
         if (state !in stateNames) return
-        val scopedFrames = frames.filter { it in frameRangeStart..frameRangeEnd }.toSet()
-        keyframeFramesByState[state] = scopedFrames
-        timelinesByState[state]?.setKeyframeFrames(scopedFrames)
+        val stateFrames = frames.toSet()
+        keyframeFramesByState[state] = stateFrames
+        timelinesByState[state]?.setKeyframeFrames(stateFrames)
     }
 
     fun activeStateName(): String? = activeState
