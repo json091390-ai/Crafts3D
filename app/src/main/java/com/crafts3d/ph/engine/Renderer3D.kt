@@ -90,8 +90,9 @@ class Renderer3D(
         val world = scene.worldTransform(id) ?: return null
         val orientation = FloatArray(16)
         Matrix.setIdentityM(orientation, 0)
-        Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
+        // Apply yaw before pitch so local -Z points exactly toward the orbit target.
         Matrix.rotateM(orientation, 0, world.rotation.y, 0f, 1f, 0f)
+        Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
         Matrix.rotateM(orientation, 0, world.rotation.z, 0f, 0f, 1f)
         val forward = FloatArray(4)
         val up = FloatArray(4)
@@ -271,8 +272,9 @@ class Renderer3D(
             } else {
                 val orientation = FloatArray(16)
                 Matrix.setIdentityM(orientation, 0)
-                Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
+                // Apply yaw before pitch so local -Z points exactly toward the orbit target.
                 Matrix.rotateM(orientation, 0, world.rotation.y, 0f, 1f, 0f)
+                Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
                 Matrix.rotateM(orientation, 0, world.rotation.z, 0f, 0f, 1f)
                 val forward = FloatArray(4)
                 val up = FloatArray(4)
