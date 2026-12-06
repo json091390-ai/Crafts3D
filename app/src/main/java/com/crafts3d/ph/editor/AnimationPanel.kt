@@ -116,7 +116,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             loopToggle?.text = if (looping) "LOOP ✓" else "LOOP —"
             onLoopChanged?.invoke(looping)
         }
-        transport.addView(loopToggle, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+        transport.addView(loopToggle!!, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
 
         addView(transport, LayoutParams(dp(164), LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(7)
