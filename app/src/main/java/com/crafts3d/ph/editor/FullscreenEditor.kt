@@ -86,8 +86,10 @@ class FullscreenEditor(
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
+    private lateinit var animationPanel: AnimationPanel
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
+    private var animationPanelExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
     private var lastActiveCameraId: String? = com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
     private var menuExpanded = false
@@ -366,6 +368,8 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
+        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
+        addView(animationPanel, animationPanelParams())
         refreshSelectionState()
     }
 
@@ -715,10 +719,31 @@ class FullscreenEditor(
                     shapeLibrary.visibility = View.GONE
                     sceneTree.visibility = View.GONE
                     transformInspector.visibility = View.GONE
+                    animationPanel.visibility = View.GONE
+                    animationPanelExpanded = false
                     refreshCameraListPanel()
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val animationButton = GlossyIconView(context, GlossyIcon.ANIMATION, "Animation Panel").apply {
+            setOnClickListener {
+                animationPanelExpanded = !animationPanelExpanded
+                animationPanel.visibility = if (animationPanelExpanded) View.VISIBLE else View.GONE
+                isSelected = animationPanelExpanded
+                if (animationPanelExpanded) {
+                    cameraListPanel.visibility = View.GONE
+                    cameraListExpanded = false
+                    cameraSettingsScroll.visibility = View.GONE
+                    cameraSettingsExpanded = false
+                    projectMenu.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
+                    animationPanel.bringToFront()
+                }
+            }
+        }
+        addView(animationButton, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
     private fun buildCameraListPanel(): LinearLayout = LinearLayout(context).apply {
