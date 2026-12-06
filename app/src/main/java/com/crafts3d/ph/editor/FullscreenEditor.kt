@@ -20,6 +20,8 @@ import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.crafts3d.ph.animation.AnimationController
+import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.CameraOrbitMath
 import com.crafts3d.ph.engine.FaceExtrudeGeometry
@@ -61,7 +63,15 @@ class FullscreenEditor(
     private val camera = Camera3D()
     private val scene = SceneManager()
     private val meshSelectionState = MeshComponentSelectionState()
-    private val renderer = Renderer3D(camera, scene, meshSelectionState)
+    // Scene animation is evaluated on the existing GLSurfaceView render thread.
+    // All future transport controls must dispatch bridge calls with glView.queueEvent.
+    private val animationController = AnimationController()
+    private val animationBridge = AnimationSceneBridge(
+        controller = animationController,
+        readTransform = { id -> scene.getObject(id)?.transform },
+        writeTransform = { id, transform -> scene.updateTransform(id, transform) }
+    )
+    private val renderer = Renderer3D(camera, scene, meshSelectionState, animationBridge)
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
         post {
@@ -374,8 +384,15 @@ class FullscreenEditor(
         refreshSelectionState()
     }
 
-    fun onResume() = glView.onResume()
-    fun onPause() = glView.onPause()
+    fun onResume() {
+        renderer.resetAnimationClock()
+        glView.onResume()
+    }
+
+    fun onPause() {
+        renderer.resetAnimationClock()
+        glView.onPause()
+    }
 
     /** Ask the Activity to launch Android's SAF create-document picker. */
     fun requestSaveProject(projectName: String) {
