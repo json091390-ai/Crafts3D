@@ -401,7 +401,7 @@ class FullscreenEditor(
             onLoopChanged = { enabled ->
                 glView.queueEvent { animationController.isLooping = enabled }
             }
-            onAddKeyframe = { frame, channel ->
+            onAddKeyframe = { frame, channel, interpolation ->
                 val selectedId = scene.selectedObject()?.takeIf {
                     it.type != SceneObjectType.CAMERA &&
                         it.type != SceneObjectType.GROUP &&
@@ -430,7 +430,7 @@ class FullscreenEditor(
                             val updatedClip = activeClip.withKeyframe(
                                 selectedId,
                                 channel,
-                                AnimationKeyframe(frame, value)
+                                AnimationKeyframe(frame, value, interpolation)
                             )
                             animationBridge.replaceClipPreservingScene(updatedClip, frame)
                             val keyframes = updatedClip.tracks.flatMap { track ->
