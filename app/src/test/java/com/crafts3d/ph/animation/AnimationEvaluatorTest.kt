@@ -112,4 +112,38 @@ class AnimationEvaluatorTest {
         assertEquals(expected.y, actual.y, 0.0001f)
         assertEquals(expected.z, actual.z, 0.0001f)
     }
+
+    @Test
+    fun clipKeyframeInsertionCreatesTrackAndReplacesSameFrameInSortedOrder() {
+        val original = AnimationClip(startFrame = 1, endFrame = 24)
+        val first = original.withKeyframe(
+            "cube-1",
+            AnimationChannel.POSITION,
+            AnimationKeyframe(12, Vector3(1f, 2f, 3f))
+        )
+        val updated = first.withKeyframe(
+            "cube-1",
+            AnimationChannel.POSITION,
+            AnimationKeyframe(4, Vector3(4f, 5f, 6f))
+        ).withKeyframe(
+            "cube-1",
+            AnimationChannel.POSITION,
+            AnimationKeyframe(12, Vector3(7f, 8f, 9f))
+        )
+
+        assertTrue(original.tracks.isEmpty())
+        val frames = updated.tracks.single().keyframes
+        assertEquals(listOf(4, 12), frames.map { it.frame })
+        assertEquals(Vector3(7f, 8f, 9f), frames.last().value)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun clipRejectsKeyframeOutsideItsFrameRange() {
+        AnimationClip(startFrame = 1, endFrame = 24).withKeyframe(
+            "cube-1",
+            AnimationChannel.POSITION,
+            AnimationKeyframe(25, Vector3())
+        )
+    }
+
 }
