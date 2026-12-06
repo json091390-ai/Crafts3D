@@ -13,7 +13,8 @@ data class SceneProjectDocument(
     val identity: ProjectIdentity,
     val objects: List<SceneObject>,
     val activeCameraId: String? = null,
-    val animationClips: List<AnimationClip> = emptyList()
+    val animationClips: List<AnimationClip> = emptyList(),
+    val activeAnimationClipId: String? = animationClips.firstOrNull()?.id
 )
 
 object SceneProjectCodec {
@@ -25,12 +26,16 @@ object SceneProjectCodec {
         identity: ProjectIdentity,
         objects: List<SceneObject>,
         activeCameraId: String? = null,
-        animationClips: List<AnimationClip> = emptyList()
+        animationClips: List<AnimationClip> = emptyList(),
+        activeAnimationClipId: String? = animationClips.firstOrNull()?.id
     ): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         require(animationClips.size <= 256) { "Too many animation clips" }
         require(animationClips.map { it.id }.distinct().size == animationClips.size) { "Animation clip IDs must be unique" }
+        require(if (animationClips.isEmpty()) activeAnimationClipId == null else animationClips.any { it.id == activeAnimationClipId }) {
+            "Active animation clip ID must reference a saved clip"
+        }
         val objectById = objects.associateBy { it.id }
         val totalTracks = animationClips.sumOf { it.tracks.size }
         val totalKeyframes = animationClips.sumOf { clip -> clip.tracks.sumOf { it.keyframes.size } }
@@ -72,6 +77,7 @@ object SceneProjectCodec {
         }
         root.put("objects", items)
         root.put("animationClips", JSONArray().apply { animationClips.forEach { put(animationClipJson(it)) } })
+        root.put("activeAnimationClipId", activeAnimationClipId ?: JSONObject.NULL)
         return root.toString()
     }
 
@@ -157,7 +163,15 @@ object SceneProjectCodec {
             JSONArray()
         }
         val animationClips = readAnimationClips(animationClipsJson, restored.associate { it.id to it.type }) ?: return null
-        SceneProjectDocument(identity, restored, activeCameraId, animationClips)
+        val activeClipValue = root.opt("activeAnimationClipId")
+        val activeAnimationClipId = when {
+            !root.has("activeAnimationClipId") -> animationClips.firstOrNull()?.id // older v7 files
+            activeClipValue == null || activeClipValue === JSONObject.NULL -> null
+            activeClipValue is String -> activeClipValue
+            else -> return null
+        }
+        if (if (animationClips.isEmpty()) activeAnimationClipId != null else animationClips.none { it.id == activeAnimationClipId }) return null
+        SceneProjectDocument(identity, restored, activeCameraId, animationClips, activeAnimationClipId)
         } catch (_: Exception) {
             null
         }
