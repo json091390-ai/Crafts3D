@@ -110,9 +110,10 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             text = "FRAME 1 / 24"
         }
         transport.addView(frameLabel, LayoutParams(LayoutParams.MATCH_PARENT, dp(18)))
-        val loopToggle = transportButton("LOOP ✓", "Toggle animation loop") {
+        lateinit var loopToggle: TextView
+        loopToggle = transportButton("LOOP ✓", "Toggle animation loop") {
             looping = !looping
-            text = if (looping) "LOOP ✓" else "LOOP —"
+            loopToggle.text = if (looping) "LOOP ✓" else "LOOP —"
             onLoopChanged?.invoke(looping)
         }
         transport.addView(loopToggle, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
