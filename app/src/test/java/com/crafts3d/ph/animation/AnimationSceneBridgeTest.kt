@@ -116,4 +116,32 @@ class AnimationSceneBridgeTest {
         assertFalse(bridge.isPlaying)
     }
 
+    @Test
+    fun twoAuthoredPositionKeyframesInterpolateThroughSceneBridge() {
+        var sceneTransform: Transform3D? = initial
+        val controller = AnimationController()
+        val bridge = AnimationSceneBridge(
+            controller,
+            readTransform = { sceneTransform },
+            writeTransform = { _, value -> sceneTransform = value; true }
+        )
+        var authoredClip = AnimationClip(startFrame = 1, endFrame = 24, framesPerSecond = 24)
+        authoredClip = authoredClip.withKeyframe(
+            "cube", AnimationChannel.POSITION, AnimationKeyframe(1, Vector3(0f, 0f, 0f))
+        )
+        bridge.replaceClipPreservingScene(authoredClip, frame = 1)
+
+        val endPose = initial.copy(position = Vector3(23f, 0f, 0f))
+        sceneTransform = endPose
+        authoredClip = authoredClip.withKeyframe(
+            "cube", AnimationChannel.POSITION, AnimationKeyframe(24, endPose.position)
+        )
+        bridge.replaceClipPreservingScene(authoredClip, frame = 24)
+
+        bridge.seek(13)
+        assertEquals(Vector3(12f, 0f, 0f), sceneTransform?.position)
+        assertEquals(initial.rotation, sceneTransform?.rotation)
+        assertEquals(initial.scale, sceneTransform?.scale)
+        assertEquals(13, bridge.currentFrame)
+    }
 }
