@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
+import android.app.AlertDialog
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -47,6 +48,7 @@ import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.input.CameraInputController
+import com.crafts3d.ph.scene.Vector3
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
@@ -400,6 +402,75 @@ class FullscreenEditor(
             }
             onLoopChanged = { enabled ->
                 glView.queueEvent { animationController.isLooping = enabled }
+            }
+            onEditKeyframe = { frame, channel ->
+                val selectedId = scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.CAMERA &&
+                        it.type != SceneObjectType.GROUP &&
+                        !it.locked
+                }?.id
+                if (selectedId == null) {
+                    Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
+                } else {
+                    glView.queueEvent {
+                        val clip = animationController.clip
+                        val key = clip?.tracks?.firstOrNull {
+                            it.objectId == selectedId && it.channel == channel
+                        }?.keyframes?.firstOrNull { it.frame == frame }
+                        post {
+                            if (clip == null || key == null) {
+                                Toast.makeText(context, "No keyframe for this object/channel at frame " + frame, Toast.LENGTH_SHORT).show()
+                            } else {
+                                val fields = listOf(
+                                    EditText(context).apply { setText(key.value.x.toString()); hint = "X" },
+                                    EditText(context).apply { setText(key.value.y.toString()); hint = "Y" },
+                                    EditText(context).apply { setText(key.value.z.toString()); hint = "Z" }
+                                )
+                                val editor = LinearLayout(context).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    setPadding(dp(20), dp(8), dp(20), dp(4))
+                                    fields.forEach { field ->
+                                        field.inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                                            android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
+                                            android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                                        addView(field, LinearLayout.LayoutParams(
+                                            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+                                        ))
+                                    }
+                                }
+                                AlertDialog.Builder(context)
+                                    .setTitle("Edit " + channel.name + " · Frame " + frame)
+                                    .setView(editor)
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("SAVE") { _, _ ->
+                                        val values = fields.mapNotNull { it.text.toString().trim().toFloatOrNull() }
+                                        if (values.size != 3 || values.any { !it.isFinite() }) {
+                                            Toast.makeText(context, "Enter three valid finite numbers", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            glView.queueEvent {
+                                                val current = animationController.clip
+                                                if (current != null) {
+                                                    val updated = current.withKeyframe(
+                                                        selectedId, channel,
+                                                        AnimationKeyframe(frame, Vector3(values[0], values[1], values[2]), key.interpolation)
+                                                    )
+                                                    animationBridge.replaceClipPreservingScene(updated, frame)
+                                                    val updatedTrack = updated.tracks.firstOrNull {
+                                                        it.objectId == selectedId && it.channel == channel
+                                                    }
+                                                    post {
+                                                        animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
+                                                        Toast.makeText(context, "Keyframe updated", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .show()
+                            }
+                        }
+                    }
+                }
             }
             onAddKeyframe = { frame, channel, interpolation ->
                 val selectedId = scene.selectedObject()?.takeIf {
