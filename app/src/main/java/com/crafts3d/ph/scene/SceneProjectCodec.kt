@@ -30,6 +30,7 @@ object SceneProjectCodec {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         require(animationClips.size <= 256) { "Too many animation clips" }
+        require(animationClips.map { it.id }.distinct().size == animationClips.size) { "Animation clip IDs must be unique" }
         val objectById = objects.associateBy { it.id }
         val totalTracks = animationClips.sumOf { it.tracks.size }
         val totalKeyframes = animationClips.sumOf { clip -> clip.tracks.sumOf { it.keyframes.size } }
