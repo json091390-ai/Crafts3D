@@ -67,4 +67,17 @@ class SceneProjectAnimationCodecTest {
 
         assertNull(SceneProjectCodec.decode(root.toString()))
     }
+    @Test
+    fun keyframeOutsideClipRangeIsRejectedDuringDecode() {
+        val scene = scene()
+        val root = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = listOf(clip())
+        ))
+        root.getJSONArray("animationClips").getJSONObject(0)
+            .getJSONArray("tracks").getJSONObject(0)
+            .getJSONArray("keyframes").getJSONObject(1).put("frame", 25)
+
+        assertNull(SceneProjectCodec.decode(root.toString()))
+    }
+
 }
