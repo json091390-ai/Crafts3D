@@ -6,10 +6,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import kotlin.math.max
@@ -87,8 +85,11 @@ class KeyframeTimeline(
 
     fun playheadFrame(): Int = rulerView.playheadFrame
 
-    /** Exposed for alignment regression tests: tick, number, diamond and playhead share this X. */
-    fun frameCenterPx(frame: Int): Float = rulerView.frameCenterPx(frame)
+    /** All timeline markers use one shared horizontal coordinate per frame. */
+    fun rulerTickCenterPx(frame: Int): Float = rulerView.frameCenterPx(frame)
+    fun frameNumberCenterPx(frame: Int): Float = rulerView.frameCenterPx(frame)
+    fun keyframeDiamondCenterPx(frame: Int): Float = rulerView.frameCenterPx(frame)
+    fun playheadCenterPx(frame: Int): Float = rulerView.frameCenterPx(frame)
 
     fun setTimelineWidthPx(widthPx: Int) {
         val params = layoutParams ?: LayoutParams(widthPx, LayoutParams.MATCH_PARENT)
