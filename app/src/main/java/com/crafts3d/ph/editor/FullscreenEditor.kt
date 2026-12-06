@@ -75,8 +75,9 @@ class FullscreenEditor(
     private val scene = SceneManager()
     private val meshSelectionState = MeshComponentSelectionState()
     // Scene animation is evaluated on the existing GLSurfaceView render thread.
-    // All future transport controls must dispatch bridge calls with glView.queueEvent.
-        initialClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+    private val initialAnimationClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+    @Volatile private var animationClipLibrary = AnimationClipLibrary(listOf(initialAnimationClip), initialAnimationClip.id)
+    private val animationController = AnimationController(initialClip = initialAnimationClip)
     )
     private val animationBridge = AnimationSceneBridge(
         controller = animationController,
@@ -1364,7 +1365,7 @@ class FullscreenEditor(
         val identity = scene.projectIdentity()
         syncActiveCameraPerspectiveToScene()
         val snapshot = scene.allObjects()
-val animationLibrary = animationClipLibrary
+        val animationLibrary = animationClipLibrary
         val payload = runCatching {
             SceneProjectCodec.encode(
                 identity, snapshot, scene.activeCameraId(),
@@ -1411,11 +1412,12 @@ val animationLibrary = animationClipLibrary
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
                     // Replace animation data without restoring transforms from the previous scene.
-val loadedClips = document.animationClips.ifEmpty { listOf(AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)) }
-                    val loadedActiveId = document.activeAnimationClipId?.takeIf { id -> loadedClips.any { it.id == id } } ?: loadedClips.first().id
+                    val loadedClips = document.animationClips.ifEmpty {
+                        listOf(AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24))
+                    }
+                    val loadedActiveId = document.activeAnimationClipId
                     animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
                     val loadedClip = animationClipLibrary.activeClip!!
-                    animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
                     val graphTrack = loadedClip.tracks.firstOrNull()
                     val loadedKeyframes = graphTrack?.keyframes.orEmpty().map { it.frame }.toSet()
