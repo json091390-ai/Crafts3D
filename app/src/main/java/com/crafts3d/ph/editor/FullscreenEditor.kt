@@ -87,6 +87,7 @@ class FullscreenEditor(
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
+    private lateinit var animationButton: GlossyIconView
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var animationPanelExpanded = false
@@ -721,11 +722,12 @@ class FullscreenEditor(
                     transformInspector.visibility = View.GONE
                     animationPanel.visibility = View.GONE
                     animationPanelExpanded = false
+                    if (::animationButton.isInitialized) animationButton.isSelected = false
                     refreshCameraListPanel()
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        val animationButton = GlossyIconView(context, GlossyIcon.ANIMATION, "Animation Panel").apply {
+        animationButton = GlossyIconView(context, GlossyIcon.ANIMATION, "Animation Panel").apply {
             setOnClickListener {
                 animationPanelExpanded = !animationPanelExpanded
                 animationPanel.visibility = if (animationPanelExpanded) View.VISIBLE else View.GONE
@@ -1063,6 +1065,15 @@ class FullscreenEditor(
     private fun cameraListPanelParams() = LayoutParams(dp(188), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
+    }
+    private fun animationPanelParams(): LayoutParams {
+        val screenWidthDp =
+            (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val panelWidthDp = minOf(620, (screenWidthDp - 24).coerceAtLeast(220))
+        return LayoutParams(dp(panelWidthDp), dp(86)).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(12), 0, dp(12), dp(12))
+        }
     }
     private fun cameraSettingsPanelParams() = LayoutParams(dp(286), dp(236)).apply {
         gravity = Gravity.TOP or Gravity.END
