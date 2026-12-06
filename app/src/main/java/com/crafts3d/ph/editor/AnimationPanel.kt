@@ -192,6 +192,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         graphView.onFrameSelected = { frame ->
             setPlayheadFrame(frame)
             onGraphFrameSelected?.invoke(frame)
+            onSeek?.invoke(frame)
         }
         addView(graphView, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
