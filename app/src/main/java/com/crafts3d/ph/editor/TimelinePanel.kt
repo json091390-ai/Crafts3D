@@ -4,12 +4,13 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.roundToInt
 
 /**
  * Horizontal state strip. Every State owns an independent, full-height KeyframeTimeline.
@@ -87,7 +88,12 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                     visibility = View.GONE
                 }
                 timelinesByState[name] = timeline
-                val stateView = TextView(context).apply {
+                val stateView = StateHandleView(
+                    context = context,
+                    stateName = name,
+                    onTap = { toggleState(name) },
+                    onResize = { delta -> resizeTimeline(name, delta) }
+                ).apply {
                     text = name
                     textSize = 12f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -96,47 +102,8 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                     minWidth = dp(36)
                     setPadding(dp(8), 0, dp(8), 0)
                     contentDescription = "State $name"
-                    isClickable = true
-                    isFocusable = true
                     tag = name
-
-                    setOnClickListener { toggleState(name) }
-
-                    // Every State letter is the resize handle for its own timeline.
-                    var resizing = false
-                    setOnLongClickListener {
-                        resizing = true
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        true
-                    }
-                    var lastRawX = 0f
-                    setOnTouchListener { _, event ->
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                lastRawX = event.rawX
-                                false
-                            }
-                            MotionEvent.ACTION_MOVE -> {
-                                if (resizing) {
-                                    val delta = (event.rawX - lastRawX).roundToInt()
-                                    if (delta != 0) {
-                                        resizeTimeline(name, delta)
-                                        lastRawX = event.rawX
-                                    }
-                                    true
-                                } else {
-                                    false
-                                }
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                val consumed = resizing
-                                resizing = false
-                                parent?.requestDisallowInterceptTouchEvent(false)
-                                consumed
-                            }
-                            else -> resizing
-                        }
-                    }
+                    background = pillBackground(Color.argb(65, 100, 130, 170))
                 }
 
                 stateItem.addView(stateView, LayoutParams(dp(36), LayoutParams.MATCH_PARENT))
@@ -182,6 +149,89 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                 if (active) Color.argb(190, 45, 125, 220) else Color.argb(65, 100, 130, 170)
             )
             stateView.setTextColor(if (active) Color.WHITE else Color.rgb(205, 220, 240))
+        }
+    }
+
+    /**
+     * Consumes the complete touch sequence so long-press and horizontal resizing
+     * remain attached to the State letter from ACTION_DOWN through ACTION_UP.
+     */
+    private class StateHandleView(
+        context: Context,
+        private val stateName: String,
+        private val onTap: () -> Unit,
+        private val onResize: (Int) -> Unit
+    ) : TextView(context) {
+        private val handler = Handler(Looper.getMainLooper())
+        private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        private var downRawX = 0f
+        private var lastRawX = 0f
+        private var downRawY = 0f
+        private var resizing = false
+        private var longPressTriggered = false
+
+        private val beginResize = Runnable {
+            resizing = true
+            longPressTriggered = true
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    handler.removeCallbacks(beginResize)
+                    downRawX = event.rawX
+                    lastRawX = event.rawX
+                    downRawY = event.rawY
+                    resizing = false
+                    longPressTriggered = false
+                    isPressed = true
+                    handler.postDelayed(beginResize, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                    return true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (resizing) {
+                        val delta = (event.rawX - lastRawX).toInt()
+                        if (delta != 0) {
+                            onResize(delta)
+                            lastRawX = event.rawX
+                        }
+                        return true
+                    }
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                        handler.removeCallbacks(beginResize)
+                    }
+                    return true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(beginResize)
+                    isPressed = false
+                    val wasResizing = resizing || longPressTriggered
+                    resizing = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (!wasResizing) performClick()
+                    return true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(beginResize)
+                    isPressed = false
+                    resizing = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            onTap()
+            return true
         }
     }
 
