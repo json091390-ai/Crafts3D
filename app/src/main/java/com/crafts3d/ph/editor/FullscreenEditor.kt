@@ -20,6 +20,7 @@ import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.crafts3d.ph.animation.AnimationClip
 import com.crafts3d.ph.animation.AnimationController
 import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
@@ -65,7 +66,9 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     // Scene animation is evaluated on the existing GLSurfaceView render thread.
     // All future transport controls must dispatch bridge calls with glView.queueEvent.
-    private val animationController = AnimationController()
+    private val animationController = AnimationController(
+        initialClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+    )
     private val animationBridge = AnimationSceneBridge(
         controller = animationController,
         readTransform = { id -> scene.getObject(id)?.transform },
@@ -379,7 +382,19 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
-        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
+        animationPanel = AnimationPanel(context).apply {
+            visibility = View.GONE
+            onPlay = { glView.queueEvent { animationBridge.play() } }
+            onPause = { glView.queueEvent { animationBridge.pause() } }
+            onStop = { glView.queueEvent { animationBridge.stop() } }
+            onSeek = { frame ->
+                glView.queueEvent { animationBridge.seek(frame) }
+                glView.requestRender()
+            }
+            onLoopChanged = { enabled ->
+                glView.queueEvent { animationController.isLooping = enabled }
+            }
+        }
         addView(animationPanel, animationPanelParams())
         refreshSelectionState()
     }
