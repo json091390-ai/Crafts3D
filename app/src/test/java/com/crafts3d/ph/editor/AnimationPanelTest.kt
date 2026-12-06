@@ -168,11 +168,31 @@ class AnimationPanelTest {
         assertTrue(timeline.hasKeyframeAt(10))
         assertTrue(timeline.hasKeyframeAt(24))
         assertTrue(timeline.hasKeyframeAt(48))
-        assertEquals(10, timeline.frameNumberCenterPx(10).let { 10 })
+        val expectedSpacing = 42f * timeline.resources.displayMetrics.density
+        assertEquals(expectedSpacing * 38f, timeline.frameNumberCenterPx(48) - timeline.frameNumberCenterPx(10), 0.5f)
         assertEquals(24, timeline.playheadFrame())
 
         timeline.setPlayheadFrame(100)
         assertEquals(48, timeline.playheadFrame())
+    }
+
+    @Test
+    fun animationPanelPropagatesDynamicRangeToEveryStateTimeline() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        val timeline = panel.timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")!!
+        addState.performClick()
+        addState.performClick()
+
+        panel.setFrameRange(5, 36)
+        panel.setKeyframeFrames(setOf(5, 24, 36, 37))
+
+        assertTrue(timeline.timelineForState("A")!!.hasDiamondMarkerAt(5))
+        assertTrue(timeline.timelineForState("A")!!.hasDiamondMarkerAt(36))
+        assertFalse(timeline.timelineForState("A")!!.hasDiamondMarkerAt(4))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(37))
+        assertTrue(timeline.timelineForState("B")!!.hasDiamondMarkerAt(5))
+        assertFalse(timeline.timelineForState("B")!!.hasKeyframeAt(24))
     }
 
     @Test
