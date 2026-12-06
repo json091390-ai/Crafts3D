@@ -24,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationClip
+import com.crafts3d.ph.animation.AnimationClipLibrary
 import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationKeyframe
 import com.crafts3d.ph.animation.AnimationInterpolation
@@ -75,7 +76,6 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     // Scene animation is evaluated on the existing GLSurfaceView render thread.
     // All future transport controls must dispatch bridge calls with glView.queueEvent.
-    private val animationController = AnimationController(
         initialClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
     )
     private val animationBridge = AnimationSceneBridge(
@@ -488,6 +488,7 @@ class FullscreenEditor(
                                                         )
                                                     )
                                                     animationBridge.replaceClipPreservingScene(updated, frame)
+                                                    syncActiveAnimationClip(updated)
                                                     val updatedTrack = updated.tracks.firstOrNull {
                                                         it.objectId == selectedId && it.channel == channel
                                                     }
@@ -529,6 +530,7 @@ class FullscreenEditor(
                         } else {
                             val updated = current.withoutKeyframe(selectedId, channel, frame)
                             animationBridge.replaceClipPreservingScene(updated, frame)
+                            syncActiveAnimationClip(updated)
                             val updatedTrack = updated.tracks.firstOrNull {
                                 it.objectId == selectedId && it.channel == channel
                             }
@@ -576,6 +578,7 @@ class FullscreenEditor(
                                 AnimationKeyframe(frame, value, interpolation)
                             )
                             animationBridge.replaceClipPreservingScene(updatedClip, frame)
+                            syncActiveAnimationClip(updatedClip)
                             val updatedTrack = updatedClip.tracks.firstOrNull {
                                 it.objectId == selectedId && it.channel == channel
                             }
@@ -1349,12 +1352,27 @@ class FullscreenEditor(
         if (::cameraSettingsPanel.isInitialized && cameraSettingsExpanded) refreshCameraSettingsPanel()
     }
 
+    /** Keep persisted clips synchronized with keyframe edits on the GL thread. */
+    private fun syncActiveAnimationClip(clip: AnimationClip) {
+        val current = animationClipLibrary
+        animationClipLibrary = if (current.clips.any { it.id == clip.id }) current.update(clip.id) { clip }
+        else current.add(clip, select = true)
+    }
+
     /** Serialize a stable scene snapshot and write it to the selected SAF URI. */
     fun saveProjectTo(uri: Uri, resolver: ContentResolver) {
         val identity = scene.projectIdentity()
         syncActiveCameraPerspectiveToScene()
         val snapshot = scene.allObjects()
-        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationController.clip?.let { listOf(it) }.orEmpty()) }
+val animationLibrary = animationClipLibrary
+        val payload = runCatching {
+            SceneProjectCodec.encode(
+                identity, snapshot, scene.activeCameraId(),
+                animationClips = animationLibrary.clips,
+                activeAnimationClipId = animationLibrary.activeClipId
+            )
+        }
+        //
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
                 return
@@ -1393,8 +1411,11 @@ class FullscreenEditor(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
                     // Replace animation data without restoring transforms from the previous scene.
-                    val loadedClip = document.animationClips.firstOrNull()
-                        ?: AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+val loadedClips = document.animationClips.ifEmpty { listOf(AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)) }
+                    val loadedActiveId = document.activeAnimationClipId?.takeIf { id -> loadedClips.any { it.id == id } } ?: loadedClips.first().id
+                    animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
+                    val loadedClip = animationClipLibrary.activeClip!!
+                    animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
                     val graphTrack = loadedClip.tracks.firstOrNull()
                     val loadedKeyframes = graphTrack?.keyframes.orEmpty().map { it.frame }.toSet()
