@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -23,8 +24,16 @@ enum class TransformMode { SELECT, MOVE, ROTATE, SCALE }
 class Renderer3D(
     private val camera: Camera3D,
     private val scene: SceneManager,
-    private val meshSelection: MeshComponentSelectionState
+    private val meshSelection: MeshComponentSelectionState,
+    private val animationBridge: AnimationSceneBridge? = null
 ) : GLSurfaceView.Renderer {
+    @Volatile private var lastAnimationFrameNanos = 0L
+
+    /** Reset after Activity pause/resume so suspended time is not added to playback. */
+    fun resetAnimationClock() {
+        lastAnimationFrameNanos = 0L
+    }
+
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
@@ -276,6 +285,20 @@ class Renderer3D(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        val animation = animationBridge
+        if (animation?.isPlaying == true) {
+            val now = System.nanoTime()
+            val previous = lastAnimationFrameNanos
+            lastAnimationFrameNanos = now
+            if (previous != 0L) {
+                // Cap a delayed frame to avoid a large visual jump after a brief stall.
+                val deltaSeconds = ((now - previous).coerceAtLeast(0L) / 1_000_000_000.0)
+                    .coerceAtMost(0.1)
+                animation.advance(deltaSeconds)
+            }
+        } else {
+            lastAnimationFrameNanos = 0L
+        }
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val fpvId = fpvCameraId
