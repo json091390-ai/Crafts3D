@@ -70,7 +70,10 @@ object CameraOrbitMath {
         val dx = target.x - position.x
         val dy = target.y - position.y
         val dz = target.z - position.z
-        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.0001f)
+        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        if (length < 0.0001f || !length.isFinite()) {
+            return com.crafts3d.ph.scene.Vector3(0f, 0f, -1f)
+        }
         return com.crafts3d.ph.scene.Vector3(dx / length, dy / length, dz / length)
     }
 
