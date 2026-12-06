@@ -105,7 +105,7 @@ object CameraOrbitMath {
         val backwardY = -forward.y
         val backwardZ = -forward.z
 
-        val rotationY = kotlin.math.asin(backwardX.coerceIn(-1f, 1f))
+        val rotationY = kotlin.math.asin(backwardX.toDouble().coerceIn(-1.0, 1.0))
         val cosineY = kotlin.math.cos(rotationY)
         val rotationX: Double
         val rotationZ: Double
