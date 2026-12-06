@@ -106,10 +106,14 @@ class Renderer3D(
             up[0], up[1], up[2]
         )
         val projectionMatrix = FloatArray(16)
-        val fov = cameraObject.cameraPerspective?.fieldOfView ?: 45f
+        val perspective = cameraObject.cameraPerspective ?: return null
         val width = viewportWidth.coerceAtLeast(1)
         val height = viewportHeight.coerceAtLeast(1)
-        Matrix.perspectiveM(projectionMatrix, 0, fov, width.toFloat() / height, 0.01f, 10000f)
+        updateProjectionForSceneCamera(
+            projectionMatrix, width, height, perspective.target,
+            CameraOrbitMath.distance(world.position, perspective.target),
+            perspective.fieldOfView
+        )
         val viewProjectionMatrix = FloatArray(16)
         Matrix.multiplyMM(viewProjectionMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
         val inverseViewProjection = FloatArray(16)
@@ -224,22 +228,51 @@ class Renderer3D(
 
     }
 
+    /** Estimate the scene's world-space extent around the active camera focal point. */
+    private fun sceneExtentFromTarget(target: com.crafts3d.ph.scene.Vector3): Float =
+        scene.allObjects()
+            .filter {
+                scene.isEffectivelyVisible(it.id) &&
+                    it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
+                    it.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA
+            }
+            .mapNotNull { item ->
+                val world = scene.worldTransform(item.id) ?: return@mapNotNull null
+                val dx = world.position.x - target.x
+                val dy = world.position.y - target.y
+                val dz = world.position.z - target.z
+                val radius = maxOf(
+                    kotlin.math.abs(world.scale.x),
+                    kotlin.math.abs(world.scale.y),
+                    kotlin.math.abs(world.scale.z)
+                )
+                sqrt(dx * dx + dy * dy + dz * dz) + radius
+            }.maxOrNull() ?: 1f
+
+    /** Use one depth-range policy for Internal PerspectiveView, FPV rendering and FPV picking. */
+    private fun updateProjectionForSceneCamera(
+        out: FloatArray,
+        width: Int,
+        height: Int,
+        target: com.crafts3d.ph.scene.Vector3,
+        distance: Float,
+        fieldOfView: Float
+    ) {
+        val range = CameraDepthRangeMath.calculate(distance, sceneExtentFromTarget(target))
+        Matrix.perspectiveM(
+            out, 0, fieldOfView, width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1),
+            range.near, range.far
+        )
+    }
+
     /** Dynamic near/far planes keep close and distant zooms inside the depth range. */
     private fun updateProjectionForCameraDistance(distance: Float) {
         val state = camera.snapshot()
-        val near = maxOf(0.00001f, distance * 0.0005f)
-        val sceneExtent = scene.allObjects()
-            .filter { scene.isEffectivelyVisible(it.id) && it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP && it.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA }
-            .mapNotNull { item ->
-                val world = scene.worldTransform(item.id) ?: return@mapNotNull null
-                val dx = world.position.x - state.targetX
-                val dy = world.position.y - state.targetY
-                val dz = world.position.z - state.targetZ
-                val radius = maxOf(kotlin.math.abs(world.scale.x), kotlin.math.abs(world.scale.y), kotlin.math.abs(world.scale.z))
-                sqrt(dx * dx + dy * dy + dz * dz) + radius
-            }.maxOrNull() ?: 1f
-        val far = maxOf(near * 10_000f, distance + sceneExtent + 10f)
-        Matrix.perspectiveM(projection, 0, state.fieldOfView, frameWidth.toFloat() / frameHeight, near, far)
+        updateProjectionForSceneCamera(
+            projection, frameWidth, frameHeight,
+            com.crafts3d.ph.scene.Vector3(state.targetX, state.targetY, state.targetZ),
+            distance, state.fieldOfView
+        )
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -280,9 +313,12 @@ class Renderer3D(
                 val up = FloatArray(4)
                 Matrix.multiplyMV(forward, 0, orientation, 0, floatArrayOf(0f, 0f, -1f, 0f), 0)
                 Matrix.multiplyMV(up, 0, orientation, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
-                Matrix.perspectiveM(
-                    projection, 0, fpvObject.cameraPerspective?.fieldOfView ?: 45f,
-                    frameWidth.toFloat() / frameHeight, 0.01f, 10000f
+                val perspective = fpvObject.cameraPerspective
+                    ?: com.crafts3d.ph.scene.CameraPerspectiveState()
+                updateProjectionForSceneCamera(
+                    projection, frameWidth, frameHeight, perspective.target,
+                    CameraOrbitMath.distance(world.position, perspective.target),
+                    perspective.fieldOfView
                 )
                 Matrix.setLookAtM(
                     view, 0,
@@ -316,7 +352,9 @@ class Renderer3D(
                 it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
-        if (selected != null) drawGizmo(selected)
+        // The active FPV Camera is the viewpoint itself: never draw its own
+        // world-space gizmo over the image. Shape gizmos remain available in FPV.
+        if (selected != null && selected.id != fpvId) drawGizmo(selected)
         if (fpvCameraId == null) {
             drawMeshComponentSelection()
             drawFacePairSelection()
