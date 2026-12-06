@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.HorizontalScrollView
@@ -79,7 +80,7 @@ class KeyframeTimeline(
         val left = timelineScroll.scrollX
         val right = left + timelineScroll.width
         if (targetX < left || targetX > right) {
-            timelineScroll.smoothScrollTo((targetX - timelineScroll.width / 2).coerceAtLeast(0), 0)
+            timelineScroll.smoothScrollTo((targetX - timelineScroll.width / 2f).coerceAtLeast(0f).roundToInt(), 0)
         }
     }
 
