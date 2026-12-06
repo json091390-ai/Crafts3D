@@ -103,8 +103,10 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                     setOnClickListener { toggleState(name) }
 
                     // Every State letter is the resize handle for its own timeline.
+                    var resizing = false
                     setOnLongClickListener {
-                        dragging = true
+                        resizing = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
                         true
                     }
                     var lastRawX = 0f
@@ -115,7 +117,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                                 false
                             }
                             MotionEvent.ACTION_MOVE -> {
-                                if (dragging) {
+                                if (resizing) {
                                     val delta = (event.rawX - lastRawX).roundToInt()
                                     if (delta != 0) {
                                         resizeTimeline(name, delta)
@@ -127,11 +129,12 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                                 }
                             }
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                val consumed = dragging
-                                dragging = false
+                                val consumed = resizing
+                                resizing = false
+                                parent?.requestDisallowInterceptTouchEvent(false)
                                 consumed
                             }
-                            else -> dragging
+                            else -> resizing
                         }
                     }
                 }
@@ -160,7 +163,6 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
         })
     }
 
-    private var dragging = false
 
     private fun toggleState(state: String) {
         val timeline = timelinesByState[state] ?: return
