@@ -212,6 +212,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
 
     fun setGraphKeyframes(keyframes: List<AnimationKeyframe>, channel: AnimationChannel) {
         graphView.setCurve(keyframes, channel)
+        graphView.setSelectedFrame(displayedFrame)
     }
 
     fun setGraphVisible(visible: Boolean) {
@@ -223,6 +224,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     fun setPlayheadFrame(frame: Int) {
         setDisplayedFrame(frame)
         timelinePanel.setPlayheadFrame(frame)
+        graphView.setSelectedFrame(displayedFrame)
     }
 
     private fun refreshFrameLabel() {
