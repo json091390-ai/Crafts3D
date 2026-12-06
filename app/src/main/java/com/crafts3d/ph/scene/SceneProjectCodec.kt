@@ -149,7 +149,14 @@ object SceneProjectCodec {
             }
         }
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
-        val animationClips = readAnimationClips(root.optJSONArray("animationClips"), restored.associate { it.id to it.type }) ?: return null
+        // A missing field is valid for legacy projects. If present, it must be an array;
+        // silently treating malformed animation data as empty would lose user-authored clips.
+        val animationClipsJson = if (root.has("animationClips")) {
+            root.optJSONArray("animationClips") ?: return null
+        } else {
+            JSONArray()
+        }
+        val animationClips = readAnimationClips(animationClipsJson, restored.associate { it.id to it.type }) ?: return null
         SceneProjectDocument(identity, restored, activeCameraId, animationClips)
         } catch (_: Exception) {
             null
