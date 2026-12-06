@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationInterpolation
+import com.crafts3d.ph.animation.AnimationKeyframe
 
 /**
  * Native animation transport and keyframe authoring controls.
@@ -17,6 +18,8 @@ import com.crafts3d.ph.animation.AnimationInterpolation
 class AnimationPanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     val timelinePanel: TimelinePanel
+    private val graphView = AnimationGraphView(context)
+    private var graphVisible = false
     var onPlay: (() -> Unit)? = null
     var onPause: (() -> Unit)? = null
     var onStop: (() -> Unit)? = null
@@ -167,6 +170,10 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         keyframeControls.addView(interpolationButton, LayoutParams(dp(42), dp(22)).apply {
             marginStart = dp(4)
         })
+        keyframeControls.addView(transportButton("GRAPH", "Toggle animation graph") {
+            graphVisible = !graphVisible
+            setGraphVisible(graphVisible)
+        }, LayoutParams(dp(42), dp(22)).apply { marginStart = dp(4) })
         keyframeControls.addView(transportButton("◆", "Add keyframe for selected object and channel") {
             onAddKeyframe?.invoke(displayedFrame, selectedChannel, selectedInterpolation)
         }, LayoutParams(dp(28), dp(22)).apply {
@@ -180,6 +187,8 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         })
         timelinePanel = TimelinePanel(context)
         addView(timelinePanel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        graphView.visibility = View.GONE
+        addView(graphView, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
 
     fun setDisplayedFrame(frame: Int) {
@@ -188,6 +197,16 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     }
 
     fun setKeyframeFrames(frames: Set<Int>) { timelinePanel.setKeyframeFrames(frames) }
+
+    fun setGraphKeyframes(keyframes: List<AnimationKeyframe>, channel: AnimationChannel) {
+        graphView.setCurve(keyframes, channel)
+    }
+
+    fun setGraphVisible(visible: Boolean) {
+        graphVisible = visible
+        timelinePanel.visibility = if (visible) View.GONE else View.VISIBLE
+        graphView.visibility = if (visible) View.VISIBLE else View.GONE
+    }
 
     fun setPlayheadFrame(frame: Int) {
         setDisplayedFrame(frame)
