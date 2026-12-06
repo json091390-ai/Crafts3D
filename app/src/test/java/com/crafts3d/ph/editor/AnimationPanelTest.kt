@@ -208,7 +208,11 @@ class AnimationPanelTest {
         assertFalse(timeline.timelineForState("A")!!.hasDiamondMarkerAt(4))
         assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(37))
         assertTrue(timeline.timelineForState("B")!!.hasDiamondMarkerAt(5))
-        assertFalse(timeline.timelineForState("B")!!.hasKeyframeAt(24))
+        // State B is active after creation, so it owns the supplied keyframes.
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(24))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(36))
+        assertFalse(timeline.timelineForState("B")!!.hasKeyframeAt(37))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(24))
     }
 
     @Test
