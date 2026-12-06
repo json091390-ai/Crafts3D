@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.AppCompatTextView
 
 /**
  * Horizontal state strip. Every State owns an independent, full-height KeyframeTimeline.
@@ -159,7 +160,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
         context: Context,
         private val onTap: () -> Unit,
         private val onResize: (Int) -> Unit
-    ) : TextView(context) {
+    ) : AppCompatTextView(context) {
         private val handler = Handler(Looper.getMainLooper())
         private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         private var downRawX = 0f
