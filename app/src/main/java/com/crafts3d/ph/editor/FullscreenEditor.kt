@@ -1396,13 +1396,11 @@ class FullscreenEditor(
                     val loadedClip = document.animationClips.firstOrNull()
                         ?: AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
-                    val loadedKeyframes = loadedClip.tracks.flatMap { track ->
-                        track.keyframes.map { it.frame }
-                    }.toSet()
+                    val graphTrack = loadedClip.tracks.firstOrNull()
+                    val loadedKeyframes = graphTrack?.keyframes.orEmpty().map { it.frame }.toSet()
                     if (::animationPanel.isInitialized) {
                         animationPanel.setFrameRange(loadedClip.startFrame, loadedClip.endFrame)
                         animationPanel.setKeyframeFrames(loadedKeyframes)
-                        val graphTrack = loadedClip.tracks.firstOrNull()
                         animationPanel.setGraphKeyframes(graphTrack?.keyframes.orEmpty(), graphTrack?.channel ?: AnimationChannel.POSITION)
                         animationPanel.setPlayheadFrame(loadedClip.startFrame)
                     }
