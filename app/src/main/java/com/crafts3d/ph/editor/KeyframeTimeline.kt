@@ -217,26 +217,35 @@ class KeyframeTimeline(
             val baselineY = dp(21).toFloat()
             canvas.drawLine(dp(10).toFloat(), baselineY, width - dp(10).toFloat(), baselineY, linePaint)
 
-            // Long ticks are directly above their numbers; short ticks sit between them.
-            for (frame in frameRangeStart..frameRangeEnd) {
-                val x = frameCenterPx(frame)
-                canvas.drawLine(x, 0f, x, baselineY, linePaint)
-                if (frame < frameRangeEnd) {
-                    for (part in 1..3) {
-                        val minorX = x + dp(FRAME_SPACING_DP) * (part / 4f)
-                        canvas.drawLine(minorX, dp(9).toFloat(), minorX, baselineY, linePaint)
-                    }
-                }
-            }
+            // Only visit frames intersecting the current viewport. A long clip may
+            // contain 1,000 frames, but a phone typically displays only a few dozen.
+            val spacingPx = dp(FRAME_SPACING_DP).coerceAtLeast(1)
+            val clip = canvas.clipBounds
+            val firstVisibleFrame = (
+                frameRangeStart + kotlin.math.floor((clip.left - dp(10)) / spacingPx.toFloat()).toInt() - 1
+            ).coerceIn(frameRangeStart, frameRangeEnd)
+            val lastVisibleFrame = (
+                frameRangeStart + kotlin.math.floor((clip.right - dp(10)) / spacingPx.toFloat()).toInt() + 1
+            ).coerceIn(frameRangeStart, frameRangeEnd)
 
-            // Keep the playhead behind frame labels so it does not obscure the numbers.
+            // Keep the playhead behind frame labels so it does not obscure numbers.
             val playheadX = frameCenterPx(playheadFrame)
             canvas.drawLine(playheadX, 0f, playheadX, height.toFloat(), playheadPaint)
 
-            // A subtle guide diamond is visible on every frame immediately.
-            // Actual keyframes use a stronger fill/outline but remain separate data.
-            for (frame in frameRangeStart..frameRangeEnd) {
+            for (frame in firstVisibleFrame..lastVisibleFrame) {
                 val x = frameCenterPx(frame)
+
+                // Long ticks are directly above their numbers; short ticks sit between them.
+                canvas.drawLine(x, 0f, x, baselineY, linePaint)
+                if (frame < frameRangeEnd) {
+                    for (part in 1..3) {
+                        val minorX = x + spacingPx * (part / 4f)
+                        canvas.drawLine(minorX, dp(9).toFloat(), minorX, baselineY, linePaint)
+                    }
+                }
+
+                // A subtle guide diamond is visible on every frame. Actual
+                // keyframes use a stronger fill/outline but remain separate data.
                 val centerY = dp(35).toFloat()
                 val radius = dp(6).toFloat()
                 val isKeyframe = frame in keyframeFrames
@@ -258,10 +267,8 @@ class KeyframeTimeline(
                 diamondPath.close()
                 canvas.drawPath(diamondPath, diamondFillPaint)
                 canvas.drawPath(diamondPath, diamondOutlinePaint)
-            }
 
-            for (frame in frameRangeStart..frameRangeEnd) {
-                canvas.drawText(frame.toString(), frameCenterPx(frame), dp(39).toFloat(), numberPaint)
+                canvas.drawText(frame.toString(), x, dp(39).toFloat(), numberPaint)
             }
             canvas.drawCircle(playheadX, dp(3).toFloat(), dp(3).toFloat(), playheadPaint)
         }
