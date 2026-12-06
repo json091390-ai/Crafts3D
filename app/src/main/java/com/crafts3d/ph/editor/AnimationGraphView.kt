@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import android.view.MotionEvent
+import kotlin.math.abs
 import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationEvaluator
 import com.crafts3d.ph.animation.AnimationKeyframe
@@ -52,6 +54,34 @@ class AnimationGraphView(context: Context) : View(context) {
     }
     private var keyframes: List<AnimationKeyframe> = emptyList()
     private var channel: AnimationChannel = AnimationChannel.POSITION
+    var onFrameSelected: ((Int) -> Unit)? = null
+
+    init {
+        isClickable = true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP && keyframes.isNotEmpty()) {
+            val left = dp(24f)
+            val right = width - dp(10f)
+            if (right > left && event.x in left..right) {
+                val minFrame = keyframes.first().frame
+                val maxFrame = keyframes.last().frame
+                val progress = ((event.x - left) / (right - left)).coerceIn(0f, 1f)
+                val target = (minFrame + (maxFrame - minFrame) * progress).toInt()
+                val nearest = keyframes.minByOrNull { abs(it.frame - target) }
+                nearest?.let { onFrameSelected?.invoke(it.frame) }
+            }
+            performClick()
+            return true
+        }
+        return event.actionMasked == MotionEvent.ACTION_DOWN || super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
 
     fun setCurve(keyframes: List<AnimationKeyframe>, channel: AnimationChannel) {
         this.keyframes = keyframes.sortedBy { it.frame }
