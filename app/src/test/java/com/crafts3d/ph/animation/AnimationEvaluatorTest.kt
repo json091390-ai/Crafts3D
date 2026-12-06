@@ -146,4 +146,40 @@ class AnimationEvaluatorTest {
         )
     }
 
+
+    @Test
+    fun deletingKeyframeRemovesOnlyRequestedFrameAndPreservesOtherTracks() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(2, Vector3(2f, 0f, 0f)))
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(8, Vector3(8f, 0f, 0f)))
+            .withKeyframe("cube-1", AnimationChannel.ROTATION, key(8, Vector3(0f, 45f, 0f)))
+            .withKeyframe("cube-2", AnimationChannel.POSITION, key(8, Vector3(0f, 8f, 0f)))
+
+        val updated = clip.withoutKeyframe("cube-1", AnimationChannel.POSITION, 2)
+
+        assertEquals(listOf(8), updated.tracks.first {
+            it.objectId == "cube-1" && it.channel == AnimationChannel.POSITION
+        }.keyframes.map { it.frame })
+        assertEquals(3, updated.tracks.size)
+        assertEquals(listOf(2, 8), clip.tracks.first {
+            it.objectId == "cube-1" && it.channel == AnimationChannel.POSITION
+        }.keyframes.map { it.frame })
+    }
+
+    @Test
+    fun deletingLastKeyframeRemovesEmptyTrack() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.SCALE, key(5, Vector3(1f, 1f, 1f)))
+
+        assertTrue(clip.withoutKeyframe("cube-1", AnimationChannel.SCALE, 5).tracks.isEmpty())
+    }
+
+    @Test
+    fun deletingMissingKeyframeIsSafeNoOp() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(5, Vector3(1f, 2f, 3f)))
+
+        assertEquals(clip, clip.withoutKeyframe("cube-1", AnimationChannel.POSITION, 6))
+        assertEquals(clip, clip.withoutKeyframe("cube-2", AnimationChannel.POSITION, 5))
+    }
 }
