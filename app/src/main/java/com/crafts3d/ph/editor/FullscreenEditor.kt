@@ -86,8 +86,11 @@ class FullscreenEditor(
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
+    private lateinit var animationPanel: AnimationPanel
+    private lateinit var animationButton: GlossyIconView
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
+    private var animationPanelExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
     private var lastActiveCameraId: String? = com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
     private var menuExpanded = false
@@ -366,6 +369,8 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
+        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
+        addView(animationPanel, animationPanelParams())
         refreshSelectionState()
     }
 
@@ -606,15 +611,11 @@ class FullscreenEditor(
             z = world.position.z + shiftZ
         )
         val distance = CameraOrbitMath.distance(position, center)
-        val offsetX = position.x - center.x
-        val offsetY = position.y - center.y
-        val offsetZ = position.z - center.z
-        val yaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat()
-        val pitch = Math.toDegrees(kotlin.math.asin((offsetY / distance).coerceIn(-1f, 1f).toDouble())).toFloat()
+        val angles = CameraOrbitMath.angles(position, center)
         if (!scene.updateWorldPosition(id, position)) return
-        scene.updateWorldRotation(id, world.rotation.copy(x = -pitch, y = yaw, z = 0f))
+        scene.updateWorldRotation(id, CameraOrbitMath.lookRotationEuler(position, center))
         scene.updateCameraPerspective(id, perspective.copy(
-            yaw = yaw, pitch = pitch, distance = distance, target = center
+            yaw = angles.yaw, pitch = angles.pitch, distance = distance, target = center
         ))
     }
 
@@ -644,17 +645,11 @@ class FullscreenEditor(
         )
         val world = scene.worldTransform(id) ?: return
         val distance = CameraOrbitMath.distance(world.position, center)
-        val offsetX = world.position.x - center.x
-        val offsetY = world.position.y - center.y
-        val offsetZ = world.position.z - center.z
-        val currentYaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat()
-        val currentPitch = Math.toDegrees(
-            kotlin.math.asin((offsetY / distance).coerceIn(-1f, 1f).toDouble())
-        ).toFloat()
-        val next = CameraOrbitMath.orbit(currentYaw, currentPitch, deltaX, deltaY)
+        val current = CameraOrbitMath.angles(world.position, center)
+        val next = CameraOrbitMath.orbit(current.yaw, current.pitch, deltaX, deltaY)
         val position = CameraOrbitMath.position(center, next.yaw, next.pitch, distance)
         if (!scene.updateWorldPosition(id, position)) return
-        if (!scene.updateWorldRotation(id, world.rotation.copy(x = -next.pitch, y = next.yaw, z = 0f))) return
+        if (!scene.updateWorldRotation(id, CameraOrbitMath.lookRotationEuler(position, center))) return
         scene.updateCameraPerspective(id, perspective.copy(
             yaw = next.yaw, pitch = next.pitch, distance = distance, target = center
         ))
@@ -669,9 +664,9 @@ class FullscreenEditor(
     ) {
         val world = scene.worldTransform(id) ?: return
         if (!deltaX.isFinite() || !deltaY.isFinite()) return
-        val pitch = -world.rotation.x
+        val angles = CameraOrbitMath.angles(world.position, perspective.target)
         val distance = CameraOrbitMath.distance(world.position, perspective.target)
-        val offset = CameraOrbitMath.panOffset(world.rotation.y, pitch, deltaX, deltaY, distance)
+        val offset = CameraOrbitMath.panOffset(angles.yaw, angles.pitch, deltaX, deltaY, distance)
         val position = world.position.copy(
             x = world.position.x + offset.x,
             y = world.position.y + offset.y,
@@ -702,12 +697,12 @@ class FullscreenEditor(
         val distance = CameraOrbitMath.distance(world.position, perspective.target)
         val nextDistance = (distance * kotlin.math.exp(zoomAmount.toDouble()).toFloat())
             .coerceIn(0.0001f, 1_000_000f)
-        val yaw = world.rotation.y
-        val pitch = -world.rotation.x
-        val position = CameraOrbitMath.position(perspective.target, yaw, pitch, nextDistance)
+        val angles = CameraOrbitMath.angles(world.position, perspective.target)
+        val position = CameraOrbitMath.position(perspective.target, angles.yaw, angles.pitch, nextDistance)
         if (!scene.updateWorldPosition(id, position)) return
+        scene.updateWorldRotation(id, CameraOrbitMath.lookRotationEuler(position, perspective.target))
         scene.updateCameraPerspective(id, perspective.copy(
-            yaw = yaw, pitch = pitch, distance = nextDistance
+            yaw = angles.yaw, pitch = angles.pitch, distance = nextDistance
         ))
     }
 
@@ -725,10 +720,32 @@ class FullscreenEditor(
                     shapeLibrary.visibility = View.GONE
                     sceneTree.visibility = View.GONE
                     transformInspector.visibility = View.GONE
+                    animationPanel.visibility = View.GONE
+                    animationPanelExpanded = false
+                    if (::animationButton.isInitialized) animationButton.isSelected = false
                     refreshCameraListPanel()
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        animationButton = GlossyIconView(context, GlossyIcon.ANIMATION, "Animation Panel").apply {
+            setOnClickListener {
+                animationPanelExpanded = !animationPanelExpanded
+                animationPanel.visibility = if (animationPanelExpanded) View.VISIBLE else View.GONE
+                isSelected = animationPanelExpanded
+                if (animationPanelExpanded) {
+                    cameraListPanel.visibility = View.GONE
+                    cameraListExpanded = false
+                    cameraSettingsScroll.visibility = View.GONE
+                    cameraSettingsExpanded = false
+                    projectMenu.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
+                    animationPanel.bringToFront()
+                }
+            }
+        }
+        addView(animationButton, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
     private fun buildCameraListPanel(): LinearLayout = LinearLayout(context).apply {
@@ -1048,6 +1065,15 @@ class FullscreenEditor(
     private fun cameraListPanelParams() = LayoutParams(dp(188), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
+    }
+    private fun animationPanelParams(): LayoutParams {
+        val screenWidthDp =
+            (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val panelWidthDp = minOf(620, (screenWidthDp - 24).coerceAtLeast(220))
+        return LayoutParams(dp(panelWidthDp), dp(86)).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(12), 0, dp(12), dp(12))
+        }
     }
     private fun cameraSettingsPanelParams() = LayoutParams(dp(286), dp(236)).apply {
         gravity = Gravity.TOP or Gravity.END

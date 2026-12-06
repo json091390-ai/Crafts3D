@@ -17,7 +17,7 @@ enum class GlossyIcon {
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
-    SETTINGS, PAN_HAND
+    SETTINGS, PAN_HAND, ANIMATION
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -251,6 +251,25 @@ class GlossyIconView(
                         paint
                     )
                 }
+            }
+            GlossyIcon.ANIMATION -> {
+                // Timeline rail with diamond keyframe markers and a play cue.
+                canvas.drawLine(x-u*.9f, y+u*.55f, x+u*.9f, y+u*.55f, paint)
+                for (offset in listOf(-0.62f, 0f, 0.62f)) {
+                    path.reset()
+                    path.moveTo(x+u*offset, y-u*.22f)
+                    path.lineTo(x+u*(offset+.22f), y)
+                    path.lineTo(x+u*offset, y+u*.22f)
+                    path.lineTo(x+u*(offset-.22f), y)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+                path.reset()
+                path.moveTo(x-u*.12f, y-u*.82f)
+                path.lineTo(x+u*.52f, y-u*.48f)
+                path.lineTo(x-u*.12f, y-u*.14f)
+                path.close()
+                canvas.drawPath(path, paint)
             }
             GlossyIcon.PAN_HAND -> {
                 path.reset()

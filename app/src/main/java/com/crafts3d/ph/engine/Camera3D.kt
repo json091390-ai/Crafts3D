@@ -49,6 +49,82 @@ object CameraOrbitMath {
         )
     }
 
+    /** Recover orbit angles from the camera's position, never from wrapped Euler values. */
+    fun angles(position: com.crafts3d.ph.scene.Vector3, target: com.crafts3d.ph.scene.Vector3): CameraOrbitAngles {
+        val offsetX = position.x - target.x
+        val offsetY = position.y - target.y
+        val offsetZ = position.z - target.z
+        val radius = kotlin.math.sqrt(offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ)
+            .coerceAtLeast(0.0001f)
+        return CameraOrbitAngles(
+            yaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat(),
+            pitch = Math.toDegrees(kotlin.math.asin((offsetY / radius).coerceIn(-1f, 1f).toDouble())).toFloat()
+        )
+    }
+
+    /** Unit forward vector from the camera position directly toward its focal target. */
+    fun directionToTarget(
+        position: com.crafts3d.ph.scene.Vector3,
+        target: com.crafts3d.ph.scene.Vector3
+    ): com.crafts3d.ph.scene.Vector3 {
+        val dx = target.x - position.x
+        val dy = target.y - position.y
+        val dz = target.z - position.z
+        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        if (length < 0.0001f || !length.isFinite()) {
+            return com.crafts3d.ph.scene.Vector3(0f, 0f, -1f)
+        }
+        return com.crafts3d.ph.scene.Vector3(dx / length, dy / length, dz / length)
+    }
+
+    /**
+     * Euler XYZ rotation for the Camera model's local -Z lens axis to point at target.
+     * The result follows SceneManager's Rx * Ry * Rz transform-matrix convention.
+     */
+    fun lookRotationEuler(
+        position: com.crafts3d.ph.scene.Vector3,
+        target: com.crafts3d.ph.scene.Vector3
+    ): com.crafts3d.ph.scene.Vector3 {
+        val forward = directionToTarget(position, target)
+        val referenceUp = if (kotlin.math.abs(forward.y) > 0.999f) {
+            com.crafts3d.ph.scene.Vector3(0f, 0f, 1f)
+        } else {
+            com.crafts3d.ph.scene.Vector3(0f, 1f, 0f)
+        }
+        var rightX = forward.y * referenceUp.z - forward.z * referenceUp.y
+        var rightY = forward.z * referenceUp.x - forward.x * referenceUp.z
+        var rightZ = forward.x * referenceUp.y - forward.y * referenceUp.x
+        val rightLength = kotlin.math.sqrt(rightX * rightX + rightY * rightY + rightZ * rightZ)
+            .coerceAtLeast(0.0001f)
+        rightX /= rightLength
+        rightY /= rightLength
+        rightZ /= rightLength
+        val upX = rightY * forward.z - rightZ * forward.y
+        val upY = rightZ * forward.x - rightX * forward.z
+        val backwardX = -forward.x
+        val backwardY = -forward.y
+        val backwardZ = -forward.z
+
+        val rotationY = kotlin.math.asin(backwardX.toDouble().coerceIn(-1.0, 1.0))
+        val cosineY = kotlin.math.cos(rotationY)
+        val rotationX: Double
+        val rotationZ: Double
+        if (kotlin.math.abs(cosineY) > 0.0001) {
+            rotationX = kotlin.math.atan2(-backwardY.toDouble(), backwardZ.toDouble())
+            rotationZ = kotlin.math.atan2(-upX.toDouble(), rightX.toDouble())
+        } else {
+            // Same deterministic singular-case convention used by SceneManager.decomposeTrs().
+            rotationX = kotlin.math.atan2(rightZ.toDouble(), upY.toDouble())
+            rotationZ = 0.0
+        }
+        val degrees = (180.0 / Math.PI).toFloat()
+        return com.crafts3d.ph.scene.Vector3(
+            (rotationX * degrees).toFloat(),
+            (rotationY * degrees).toFloat(),
+            (rotationZ * degrees).toFloat()
+        )
+    }
+
     fun position(target: com.crafts3d.ph.scene.Vector3, yaw: Float, pitch: Float, distance: Float)
         : com.crafts3d.ph.scene.Vector3 {
         val safeDistance = distance.coerceAtLeast(0.0001f)

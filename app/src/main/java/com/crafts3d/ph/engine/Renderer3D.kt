@@ -303,16 +303,6 @@ class Renderer3D(
             if (fpvObject == null || world == null || fpvObject.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
                 fpvCameraId = null
             } else {
-                val orientation = FloatArray(16)
-                Matrix.setIdentityM(orientation, 0)
-                // Apply yaw before pitch so local -Z points exactly toward the orbit target.
-                Matrix.rotateM(orientation, 0, world.rotation.y, 0f, 1f, 0f)
-                Matrix.rotateM(orientation, 0, world.rotation.x, 1f, 0f, 0f)
-                Matrix.rotateM(orientation, 0, world.rotation.z, 0f, 0f, 1f)
-                val forward = FloatArray(4)
-                val up = FloatArray(4)
-                Matrix.multiplyMV(forward, 0, orientation, 0, floatArrayOf(0f, 0f, -1f, 0f), 0)
-                Matrix.multiplyMV(up, 0, orientation, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
                 val perspective = fpvObject.cameraPerspective
                     ?: com.crafts3d.ph.scene.CameraPerspectiveState()
                 updateProjectionForSceneCamera(
@@ -320,11 +310,16 @@ class Renderer3D(
                     CameraOrbitMath.distance(world.position, perspective.target),
                     perspective.fieldOfView
                 )
+                // Match Internal PerspectiveView exactly: look from the Camera's world
+                // position toward its persisted orbit target. Never reconstruct the view
+                // from decomposed Euler angles, which can wrap at the 90-degree boundary
+                // (for example X=143, Y=87, Z=-180) and point the lens away from the scene.
+                val forward = CameraOrbitMath.directionToTarget(world.position, perspective.target)
                 Matrix.setLookAtM(
                     view, 0,
                     world.position.x, world.position.y, world.position.z,
-                    world.position.x + forward[0], world.position.y + forward[1], world.position.z + forward[2],
-                    up[0], up[1], up[2]
+                    world.position.x + forward.x, world.position.y + forward.y, world.position.z + forward.z,
+                    0f, 1f, 0f
                 )
             }
         } else {
