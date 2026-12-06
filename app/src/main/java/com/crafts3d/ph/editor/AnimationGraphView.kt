@@ -19,14 +19,32 @@ class AnimationGraphView(context: Context) : View(context) {
         strokeWidth = dp(1f)
         style = Paint.Style.STROKE
     }
-    private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(90, 190, 255)
-        strokeWidth = dp(2f)
-        style = Paint.Style.STROKE
-    }
-    private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(255, 205, 95)
-        style = Paint.Style.FILL
+    private val axisPaints = listOf(
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(90, 190, 255)
+            strokeWidth = dp(2f)
+            style = Paint.Style.STROKE
+        },
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(110, 220, 150)
+            strokeWidth = dp(2f)
+            style = Paint.Style.STROKE
+        },
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(245, 165, 95)
+            strokeWidth = dp(2f)
+            style = Paint.Style.STROKE
+        }
+    )
+    private val keyPaints = listOf(
+        Color.rgb(90, 190, 255),
+        Color.rgb(110, 220, 150),
+        Color.rgb(245, 165, 95)
+    ).map { color ->
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL
+        }
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(190, 205, 225)
@@ -64,25 +82,36 @@ class AnimationGraphView(context: Context) : View(context) {
         val track = AnimationTrack("graph-preview", channel, keyframes)
         val minFrame = keyframes.first().frame.toDouble()
         val maxFrame = keyframes.last().frame.toDouble().coerceAtLeast(minFrame + 1.0)
-        val values = keyframes.map { it.value.x }
-        val minValue = (values.minOrNull() ?: 0f).toDouble()
-        val maxValue = (values.maxOrNull() ?: 1f).toDouble()
+        val components: List<(com.crafts3d.ph.scene.Vector3) -> Float> = listOf(
+            { it.x }, { it.y }, { it.z }
+        )
+        val allValues = keyframes.flatMap { key ->
+            listOf(key.value.x, key.value.y, key.value.z)
+        }
+        val minValue = (allValues.minOrNull() ?: 0f).toDouble()
+        val maxValue = (allValues.maxOrNull() ?: 1f).toDouble()
         val range = (maxValue - minValue).coerceAtLeast(1.0)
-        val path = Path()
         val samples = 100
-        for (i in 0..samples) {
-            val frame = minFrame + (maxFrame - minFrame) * i / samples
-            val value = AnimationEvaluator.evaluate(track, frame) ?: continue
-            val x = left + ((frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
-            val y = bottom - ((value.x - minValue) / range).toFloat() * (bottom - top)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        components.forEachIndexed { axis, component ->
+            val path = Path()
+            for (i in 0..samples) {
+                val frame = minFrame + (maxFrame - minFrame) * i / samples
+                val value = AnimationEvaluator.evaluate(track, frame) ?: continue
+                val x = left + ((frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
+                val y = bottom - ((component(value) - minValue) / range).toFloat() * (bottom - top)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            canvas.drawPath(path, axisPaints[axis])
+            keyframes.forEach { key ->
+                val x = left + ((key.frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
+                val y = bottom - ((component(key.value) - minValue) / range).toFloat() * (bottom - top)
+                canvas.drawCircle(x, y, dp(3f), keyPaints[axis])
+            }
         }
-        canvas.drawPath(path, curvePaint)
-        keyframes.forEach { key ->
-            val x = left + ((key.frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
-            val y = bottom - ((key.value.x - minValue) / range).toFloat() * (bottom - top)
-            canvas.drawCircle(x, y, dp(3.5f), keyPaint)
-        }
+        val legendY = height - dp(4f)
+        canvas.drawText("X", left, legendY, axisPaints[0])
+        canvas.drawText("Y", left + dp(18f), legendY, axisPaints[1])
+        canvas.drawText("Z", left + dp(36f), legendY, axisPaints[2])
     }
 
     private fun dp(value: Float): Float = value * density
