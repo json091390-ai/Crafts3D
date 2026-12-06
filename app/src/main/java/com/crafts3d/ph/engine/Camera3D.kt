@@ -22,6 +22,19 @@ data class CameraSnapshot(
  */
 data class CameraOrbitAngles(val yaw: Float, val pitch: Float)
 
+data class CameraDepthRange(val near: Float, val far: Float)
+
+/** Shared depth-buffer range policy for Internal PerspectiveView and Added Camera FPV. */
+object CameraDepthRangeMath {
+    fun calculate(distance: Float, sceneExtent: Float): CameraDepthRange {
+        val safeDistance = if (distance.isFinite()) distance.coerceAtLeast(0.0001f) else 0.0001f
+        val safeExtent = if (sceneExtent.isFinite()) sceneExtent.coerceAtLeast(0f) else 1f
+        val near = maxOf(0.00001f, safeDistance * 0.0005f)
+        val far = maxOf(near * 10_000f, safeDistance + safeExtent + 10f)
+        return CameraDepthRange(near, far)
+    }
+}
+
 object CameraOrbitMath {
     const val DEGREES_PER_PIXEL = 0.07f
     private const val PAN_SENSITIVITY = 0.00095f
