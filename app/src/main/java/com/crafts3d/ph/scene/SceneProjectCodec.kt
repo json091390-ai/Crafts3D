@@ -1,5 +1,10 @@
 package com.crafts3d.ph.scene
 
+import com.crafts3d.ph.animation.AnimationChannel
+import com.crafts3d.ph.animation.AnimationClip
+import com.crafts3d.ph.animation.AnimationInterpolation
+import com.crafts3d.ph.animation.AnimationKeyframe
+import com.crafts3d.ph.animation.AnimationTrack
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -7,17 +12,26 @@ import org.json.JSONObject
 data class SceneProjectDocument(
     val identity: ProjectIdentity,
     val objects: List<SceneObject>,
-    val activeCameraId: String? = null
+    val activeCameraId: String? = null,
+    val animationClips: List<AnimationClip> = emptyList()
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 6
+    const val CURRENT_SCHEMA_VERSION = 7
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null): String {
+    fun encode(
+        identity: ProjectIdentity,
+        objects: List<SceneObject>,
+        activeCameraId: String? = null,
+        animationClips: List<AnimationClip> = emptyList()
+    ): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
+        require(animationClips.size <= 256) { "Too many animation clips" }
+        val objectIds = objects.map { it.id }.toSet()
+        require(animationClips.all { clip -> clip.tracks.size <= 4096 && clip.tracks.all { track -> track.objectId in objectIds && track.keyframes.size <= 100_000 } }) { "Animation data references invalid or excessive scene data" }
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -49,6 +63,7 @@ object SceneProjectCodec {
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL))
         }
         root.put("objects", items)
+        root.put("animationClips", JSONArray().apply { animationClips.forEach { put(animationClipJson(it)) } })
         return root.toString()
     }
 
@@ -126,12 +141,64 @@ object SceneProjectCodec {
             }
         }
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
-        SceneProjectDocument(identity, restored, activeCameraId)
+        val animationClips = readAnimationClips(root.optJSONArray("animationClips"), restored.map { it.id }.toSet()) ?: return null
+        SceneProjectDocument(identity, restored, activeCameraId, animationClips)
         } catch (_: Exception) {
             null
         }
     }
 
+    private fun animationClipJson(clip: AnimationClip): JSONObject {
+        val tracks = JSONArray().apply {
+            clip.tracks.forEach { track ->
+                put(JSONObject().put("objectId", track.objectId).put("channel", track.channel.name)
+                    .put("keyframes", JSONArray().apply {
+                        track.keyframes.forEach { keyframe ->
+                            put(JSONObject().put("frame", keyframe.frame)
+                                .put("value", vectorJson(keyframe.value))
+                                .put("interpolation", keyframe.interpolation.name))
+                        }
+                    }))
+            }
+        }
+        return JSONObject().put("id", clip.id).put("name", clip.name)
+            .put("framesPerSecond", clip.framesPerSecond).put("startFrame", clip.startFrame)
+            .put("endFrame", clip.endFrame).put("tracks", tracks)
+    }
+
+    /** Missing animationClips means a legacy project and is intentionally valid. */
+    private fun readAnimationClips(values: JSONArray?, objectIds: Set<String>): List<AnimationClip>? {
+        if (values == null) return emptyList()
+        if (values.length() > 256) return null
+        return try {
+            val clips = ArrayList<AnimationClip>(values.length())
+            for (clipIndex in 0 until values.length()) {
+                val value = values.getJSONObject(clipIndex)
+                val tracksJson = value.getJSONArray("tracks")
+                if (tracksJson.length() > 4096) return null
+                val tracks = ArrayList<AnimationTrack>(tracksJson.length())
+                for (trackIndex in 0 until tracksJson.length()) {
+                    val trackJson = tracksJson.getJSONObject(trackIndex)
+                    val objectId = trackJson.getString("objectId")
+                    if (objectId !in objectIds) return null
+                    val channel = AnimationChannel.valueOf(trackJson.getString("channel"))
+                    val keysJson = trackJson.getJSONArray("keyframes")
+                    if (keysJson.length() > 100_000) return null
+                    val keys = ArrayList<AnimationKeyframe>(keysJson.length())
+                    for (keyIndex in 0 until keysJson.length()) {
+                        val key = keysJson.getJSONObject(keyIndex)
+                        keys += AnimationKeyframe(key.getInt("frame"), readVector(key.getJSONObject("value")),
+                            AnimationInterpolation.valueOf(key.optString("interpolation", AnimationInterpolation.LINEAR.name)))
+                    }
+                    tracks += AnimationTrack(objectId, channel, keys)
+                }
+                clips += AnimationClip(value.getString("id"), value.getString("name"),
+                    value.getInt("framesPerSecond"), value.getInt("startFrame"), value.getInt("endFrame"), tracks)
+            }
+            if (clips.map { it.id }.distinct().size != clips.size) return null
+            clips
+        } catch (_: Exception) { null }
+    }
     private fun cameraPerspectiveJson(state: CameraPerspectiveState): JSONObject {
         require(state.isValid())
         return JSONObject()
