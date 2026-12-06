@@ -78,7 +78,6 @@ class FullscreenEditor(
     private val initialAnimationClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
     @Volatile private var animationClipLibrary = AnimationClipLibrary(listOf(initialAnimationClip), initialAnimationClip.id)
     private val animationController = AnimationController(initialClip = initialAnimationClip)
-    )
     private val animationBridge = AnimationSceneBridge(
         controller = animationController,
         readTransform = { id -> scene.getObject(id)?.transform },
@@ -1373,7 +1372,6 @@ class FullscreenEditor(
                 activeAnimationClipId = animationLibrary.activeClipId
             )
         }
-        //
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
                 return
@@ -1415,7 +1413,7 @@ class FullscreenEditor(
                     val loadedClips = document.animationClips.ifEmpty {
                         listOf(AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24))
                     }
-                    val loadedActiveId = document.activeAnimationClipId
+                    val loadedActiveId = document.activeAnimationClipId?.takeIf { id -> loadedClips.any { it.id == id } } ?: loadedClips.first().id
                     animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
                     val loadedClip = animationClipLibrary.activeClip!!
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
