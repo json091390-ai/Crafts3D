@@ -27,7 +27,7 @@ class AnimationPanelTest {
         addState.performClick()
         val stateTimeline = timeline.timelineForState("A")!!
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, stateTimeline.layoutParams.height)
-        assertEquals(0, timeline.stateCount().minus(1))
+        assertEquals(1, timeline.stateCount())
     }
 
     @Test
@@ -103,7 +103,10 @@ class AnimationPanelTest {
 
         assertTrue(timeline.hasKeyframeAt(frame))
         assertFalse(timeline.hasKeyframeAt(frame + 1))
-        assertEquals(timeline.frameCenterPx(frame), timeline.frameCenterPx(frame), 0f)
+        val tickX = timeline.rulerTickCenterPx(frame)
+        assertEquals(tickX, timeline.frameNumberCenterPx(frame), 0f)
+        assertEquals(tickX, timeline.keyframeDiamondCenterPx(frame), 0f)
+        assertEquals(tickX, timeline.playheadCenterPx(frame), 0f)
         assertEquals(frame, timeline.playheadFrame())
 
         timeline.setKeyframeFrames(emptySet())
