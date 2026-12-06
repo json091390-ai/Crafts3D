@@ -48,7 +48,7 @@ class CameraInputController(
     private var moved = false
     private var viewportWidth = 1
     private var viewportHeight = 1
-    private var compositionMode = CameraCompositionMode.LANDSCAPE
+    private var compositionMode = CameraCompositionMode.FULL_LANDSCAPE
     private var frameLeft = 0f
     private var frameTop = 0f
     private var frameWidth = 1f
@@ -136,13 +136,21 @@ class CameraInputController(
                 val pairedFacesLocked = selectedAtDown != null &&
                     pair.stage == com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED &&
                     pair.objectId == selectedAtDown.id
+                val cameraGizmoCenter = if (selectedAtDown?.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+                    scene.worldMatrix(selectedAtDown.id)?.let { worldMatrix ->
+                        val offset = FloatArray(4)
+                        Matrix.multiplyMV(offset, 0, worldMatrix, 0, floatArrayOf(0f, 0.52f, 0.66f, 1f), 0)
+                        if (abs(offset[3]) > 0.000001f) Vector3(
+                            offset[0] / offset[3], offset[1] / offset[3], offset[2] / offset[3]
+                        ) else null
+                    }
+                } else null
                 val gizmoCenter = if (pairedFacesLocked && selectedAtDown != null)
                     selectedObjectBoundsWorldCenter(selectedAtDown.id) ?: selectedWorld?.position
                 else if (selectedAtDown != null && gizmoPositions != null)
                     componentWorldCenter(selectedAtDown.id, gizmoPositions)
-                else selectedWorld?.position
+                else cameraGizmoCenter ?: selectedWorld?.position
                 activeAxis = if (selectedAtDown != null && selectedWorld != null && gizmoCenter != null &&
-                    transformMode != TransformMode.SELECT &&
                     event.x >= frameLeft && event.x <= frameLeft + frameWidth &&
                     event.y >= frameTop && event.y <= frameTop + frameHeight
                 )
@@ -159,6 +167,11 @@ class CameraInputController(
                         globalAxis = globalAxis
                     )
                 else null
+                // In Select mode the visible default gizmo is Move. Grabbing one of
+                // its axes promotes the interaction to Move without opening Gizmo Control.
+                if (activeAxis != null && transformMode == TransformMode.SELECT) {
+                    transformMode = TransformMode.MOVE
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
@@ -182,10 +195,12 @@ class CameraInputController(
                         camera.zoom((lastPinchDistance - distance) * ZOOM_SENSITIVITY)
                     }
                     if (hasLastMidpoint) {
-                        // Two-finger translation is vertical-only; horizontal midpoint motion is ignored.
+                        // Two-finger midpoint translation pans horizontally and vertically without orbit.
                         // Pinch zoom remains independent and is calculated from pointer distance above.
+                        val panX = midpoint.first - lastMidX
                         val panY = midpoint.second - lastMidY
-                        camera.moveVertical(panY)
+                        if (abs(panX) > 0.01f) camera.pan(panX, 0f)
+                        if (abs(panY) > 0.01f) camera.moveVertical(panY)
                     }
                     lastPinchDistance = distance
                     lastMidX = midpoint.first
@@ -199,8 +214,9 @@ class CameraInputController(
                         if (panHandEnabled) {
                             camera.pan(dx, dy)
                         } else if (transformMode == TransformMode.SELECT && activeAxis == null) {
-                            camera.moveHorizontal(dx)
-                            camera.tilt(dy)
+                            // Select mode free-drag always orbits the Internal Perspective
+                            // Camera around its current focal point; it never slides the view.
+                            camera.orbit(dx, dy)
                         } else if (selected != null && !shouldOrbitSingleFingerDrag(transformMode, activeAxis != null)) {
                             val t = selected.transform
                             val world = scene.worldTransform(selected.id) ?: t
@@ -392,7 +408,15 @@ class CameraInputController(
 
         var hitId: String? = null
         var nearest = Float.POSITIVE_INFINITY
-        scene.allObjects().filter { scene.isEffectivelyVisible(it.id) && it.selectable && !it.locked }.forEach { item ->
+        scene.allObjects().filter {
+            scene.isEffectivelyVisible(it.id) &&
+                it.selectable && !it.locked &&
+                // The internal Default Camera is intentionally hidden from Scene List
+                // and rendering; it must never be a viewport hit-test candidate.
+                it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
+                // Groups are hierarchy containers, not rendered/selectable geometry.
+                it.type != com.crafts3d.ph.scene.SceneObjectType.GROUP
+        }.forEach { item ->
             val world = scene.worldTransform(item.id) ?: return@forEach
             val p = world.position
             val s = world.scale
@@ -723,7 +747,12 @@ class CameraInputController(
     }
 
     private fun syncOrbitTargetToSelection() {
-        val selected = scene.selectedObject() ?: return
+        val selected = scene.selectedObject() ?: run {
+            // With no selected Shape/Object, the stable orbit center is MainViewport's
+            // world origin, not the previous object's stale focal point.
+            camera.setOrbitTarget(0f, 0f, 0f)
+            return
+        }
         // Selecting an added Camera opens its independent FPV; never re-anchor MainViewport.
         if (selected.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) return
 
