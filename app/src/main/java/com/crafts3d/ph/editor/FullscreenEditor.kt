@@ -1361,6 +1361,10 @@ class FullscreenEditor(
         // Keep the last Shape selection when the user next selects an Added Camera.
         if (selected != null && selected.type != SceneObjectType.CAMERA && selected.type != SceneObjectType.GROUP) {
             lastNonCameraSelectionId = selected.id
+        } else if (selected == null || selected.type == SceneObjectType.GROUP) {
+            // An explicit empty selection means the next Added Camera orbits World Origin.
+            // Selecting an Added Camera itself still preserves the prior Shape target.
+            lastNonCameraSelectionId = null
         }
         selectionLabel.visibility = View.GONE
         if (::cameraFpvSwitchIcon.isInitialized) {
