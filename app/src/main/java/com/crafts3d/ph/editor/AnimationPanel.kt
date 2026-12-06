@@ -36,6 +36,8 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     private lateinit var channelButtonLabel: TextView
     private var looping = true
     private var displayedFrame = 1
+    private var frameRangeStart = 1
+    private var frameRangeEnd = 24
     private lateinit var frameLabel: TextView
 
     init {
@@ -99,19 +101,19 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
                 setOnClickListener { action() }
             }
         transportButtons.addView(transportButton("◀", "Previous frame") {
-            displayedFrame = (displayedFrame - 1).coerceAtLeast(1)
+            displayedFrame = (displayedFrame - 1).coerceAtLeast(frameRangeStart)
             onSeek?.invoke(displayedFrame)
             refreshFrameLabel()
         })
         transportButtons.addView(transportButton("▶", "Play animation") { onPlay?.invoke() })
         transportButtons.addView(transportButton("Ⅱ", "Pause animation") { onPause?.invoke() })
         transportButtons.addView(transportButton("■", "Stop animation") {
-            displayedFrame = 1
+            displayedFrame = frameRangeStart
             onStop?.invoke()
             refreshFrameLabel()
         })
         transportButtons.addView(transportButton("▶|", "Next frame") {
-            displayedFrame = (displayedFrame + 1).coerceAtMost(24)
+            displayedFrame = (displayedFrame + 1).coerceAtMost(frameRangeEnd)
             onSeek?.invoke(displayedFrame)
             refreshFrameLabel()
         })
@@ -216,7 +218,14 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     }
 
     fun setDisplayedFrame(frame: Int) {
-        displayedFrame = frame.coerceIn(1, 24)
+        displayedFrame = frame.coerceIn(frameRangeStart, frameRangeEnd)
+        refreshFrameLabel()
+    }
+
+    fun setFrameRange(startFrame: Int, endFrame: Int) {
+        frameRangeStart = startFrame.coerceAtLeast(1)
+        frameRangeEnd = endFrame.coerceAtLeast(frameRangeStart)
+        displayedFrame = displayedFrame.coerceIn(frameRangeStart, frameRangeEnd)
         refreshFrameLabel()
     }
 
@@ -240,7 +249,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     }
 
     private fun refreshFrameLabel() {
-        if (::frameLabel.isInitialized) frameLabel.text = "FRAME $displayedFrame / 24"
+        if (::frameLabel.isInitialized) frameLabel.text = "FRAME $displayedFrame  ·  $frameRangeStart–$frameRangeEnd"
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
