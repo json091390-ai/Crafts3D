@@ -22,14 +22,32 @@ class SceneProjectAnimationCodecTest {
         framesPerSecond = 30,
         startFrame = 1,
         endFrame = 24,
-        tracks = listOf(AnimationTrack(
-            objectId = "cube-1",
-            channel = AnimationChannel.POSITION,
-            keyframes = listOf(
-                AnimationKeyframe(1, Vector3(0f, 0f, 0f)),
-                AnimationKeyframe(24, Vector3(23f, 2f, -1f), AnimationInterpolation.EASE_IN_OUT)
+        tracks = listOf(
+            AnimationTrack(
+                objectId = "cube-1",
+                channel = AnimationChannel.POSITION,
+                keyframes = listOf(
+                    AnimationKeyframe(1, Vector3(0f, 0f, 0f)),
+                    AnimationKeyframe(24, Vector3(23f, 2f, -1f), AnimationInterpolation.EASE_IN_OUT)
+                )
+            ),
+            AnimationTrack(
+                objectId = "cube-1",
+                channel = AnimationChannel.ROTATION,
+                keyframes = listOf(
+                    AnimationKeyframe(1, Vector3(0f, 0f, 0f)),
+                    AnimationKeyframe(24, Vector3(0f, 180f, 0f), AnimationInterpolation.EASE_OUT)
+                )
+            ),
+            AnimationTrack(
+                objectId = "cube-1",
+                channel = AnimationChannel.SCALE,
+                keyframes = listOf(
+                    AnimationKeyframe(1, Vector3(1f, 1f, 1f)),
+                    AnimationKeyframe(24, Vector3(2f, 2f, 2f), AnimationInterpolation.BOUNCE)
+                )
             )
-        ))
+        )
     )
 
     @Test
