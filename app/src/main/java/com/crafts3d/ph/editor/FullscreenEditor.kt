@@ -459,25 +459,32 @@ class FullscreenEditor(
                                         LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
                                     ))
                                 }
-                                AlertDialog.Builder(context)
+                                val editDialog = AlertDialog.Builder(context)
                                     .setTitle("Edit " + channel.name + " · Frame " + frame)
                                     .setView(editor)
                                     .setNegativeButton("CANCEL", null)
-                                    .setPositiveButton("SAVE") { _, _ ->
-                                        val values = fields.mapNotNull { it.text.toString().trim().toFloatOrNull() }
-                                        if (values.size != 3 || values.any { !it.isFinite() }) {
+                                    .setPositiveButton("SAVE", null)
+                                    .create()
+                                editDialog.setOnShowListener {
+                                    editDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                        val values = fields.map { it.text.toString().trim().toFloatOrNull() }
+                                        if (values.any { it == null || !it.isFinite() }) {
                                             Toast.makeText(context, "Enter three valid finite numbers", Toast.LENGTH_SHORT).show()
                                         } else {
+                                            val x = values[0]!!
+                                            val y = values[1]!!
+                                            val z = values[2]!!
+                                            editDialog.dismiss()
                                             glView.queueEvent {
                                                 val current = animationController.clip
                                                 if (current != null) {
                                                     val updated = current.withKeyframe(
                                                         selectedId, channel,
                                                         AnimationKeyframe(
-                                                         frame,
-                                                         Vector3(values[0], values[1], values[2]),
-                                                         interpolationOptions.getOrNull(interpolationSpinner.selectedItemPosition) ?: key.interpolation
-                                                     )
+                                                            frame,
+                                                            Vector3(x, y, z),
+                                                            interpolationOptions.getOrNull(interpolationSpinner.selectedItemPosition) ?: key.interpolation
+                                                        )
                                                     )
                                                     animationBridge.replaceClipPreservingScene(updated, frame)
                                                     val updatedTrack = updated.tracks.firstOrNull {
@@ -491,7 +498,8 @@ class FullscreenEditor(
                                             }
                                         }
                                     }
-                                    .show()
+                                }
+                                editDialog.show()
                             }
                         }
                     }
