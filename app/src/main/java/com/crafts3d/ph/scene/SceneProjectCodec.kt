@@ -31,7 +31,7 @@ object SceneProjectCodec {
         require(objects.all { it.projectId == identity.id })
         require(animationClips.size <= 256) { "Too many animation clips" }
         val objectIds = objects.map { it.id }.toSet()
-        require(animationClips.all { clip -> clip.tracks.size <= 4096 && clip.tracks.all { track -> track.objectId in objectIds && track.keyframes.size <= 100_000 } }) { "Animation data references invalid or excessive scene data" }
+        require(animationClips.all { clip -> clip.tracks.size <= 4096 && clip.tracks.all { track -> track.objectId in objectIds && track.keyframes.size <= 100_000 && track.keyframes.all { it.frame in clip.startFrame..clip.endFrame } } }) { "Animation data references invalid or excessive scene data" }
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -190,6 +190,7 @@ object SceneProjectCodec {
                         keys += AnimationKeyframe(key.getInt("frame"), readVector(key.getJSONObject("value")),
                             AnimationInterpolation.valueOf(key.optString("interpolation", AnimationInterpolation.LINEAR.name)))
                     }
+                    if (keys.any { it.frame !in value.getInt("startFrame")..value.getInt("endFrame") }) return null
                     tracks += AnimationTrack(objectId, channel, keys)
                 }
                 clips += AnimationClip(value.getString("id"), value.getString("name"),
