@@ -80,3 +80,38 @@ data class AnimatedTransform(
     val rotation: Vector3? = null,
     val scale: Vector3? = null
 )
+
+
+/**
+ * Returns a copy of this clip with one keyframe inserted or replaced.
+ * The clip and all existing tracks remain immutable.
+ */
+fun AnimationClip.withKeyframe(
+    objectId: String,
+    channel: AnimationChannel,
+    keyframe: AnimationKeyframe
+): AnimationClip {
+    require(objectId.isNotBlank()) { "Animation target object ID cannot be blank" }
+    require(keyframe.frame in startFrame..endFrame) {
+        "Keyframe must be inside the clip frame range"
+    }
+
+    val existing = tracks.firstOrNull {
+        it.objectId == objectId && it.channel == channel
+    }
+    val updatedTrack = AnimationTrack(
+        objectId = objectId,
+        channel = channel,
+        keyframes = (existing?.keyframes.orEmpty()
+            .filterNot { it.frame == keyframe.frame } + keyframe)
+            .sortedBy { it.frame }
+    )
+    val updatedTracks = if (existing == null) {
+        tracks + updatedTrack
+    } else {
+        tracks.map {
+            if (it.objectId == objectId && it.channel == channel) updatedTrack else it
+        }
+    }
+    return copy(tracks = updatedTracks)
+}
