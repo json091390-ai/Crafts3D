@@ -141,12 +141,6 @@ class SceneProjectAnimationCodecTest {
     fun animationTrackTargetingGroupIsRejectedDuringDecode() {
         val scene = scene()
         val group = scene.addGroup("Rig")!!
-        val groupTrack = clip().copy(
-            tracks = listOf(clip().tracks.first().copy(objectId = group.id))
-        )
-        val root = JSONObject(SceneProjectCodec.encode(
-            scene.projectIdentity(), scene.allObjects(), animationClips = emptyList()
-        ))
         // Inject a structurally valid animation record that points to a non-animatable Group.
         val sourceRoot = JSONObject(SceneProjectCodec.encode(
             scene.projectIdentity(), scene.allObjects(), animationClips = listOf(clip())
