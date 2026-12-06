@@ -74,6 +74,29 @@ class SceneProjectAnimationCodecTest {
         assertEquals(emptyList<AnimationClip>(), decoded!!.animationClips)
     }
 
+
+    @Test
+    fun malformedAnimationClipsFieldIsRejectedInsteadOfSilentlyDiscarded() {
+        val scene = scene()
+        val root = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = listOf(clip())
+        ))
+        root.put("animationClips", "not-an-array")
+
+        assertNull(SceneProjectCodec.decode(root.toString()))
+    }
+
+    @Test
+    fun explicitNullAnimationClipsFieldIsRejectedInsteadOfSilentlyDiscarded() {
+        val scene = scene()
+        val root = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = listOf(clip())
+        ))
+        root.put("animationClips", JSONObject.NULL)
+
+        assertNull(SceneProjectCodec.decode(root.toString()))
+    }
+
     @Test
     fun animationTrackReferencingMissingSceneObjectIsRejected() {
         val scene = scene()
