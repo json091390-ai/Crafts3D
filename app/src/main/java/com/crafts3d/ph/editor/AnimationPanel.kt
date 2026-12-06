@@ -226,6 +226,8 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         frameRangeStart = startFrame.coerceAtLeast(1)
         frameRangeEnd = endFrame.coerceAtLeast(frameRangeStart)
         displayedFrame = displayedFrame.coerceIn(frameRangeStart, frameRangeEnd)
+        timelinePanel.setFrameRange(frameRangeStart, frameRangeEnd)
+        timelinePanel.setPlayheadFrame(displayedFrame)
         refreshFrameLabel()
     }
 
