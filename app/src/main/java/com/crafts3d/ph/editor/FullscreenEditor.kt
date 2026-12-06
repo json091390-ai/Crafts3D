@@ -21,6 +21,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
+import com.crafts3d.ph.engine.CameraOrbitMath
 import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
@@ -143,11 +144,9 @@ class FullscreenEditor(
     private var lastNonCameraSelectionId: String? = null
     private var cameraFpvLastX = 0f
     private var cameraFpvLastY = 0f
-    private var cameraFpvStartX = 0f
-    private var cameraFpvStartY = 0f
     private var cameraFpvGestureMoved = false
-    // Lock a one-finger orbit swipe to its dominant axis to prevent diagonal drift.
-    private var cameraFpvGestureAxis = 0 // 0 undecided, 1 horizontal, 2 vertical
+    /** Pan offset is applied equally to the orbit target and Camera, like Camera3D.pan(). */
+    private var cameraFpvPanOffset = com.crafts3d.ph.scene.Vector3()
     private var cameraFpvMultiTouchGesture = false
     private var cameraFpvLastPinchDistance = 0f
     private var cameraFpvLastLeftX = 0f
@@ -405,6 +404,7 @@ class FullscreenEditor(
         }
         cameraFpvCameraId = id
         scene.selectObject(id)
+        setFpvOrbitTarget(id, cameraFpvOrbitTargetId)
         renderer.setFpvCameraId(id)
         cameraFpvSavedVisibility?.forEach { (child, _) ->
             if (child !== glView && child !== cameraFpvToolbar) child.visibility = View.GONE
@@ -418,6 +418,7 @@ class FullscreenEditor(
         renderer.setFpvCameraId(null)
         cameraFpvCameraId = null
         cameraFpvOrbitTargetId = null
+        cameraFpvPanOffset = com.crafts3d.ph.scene.Vector3()
         selectedComposition = cameraFpvPreviousComposition ?: CameraCompositionMode.FULL_LANDSCAPE
         cameraFpvPreviousComposition = null
         cameraFpvSavedVisibility?.forEach { (child, visibility) ->
@@ -453,10 +454,7 @@ class FullscreenEditor(
             MotionEvent.ACTION_DOWN -> {
                 cameraFpvLastX = event.x
                 cameraFpvLastY = event.y
-                cameraFpvStartX = event.x
-                cameraFpvStartY = event.y
                 cameraFpvGestureMoved = false
-                cameraFpvGestureAxis = 0
                 cameraFpvMultiTouchGesture = false
                 cameraFpvLastPinchDistance = 0f
             }
@@ -492,7 +490,7 @@ class FullscreenEditor(
                         dollyFpvCamera(id, perspective, zoomAmount)
                     }
                     if (kotlin.math.abs(panX) > 0.01f || kotlin.math.abs(panY) > 0.01f) {
-                        panFpvCamera(id, panX, panY, perspective.distance)
+                        panFpvCamera(id, panX, panY, perspective)
                     }
                     cameraFpvLastPinchDistance = distance
                     cameraFpvLastMidX = midX
@@ -505,21 +503,9 @@ class FullscreenEditor(
                         cameraFpvGestureMoved = true
                     }
                     if (cameraFpvGestureMoved) {
-                        // Lock each one-finger gesture to its dominant orbit axis.
-                        // This prevents a nearly straight swipe from introducing
-                        // unintended pitch/yaw drift while keeping full orbit control.
-                        val totalOrbitX = event.x - cameraFpvStartX
-                        val totalOrbitY = event.y - cameraFpvStartY
-                        if (cameraFpvGestureAxis == 0 &&
-                            maxOf(kotlin.math.abs(totalOrbitX), kotlin.math.abs(totalOrbitY)) >= dp(4)
-                        ) {
-                            cameraFpvGestureAxis =
-                                if (kotlin.math.abs(totalOrbitX) >= kotlin.math.abs(totalOrbitY)) 1 else 2
-                        }
-                        // Added Camera FPV uses a single horizontal orbit track in landscape.
-                        // Vertical finger movement never tilts or translates the Camera.
-                        val orbitDeltaX = if (cameraFpvGestureAxis == 1) dx else 0f
-                        orbitFpvCamera(id, orbitDeltaX, 0f, perspective)
+                        // Use the exact same yaw/pitch orbit response as Internal PerspectiveView.
+                        // Both swipe axes orbit the focal point; neither translates the Camera.
+                        orbitFpvCamera(id, dx, dy, perspective)
                     }
                 }
                 cameraFpvLastX = event.x
@@ -533,8 +519,10 @@ class FullscreenEditor(
                         val hit = scene.getObject(hitId)
                         cameraFpvOrbitTargetId = hit?.takeIf {
                             it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
+                                && scene.isEffectivelyVisible(it.id)
                         }?.id
                         if (cameraFpvOrbitTargetId != null) lastNonCameraSelectionId = cameraFpvOrbitTargetId
+                        setFpvOrbitTarget(id, cameraFpvOrbitTargetId)
                         sceneTree.refresh()
                         refreshSelectionState()
                     }
@@ -554,10 +542,83 @@ class FullscreenEditor(
     }
 
     /**
-     * Orbit the Added Camera around the selected Shape/Object, or World Origin
-     * when no non-camera object is selected. The active FPV Camera itself is
-     * never treated as the orbit target.
+     * The orbit center uses the same transformed mesh-bounds center as Internal
+     * PerspectiveView. The active FPV Camera itself is never an orbit target.
      */
+    private fun fpvOrbitBaseCenter(targetId: String?): com.crafts3d.ph.scene.Vector3 {
+        val item = targetId?.let { scene.getObject(it) }?.takeIf {
+            it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP &&
+                scene.isEffectivelyVisible(it.id)
+        } ?: return com.crafts3d.ph.scene.Vector3()
+
+        val positions = item.meshPositions?.toFloatArray() ?: run {
+            val generated = PrimitiveMeshFactory.create(item.primitive).positions.duplicate()
+            FloatArray(generated.remaining()).also { generated.get(it) }
+        }
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        for (index in positions.indices step 3) {
+            if (index + 2 >= positions.size) break
+            val x = positions[index]
+            val y = positions[index + 1]
+            val z = positions[index + 2]
+            if (!x.isFinite() || !y.isFinite() || !z.isFinite()) continue
+            minX = minOf(minX, x); minY = minOf(minY, y); minZ = minOf(minZ, z)
+            maxX = maxOf(maxX, x); maxY = maxOf(maxY, y); maxZ = maxOf(maxZ, z)
+        }
+        if (!minX.isFinite() || !minY.isFinite() || !minZ.isFinite() ||
+            !maxX.isFinite() || !maxY.isFinite() || !maxZ.isFinite()
+        ) return scene.worldTransform(item.id)?.position ?: item.transform.position
+
+        val localCenter = floatArrayOf((minX + maxX) * 0.5f, (minY + maxY) * 0.5f,
+            (minZ + maxZ) * 0.5f, 1f)
+        val worldMatrix = scene.worldMatrix(item.id) ?: return scene.worldTransform(item.id)?.position
+            ?: item.transform.position
+        val transformed = FloatArray(4)
+        Matrix.multiplyMV(transformed, 0, worldMatrix, 0, localCenter, 0)
+        if (transformed.any { !it.isFinite() } || kotlin.math.abs(transformed[3]) < 0.000001f) {
+            return scene.worldTransform(item.id)?.position ?: item.transform.position
+        }
+        return com.crafts3d.ph.scene.Vector3(
+            transformed[0] / transformed[3],
+            transformed[1] / transformed[3],
+            transformed[2] / transformed[3]
+        )
+    }
+
+    /** Re-anchor the independent FPV Camera while preserving its relative viewing offset. */
+    private fun setFpvOrbitTarget(id: String, targetId: String?) {
+        val item = scene.getObject(id) ?: return
+        val perspective = item.cameraPerspective ?: return
+        val world = scene.worldTransform(id) ?: return
+        val center = fpvOrbitBaseCenter(targetId)
+        cameraFpvPanOffset = com.crafts3d.ph.scene.Vector3()
+        val shiftX = center.x - perspective.target.x
+        val shiftY = center.y - perspective.target.y
+        val shiftZ = center.z - perspective.target.z
+        val position = world.position.copy(
+            x = world.position.x + shiftX,
+            y = world.position.y + shiftY,
+            z = world.position.z + shiftZ
+        )
+        val distance = CameraOrbitMath.distance(position, center)
+        val offsetX = position.x - center.x
+        val offsetY = position.y - center.y
+        val offsetZ = position.z - center.z
+        val yaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat()
+        val pitch = Math.toDegrees(kotlin.math.asin((offsetY / distance).coerceIn(-1f, 1f).toDouble())).toFloat()
+        if (!scene.updateWorldPosition(id, position)) return
+        scene.updateWorldRotation(id, world.rotation.copy(x = -pitch, y = yaw, z = 0f))
+        scene.updateCameraPerspective(id, perspective.copy(
+            yaw = yaw, pitch = pitch, distance = distance, target = center
+        ))
+    }
+
+    /** Orbit only this Added Camera using the same math and sensitivity as Camera3D.orbit(). */
     private fun orbitFpvCamera(
         id: String,
         deltaX: Float,
@@ -565,63 +626,72 @@ class FullscreenEditor(
         perspective: com.crafts3d.ph.scene.CameraPerspectiveState
     ) {
         if (!deltaX.isFinite() || !deltaY.isFinite()) return
-        // The active FPV Camera is selected for editor state, so never use that
-        // selection as the orbit center. Retain the pre-FPV Shape, or follow a
-        // Shape explicitly tapped while FPV is active. Missing/deleted targets
-        // safely fall back to World Origin.
-        val targetId = cameraFpvOrbitTargetId
-        val selectedTarget = targetId?.let { scene.getObject(it) }?.takeIf {
-            it.id != id && it.type != SceneObjectType.CAMERA &&
-                it.type != SceneObjectType.GROUP && scene.isEffectivelyVisible(it.id)
+        val targetExists = cameraFpvOrbitTargetId?.let { targetId ->
+            scene.getObject(targetId)?.let {
+                it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP &&
+                    scene.isEffectivelyVisible(it.id)
+            } == true
+        } ?: false
+        if (!targetExists && cameraFpvOrbitTargetId != null) {
+            cameraFpvOrbitTargetId = null
+            cameraFpvPanOffset = com.crafts3d.ph.scene.Vector3()
         }
-        val center = selectedTarget?.let { scene.worldTransform(it.id)?.position }
-            ?: com.crafts3d.ph.scene.Vector3()
+        val baseCenter = fpvOrbitBaseCenter(cameraFpvOrbitTargetId)
+        val center = com.crafts3d.ph.scene.Vector3(
+            baseCenter.x + cameraFpvPanOffset.x,
+            baseCenter.y + cameraFpvPanOffset.y,
+            baseCenter.z + cameraFpvPanOffset.z
+        )
         val world = scene.worldTransform(id) ?: return
+        val distance = CameraOrbitMath.distance(world.position, center)
         val offsetX = world.position.x - center.x
         val offsetY = world.position.y - center.y
         val offsetZ = world.position.z - center.z
-        val distance = kotlin.math.sqrt(
-            offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ
-        ).coerceAtLeast(0.0001f)
-
         val currentYaw = Math.toDegrees(kotlin.math.atan2(offsetX.toDouble(), offsetZ.toDouble())).toFloat()
         val currentPitch = Math.toDegrees(
-            kotlin.math.asin((-offsetY / distance).coerceIn(-1f, 1f).toDouble())
+            kotlin.math.asin((offsetY / distance).coerceIn(-1f, 1f).toDouble())
         ).toFloat()
-        val yaw = currentYaw + deltaX * 0.07f
-        val pitch = (currentPitch - deltaY * 0.07f).coerceIn(-80f, 80f)
-        val yawRadians = Math.toRadians(yaw.toDouble())
-        val pitchRadians = Math.toRadians(pitch.toDouble())
-        val horizontalDistance = distance * kotlin.math.cos(pitchRadians).toFloat()
-        val position = center.copy(
-            x = center.x + kotlin.math.sin(yawRadians).toFloat() * horizontalDistance,
-            y = center.y - kotlin.math.sin(pitchRadians).toFloat() * distance,
-            z = center.z + kotlin.math.cos(yawRadians).toFloat() * horizontalDistance
+        val next = CameraOrbitMath.orbit(currentYaw, currentPitch, deltaX, deltaY)
+        val position = CameraOrbitMath.position(center, next.yaw, next.pitch, distance)
+        if (!scene.updateWorldPosition(id, position)) return
+        if (!scene.updateWorldRotation(id, world.rotation.copy(x = -next.pitch, y = next.yaw, z = 0f))) return
+        scene.updateCameraPerspective(id, perspective.copy(
+            yaw = next.yaw, pitch = next.pitch, distance = distance, target = center
+        ))
+    }
+
+    /** Match Camera3D.pan(): translate both the focal point and Camera by one shared offset. */
+    private fun panFpvCamera(
+        id: String,
+        deltaX: Float,
+        deltaY: Float,
+        perspective: com.crafts3d.ph.scene.CameraPerspectiveState
+    ) {
+        val world = scene.worldTransform(id) ?: return
+        if (!deltaX.isFinite() || !deltaY.isFinite()) return
+        val pitch = -world.rotation.x
+        val distance = CameraOrbitMath.distance(world.position, perspective.target)
+        val offset = CameraOrbitMath.panOffset(world.rotation.y, pitch, deltaX, deltaY, distance)
+        val position = world.position.copy(
+            x = world.position.x + offset.x,
+            y = world.position.y + offset.y,
+            z = world.position.z + offset.z
+        )
+        val target = com.crafts3d.ph.scene.Vector3(
+            perspective.target.x + offset.x,
+            perspective.target.y + offset.y,
+            perspective.target.z + offset.z
         )
         if (!scene.updateWorldPosition(id, position)) return
-        if (!scene.updateWorldRotation(id, world.rotation.copy(x = pitch, y = yaw, z = 0f))) return
-        scene.updateCameraPerspective(id, perspective.copy(
-            yaw = yaw,
-            pitch = pitch,
-            distance = distance,
-            target = center
-        ))
+        cameraFpvPanOffset = com.crafts3d.ph.scene.Vector3(
+            cameraFpvPanOffset.x + offset.x,
+            cameraFpvPanOffset.y + offset.y,
+            cameraFpvPanOffset.z + offset.z
+        )
+        scene.updateCameraPerspective(id, perspective.copy(target = target, distance = distance))
     }
 
-    /** Match Camera3D.pan for a two-finger midpoint drag. */
-    private fun panFpvCamera(id: String, deltaX: Float, deltaY: Float, distance: Float) {
-        val world = scene.worldTransform(id) ?: return
-        if (!deltaX.isFinite() || !deltaY.isFinite() || !distance.isFinite()) return
-        val yaw = Math.toRadians(world.rotation.y.toDouble())
-        val scale = distance.coerceAtLeast(0.0001f) * 0.00095f
-        scene.updateWorldPosition(id, world.position.copy(
-            x = world.position.x - deltaX * kotlin.math.cos(yaw).toFloat() * scale,
-            y = world.position.y - deltaY * scale,
-            z = world.position.z + deltaX * kotlin.math.sin(yaw).toFloat() * scale
-        ))
-    }
-
-    /** Match Camera3D.zoom with a physical dolly, preserving FOV and camera rotation. */
+    /** Match Camera3D.zoom(): change radius around the focal point, not FOV or camera aim. */
     private fun dollyFpvCamera(
         id: String,
         perspective: com.crafts3d.ph.scene.CameraPerspectiveState,
@@ -629,22 +699,16 @@ class FullscreenEditor(
     ) {
         val world = scene.worldTransform(id) ?: return
         if (!zoomAmount.isFinite()) return
-        val nextDistance = (perspective.distance * kotlin.math.exp(zoomAmount.toDouble()).toFloat())
+        val distance = CameraOrbitMath.distance(world.position, perspective.target)
+        val nextDistance = (distance * kotlin.math.exp(zoomAmount.toDouble()).toFloat())
             .coerceIn(0.0001f, 1_000_000f)
-        val deltaDistance = nextDistance - perspective.distance
-        if (!deltaDistance.isFinite() || kotlin.math.abs(deltaDistance) < 0.000001f) return
-
-        val yaw = Math.toRadians(world.rotation.y.toDouble())
-        val pitch = Math.toRadians(world.rotation.x.toDouble())
-        val forwardX = -kotlin.math.sin(yaw).toFloat() * kotlin.math.cos(pitch).toFloat()
-        val forwardY = kotlin.math.sin(pitch).toFloat()
-        val forwardZ = -kotlin.math.cos(yaw).toFloat() * kotlin.math.cos(pitch).toFloat()
-        scene.updateWorldPosition(id, world.position.copy(
-            x = world.position.x - forwardX * deltaDistance,
-            y = world.position.y - forwardY * deltaDistance,
-            z = world.position.z - forwardZ * deltaDistance
+        val yaw = world.rotation.y
+        val pitch = -world.rotation.x
+        val position = CameraOrbitMath.position(perspective.target, yaw, pitch, nextDistance)
+        if (!scene.updateWorldPosition(id, position)) return
+        scene.updateCameraPerspective(id, perspective.copy(
+            yaw = yaw, pitch = pitch, distance = nextDistance
         ))
-        scene.updateCameraPerspective(id, perspective.copy(distance = nextDistance))
     }
 
     private fun buildCameraPerspectiveToolbar(): LinearLayout = LinearLayout(context).apply {
