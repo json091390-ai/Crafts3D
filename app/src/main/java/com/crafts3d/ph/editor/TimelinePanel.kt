@@ -26,7 +26,10 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     private val stateNames = mutableListOf<String>()
     private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
     private val expandedStates = mutableSetOf<String>()
-    private var currentKeyframeFrames: Set<Int> = emptySet()
+    private val keyframeFramesByState = linkedMapOf<String, Set<Int>>()
+    private var activeState: String? = null
+    private var frameRangeStart: Int = 1
+    private var frameRangeEnd: Int = 24
     private var currentPlayheadFrame: Int = 1
 
     private val minTimelineWidth = dp(116)
@@ -51,13 +54,37 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
 
     fun stateCount(): Int = stateNames.size
 
+    /** Updates only the currently active State timeline; other States retain their own markers. */
     fun setKeyframeFrames(frames: Set<Int>) {
-        currentKeyframeFrames = frames.filter { it in 1..24 }.toSet()
-        timelinesByState.values.forEach { it.setKeyframeFrames(currentKeyframeFrames) }
+        val state = activeState ?: stateNames.firstOrNull() ?: return
+        setKeyframeFrames(state, frames)
+    }
+
+    /** Explicit State-scoped marker update for callers that manage multiple animation tracks. */
+    fun setKeyframeFrames(state: String, frames: Set<Int>) {
+        if (state !in stateNames) return
+        val scopedFrames = frames.filter { it in frameRangeStart..frameRangeEnd }.toSet()
+        keyframeFramesByState[state] = scopedFrames
+        timelinesByState[state]?.setKeyframeFrames(scopedFrames)
+    }
+
+    fun activeStateName(): String? = activeState
+
+    fun setFrameRange(startFrame: Int, endFrame: Int) {
+        frameRangeStart = startFrame.coerceAtLeast(1)
+        frameRangeEnd = endFrame.coerceAtLeast(frameRangeStart)
+        currentPlayheadFrame = currentPlayheadFrame.coerceIn(frameRangeStart, frameRangeEnd)
+        timelinesByState.values.forEach { timeline ->
+            timeline.setFrameRange(frameRangeStart, frameRangeEnd)
+            timeline.setPlayheadFrame(currentPlayheadFrame)
+        }
+        keyframeFramesByState.keys.toList().forEach { state ->
+            setKeyframeFrames(state, keyframeFramesByState[state].orEmpty())
+        }
     }
 
     fun setPlayheadFrame(frame: Int) {
-        currentPlayheadFrame = frame.coerceIn(1, 24)
+        currentPlayheadFrame = frame.coerceIn(frameRangeStart, frameRangeEnd)
         timelinesByState.values.forEach { it.setPlayheadFrame(currentPlayheadFrame) }
     }
 
@@ -97,9 +124,12 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                     gravity = Gravity.CENTER_VERTICAL
                     contentDescription = "State item $name"
                 }
+                activeState = name
+                keyframeFramesByState[name] = emptySet()
                 val timeline = KeyframeTimeline(context, name).apply {
                     visibility = View.GONE
-                    setKeyframeFrames(currentKeyframeFrames)
+                    setFrameRange(frameRangeStart, frameRangeEnd)
+                    setKeyframeFrames(keyframeFramesByState.getValue(name))
                     setPlayheadFrame(currentPlayheadFrame)
                 }
                 timelinesByState[name] = timeline
@@ -147,6 +177,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
 
     private fun toggleState(state: String) {
         val timeline = timelinesByState[state] ?: return
+        activeState = state
         val shouldOpen = timeline.visibility != View.VISIBLE
         timeline.visibility = if (shouldOpen) View.VISIBLE else View.GONE
         if (shouldOpen) expandedStates.add(state) else expandedStates.remove(state)
