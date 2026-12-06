@@ -177,6 +177,22 @@ class AnimationPanelTest {
     }
 
     @Test
+    fun changingClipRangeHidesAndRestoresOutOfRangeStateMarkersWithoutLosingThem() {
+        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")!!
+        addState.performClick()
+        timeline.setKeyframeFrames(setOf(7, 12))
+
+        timeline.setFrameRange(10, 48)
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(7))
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(12))
+
+        timeline.setFrameRange(1, 48)
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(7))
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(12))
+    }
+
+    @Test
     fun animationPanelPropagatesDynamicRangeToEveryStateTimeline() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
         val timeline = panel.timelinePanel
