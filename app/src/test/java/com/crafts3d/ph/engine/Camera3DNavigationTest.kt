@@ -19,6 +19,57 @@ class Camera3DNavigationTest {
     }
 
     @Test
+    fun fpvOrbitAnglesRemainStableWhenYawCrossesNinetyDegrees() {
+        val target = com.crafts3d.ph.scene.Vector3(1f, -2f, 3f)
+        for (yaw in listOf(87f, 92f, 143f, 180f, -120f)) {
+            val position = CameraOrbitMath.position(target, yaw, 36.5f, 6f)
+            val angles = CameraOrbitMath.angles(position, target)
+            assertTrue(kotlin.math.abs(angles.yaw - yaw) < 0.001f)
+            assertTrue(kotlin.math.abs(angles.pitch - 36.5f) < 0.001f)
+
+            val forward = CameraOrbitMath.directionToTarget(position, target)
+            val expected = com.crafts3d.ph.scene.Vector3(
+                target.x - position.x, target.y - position.y, target.z - position.z
+            )
+            val length = CameraOrbitMath.distance(position, target)
+            val dot = forward.x * expected.x / length +
+                forward.y * expected.y / length +
+                forward.z * expected.z / length
+            assertTrue(dot > 0.99999f)
+        }
+    }
+
+    @Test
+    fun fpvCameraModelLensRotationStillPointsAtTargetAcrossEulerWrap() {
+        val target = com.crafts3d.ph.scene.Vector3(-3f, 1.5f, 2f)
+        for (yaw in listOf(87f, 92f, 143f, 180f, -120f)) {
+            val position = CameraOrbitMath.position(target, yaw, 36.5f, 6f)
+            val rotation = CameraOrbitMath.lookRotationEuler(position, target)
+            val x = Math.toRadians(rotation.x.toDouble())
+            val y = Math.toRadians(rotation.y.toDouble())
+            // SceneManager composes camera transforms as Rx * Ry * Rz.
+            // Transforming the local lens axis (0, 0, -1) must face the focal target.
+            val modelForward = com.crafts3d.ph.scene.Vector3(
+                -kotlin.math.sin(y).toFloat(),
+                (kotlin.math.sin(x) * kotlin.math.cos(y)).toFloat(),
+                (-kotlin.math.cos(x) * kotlin.math.cos(y)).toFloat()
+            )
+            val expected = CameraOrbitMath.directionToTarget(position, target)
+            val dot = modelForward.x * expected.x +
+                modelForward.y * expected.y +
+                modelForward.z * expected.z
+            assertTrue("Lens direction diverged at yaw $yaw", dot > 0.9999f)
+        }
+    }
+
+    @Test
+    fun fpvDirectionHasSafeFallbackWhenCameraAndTargetCoincide() {
+        val point = com.crafts3d.ph.scene.Vector3(2f, 3f, 4f)
+        val forward = CameraOrbitMath.directionToTarget(point, point)
+        assertTrue(forward.x == 0f && forward.y == 0f && forward.z == -1f)
+    }
+
+    @Test
     fun sharedPanOffsetUsesTheSameFocalPointTranslationAsInternalCamera() {
         val offset = CameraOrbitMath.panOffset(35f, 24f, 80f, -30f, 7f)
         val camera = Camera3D()
