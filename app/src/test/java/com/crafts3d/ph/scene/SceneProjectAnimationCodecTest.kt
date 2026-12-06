@@ -98,4 +98,64 @@ class SceneProjectAnimationCodecTest {
         assertNull(SceneProjectCodec.decode(root.toString()))
     }
 
+
+    @Test
+    fun encodingRejectsAnimationTracksWithMissingTargetsOrOutOfRangeFrames() {
+        val scene = scene()
+        val missingTarget = clip().copy(
+            tracks = listOf(clip().tracks.first().copy(objectId = "missing-object"))
+        )
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects(), animationClips = listOf(missingTarget))
+        }
+
+        val outOfRange = clip().copy(
+            tracks = listOf(clip().tracks.first().copy(
+                keyframes = listOf(AnimationKeyframe(25, Vector3(1f, 2f, 3f)))
+            ))
+        )
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects(), animationClips = listOf(outOfRange))
+        }
+    }
+
+    @Test
+    fun duplicateAnimationClipIdsAreRejectedOnEncodeAndDecode() {
+        val scene = scene()
+        val first = clip()
+        val second = first.copy(name = "Duplicate ID")
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            SceneProjectCodec.encode(
+                scene.projectIdentity(), scene.allObjects(), animationClips = listOf(first, second)
+            )
+        }
+
+        val root = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = listOf(first)
+        ))
+        root.getJSONArray("animationClips").put(root.getJSONArray("animationClips").getJSONObject(0))
+        assertNull(SceneProjectCodec.decode(root.toString()))
+    }
+
+    @Test
+    fun animationTrackTargetingGroupIsRejectedDuringDecode() {
+        val scene = scene()
+        val group = scene.addGroup("Rig")!!
+        val groupTrack = clip().copy(
+            tracks = listOf(clip().tracks.first().copy(objectId = group.id))
+        )
+        val root = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = emptyList()
+        ))
+        // Inject a structurally valid animation record that points to a non-animatable Group.
+        val sourceRoot = JSONObject(SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationClips = listOf(clip())
+        ))
+        val injected = sourceRoot.getJSONArray("animationClips").getJSONObject(0)
+        injected.getJSONArray("tracks").getJSONObject(0).put("objectId", group.id)
+        root.put("animationClips", org.json.JSONArray().put(injected))
+        assertNull(SceneProjectCodec.decode(root.toString()))
+        assertEquals("Rig", scene.getObject(group.id)!!.name)
+    }
+
 }
