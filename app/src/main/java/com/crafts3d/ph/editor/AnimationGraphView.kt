@@ -52,6 +52,12 @@ class AnimationGraphView(context: Context) : View(context) {
         color = Color.rgb(190, 205, 225)
         textSize = dp(9f)
     }
+    private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(255, 220, 125)
+        strokeWidth = dp(1.5f)
+        style = Paint.Style.STROKE
+    }
+    private var selectedFrame: Int? = null
     private var keyframes: List<AnimationKeyframe> = emptyList()
     private var channel: AnimationChannel = AnimationChannel.POSITION
     var onFrameSelected: ((Int) -> Unit)? = null
@@ -86,6 +92,12 @@ class AnimationGraphView(context: Context) : View(context) {
     fun setCurve(keyframes: List<AnimationKeyframe>, channel: AnimationChannel) {
         this.keyframes = keyframes.sortedBy { it.frame }
         this.channel = channel
+        if (this.keyframes.none { it.frame == selectedFrame }) selectedFrame = null
+        invalidate()
+    }
+
+    fun setSelectedFrame(frame: Int?) {
+        selectedFrame = frame
         invalidate()
     }
 
@@ -121,6 +133,10 @@ class AnimationGraphView(context: Context) : View(context) {
         val minValue = (allValues.minOrNull() ?: 0f).toDouble()
         val maxValue = (allValues.maxOrNull() ?: 1f).toDouble()
         val range = (maxValue - minValue).coerceAtLeast(1.0)
+        selectedFrame?.takeIf { it in keyframes.first().frame..keyframes.last().frame }?.let { frame ->
+            val x = left + ((frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
+            canvas.drawLine(x, top, x, bottom, selectionPaint)
+        }
         val samples = 100
         components.forEachIndexed { axis, component ->
             val path = Path()
@@ -136,6 +152,9 @@ class AnimationGraphView(context: Context) : View(context) {
                 val x = left + ((key.frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
                 val y = bottom - ((component(key.value) - minValue) / range).toFloat() * (bottom - top)
                 canvas.drawCircle(x, y, dp(3f), keyPaints[axis])
+                if (key.frame == selectedFrame) {
+                    canvas.drawCircle(x, y, dp(6f), selectionPaint)
+                }
             }
         }
         val legendY = height - dp(4f)
