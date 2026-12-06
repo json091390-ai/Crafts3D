@@ -3,9 +3,9 @@ package com.crafts3d.ph.editor
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.HorizontalScrollView
@@ -90,7 +90,6 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                 timelinesByState[name] = timeline
                 val stateView = StateHandleView(
                     context = context,
-                    stateName = name,
                     onTap = { toggleState(name) },
                     onResize = { delta -> resizeTimeline(name, delta) }
                 ).apply {
@@ -158,7 +157,6 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
      */
     private class StateHandleView(
         context: Context,
-        private val stateName: String,
         private val onTap: () -> Unit,
         private val onResize: (Int) -> Unit
     ) : TextView(context) {
