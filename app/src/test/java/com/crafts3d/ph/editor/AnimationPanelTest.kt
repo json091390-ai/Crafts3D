@@ -1,8 +1,8 @@
 package com.crafts3d.ph.editor
 
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -56,7 +56,7 @@ class AnimationPanelTest {
     }
 
     @Test
-    fun nextAlphabetLetterResizesThePreviousStatesTimelineWithinBounds() {
+    fun nextAlphabetLetterDragHandleResizesOnlyTheImmediatelyPreviousTimeline() {
         val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         addState.performClick()
@@ -70,21 +70,29 @@ class AnimationPanelTest {
         val initialB = b.layoutParams.width
         val initialC = c.layoutParams.width
 
-        val widenedA = timeline.resizeTimelineBefore("B", 35)
-        assertEquals(initialA + 35, widenedA)
+        dragHandle(findViewWithDescription(timeline, "State B")!!)
+        assertEquals(initialA + 40, a.layoutParams.width)
         assertEquals(initialB, b.layoutParams.width)
         assertEquals(initialC, c.layoutParams.width)
 
-        val widenedB = timeline.resizeTimelineBefore("C", 42)
-        assertEquals(initialB + 42, widenedB)
-        assertEquals(initialA + 35, a.layoutParams.width)
+        dragHandle(findViewWithDescription(timeline, "State C")!!)
+        assertEquals(initialA + 40, a.layoutParams.width)
+        assertEquals(initialB + 40, b.layoutParams.width)
+        assertEquals(initialC, c.layoutParams.width)
+    }
+
+    @Test
+    fun timelineWidthsAreClampedAndFirstLetterHasNoPreviousTimelineToResize() {
+        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")!!
+        addState.performClick()
+        addState.performClick()
 
         val minimum = (116 * timeline.resources.displayMetrics.density).toInt()
         val maximum = (480 * timeline.resources.displayMetrics.density).toInt()
         assertEquals(minimum, timeline.resizeTimelineBefore("B", -10000))
         assertEquals(maximum, timeline.resizeTimelineBefore("B", 10000))
-        assertEquals(initialA, a.layoutParams.width.coerceAtLeast(minimum))
-        assertTrue(timeline.resizeTimelineBefore("A", 20) >= 0)
+        assertEquals(0, timeline.resizeTimelineBefore("A", 20))
     }
 
     @Test
@@ -96,6 +104,22 @@ class AnimationPanelTest {
         assertEquals(27, timeline.stateCount())
         assertNotNull(findViewWithDescription(timeline, "State Z"))
         assertNotNull(findViewWithDescription(timeline, "State AA"))
+    }
+
+    private fun dragHandle(view: View) {
+        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, 10f, 10f, 0)
+        view.dispatchTouchEvent(down)
+        down.recycle()
+
+        assertTrue(view.performLongClick())
+
+        val move = MotionEvent.obtain(0L, 1L, MotionEvent.ACTION_MOVE, 50f, 10f, 0)
+        view.dispatchTouchEvent(move)
+        move.recycle()
+
+        val up = MotionEvent.obtain(0L, 2L, MotionEvent.ACTION_UP, 50f, 10f, 0)
+        view.dispatchTouchEvent(up)
+        up.recycle()
     }
 
     private fun findViewWithDescription(view: android.view.View, description: String): android.view.View? {
