@@ -26,6 +26,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onSeek: ((Int) -> Unit)? = null
     var onLoopChanged: ((Boolean) -> Unit)? = null
     var onAddKeyframe: ((Int, AnimationChannel, AnimationInterpolation) -> Unit)? = null
+    var onGraphFrameSelected: ((Int) -> Unit)? = null
     private var selectedInterpolation = AnimationInterpolation.LINEAR
     private lateinit var interpolationButtonLabel: TextView
     private var selectedChannel = AnimationChannel.POSITION
@@ -188,6 +189,10 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         timelinePanel = TimelinePanel(context)
         addView(timelinePanel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         graphView.visibility = View.GONE
+        graphView.onFrameSelected = { frame ->
+            setPlayheadFrame(frame)
+            onGraphFrameSelected?.invoke(frame)
+        }
         addView(graphView, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
 
