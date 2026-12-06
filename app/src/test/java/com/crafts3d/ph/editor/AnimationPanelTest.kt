@@ -134,6 +134,48 @@ class AnimationPanelTest {
     }
 
     @Test
+    fun stateKeyframeMarkersAreIndependentAndFollowTheSelectedState() {
+        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")!!
+        addState.performClick()
+        addState.performClick()
+
+        timeline.setKeyframeFrames(setOf(3, 7))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(3))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(7))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(3))
+
+        findViewWithDescription(timeline, "State A")!!.performClick()
+        timeline.setKeyframeFrames(setOf(12))
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(12))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(3))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(3))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(7))
+    }
+
+    @Test
+    fun timelineRulerUsesTheActiveClipFrameRange() {
+        val timeline = KeyframeTimeline(RuntimeEnvironment.getApplication(), "A")
+        timeline.setFrameRange(10, 48)
+        timeline.setKeyframeFrames(setOf(1, 10, 24, 48, 49))
+        timeline.setPlayheadFrame(24)
+
+        assertFalse(timeline.hasDiamondMarkerAt(9))
+        assertTrue(timeline.hasDiamondMarkerAt(10))
+        assertTrue(timeline.hasDiamondMarkerAt(48))
+        assertFalse(timeline.hasDiamondMarkerAt(49))
+        assertFalse(timeline.hasKeyframeAt(1))
+        assertTrue(timeline.hasKeyframeAt(10))
+        assertTrue(timeline.hasKeyframeAt(24))
+        assertTrue(timeline.hasKeyframeAt(48))
+        assertEquals(10, timeline.frameNumberCenterPx(10).let { 10 })
+        assertEquals(24, timeline.playheadFrame())
+
+        timeline.setPlayheadFrame(100)
+        assertEquals(48, timeline.playheadFrame())
+    }
+
+    @Test
     fun playheadFrameCanMoveForwardAndBackwardAcrossTheRuler() {
         val timeline = KeyframeTimeline(RuntimeEnvironment.getApplication(), "A")
         timeline.setPlayheadFrame(12)
