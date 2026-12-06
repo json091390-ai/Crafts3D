@@ -43,3 +43,17 @@ jobs:
           set -euo pipefail
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest :app:lintDebug
+
+      - name: Print JVM unit-test XML reports for diagnosis
+        if: always()
+        run: |
+          shopt -s nullglob
+          reports=(app/build/test-results/testDebugUnitTest/*.xml)
+          if (( ${#reports[@]} == 0 )); then
+            echo "No JVM unit-test XML reports were generated."
+          else
+            for report in "${reports[@]}"; do
+              echo "===== ${report} ====="
+              cat "${report}"
+            done
+          fi
