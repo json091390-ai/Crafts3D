@@ -21,6 +21,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationClip
+import com.crafts3d.ph.animation.AnimationChannel
+import com.crafts3d.ph.animation.AnimationKeyframe
+import com.crafts3d.ph.animation.withKeyframe
 import com.crafts3d.ph.animation.AnimationController
 import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
@@ -74,7 +77,11 @@ class FullscreenEditor(
         readTransform = { id -> scene.getObject(id)?.transform },
         writeTransform = { id, transform -> scene.updateTransform(id, transform) }
     )
-    private val renderer = Renderer3D(camera, scene, meshSelectionState, animationBridge)
+    private val renderer = Renderer3D(camera, scene, meshSelectionState, animationBridge) { frame ->
+        post {
+            if (::animationPanel.isInitialized) animationPanel.setPlayheadFrame(frame)
+        }
+    }
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
         post {
@@ -393,6 +400,50 @@ class FullscreenEditor(
             }
             onLoopChanged = { enabled ->
                 glView.queueEvent { animationController.isLooping = enabled }
+            }
+            onAddKeyframe = { frame, channel ->
+                val selectedId = scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.CAMERA &&
+                        it.type != SceneObjectType.GROUP &&
+                        !it.locked
+                }?.id
+                if (selectedId == null) {
+                    Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
+                } else {
+                    glView.queueEvent {
+                        val selected = scene.getObject(selectedId)
+                        val transform = selected?.takeIf {
+                            it.type != SceneObjectType.CAMERA &&
+                                it.type != SceneObjectType.GROUP &&
+                                !it.locked
+                        }?.transform
+                        if (transform == null) {
+                            post { Toast.makeText(context, "Selected object is no longer editable", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            val value = when (channel) {
+                                AnimationChannel.POSITION -> transform.position
+                                AnimationChannel.ROTATION -> transform.rotation
+                                AnimationChannel.SCALE -> transform.scale
+                            }
+                            val activeClip = animationController.clip
+                                ?: AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+                            val updatedClip = activeClip.withKeyframe(
+                                selectedId,
+                                channel,
+                                AnimationKeyframe(frame, value)
+                            )
+                            animationBridge.replaceClipPreservingScene(updatedClip, frame)
+                            val keyframes = updatedClip.tracks.flatMap { track ->
+                                track.keyframes.map { it.frame }
+                            }.toSet()
+                            post {
+                                animationPanel.setKeyframeFrames(keyframes)
+                                animationPanel.setPlayheadFrame(frame)
+                                Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
             }
         }
         addView(animationPanel, animationPanelParams())
