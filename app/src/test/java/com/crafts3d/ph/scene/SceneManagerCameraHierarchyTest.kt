@@ -49,6 +49,63 @@ class SceneManagerCameraHierarchyTest {
     }
 
     @Test
+    fun addedCameraFpvPoseChangesWithoutReplacingMainViewportCamera() {
+        val scene = SceneManager()
+        scene.ensureDefaultCamera()
+        val mainCameraId = scene.activeCameraId()
+        assertNotNull(mainCameraId)
+        val mainCameraBefore = scene.getObject(mainCameraId!!) ?: error("Default camera missing")
+
+        val addedCamera = scene.addCamera() ?: error("Additional camera creation failed")
+        val before = scene.worldTransform(addedCamera.id) ?: error("Camera world transform missing")
+        val movedPosition = Vector3(before.position.x + 2f, before.position.y + 1f, before.position.z)
+        assertTrue(scene.updateWorldPosition(addedCamera.id, movedPosition))
+        assertTrue(scene.updateWorldRotation(addedCamera.id, Vector3(10f, 35f, 0f)))
+        val perspective = addedCamera.cameraPerspective ?: error("Camera perspective missing")
+        assertTrue(scene.updateCameraPerspective(addedCamera.id, perspective.copy(fieldOfView = 62f)))
+
+        assertEquals("Opening an added Camera must not replace MainViewport's active camera", mainCameraId, scene.activeCameraId())
+        assertEquals(mainCameraBefore.transform, scene.getObject(mainCameraId)?.transform)
+        val updatedWorld = scene.worldTransform(addedCamera.id) ?: error("Updated camera pose missing")
+        assertEquals(movedPosition, updatedWorld.position)
+        assertEquals(10f, updatedWorld.rotation.x, 0.001f)
+        assertEquals(35f, updatedWorld.rotation.y, 0.001f)
+        assertEquals(0f, updatedWorld.rotation.z, 0.001f)
+        assertEquals(62f, scene.getObject(addedCamera.id)?.cameraPerspective?.fieldOfView ?: 0f, 0.0001f)
+    }
+
+    @Test
+    fun horizontalFpvMoveRemainsOnWorldHorizontalAxisForParentedCamera() {
+        val scene = SceneManager()
+        scene.ensureDefaultCamera()
+        val mainCameraId = scene.activeCameraId()
+
+        val support = SceneObject(
+            name = "Rotated Camera Support",
+            type = SceneObjectType.OBJECT,
+            transform = Transform3D(
+                position = Vector3(3f, 2f, -1f),
+                rotation = Vector3(0f, 0f, 37f),
+                scale = Vector3(1.4f, 1.4f, 1.4f)
+            )
+        )
+        assertTrue(scene.addObject(support))
+        val camera = scene.addCamera() ?: error("Additional camera creation failed")
+        assertTrue(scene.setParent(camera.id, support.id))
+
+        val before = scene.worldTransform(camera.id) ?: error("Camera world transform missing")
+        val horizontalDistance = 2.75f
+        val target = Vector3(before.position.x + horizontalDistance, before.position.y, before.position.z)
+        assertTrue("World-horizontal FPV translation should succeed", scene.updateWorldPosition(camera.id, target))
+
+        val after = scene.worldTransform(camera.id) ?: error("Updated camera world transform missing")
+        assertEquals(horizontalDistance, after.position.x - before.position.x, 0.0001f)
+        assertEquals("Horizontal FPV movement must not change world Y", before.position.y, after.position.y, 0.0001f)
+        assertEquals("Horizontal FPV movement must not change world Z", before.position.z, after.position.z, 0.0001f)
+        assertEquals("Moving an added Camera must not replace MainViewport", mainCameraId, scene.activeCameraId())
+    }
+
+    @Test
     fun parentingRejectsCyclesWithoutChangingExistingHierarchy() {
         val scene = SceneManager()
         val first = SceneObject(name = "First", type = SceneObjectType.OBJECT)
