@@ -492,6 +492,8 @@ class FullscreenEditor(
                                                         it.objectId == selectedId && it.channel == channel
                                                     }
                                                     post {
+                                                        animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                                        animationPanel.setKeyframeFrames(updatedTrack?.keyframes.orEmpty().map { it.frame }.toSet())
                                                         animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
                                                         Toast.makeText(context, "Keyframe updated", Toast.LENGTH_SHORT).show()
                                                     }
@@ -531,6 +533,7 @@ class FullscreenEditor(
                                 it.objectId == selectedId && it.channel == channel
                             }
                             post {
+                                animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                                 animationPanel.setKeyframeFrames(updatedTrack?.keyframes.orEmpty().map { it.frame }.toSet())
                                 animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
                                 animationPanel.setPlayheadFrame(frame)
@@ -573,11 +576,12 @@ class FullscreenEditor(
                                 AnimationKeyframe(frame, value, interpolation)
                             )
                             animationBridge.replaceClipPreservingScene(updatedClip, frame)
-                            val keyframes = updatedClip.tracks.flatMap { track ->
-                                track.keyframes.map { it.frame }
-                            }.toSet()
+                            val updatedTrack = updatedClip.tracks.firstOrNull {
+                                it.objectId == selectedId && it.channel == channel
+                            }
                             post {
-                                animationPanel.setKeyframeFrames(keyframes)
+                                animationPanel.setFrameRange(updatedClip.startFrame, updatedClip.endFrame)
+                                animationPanel.setKeyframeFrames(updatedTrack?.keyframes.orEmpty().map { it.frame }.toSet())
                                 animationPanel.setGraphKeyframes(updatedClip.tracks.firstOrNull { it.objectId == selectedId && it.channel == channel }?.keyframes.orEmpty(), channel)
                                 animationPanel.setPlayheadFrame(frame)
                                 Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
@@ -1396,6 +1400,7 @@ class FullscreenEditor(
                         track.keyframes.map { it.frame }
                     }.toSet()
                     if (::animationPanel.isInitialized) {
+                        animationPanel.setFrameRange(loadedClip.startFrame, loadedClip.endFrame)
                         animationPanel.setKeyframeFrames(loadedKeyframes)
                         val graphTrack = loadedClip.tracks.firstOrNull()
                         animationPanel.setGraphKeyframes(graphTrack?.keyframes.orEmpty(), graphTrack?.channel ?: AnimationChannel.POSITION)
