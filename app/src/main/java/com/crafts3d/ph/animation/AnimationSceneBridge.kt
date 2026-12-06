@@ -29,6 +29,17 @@ class AnimationSceneBridge(
         controller.setClip(clip)
     }
 
+    /**
+     * Replaces clip data while preserving the scene's current authored pose.
+     * This is used after a user edits a transform and records a keyframe; restoring
+     * the previous playback baseline here would erase that edit.
+     */
+    fun replaceClipPreservingScene(clip: AnimationClip?, frame: Int = controller.currentFrame) {
+        originalTransforms.clear()
+        controller.setClip(clip)
+        if (clip != null) controller.seek(frame)
+    }
+
     /** Captures target transforms once, then starts deterministic playback. */
     fun play(): Boolean {
         val clip = controller.clip ?: return false
