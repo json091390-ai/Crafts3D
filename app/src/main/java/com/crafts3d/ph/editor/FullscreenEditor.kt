@@ -1209,7 +1209,7 @@ class FullscreenEditor(
         val identity = scene.projectIdentity()
         syncActiveCameraPerspectiveToScene()
         val snapshot = scene.allObjects()
-        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId()) }
+        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationController.clip?.let { listOf(it) }.orEmpty()) }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
                 return
@@ -1247,6 +1247,17 @@ class FullscreenEditor(
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
+                    // Replace animation data without restoring transforms from the previous scene.
+                    val loadedClip = document.animationClips.firstOrNull()
+                        ?: AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+                    animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
+                    val loadedKeyframes = loadedClip.tracks.flatMap { track ->
+                        track.keyframes.map { it.frame }
+                    }.toSet()
+                    if (::animationPanel.isInitialized) {
+                        animationPanel.setKeyframeFrames(loadedKeyframes)
+                        animationPanel.setPlayheadFrame(loadedClip.startFrame)
+                    }
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
