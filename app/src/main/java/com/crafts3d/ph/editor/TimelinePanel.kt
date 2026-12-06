@@ -88,7 +88,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                     gravity = Gravity.CENTER_VERTICAL
                     contentDescription = "State item $name"
                 }
-                val timeline = KeyframeTimeline(context, name, defaultTimelineWidth).apply {
+                val timeline = KeyframeTimeline(context, name).apply {
                     visibility = View.GONE
                 }
                 timelinesByState[name] = timeline
