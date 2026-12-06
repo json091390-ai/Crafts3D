@@ -94,4 +94,26 @@ class AnimationSceneBridgeTest {
         bridge.setClip(null)
         assertEquals(initial, sceneTransform)
     }
+
+    @Test
+    fun replacingClipForKeyframeAuthoringPreservesCurrentScenePoseAndFrame() {
+        var sceneTransform: Transform3D? = initial
+        val controller = AnimationController()
+        val bridge = AnimationSceneBridge(
+            controller,
+            readTransform = { sceneTransform },
+            writeTransform = { _, value -> sceneTransform = value; true }
+        )
+        bridge.setClip(clip())
+        bridge.seek(3)
+        val authoredPose = initial.copy(position = Vector3(12f, 4f, 0f))
+        sceneTransform = authoredPose
+
+        bridge.replaceClipPreservingScene(clip().copy(name = "Edited"), frame = 3)
+
+        assertEquals(authoredPose, sceneTransform)
+        assertEquals(3, bridge.currentFrame)
+        assertFalse(bridge.isPlaying)
+    }
+
 }
