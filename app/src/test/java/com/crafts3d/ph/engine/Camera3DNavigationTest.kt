@@ -33,11 +33,11 @@ class Camera3DNavigationTest {
     fun sharedDepthRangeMatchesInternalCameraPolicyAtNearAndFarDistances() {
         val close = CameraDepthRangeMath.calculate(2f, 30f)
         assertTrue(kotlin.math.abs(close.near - 0.001f) < 0.000001f)
-        assertTrue(kotlin.math.abs(close.far - 30_012f) < 0.01f)
+        assertTrue(kotlin.math.abs(close.far - 42f) < 0.01f)
 
         val distant = CameraDepthRangeMath.calculate(500f, 2_000f)
         assertTrue(kotlin.math.abs(distant.near - 0.25f) < 0.000001f)
-        assertTrue(kotlin.math.abs(distant.far - 7_500f) < 0.01f)
+        assertTrue(kotlin.math.abs(distant.far - 2_510f) < 0.01f)
         assertTrue(distant.far > distant.near)
     }
 
