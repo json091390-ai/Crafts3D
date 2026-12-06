@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.crafts3d.ph.animation.AnimationChannel
 
 /**
  * Part 1 of the Animation System: visual UI only.
@@ -21,6 +22,9 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onStop: (() -> Unit)? = null
     var onSeek: ((Int) -> Unit)? = null
     var onLoopChanged: ((Boolean) -> Unit)? = null
+    var onAddKeyframe: ((Int, AnimationChannel) -> Unit)? = null
+    private var selectedChannel = AnimationChannel.POSITION
+    private lateinit var channelButtonLabel: TextView
     private var looping = true
     private var displayedFrame = 1
     private lateinit var frameLabel: TextView
@@ -117,6 +121,19 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             onLoopChanged?.invoke(looping)
         }
         transport.addView(loopToggle!!, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+        val channelButton = transportButton("CHANNEL: POSITION", "Cycle animation channel") {
+            selectedChannel = when (selectedChannel) {
+                AnimationChannel.POSITION -> AnimationChannel.ROTATION
+                AnimationChannel.ROTATION -> AnimationChannel.SCALE
+                AnimationChannel.SCALE -> AnimationChannel.POSITION
+            }
+            channelButtonLabel.text = "CHANNEL: " + selectedChannel.name
+        }
+        channelButtonLabel = channelButton
+        transport.addView(channelButton, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+        transport.addView(transportButton("◆ KEY", "Add keyframe for selected object and channel") {
+            onAddKeyframe?.invoke(displayedFrame, selectedChannel)
+        }, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
 
         addView(transport, LayoutParams(dp(164), LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(7)
@@ -129,6 +146,13 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     fun setDisplayedFrame(frame: Int) {
         displayedFrame = frame.coerceIn(1, 24)
         refreshFrameLabel()
+    }
+
+    fun setKeyframeFrames(frames: Set<Int>) { timelinePanel.setKeyframeFrames(frames) }
+
+    fun setPlayheadFrame(frame: Int) {
+        setDisplayedFrame(frame)
+        timelinePanel.setPlayheadFrame(frame)
     }
 
     private fun refreshFrameLabel() {
