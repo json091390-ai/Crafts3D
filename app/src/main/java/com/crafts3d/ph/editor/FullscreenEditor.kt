@@ -28,6 +28,7 @@ import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationKeyframe
 import com.crafts3d.ph.animation.AnimationInterpolation
 import com.crafts3d.ph.animation.withKeyframe
+import com.crafts3d.ph.animation.withoutKeyframe
 import com.crafts3d.ph.animation.AnimationController
 import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
@@ -500,6 +501,41 @@ class FullscreenEditor(
                                     }
                                 }
                                 editDialog.show()
+                            }
+                        }
+                    }
+                }
+            }
+            onDeleteKeyframe = { frame, channel ->
+                val selectedId = scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.CAMERA &&
+                        it.type != SceneObjectType.GROUP &&
+                        !it.locked
+                }?.id
+                if (selectedId == null) {
+                    Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
+                } else {
+                    glView.queueEvent {
+                        val current = animationController.clip
+                        val track = current?.tracks?.firstOrNull {
+                            it.objectId == selectedId && it.channel == channel
+                        }
+                        if (current == null || track?.keyframes?.none { it.frame == frame } != false) {
+                            post {
+                                Toast.makeText(context, "No keyframe to delete at frame " + frame, Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            val updated = current.withoutKeyframe(selectedId, channel, frame)
+                            animationBridge.replaceClipPreservingScene(updated, frame)
+                            val updatedTrack = updated.tracks.firstOrNull {
+                                it.objectId == selectedId && it.channel == channel
+                            }
+                            post {
+                                animationPanel.setKeyframeFrames(updatedTrack?.keyframes.orEmpty().map { it.frame }.toSet())
+                                animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
+                                animationPanel.setPlayheadFrame(frame)
+                                glView.requestRender()
+                                Toast.makeText(context, "Keyframe deleted", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
