@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.TextView
 import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationInterpolation
@@ -27,6 +28,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onLoopChanged: ((Boolean) -> Unit)? = null
     var onAddKeyframe: ((Int, AnimationChannel, AnimationInterpolation) -> Unit)? = null
     var onEditKeyframe: ((Int, AnimationChannel) -> Unit)? = null
+    var onDeleteKeyframe: ((Int, AnimationChannel) -> Unit)? = null
     var onGraphFrameSelected: ((Int) -> Unit)? = null
     private var selectedInterpolation = AnimationInterpolation.LINEAR
     private lateinit var interpolationButtonLabel: TextView
@@ -186,7 +188,17 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         }, LayoutParams(dp(34), dp(22)).apply {
             marginStart = dp(4)
         })
-        transport.addView(keyframeControls, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
+        keyframeControls.addView(transportButton("DEL", "Delete keyframe at selected frame") {
+            onDeleteKeyframe?.invoke(displayedFrame, selectedChannel)
+        }, LayoutParams(dp(34), dp(22)).apply {
+            marginStart = dp(4)
+        })
+        val keyframeControlsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(keyframeControls, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        }
+        transport.addView(keyframeControlsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(26)))
 
         addView(transport, LayoutParams(dp(164), LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(7)
