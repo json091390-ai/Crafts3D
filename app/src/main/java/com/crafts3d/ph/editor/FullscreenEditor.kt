@@ -13,6 +13,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.ArrayAdapter
+import android.widget.Spinner
 import android.app.AlertDialog
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -426,6 +428,15 @@ class FullscreenEditor(
                                     EditText(context).apply { setText(key.value.y.toString()); hint = "Y" },
                                     EditText(context).apply { setText(key.value.z.toString()); hint = "Z" }
                                 )
+                                val interpolationOptions = AnimationInterpolation.values()
+                                val interpolationSpinner = Spinner(context).apply {
+                                    adapter = ArrayAdapter(
+                                        context,
+                                        android.R.layout.simple_spinner_dropdown_item,
+                                        interpolationOptions.map { it.name }
+                                    )
+                                    setSelection(interpolationOptions.indexOf(key.interpolation).coerceAtLeast(0))
+                                }
                                 val editor = LinearLayout(context).apply {
                                     orientation = LinearLayout.VERTICAL
                                     setPadding(dp(20), dp(8), dp(20), dp(4))
@@ -437,6 +448,15 @@ class FullscreenEditor(
                                             LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
                                         ))
                                     }
+                                    addView(TextView(context).apply {
+                                        text = "Interpolation to next keyframe"
+                                        textSize = 12f
+                                    }, LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
+                                    ))
+                                    addView(interpolationSpinner, LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+                                    ))
                                 }
                                 AlertDialog.Builder(context)
                                     .setTitle("Edit " + channel.name + " · Frame " + frame)
@@ -452,7 +472,11 @@ class FullscreenEditor(
                                                 if (current != null) {
                                                     val updated = current.withKeyframe(
                                                         selectedId, channel,
-                                                        AnimationKeyframe(frame, Vector3(values[0], values[1], values[2]), key.interpolation)
+                                                        AnimationKeyframe(
+                                                         frame,
+                                                         Vector3(values[0], values[1], values[2]),
+                                                         interpolationOptions.getOrNull(interpolationSpinner.selectedItemPosition) ?: key.interpolation
+                                                     )
                                                     )
                                                     animationBridge.replaceClipPreservingScene(updated, frame)
                                                     val updatedTrack = updated.tracks.firstOrNull {
