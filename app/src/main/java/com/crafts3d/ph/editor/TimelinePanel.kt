@@ -26,6 +26,8 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     private val stateNames = mutableListOf<String>()
     private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
     private val expandedStates = mutableSetOf<String>()
+    private var currentKeyframeFrames: Set<Int> = emptySet()
+    private var currentPlayheadFrame: Int = 1
 
     private val minTimelineWidth = dp(116)
     private val maxTimelineWidth = dp(480)
@@ -48,6 +50,16 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     }
 
     fun stateCount(): Int = stateNames.size
+
+    fun setKeyframeFrames(frames: Set<Int>) {
+        currentKeyframeFrames = frames.filter { it in 1..24 }.toSet()
+        timelinesByState.values.forEach { it.setKeyframeFrames(currentKeyframeFrames) }
+    }
+
+    fun setPlayheadFrame(frame: Int) {
+        currentPlayheadFrame = frame.coerceIn(1, 24)
+        timelinesByState.values.forEach { it.setPlayheadFrame(currentPlayheadFrame) }
+    }
 
     fun isStateTimelineVisible(state: String): Boolean =
         timelinesByState[state]?.visibility == View.VISIBLE
@@ -87,6 +99,8 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
                 }
                 val timeline = KeyframeTimeline(context, name).apply {
                     visibility = View.GONE
+                    setKeyframeFrames(currentKeyframeFrames)
+                    setPlayheadFrame(currentPlayheadFrame)
                 }
                 timelinesByState[name] = timeline
                 val stateView = StateHandleView(
