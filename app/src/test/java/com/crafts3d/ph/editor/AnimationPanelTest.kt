@@ -318,7 +318,7 @@ class AnimationPanelTest {
         }
         panel.onSelectState = { stateId ->
             activeId = stateId
-            panel.setAnimationStates(states.toList(), activeId)
+            panel.setActiveAnimationState(activeId)
         }
     }
 
