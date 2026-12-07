@@ -164,7 +164,7 @@ class TransformInspector(
             })
             input.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    commit(key, input)
+                    commit(key, input, notifyChange = false)
                     input.clearFocus()
                     true
                 } else false
