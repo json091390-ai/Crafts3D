@@ -182,4 +182,84 @@ class AnimationEvaluatorTest {
         assertEquals(clip, clip.withoutKeyframe("cube-1", AnimationChannel.POSITION, 6))
         assertEquals(clip, clip.withoutKeyframe("cube-2", AnimationChannel.POSITION, 5))
     }
+
+    @Test
+    fun copyAndPasteKeyframesAtFramePreservesObjectChannelsValuesAndInterpolation() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.POSITION,
+                AnimationKeyframe(5, Vector3(1f, 2f, 3f), AnimationInterpolation.EASE_IN))
+            .withKeyframe("cube-1", AnimationChannel.ROTATION,
+                AnimationKeyframe(5, Vector3(0f, 45f, 0f)))
+            .withKeyframe("cube-2", AnimationChannel.SCALE,
+                AnimationKeyframe(5, Vector3(2f, 2f, 2f)))
+        val clipboard = clip.copyKeyframesAtFrame(5)
+        val pasted = clip.pasteKeyframesAtFrame(clipboard, 12)
+
+        assertEquals(3, clipboard.entries.size)
+        clipboard.entries.forEach { entry ->
+            val pastedKey = pasted.tracks.single {
+                it.objectId == entry.objectId && it.channel == entry.channel
+            }.keyframes.single { it.frame == 12 }
+            assertEquals(entry.keyframe.value, pastedKey.value)
+            assertEquals(entry.keyframe.interpolation, pastedKey.interpolation)
+        }
+        assertEquals(listOf(5), clip.tracks.first().keyframes.map { it.frame })
+    }
+
+    @Test
+    fun pasteReplacesDestinationKeyframesWithoutChangingOtherFrames() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(4, Vector3(4f, 0f, 0f)))
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(10, Vector3(10f, 0f, 0f)))
+        val pasted = clip.pasteKeyframesAtFrame(clip.copyKeyframesAtFrame(4), 10)
+        val keys = pasted.tracks.single().keyframes
+
+        assertEquals(listOf(4, 10), keys.map { it.frame })
+        assertEquals(Vector3(4f, 0f, 0f), keys.last().value)
+    }
+
+    @Test
+    fun moveKeyframesMovesAllChannelsAndObjectsAndLeavesSourceClipImmutable() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(4, Vector3(4f, 0f, 0f)))
+            .withKeyframe("cube-1", AnimationChannel.ROTATION, key(4, Vector3(0f, 40f, 0f)))
+            .withKeyframe("cube-2", AnimationChannel.SCALE, key(4, Vector3(2f, 2f, 2f)))
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(8, Vector3(8f, 0f, 0f)))
+
+        val moved = clip.moveKeyframesAtFrame(4, 12)
+
+        assertTrue(moved.tracks.all { track -> track.keyframes.none { it.frame == 4 } })
+        assertEquals(Vector3(4f, 0f, 0f), moved.tracks.single {
+            it.objectId == "cube-1" && it.channel == AnimationChannel.POSITION
+        }.keyframes.single { it.frame == 12 }.value)
+        assertEquals(listOf(8, 12), moved.tracks.single {
+            it.objectId == "cube-1" && it.channel == AnimationChannel.POSITION
+        }.keyframes.map { it.frame })
+        assertTrue(clip.tracks.any { track -> track.keyframes.any { it.frame == 4 } })
+    }
+
+    @Test
+    fun movingOntoExistingFrameReplacesOnlyMatchingObjectAndChannelKeys() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(4, Vector3(4f, 0f, 0f)))
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(9, Vector3(9f, 0f, 0f)))
+            .withKeyframe("cube-2", AnimationChannel.POSITION, key(9, Vector3(0f, 9f, 0f)))
+
+        val moved = clip.moveKeyframesAtFrame(4, 9)
+        val firstObject = moved.tracks.single { it.objectId == "cube-1" }.keyframes
+
+        assertEquals(listOf(9), firstObject.map { it.frame })
+        assertEquals(Vector3(4f, 0f, 0f), firstObject.single().value)
+        assertEquals(Vector3(0f, 9f, 0f), moved.tracks.single {
+            it.objectId == "cube-2"
+        }.keyframes.single().value)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun pasteRejectsTargetOutsideClipRange() {
+        val clip = AnimationClip(startFrame = 1, endFrame = 24)
+            .withKeyframe("cube-1", AnimationChannel.POSITION, key(4, Vector3()))
+        clip.pasteKeyframesAtFrame(clip.copyKeyframesAtFrame(4), 25)
+    }
+
 }
