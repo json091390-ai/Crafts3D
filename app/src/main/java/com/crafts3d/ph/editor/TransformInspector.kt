@@ -204,7 +204,7 @@ class TransformInspector(
             else -> old.copy(scale = updatedVector)
         }
         if (scene.updateTransform(selected.id, updated)) {
-            onTransformChanged()
+            onTransformChanged(selected.id, old, updated)
             if (!input.hasFocus()) refresh()
         }
     }
