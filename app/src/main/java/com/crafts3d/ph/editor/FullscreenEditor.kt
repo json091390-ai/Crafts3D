@@ -366,6 +366,13 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
+        // Transparent 80dp Animation System dock, anchored to the bottom edge.
+        addView(
+            AnimationPanel(context),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(80)).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+            }
+        )
         refreshSelectionState()
     }
 
