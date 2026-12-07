@@ -36,6 +36,7 @@ import com.crafts3d.ph.animation.pasteKeyframesAtFrame
 import com.crafts3d.ph.animation.moveKeyframesAtFrame
 import com.crafts3d.ph.animation.AnimationController
 import com.crafts3d.ph.animation.AnimationUndoHistory
+import com.crafts3d.ph.animation.AnimationStateLibrary
 import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.CameraOrbitMath
@@ -83,6 +84,7 @@ class FullscreenEditor(
     // Scene animation is evaluated on the existing GLSurfaceView render thread.
     private val initialAnimationClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
     @Volatile private var animationClipLibrary = AnimationClipLibrary(listOf(initialAnimationClip), initialAnimationClip.id)
+    @Volatile private var animationStateLibrary = AnimationStateLibrary()
     private val animationController = AnimationController(initialClip = initialAnimationClip)
     private val animationUndoHistory = AnimationUndoHistory(initialAnimationClip)
     @Volatile private var autoKeyEnabled = false
@@ -1668,7 +1670,8 @@ class FullscreenEditor(
             SceneProjectCodec.encode(
                 identity, snapshot, scene.activeCameraId(),
                 animationClips = animationLibrary.clips,
-                activeAnimationClipId = animationLibrary.activeClipId
+                activeAnimationClipId = animationLibrary.activeClipId,
+                animationStates = animationStateLibrary.states
             )
         }
             .getOrElse {
@@ -1714,6 +1717,7 @@ class FullscreenEditor(
                     }
                     val loadedActiveId = document.activeAnimationClipId?.takeIf { id -> loadedClips.any { it.id == id } } ?: loadedClips.first().id
                     animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
+                    animationStateLibrary = AnimationStateLibrary(document.animationStates)
                     animationUndoHistory.reset(animationClipLibrary.activeClip)
                     val loadedClip = animationClipLibrary.activeClip!!
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
