@@ -39,6 +39,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onEditKeyframe: ((Int, AnimationChannel) -> Unit)? = null
     var onDeleteKeyframe: ((Int, AnimationChannel) -> Unit)? = null
     var onGraphFrameSelected: ((Int) -> Unit)? = null
+    var onChannelSelected: ((AnimationChannel) -> Unit)? = null
     private var selectedInterpolation = AnimationInterpolation.LINEAR
     private lateinit var interpolationButtonLabel: TextView
     private var selectedChannel = AnimationChannel.POSITION
@@ -169,6 +170,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
                 AnimationChannel.ROTATION -> "ROT"
                 AnimationChannel.SCALE -> "SCL"
             }
+            onChannelSelected?.invoke(selectedChannel)
         }
         channelButtonLabel = channelButton
         keyframeControls.addView(channelButton, LayoutParams(dp(42), dp(22)).apply {
@@ -281,6 +283,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     }
 
     fun setKeyframeFrames(frames: Set<Int>) { timelinePanel.setKeyframeFrames(frames) }
+    fun selectedAnimationChannel(): AnimationChannel = selectedChannel
 
     fun setGraphKeyframes(keyframes: List<AnimationKeyframe>, channel: AnimationChannel) {
         graphView.setCurve(keyframes, channel)
