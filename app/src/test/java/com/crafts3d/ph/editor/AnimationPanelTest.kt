@@ -1,6 +1,7 @@
 package com.crafts3d.ph.editor
 
 import android.os.Looper
+import com.crafts3d.ph.animation.AnimationState
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -21,6 +22,7 @@ class AnimationPanelTest {
     @Test
     fun autoKeyToggleReportsItsStateAndStartsDisabled() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
         val changes = mutableListOf<Boolean>()
         panel.onAutoKeyChanged = { changes += it }
 
@@ -84,7 +86,9 @@ class AnimationPanelTest {
 
     @Test
     fun eachStateOwnsAnIndependentTimelineThatTogglesWithoutClosingOthers() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(3) { addState.performClick() }
 
@@ -292,6 +296,41 @@ class AnimationPanelTest {
         assertEquals(27, timeline.stateCount())
         assertNotNull(findViewWithDescription(timeline, "State Z"))
         assertNotNull(findViewWithDescription(timeline, "State AA"))
+    }
+
+
+    /** Unit tests supply a real in-memory State model, matching the editor's production callback path. */
+    private fun connectTestStateModel(panel: AnimationPanel) {
+        val timeline = panel.timelinePanel
+        val states = mutableListOf<AnimationState>()
+        var activeId: String? = null
+        panel.onAddState = {
+            val name = alphabeticNameForTest(states.size)
+            val state = AnimationState(
+                id = name,
+                name = name,
+                startFrame = 1,
+                endFrame = 24
+            )
+            states += state
+            activeId = state.id
+            panel.setAnimationStates(states.toList(), activeId)
+        }
+        panel.onSelectState = { stateId ->
+            activeId = stateId
+            panel.setAnimationStates(states.toList(), activeId)
+        }
+    }
+
+    private fun alphabeticNameForTest(index: Int): String {
+        var value = index + 1
+        val result = StringBuilder()
+        while (value > 0) {
+            value--
+            result.insert(0, ('A'.code + value % 26).toChar())
+            value /= 26
+        }
+        return result.toString()
     }
 
     private fun dragHandle(view: View, deltaX: Float) {
