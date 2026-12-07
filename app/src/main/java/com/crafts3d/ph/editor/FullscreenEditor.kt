@@ -1373,7 +1373,7 @@ class FullscreenEditor(
         animationPanel.setClipOptions(library.clips.map { it.id to it.name }, library.activeClipId)
         animationPanel.setFrameRange(clip.startFrame, clip.endFrame)
         val firstTrack = clip.tracks.firstOrNull()
-        animationPanel.setKeyframeFrames(firstTrack?.keyframes.orEmpty().map { it.frame }.toSet())
+        animationPanel.setKeyframeFrames(clip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
         animationPanel.setGraphKeyframes(
             firstTrack?.keyframes.orEmpty(),
             firstTrack?.channel ?: AnimationChannel.POSITION
