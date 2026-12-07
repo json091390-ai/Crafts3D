@@ -89,6 +89,7 @@ class FullscreenEditor(
     @Volatile private var animationClipLibrary = AnimationClipLibrary(listOf(initialAnimationClip), initialAnimationClip.id)
     @Volatile private var animationStateLibrary = AnimationStateLibrary()
     private val animationStateUndoHistory = AnimationStateUndoHistory()
+    private val animationStatePlayback = AnimationStatePlaybackController()
     private val animationController = AnimationController(initialClip = initialAnimationClip)
     private val animationUndoHistory = AnimationUndoHistory(initialAnimationClip)
     @Volatile private var autoKeyEnabled = false
@@ -99,11 +100,25 @@ class FullscreenEditor(
         readTransform = { id -> scene.getObject(id)?.transform },
         writeTransform = { id, transform -> scene.updateTransform(id, transform) }
     )
-    private val renderer = Renderer3D(camera, scene, meshSelectionState, animationBridge) { frame ->
-        post {
-            if (::animationPanel.isInitialized) animationPanel.setPlayheadFrame(frame)
+    private val animationStateBridge = AnimationStateSceneBridge(
+        readTransform = { id -> scene.getObject(id)?.transform },
+        writeTransform = { id, transform -> scene.updateTransform(id, transform) }
+    )
+    private val renderer = Renderer3D(
+        camera = camera,
+        scene = scene,
+        meshSelection = meshSelectionState,
+        animationBridge = animationBridge,
+        stateBridge = animationStateBridge,
+        statePlayback = animationStatePlayback,
+        stateLibraryProvider = { animationStateLibrary },
+        animationFramesPerSecond = { animationController.clip?.framesPerSecond ?: 24 },
+        onAnimationFrameChanged = { frame ->
+            post {
+                if (::animationPanel.isInitialized) animationPanel.setPlayheadFrame(frame)
+            }
         }
-    }
+    )
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
         post {
@@ -415,15 +430,54 @@ class FullscreenEditor(
         })
         animationPanel = AnimationPanel(context).apply {
             visibility = View.GONE
-            onPlay = { glView.queueEvent { animationBridge.play() } }
-            onPause = { glView.queueEvent { animationBridge.pause() } }
-            onStop = { glView.queueEvent { animationBridge.stop() } }
+            onPlay = {
+                glView.queueEvent {
+                    val state = animationStateLibrary.activeState
+                    if (state != null) {
+                        animationBridge.stop()
+                        animationStatePlayback.select(state)
+                        animationStatePlayback.play()
+                        animationStateBridge.apply(animationStateLibrary, state.id, animationStatePlayback.currentFramePosition)
+                    } else {
+                        animationStateBridge.restore()
+                        animationStatePlayback.select(null)
+                        animationBridge.play()
+                    }
+                }
+            }
+            onPause = {
+                glView.queueEvent {
+                    if (animationStatePlayback.activeStateId != null) animationStatePlayback.pause()
+                    else animationBridge.pause()
+                }
+            }
+            onStop = {
+                glView.queueEvent {
+                    if (animationStatePlayback.activeStateId != null) {
+                        val frame = animationStatePlayback.stop()
+                        animationStateBridge.apply(animationStateLibrary, animationStatePlayback.activeStateId!!, frame.toDouble())
+                    } else {
+                        animationBridge.stop()
+                    }
+                }
+            }
             onSeek = { frame ->
-                glView.queueEvent { animationBridge.seek(frame) }
+                glView.queueEvent {
+                    val stateId = animationStatePlayback.activeStateId
+                    if (stateId != null) {
+                        animationStatePlayback.seek(frame)
+                        animationStateBridge.apply(animationStateLibrary, stateId, animationStatePlayback.currentFramePosition)
+                    } else {
+                        animationBridge.seek(frame)
+                    }
+                }
                 glView.requestRender()
             }
             onLoopChanged = { enabled ->
-                glView.queueEvent { animationController.isLooping = enabled }
+                glView.queueEvent {
+                    animationController.isLooping = enabled
+                    animationStatePlayback.isLooping = enabled
+                }
             }
             onAutoKeyChanged = { enabled -> autoKeyEnabled = enabled }
             onUndo = {
@@ -485,6 +539,8 @@ class FullscreenEditor(
             onClipSelected = { clipId ->
                 if (clipId != animationClipLibrary.activeClipId) {
                     glView.queueEvent {
+                        animationStateBridge.restore()
+                        animationStatePlayback.select(null)
                         animationController.clip?.let { syncActiveAnimationClip(it) }
                         val selected = animationClipLibrary.select(clipId)
                         animationClipLibrary = selected
@@ -512,6 +568,11 @@ class FullscreenEditor(
                         initialPose = pose
                     )
                     recordAnimationStateEdit(animationStateLibrary.add(state))
+                    glView.queueEvent {
+                        animationBridge.stop()
+                        animationStatePlayback.select(animationStateLibrary.activeState)
+                        animationStateBridge.apply(animationStateLibrary, state.id, state.startFrame.toDouble())
+                    }
                     animationPanel.setAnimationStates(
                         animationStateLibrary.states,
                         animationStateLibrary.activeStateId
@@ -520,8 +581,21 @@ class FullscreenEditor(
                 }
             }
             onSelectState = { stateId ->
-                animationStateLibrary = animationStateLibrary.select(stateId)
-                animationPanel.setActiveAnimationState(animationStateLibrary.activeStateId)
+                glView.queueEvent {
+                    animationBridge.stop()
+                    animationStateLibrary = animationStateLibrary.select(stateId)
+                    val state = animationStateLibrary.activeState
+                    animationStatePlayback.select(state)
+                    if (state != null) {
+                        animationStateBridge.apply(animationStateLibrary, state.id, state.startFrame.toDouble())
+                    }
+                    post {
+                        animationPanel.setActiveAnimationState(animationStateLibrary.activeStateId)
+                        animationPanel.setFrameRange(state?.startFrame ?: 1, state?.endFrame ?: 24)
+                        animationPanel.setPlayheadFrame(state?.startFrame ?: 1)
+                        glView.requestRender()
+                    }
+                }
             }
             onToggleStateMode = { stateId ->
                 val current = animationStateLibrary.states.firstOrNull { it.id == stateId }
