@@ -1440,8 +1440,11 @@ class FullscreenEditor(
                     if (currentId != null) {
                         animationClipLibrary = animationClipLibrary.rename(currentId, name)
                         val renamed = animationClipLibrary.activeClip!!
+                        if (animationController.clip?.id == currentId) {
+                            animationBridge.replaceClipPreservingPlayback(renamed)
+                        }
                         post {
-                            refreshAnimationClipPanel(renamed)
+                            refreshAnimationClipPanel(animationClipLibrary.activeClip ?: renamed)
                             Toast.makeText(context, "Clip renamed", Toast.LENGTH_SHORT).show()
                         }
                     }
