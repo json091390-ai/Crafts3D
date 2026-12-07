@@ -378,7 +378,7 @@ class FullscreenEditor(
         animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
         addView(
             animationPanel,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(80)).apply {
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(88)).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
             }
         )
