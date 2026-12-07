@@ -4,9 +4,8 @@ import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.LinearLayout
-import android.widget.Toast
 
-/** Compact left-side PanelContainer for the six animation transport controls. */
+/** Compact left-side controls row with visual-only transport placeholders. */
 class PlaybackControls(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
@@ -23,10 +22,8 @@ class PlaybackControls(context: Context) : LinearLayout(context) {
             Triple("⏩", "Fast Forward", "Fast Forward"),
             Triple("⏭", "Skip Forward", "Skip Forward")
         )
-        actions.forEach { (symbol, label, description) ->
-            addView(AnimationActionButton(context, symbol, description, 44) {
-                Toast.makeText(context, "$label is not connected yet", Toast.LENGTH_SHORT).show()
-            })
+        actions.forEach { (symbol, _, description) ->
+            addView(AnimationActionButton(context, symbol, description, 44))
         }
     }
 }
