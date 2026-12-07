@@ -407,6 +407,9 @@ class FullscreenEditor(
             onLoopChanged = { enabled ->
                 glView.queueEvent { animationController.isLooping = enabled }
             }
+            onChannelSelected = { channel ->
+                refreshAnimationGraph(animationController.clip, channel)
+            }
             onClipSelected = { clipId ->
                 if (clipId != animationClipLibrary.activeClipId) {
                     glView.queueEvent {
@@ -1372,13 +1375,19 @@ class FullscreenEditor(
         val library = animationClipLibrary
         animationPanel.setClipOptions(library.clips.map { it.id to it.name }, library.activeClipId)
         animationPanel.setFrameRange(clip.startFrame, clip.endFrame)
-        val firstTrack = clip.tracks.firstOrNull()
         animationPanel.setKeyframeFrames(clip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-        animationPanel.setGraphKeyframes(
-            firstTrack?.keyframes.orEmpty(),
-            firstTrack?.channel ?: AnimationChannel.POSITION
-        )
+        refreshAnimationGraph(clip, animationPanel.selectedAnimationChannel())
         animationPanel.setPlayheadFrame(clip.startFrame)
+    }
+
+    /** Show the graph curve for the currently selected editable object and channel. */
+    private fun refreshAnimationGraph(clip: AnimationClip?, channel: AnimationChannel) {
+        if (!::animationPanel.isInitialized) return
+        val selectedId = scene.selectedObject()?.takeIf {
+            it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP && !it.locked
+        }?.id
+        val track = clip?.tracks?.firstOrNull { it.objectId == selectedId && it.channel == channel }
+        animationPanel.setGraphKeyframes(track?.keyframes.orEmpty(), channel)
     }
 
     private fun showCreateAnimationClipDialog() {
@@ -1770,6 +1779,7 @@ class FullscreenEditor(
 
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
+        if (::animationPanel.isInitialized) refreshAnimationGraph(animationController.clip, animationPanel.selectedAnimationChannel())
         // Keep the last Shape selection when the user next selects an Added Camera.
         if (selected != null && selected.type != SceneObjectType.CAMERA && selected.type != SceneObjectType.GROUP) {
             lastNonCameraSelectionId = selected.id
