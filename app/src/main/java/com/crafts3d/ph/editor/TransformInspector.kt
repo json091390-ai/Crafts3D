@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.Transform3D
 
 /**
  * Compact, editable inspector for the currently selected scene object.
@@ -23,7 +24,7 @@ import com.crafts3d.ph.scene.Vector3
 class TransformInspector(
     context: Context,
     private val scene: SceneManager,
-    private val onTransformChanged: () -> Unit
+    private val onTransformChanged: (String, Transform3D, Transform3D) -> Unit
 ) : LinearLayout(context) {
     private val objectName = TextView(context)
     private val fields = mutableMapOf<String, EditText>()
