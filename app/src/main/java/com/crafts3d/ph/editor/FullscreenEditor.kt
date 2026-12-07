@@ -496,10 +496,7 @@ class FullscreenEditor(
             }
             onSelectState = { stateId ->
                 animationStateLibrary = animationStateLibrary.select(stateId)
-                animationPanel.setAnimationStates(
-                    animationStateLibrary.states,
-                    animationStateLibrary.activeStateId
-                )
+                animationPanel.setActiveAnimationState(animationStateLibrary.activeStateId)
             }
             onCopyKeyframes = { frame ->
                 glView.queueEvent {
