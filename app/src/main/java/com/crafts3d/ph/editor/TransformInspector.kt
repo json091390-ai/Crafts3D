@@ -142,7 +142,7 @@ class TransformInspector(
                     editStartObjectId = selected?.id
                     editStartTransform = selected?.transform
                 } else if (!suppressCommit) {
-                    commit(key, input)
+                    commit(key, input, notifyChange = false)
                     val objectId = editStartObjectId
                     val before = editStartTransform
                     val after = objectId?.let { scene.getObject(it)?.transform }
