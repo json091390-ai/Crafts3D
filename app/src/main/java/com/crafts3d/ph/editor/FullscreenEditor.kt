@@ -54,6 +54,7 @@ import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.Transform3D
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
@@ -78,6 +79,7 @@ class FullscreenEditor(
     private val initialAnimationClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
     @Volatile private var animationClipLibrary = AnimationClipLibrary(listOf(initialAnimationClip), initialAnimationClip.id)
     private val animationController = AnimationController(initialClip = initialAnimationClip)
+    @Volatile private var autoKeyEnabled = false
     private val animationBridge = AnimationSceneBridge(
         controller = animationController,
         readTransform = { id -> scene.getObject(id)?.transform },
@@ -191,6 +193,7 @@ class FullscreenEditor(
         // A fresh editor opens with an empty user scene. The internal Default Camera
         // remains available for MainViewport rendering but is hidden from the SCList.
         scene.ensureDefaultCamera()
+        cameraInput.onObjectTransformCommitted = ::recordAutoKeyChanges
         glView.apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
@@ -247,7 +250,8 @@ class FullscreenEditor(
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
-        transformInspector = TransformInspector(context, scene) {
+        transformInspector = TransformInspector(context, scene) { objectId, before, after ->
+            recordAutoKeyChanges(objectId, before, after)
             // Keep the camera fixed and avoid rebuilding Scene Tree rows for every typed digit.
             transformInspector.refresh()
         }.apply { visibility = View.GONE }
@@ -407,6 +411,7 @@ class FullscreenEditor(
             onLoopChanged = { enabled ->
                 glView.queueEvent { animationController.isLooping = enabled }
             }
+            onAutoKeyChanged = { enabled -> autoKeyEnabled = enabled }
             onClipSelected = { clipId ->
                 if (clipId != animationClipLibrary.activeClipId) {
                     glView.queueEvent {
@@ -1364,6 +1369,39 @@ class FullscreenEditor(
         animationPanel.setPlayheadFrame(clip.startFrame)
     }
 
+    /**
+     * Records only transform channels that actually changed. Gesture edits and inspector edits
+     * share this path so Auto Key behaves consistently across both input methods.
+     */
+    private fun recordAutoKeyChanges(objectId: String, before: Transform3D, after: Transform3D) {
+        if (!autoKeyEnabled || before == after) return
+        val target = scene.getObject(objectId) ?: return
+        if (target.type == SceneObjectType.CAMERA || target.type == SceneObjectType.GROUP || target.locked) return
+        val changed = mutableListOf<Pair<AnimationChannel, Vector3>>()
+        if (before.position != after.position) changed += AnimationChannel.POSITION to after.position
+        if (before.rotation != after.rotation) changed += AnimationChannel.ROTATION to after.rotation
+        if (before.scale != after.scale) changed += AnimationChannel.SCALE to after.scale
+        if (changed.isEmpty()) return
+
+        glView.queueEvent {
+            if (!autoKeyEnabled || animationController.isPlaying) return@queueEvent
+            var updated = animationController.clip ?: return@queueEvent
+            val frame = animationController.currentFrame
+            val interpolation = if (::animationPanel.isInitialized) animationPanel.currentInterpolation() else AnimationInterpolation.LINEAR
+            changed.forEach { (channel, value) ->
+                updated = updated.withKeyframe(objectId, channel, AnimationKeyframe(frame, value, interpolation))
+            }
+            animationBridge.replaceClipPreservingScene(updated, frame)
+            syncActiveAnimationClip(updated)
+            post {
+                animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
+                animationPanel.setPlayheadFrame(frame)
+                glView.requestRender()
+                Toast.makeText(context, "AUTO KEY · " + changed.joinToString { it.first.name } + " · F" + frame, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     private fun showCreateAnimationClipDialog() {
         val nameInput = EditText(context).apply {
             hint = "Clip name"
