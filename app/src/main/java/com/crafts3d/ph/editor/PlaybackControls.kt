@@ -4,8 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.LinearLayout
+import com.crafts3d.ph.R
 
-/** Compact left-side controls row with visual-only transport placeholders. */
+/** Compact left-side controls row with 44dp vector icon targets. */
 class PlaybackControls(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
@@ -15,15 +16,15 @@ class PlaybackControls(context: Context) : LinearLayout(context) {
         clipToPadding = false
 
         val actions = listOf(
-            Triple("⏮", "Skip Back", "Skip Back"),
-            Triple("⏪", "Rewind", "Rewind"),
-            Triple("▶", "Play", "Play"),
-            Triple("Ⅱ", "Pause", "Pause"),
-            Triple("⏩", "Fast Forward", "Fast Forward"),
-            Triple("⏭", "Skip Forward", "Skip Forward")
+            R.drawable.ic_anim_skip_back to "Skip Back",
+            R.drawable.ic_anim_rewind to "Rewind",
+            R.drawable.ic_anim_play to "Play",
+            R.drawable.ic_anim_pause to "Pause",
+            R.drawable.ic_anim_fast_forward to "Fast Forward",
+            R.drawable.ic_anim_skip_forward to "Skip Forward"
         )
-        actions.forEach { (symbol, _, description) ->
-            addView(AnimationActionButton(context, symbol, description, 44))
+        actions.forEach { (iconRes, description) ->
+            addView(AnimationActionButton(context, iconRes, description, 44))
         }
     }
 }
