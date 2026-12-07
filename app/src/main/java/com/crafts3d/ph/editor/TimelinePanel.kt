@@ -78,7 +78,10 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     fun setAnimationStates(states: List<AnimationState>, activeStateId: String?) {
         val expanded = expandedStates.toSet()
         statesById.clear()
-        states.forEach { statesById[it.id] = it }
+        states.forEach { state ->
+            statesById[state.id] = state
+            keyframeFramesByState[state.id] = state.tracks.flatMap { it.keyframes }.map { it.frame }.toSet()
+        }
         keyframeFramesByState.keys.retainAll(statesById.keys)
         timelinesByState.keys.retainAll(statesById.keys)
         expandedStates.retainAll(statesById.keys)
