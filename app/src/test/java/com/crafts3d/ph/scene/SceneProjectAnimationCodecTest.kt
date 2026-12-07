@@ -5,6 +5,8 @@ import com.crafts3d.ph.animation.AnimationClip
 import com.crafts3d.ph.animation.AnimationInterpolation
 import com.crafts3d.ph.animation.AnimationKeyframe
 import com.crafts3d.ph.animation.AnimationTrack
+import com.crafts3d.ph.animation.AnimationState
+import com.crafts3d.ph.animation.AnimationStateMode
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -58,8 +60,58 @@ class SceneProjectAnimationCodecTest {
         )
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
-        assertEquals(7, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(8, JSONObject(encoded).getInt("schemaVersion"))
         assertEquals(listOf(clip()), decoded!!.animationClips)
+    }
+
+    @Test
+    fun animationStatesAndTheirPoseDataRoundTripInSchemaV8() {
+        val scene = scene()
+        val state = AnimationState(
+            id = "state-a",
+            name = "State A",
+            mode = AnimationStateMode.INDEPENDENT,
+            startFrame = 1,
+            endFrame = 24,
+            initialPose = mapOf("cube-1" to Transform3D(
+                position = Vector3(1f, 2f, 3f),
+                rotation = Vector3(4f, 5f, 6f),
+                scale = Vector3(1f, 2f, 1f)
+            )),
+            tracks = listOf(AnimationTrack(
+                objectId = "cube-1",
+                channel = AnimationChannel.POSITION,
+                keyframes = listOf(
+                    AnimationKeyframe(1, Vector3(1f, 2f, 3f)),
+                    AnimationKeyframe(24, Vector3(9f, 8f, 7f), AnimationInterpolation.EASE_OUT)
+                )
+            ))
+        )
+        val encoded = SceneProjectCodec.encode(
+            scene.projectIdentity(), scene.allObjects(), animationStates = listOf(state)
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(listOf(state), decoded!!.animationStates)
+    }
+
+    @Test
+    fun legacyProjectWithoutAnimationStatesLoadsWithEmptyStateList() {
+        val scene = scene()
+        val root = JSONObject(SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects()))
+        root.put("schemaVersion", 7)
+        root.remove("animationStates")
+        val decoded = SceneProjectCodec.decode(root.toString())
+        assertNotNull(decoded)
+        assertEquals(emptyList<AnimationState>(), decoded!!.animationStates)
+    }
+
+    @Test
+    fun malformedAnimationStatesFieldIsRejected() {
+        val scene = scene()
+        val root = JSONObject(SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects()))
+        root.put("animationStates", "not-an-array")
+        assertNull(SceneProjectCodec.decode(root.toString()))
     }
 
     @Test
