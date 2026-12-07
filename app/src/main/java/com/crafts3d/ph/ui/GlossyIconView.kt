@@ -17,7 +17,7 @@ enum class GlossyIcon {
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
-    SETTINGS, PAN_HAND
+    SETTINGS, ANIMATION_PANEL, PAN_HAND
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -250,6 +250,23 @@ class GlossyIconView(
                         y + kotlin.math.sin(angle).toFloat()*outer,
                         paint
                     )
+                }
+            }
+            GlossyIcon.ANIMATION_PANEL -> {
+                // Timeline lanes with keyframe markers.
+                canvas.drawRoundRect(
+                    RectF(x-u*.82f, y-u*.68f, x+u*.82f, y+u*.68f),
+                    dp(2f), dp(2f), paint
+                )
+                for (lane in -1..1) {
+                    val laneY = y + lane * u*.38f
+                    canvas.drawLine(x-u*.58f, laneY, x+u*.58f, laneY, paint)
+                    val markerX = when (lane) {
+                        -1 -> x-u*.25f
+                        0 -> x+u*.12f
+                        else -> x+u*.42f
+                    }
+                    canvas.drawCircle(markerX, laneY, u*.10f, paint)
                 }
             }
             GlossyIcon.PAN_HAND -> {

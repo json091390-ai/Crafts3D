@@ -86,6 +86,7 @@ class FullscreenEditor(
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
+    private lateinit var animationPanel: AnimationPanel
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -200,6 +201,13 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             addView(buildCameraPerspectiveToolbar())
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginEnd = dp(4)
+            })
+            // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
+            addView(iconButton("▤", "Animation Panel") {
+                animationPanel.visibility =
+                    if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
@@ -366,6 +374,14 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
+        // Transparent 88dp Animation System dock; opened from the top-right toolbar toggle.
+        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
+        addView(
+            animationPanel,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(88)).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+            }
+        )
         refreshSelectionState()
     }
 
@@ -2060,6 +2076,7 @@ class FullscreenEditor(
             "Move tool" -> GlossyIcon.MOVE
             "Rotate tool" -> GlossyIcon.ROTATE
             "Scale tool" -> GlossyIcon.SCALE
+            "Animation Panel" -> GlossyIcon.ANIMATION_PANEL
             else -> GlossyIcon.TRANSFORM
         }
         return GlossyIconView(context, icon, description).apply {
