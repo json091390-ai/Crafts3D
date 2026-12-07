@@ -2,23 +2,24 @@ package com.crafts3d.ph.editor
 
 import android.content.Context
 import android.view.Gravity
+import com.crafts3d.ph.R
 
-/** Top HBox row: transparent, full width, with 44dp visual placeholders. */
+/** Top HBox row: transparent, full width, with 44dp vector icon targets. */
 class AnimationTools(context: Context) : HBoxContainer(context) {
     init {
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
 
         val actions = listOf(
-            Triple("↶", "Undo", "Undo"),
-            Triple("↷", "Redo", "Redo"),
-            Triple("⧉", "Copy", "Copy"),
-            Triple("⌫", "Delete", "Delete"),
-            Triple("◇+", "Add Keyframe", "Add Keyframe"),
-            Triple("⟲", "Loop", "Loop"),
-            Triple("●", "Record", "Record")
+            R.drawable.ic_anim_undo to "Undo",
+            R.drawable.ic_anim_redo to "Redo",
+            R.drawable.ic_anim_copy to "Copy",
+            R.drawable.ic_anim_delete to "Delete",
+            R.drawable.ic_anim_keyframe to "Add Keyframe",
+            R.drawable.ic_anim_loop to "Loop",
+            R.drawable.ic_anim_record to "Record"
         )
-        actions.forEach { (symbol, _, description) ->
-            addView(AnimationActionButton(context, symbol, description, 44))
+        actions.forEach { (iconRes, description) ->
+            addView(AnimationActionButton(context, iconRes, description, 44))
         }
     }
 }
