@@ -207,7 +207,7 @@ class FullscreenEditor(
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
@@ -2076,6 +2076,7 @@ class FullscreenEditor(
             "Move tool" -> GlossyIcon.MOVE
             "Rotate tool" -> GlossyIcon.ROTATE
             "Scale tool" -> GlossyIcon.SCALE
+            "Animation Panel" -> GlossyIcon.ANIMATION_PANEL
             else -> GlossyIcon.TRANSFORM
         }
         return GlossyIconView(context, icon, description).apply {
