@@ -2,6 +2,7 @@ package com.crafts3d.ph.editor
 
 import android.os.Looper
 import com.crafts3d.ph.animation.AnimationState
+import com.crafts3d.ph.animation.AnimationStateMode
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -373,6 +374,45 @@ class AnimationPanelTest {
             }
         }
         return null
+    }
+
+    @Test
+    fun stateModeToggleSwitchesBetweenContinuePoseAndIndependent() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        val states = mutableListOf(
+            AnimationState(id = "state-a", name = "A", mode = AnimationStateMode.CONTINUE_POSE)
+        )
+        panel.setAnimationStates(states, "state-a")
+        panel.onToggleStateMode = { stateId ->
+            val index = states.indexOfFirst { it.id == stateId }
+            val current = states[index]
+            states[index] = current.copy(
+                mode = if (current.mode == AnimationStateMode.CONTINUE_POSE) {
+                    AnimationStateMode.INDEPENDENT
+                } else {
+                    AnimationStateMode.CONTINUE_POSE
+                }
+            )
+            panel.refreshAnimationStateMode(states[index])
+        }
+
+        val continueButton = findViewWithDescription(
+            panel,
+            "Change State A mode from Continue Pose"
+        )!!
+        assertEquals("C", (continueButton as android.widget.TextView).text.toString())
+        continueButton.performClick()
+
+        val independentButton = findViewWithDescription(
+            panel,
+            "Change State A mode from Independent"
+        )!!
+        assertEquals(AnimationStateMode.INDEPENDENT, states.single().mode)
+        assertEquals("I", (independentButton as android.widget.TextView).text.toString())
+        independentButton.performClick()
+
+        assertEquals(AnimationStateMode.CONTINUE_POSE, states.single().mode)
+        assertNotNull(findViewWithDescription(panel, "Change State A mode from Continue Pose"))
     }
 
     @Test
