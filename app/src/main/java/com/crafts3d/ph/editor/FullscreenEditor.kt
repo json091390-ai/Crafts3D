@@ -90,6 +90,7 @@ class FullscreenEditor(
     @Volatile private var animationStateLibrary = AnimationStateLibrary()
     private val animationStateUndoHistory = AnimationStateUndoHistory()
     private val animationStatePlayback = AnimationStatePlaybackController()
+    @Volatile private var stateEditingMode = false
     private val animationController = AnimationController(initialClip = initialAnimationClip)
     private val animationUndoHistory = AnimationUndoHistory(initialAnimationClip)
     @Volatile private var autoKeyEnabled = false
@@ -482,7 +483,7 @@ class FullscreenEditor(
             onAutoKeyChanged = { enabled -> autoKeyEnabled = enabled }
             onUndo = {
                 glView.queueEvent {
-                    if (animationStateLibrary.activeStateId != null) {
+                    if (stateEditingMode) {
                         animationStateUndoHistory.undo()?.let { restored ->
                             animationStateLibrary = restored
                             val state = restored.activeState
@@ -564,6 +565,7 @@ class FullscreenEditor(
                         animationStateBridge.restore()
                         animationStatePlayback.select(null)
                         animationStateLibrary = animationStateLibrary.clearSelection()
+                        stateEditingMode = false
                         animationPanel.setActiveAnimationState(null)
                         animationController.clip?.let { syncActiveAnimationClip(it) }
                         val selected = animationClipLibrary.select(clipId)
@@ -592,6 +594,7 @@ class FullscreenEditor(
                         initialPose = pose
                     )
                     recordAnimationStateEdit(animationStateLibrary.add(state))
+                    stateEditingMode = true
                     glView.queueEvent {
                         animationBridge.stop()
                         animationStatePlayback.select(animationStateLibrary.activeState)
@@ -607,6 +610,7 @@ class FullscreenEditor(
             onSelectState = { stateId ->
                 glView.queueEvent {
                     animationBridge.stop()
+                    stateEditingMode = true
                     animationStateLibrary = animationStateLibrary.select(stateId)
                     val state = animationStateLibrary.activeState
                     animationStatePlayback.select(state)
@@ -2006,6 +2010,7 @@ class FullscreenEditor(
                     animationStateLibrary = AnimationStateLibrary(document.animationStates)
                     animationStateUndoHistory.reset(animationStateLibrary)
                     animationStatePlayback.select(animationStateLibrary.activeState)
+                    stateEditingMode = animationStateLibrary.activeStateId != null
                     animationStateBridge.restore()
                     animationUndoHistory.reset(animationClipLibrary.activeClip)
                     val loadedClip = animationClipLibrary.activeClip!!
