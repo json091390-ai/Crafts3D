@@ -37,6 +37,8 @@ import com.crafts3d.ph.animation.moveKeyframesAtFrame
 import com.crafts3d.ph.animation.AnimationController
 import com.crafts3d.ph.animation.AnimationUndoHistory
 import com.crafts3d.ph.animation.AnimationStateLibrary
+import com.crafts3d.ph.animation.AnimationState
+import com.crafts3d.ph.animation.AnimationStateMode
 import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.CameraOrbitMath
@@ -470,6 +472,35 @@ class FullscreenEditor(
             onCreateClip = { showCreateAnimationClipDialog() }
             onRenameClip = { showRenameAnimationClipDialog() }
             onDeleteClip = { showDeleteAnimationClipDialog() }
+            onAddState = {
+                val clip = animationClipLibrary.activeClip
+                if (clip != null) {
+                    val existing = animationStateLibrary.states
+                    val pose = scene.allObjects()
+                        .filter { it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP }
+                        .associate { it.id to it.transform }
+                    val state = AnimationState(
+                        name = "State ${existing.size + 1}",
+                        mode = AnimationStateMode.CONTINUE_POSE,
+                        startFrame = clip.startFrame,
+                        endFrame = clip.endFrame,
+                        initialPose = pose
+                    )
+                    animationStateLibrary = animationStateLibrary.add(state)
+                    animationPanel.setAnimationStates(
+                        animationStateLibrary.states,
+                        animationStateLibrary.activeStateId
+                    )
+                    Toast.makeText(context, "${state.name} added", Toast.LENGTH_SHORT).show()
+                }
+            }
+            onSelectState = { stateId ->
+                animationStateLibrary = animationStateLibrary.select(stateId)
+                animationPanel.setAnimationStates(
+                    animationStateLibrary.states,
+                    animationStateLibrary.activeStateId
+                )
+            }
             onCopyKeyframes = { frame ->
                 glView.queueEvent {
                     val clip = animationController.clip
@@ -1492,6 +1523,7 @@ class FullscreenEditor(
         if (!::animationPanel.isInitialized) return
         val library = animationClipLibrary
         animationPanel.setClipOptions(library.clips.map { it.id to it.name }, library.activeClipId)
+        animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
         animationPanel.setFrameRange(clip.startFrame, clip.endFrame)
         animationPanel.setKeyframeFrames(clip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
         animationPanel.setPlayheadFrame(clip.startFrame)
