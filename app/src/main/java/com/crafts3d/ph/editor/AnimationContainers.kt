@@ -5,7 +5,7 @@ import android.graphics.Color
 import android.widget.LinearLayout
 
 /** Transparent horizontal layout container; sizing is supplied by its parent. */
-class HBoxContainer(context: Context) : LinearLayout(context) {
+open class HBoxContainer(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         setBackgroundColor(Color.TRANSPARENT)
@@ -15,7 +15,7 @@ class HBoxContainer(context: Context) : LinearLayout(context) {
 }
 
 /** Transparent vertical layout container; sizing is supplied by its parent. */
-class VBoxContainer(context: Context) : LinearLayout(context) {
+open class VBoxContainer(context: Context) : LinearLayout(context) {
     init {
         orientation = VERTICAL
         setBackgroundColor(Color.TRANSPARENT)
