@@ -262,6 +262,8 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             setOnClickListener { action() }
         }
 
+    fun currentInterpolation(): AnimationInterpolation = selectedInterpolation
+
     fun setDisplayedFrame(frame: Int) {
         displayedFrame = frame.coerceIn(frameRangeStart, frameRangeEnd)
         refreshFrameLabel()
