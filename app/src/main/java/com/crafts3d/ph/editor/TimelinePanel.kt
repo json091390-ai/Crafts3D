@@ -138,7 +138,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0)
             background = pillBackground(Color.argb(75, 95, 145, 205))
-            contentDescription = "Add Animation State"
+            contentDescription = "Add State"
             isClickable = true
             isFocusable = true
             setOnClickListener { onAddState?.invoke() }
