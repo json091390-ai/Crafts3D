@@ -877,6 +877,8 @@ class CameraInputController(
         moved = false
         multiTouchGesture = false
         activeAxis = null
+        transformObjectIdAtDown = null
+        transformAtDown = null
         pairedScaleDragAccumulation = 0f
     }
 
