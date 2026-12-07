@@ -14,6 +14,30 @@ import org.junit.Test
  */
 class AnimationStateAutoKeyIntegrationTest {
     @Test
+    fun autoKeyCanCommitPositionRotationAndScaleAtOneStateFrame() {
+        val state = AnimationState(
+            id = "state-multi-channel",
+            name = "Multi Channel",
+            mode = AnimationStateMode.INDEPENDENT,
+            startFrame = 1,
+            endFrame = 12,
+            initialPose = mapOf("cube" to Transform3D())
+        )
+        val edited = state
+            .withKeyframe("cube", AnimationChannel.POSITION, AnimationKeyframe(6, Vector3(3f, 4f, 5f)))
+            .withKeyframe("cube", AnimationChannel.ROTATION, AnimationKeyframe(6, Vector3(0f, 45f, 0f)))
+            .withKeyframe("cube", AnimationChannel.SCALE, AnimationKeyframe(6, Vector3(2f, 2f, 2f)))
+        val library = AnimationStateLibrary(listOf(edited), edited.id)
+        val pose = library.evaluate(edited.id, 6.0).getValue("cube")
+
+        assertEquals(setOf(AnimationChannel.POSITION, AnimationChannel.ROTATION, AnimationChannel.SCALE),
+            edited.tracks.map { it.channel }.toSet())
+        assertEquals(Vector3(3f, 4f, 5f), pose.position)
+        assertEquals(Vector3(0f, 45f, 0f), pose.rotation)
+        assertEquals(Vector3(2f, 2f, 2f), pose.scale)
+    }
+
+    @Test
     fun autoKeyPreviewUndoRedoAndRestoreKeepSceneAndHistorySynchronized() {
         val originalSceneTransform = Transform3D(position = Vector3(99f, 0f, 0f))
         val stateBaseline = Transform3D()
