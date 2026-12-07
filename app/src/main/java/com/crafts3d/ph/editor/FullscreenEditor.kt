@@ -407,9 +407,6 @@ class FullscreenEditor(
             onLoopChanged = { enabled ->
                 glView.queueEvent { animationController.isLooping = enabled }
             }
-            onChannelSelected = { channel ->
-                refreshAnimationGraph(animationController.clip, channel)
-            }
             onClipSelected = { clipId ->
                 if (clipId != animationClipLibrary.activeClipId) {
                     glView.queueEvent {
@@ -506,13 +503,9 @@ class FullscreenEditor(
                                                     )
                                                     animationBridge.replaceClipPreservingScene(updated, frame)
                                                     syncActiveAnimationClip(updated)
-                                                    val updatedTrack = updated.tracks.firstOrNull {
-                                                        it.objectId == selectedId && it.channel == channel
-                                                    }
                                                     post {
                                                         animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                                                         animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-                                                        animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
                                                         Toast.makeText(context, "Keyframe updated", Toast.LENGTH_SHORT).show()
                                                     }
                                                 }
@@ -548,13 +541,9 @@ class FullscreenEditor(
                             val updated = current.withoutKeyframe(selectedId, channel, frame)
                             animationBridge.replaceClipPreservingScene(updated, frame)
                             syncActiveAnimationClip(updated)
-                            val updatedTrack = updated.tracks.firstOrNull {
-                                it.objectId == selectedId && it.channel == channel
-                            }
                             post {
                                 animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                                 animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-                                animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
                                 animationPanel.setPlayheadFrame(frame)
                                 glView.requestRender()
                                 Toast.makeText(context, "Keyframe deleted", Toast.LENGTH_SHORT).show()
@@ -596,13 +585,9 @@ class FullscreenEditor(
                             )
                             animationBridge.replaceClipPreservingScene(updatedClip, frame)
                             syncActiveAnimationClip(updatedClip)
-                            val updatedTrack = updatedClip.tracks.firstOrNull {
-                                it.objectId == selectedId && it.channel == channel
-                            }
                             post {
                                 animationPanel.setFrameRange(updatedClip.startFrame, updatedClip.endFrame)
                                 animationPanel.setKeyframeFrames(updatedClip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-                                animationPanel.setGraphKeyframes(updatedClip.tracks.firstOrNull { it.objectId == selectedId && it.channel == channel }?.keyframes.orEmpty(), channel)
                                 animationPanel.setPlayheadFrame(frame)
                                 Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
                             }
@@ -1376,18 +1361,7 @@ class FullscreenEditor(
         animationPanel.setClipOptions(library.clips.map { it.id to it.name }, library.activeClipId)
         animationPanel.setFrameRange(clip.startFrame, clip.endFrame)
         animationPanel.setKeyframeFrames(clip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-        refreshAnimationGraph(clip, animationPanel.selectedAnimationChannel())
         animationPanel.setPlayheadFrame(clip.startFrame)
-    }
-
-    /** Show the graph curve for the currently selected editable object and channel. */
-    private fun refreshAnimationGraph(clip: AnimationClip?, channel: AnimationChannel) {
-        if (!::animationPanel.isInitialized) return
-        val selectedId = scene.selectedObject()?.takeIf {
-            it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP && !it.locked
-        }?.id
-        val track = clip?.tracks?.firstOrNull { it.objectId == selectedId && it.channel == channel }
-        animationPanel.setGraphKeyframes(track?.keyframes.orEmpty(), channel)
     }
 
     private fun showCreateAnimationClipDialog() {
@@ -1565,8 +1539,6 @@ class FullscreenEditor(
                     animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
                     val loadedClip = animationClipLibrary.activeClip!!
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
-                    val graphTrack = loadedClip.tracks.firstOrNull()
-                    val loadedKeyframes = graphTrack?.keyframes.orEmpty().map { it.frame }.toSet()
                     if (::animationPanel.isInitialized) refreshAnimationClipPanel(loadedClip)
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
@@ -1788,7 +1760,6 @@ class FullscreenEditor(
 
     private fun refreshSelectionState() {
         val selected = scene.selectedObject()
-        if (::animationPanel.isInitialized) refreshAnimationGraph(animationController.clip, animationPanel.selectedAnimationChannel())
         // Keep the last Shape selection when the user next selects an Added Camera.
         if (selected != null && selected.type != SceneObjectType.CAMERA && selected.type != SceneObjectType.GROUP) {
             lastNonCameraSelectionId = selected.id
