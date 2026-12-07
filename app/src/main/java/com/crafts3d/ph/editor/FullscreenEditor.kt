@@ -91,6 +91,7 @@ class FullscreenEditor(
     private val animationUndoHistory = AnimationUndoHistory(initialAnimationClip)
     @Volatile private var autoKeyEnabled = false
     @Volatile private var keyframeClipboard: AnimationKeyframeClipboard? = null
+    @Volatile private var animationStateClipboard: AnimationKeyframeClipboard? = null
     private val animationBridge = AnimationSceneBridge(
         controller = animationController,
         readTransform = { id -> scene.getObject(id)?.transform },
@@ -521,40 +522,74 @@ class FullscreenEditor(
             }
             onCopyKeyframes = { frame ->
                 glView.queueEvent {
-                    val clip = animationController.clip
-                    if (clip == null) {
-                        post { Toast.makeText(context, "No active animation clip", Toast.LENGTH_SHORT).show() }
-                    } else {
-                        val copied = clip.copyKeyframesAtFrame(frame)
-                        keyframeClipboard = copied.takeUnless { it.isEmpty }
+                    val state = animationStateLibrary.activeState
+                    if (state != null) {
+                        val copied = state.copyKeyframesAtFrame(frame)
+                        animationStateClipboard = copied.takeUnless { it.isEmpty }
+                        keyframeClipboard = null
                         post {
                             Toast.makeText(context,
-                                if (copied.isEmpty) "No keyframes at frame $frame" else "Copied ${copied.entries.size} keyframe(s)",
+                                if (copied.isEmpty) "No State keyframes at frame $frame" else "Copied ${copied.entries.size} State keyframe(s)",
                                 Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        val clip = animationController.clip
+                        if (clip == null) {
+                            post { Toast.makeText(context, "No active animation clip", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            val copied = clip.copyKeyframesAtFrame(frame)
+                            keyframeClipboard = copied.takeUnless { it.isEmpty }
+                            animationStateClipboard = null
+                            post {
+                                Toast.makeText(context,
+                                    if (copied.isEmpty) "No keyframes at frame $frame" else "Copied ${copied.entries.size} keyframe(s)",
+                                    Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
             }
             onPasteKeyframes = { frame ->
                 glView.queueEvent {
-                    val clip = animationController.clip
-                    val copied = keyframeClipboard
-                    if (clip == null || copied == null) {
-                        post { Toast.makeText(context, "Copy keyframes first", Toast.LENGTH_SHORT).show() }
-                    } else {
-                        try {
-                            val updated = clip.pasteKeyframesAtFrame(copied, frame)
-                            animationBridge.replaceClipPreservingScene(updated, frame)
-                            recordAnimationEdit(updated)
-                            post {
-                                animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
-                                animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
-                                animationPanel.setPlayheadFrame(frame)
-                                glView.requestRender()
-                                Toast.makeText(context, "Pasted ${copied.entries.size} keyframe(s) at frame $frame", Toast.LENGTH_SHORT).show()
+                    val state = animationStateLibrary.activeState
+                    if (state != null) {
+                        val copied = animationStateClipboard
+                        if (copied == null) {
+                            post { Toast.makeText(context, "Copy keyframes from this State first", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            try {
+                                val updated = state.pasteKeyframesAtFrame(copied, frame)
+                                animationStateLibrary = animationStateLibrary.update(state.id) { updated }
+                                post {
+                                    animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Pasted ${copied.entries.size} State keyframe(s) at frame $frame", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (error: IllegalArgumentException) {
+                                post { Toast.makeText(context, error.message ?: "Paste failed", Toast.LENGTH_SHORT).show() }
                             }
-                        } catch (error: IllegalArgumentException) {
-                            post { Toast.makeText(context, error.message ?: "Paste failed", Toast.LENGTH_SHORT).show() }
+                        }
+                    } else {
+                        val clip = animationController.clip
+                        val copied = keyframeClipboard
+                        if (clip == null || copied == null) {
+                            post { Toast.makeText(context, "Copy keyframes first", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            try {
+                                val updated = clip.pasteKeyframesAtFrame(copied, frame)
+                                animationBridge.replaceClipPreservingScene(updated, frame)
+                                recordAnimationEdit(updated)
+                                post {
+                                    animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                    animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Pasted ${copied.entries.size} keyframe(s) at frame $frame", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (error: IllegalArgumentException) {
+                                post { Toast.makeText(context, error.message ?: "Paste failed", Toast.LENGTH_SHORT).show() }
+                            }
                         }
                     }
                 }
@@ -574,27 +609,47 @@ class FullscreenEditor(
                             Toast.makeText(context, "Enter a valid target frame", Toast.LENGTH_SHORT).show()
                         } else {
                             glView.queueEvent {
-                                val clip = animationController.clip
-                                if (clip == null) {
-                                    post { Toast.makeText(context, "No active animation clip", Toast.LENGTH_SHORT).show() }
-                                } else {
+                                val state = animationStateLibrary.activeState
+                                if (state != null) {
                                     try {
-                                        val updated = clip.moveKeyframesAtFrame(sourceFrame, targetFrame)
-                                        if (updated == clip) {
-                                            post { Toast.makeText(context, "No keyframes to move at frame $sourceFrame", Toast.LENGTH_SHORT).show() }
+                                        val updated = state.moveKeyframesAtFrame(sourceFrame, targetFrame)
+                                        if (updated == state) {
+                                            post { Toast.makeText(context, "No State keyframes to move at frame $sourceFrame", Toast.LENGTH_SHORT).show() }
                                         } else {
-                                            animationBridge.replaceClipPreservingScene(updated, targetFrame)
-                                            recordAnimationEdit(updated)
+                                            animationStateLibrary = animationStateLibrary.update(state.id) { updated }
                                             post {
-                                                animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
-                                                animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                                animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
                                                 animationPanel.setPlayheadFrame(targetFrame)
                                                 glView.requestRender()
-                                                Toast.makeText(context, "Keyframes moved to frame $targetFrame", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "State keyframes moved to frame $targetFrame", Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     } catch (error: IllegalArgumentException) {
                                         post { Toast.makeText(context, error.message ?: "Move failed", Toast.LENGTH_SHORT).show() }
+                                    }
+                                } else {
+                                    val clip = animationController.clip
+                                    if (clip == null) {
+                                        post { Toast.makeText(context, "No active animation clip", Toast.LENGTH_SHORT).show() }
+                                    } else {
+                                        try {
+                                            val updated = clip.moveKeyframesAtFrame(sourceFrame, targetFrame)
+                                            if (updated == clip) {
+                                                post { Toast.makeText(context, "No keyframes to move at frame $sourceFrame", Toast.LENGTH_SHORT).show() }
+                                            } else {
+                                                animationBridge.replaceClipPreservingScene(updated, targetFrame)
+                                                recordAnimationEdit(updated)
+                                                post {
+                                                    animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                                    animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                                    animationPanel.setPlayheadFrame(targetFrame)
+                                                    glView.requestRender()
+                                                    Toast.makeText(context, "Keyframes moved to frame $targetFrame", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        } catch (error: IllegalArgumentException) {
+                                            post { Toast.makeText(context, error.message ?: "Move failed", Toast.LENGTH_SHORT).show() }
+                                        }
                                     }
                                 }
                             }
