@@ -31,6 +31,8 @@ class TransformInspector(
     private var refreshing = false
     private var suppressCommit = false
     private var lastSelectedId: String? = null
+    private var editStartObjectId: String? = null
+    private var editStartTransform: Transform3D? = null
 
     init {
         orientation = VERTICAL
@@ -135,14 +137,28 @@ class TransformInspector(
             val key = "${keyPrefix}_${axis}"
             fields[key] = input
             input.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) commit(key, input)
+                if (hasFocus) {
+                    val selected = scene.selectedObject()
+                    editStartObjectId = selected?.id
+                    editStartTransform = selected?.transform
+                } else if (!suppressCommit) {
+                    commit(key, input)
+                    val objectId = editStartObjectId
+                    val before = editStartTransform
+                    val after = objectId?.let { scene.getObject(it)?.transform }
+                    if (objectId != null && before != null && after != null && before != after) {
+                        onTransformChanged(objectId, before, after)
+                    }
+                    editStartObjectId = null
+                    editStartTransform = null
+                }
             }
             input.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
                     if (!refreshing && !suppressCommit && input.hasFocus()) {
-                        commit(key, input, showError = false)
+                        commit(key, input, showError = false, notifyChange = false)
                     }
                 }
             })
@@ -162,7 +178,7 @@ class TransformInspector(
         sections.addView(row, LayoutParams(-1, dp(32)))
     }
 
-    private fun commit(key: String, input: EditText, showError: Boolean = true) {
+    private fun commit(\n        key: String,\n        input: EditText,\n        showError: Boolean = true,\n        notifyChange: Boolean = true\n    ) {
         if (refreshing || suppressCommit) return
         val selected = scene.selectedObject() ?: run {
             if (!input.hasFocus()) refresh()
@@ -204,7 +220,7 @@ class TransformInspector(
             else -> old.copy(scale = updatedVector)
         }
         if (scene.updateTransform(selected.id, updated)) {
-            onTransformChanged(selected.id, old, updated)
+            if (notifyChange) onTransformChanged(selected.id, old, updated)
             if (!input.hasFocus()) refresh()
         }
     }
