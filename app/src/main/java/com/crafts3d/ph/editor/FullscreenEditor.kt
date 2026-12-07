@@ -408,12 +408,14 @@ class FullscreenEditor(
                 glView.queueEvent { animationController.isLooping = enabled }
             }
             onClipSelected = { clipId ->
-                glView.queueEvent {
-                    animationController.clip?.let { syncActiveAnimationClip(it) }
-                    val selected = animationClipLibrary.select(clipId)
-                    animationClipLibrary = selected
-                    animationBridge.setClip(selected.activeClip)
-                    post { refreshAnimationClipPanel(selected.activeClip!!) }
+                if (clipId != animationClipLibrary.activeClipId) {
+                    glView.queueEvent {
+                        animationController.clip?.let { syncActiveAnimationClip(it) }
+                        val selected = animationClipLibrary.select(clipId)
+                        animationClipLibrary = selected
+                        animationBridge.setClip(selected.activeClip)
+                        post { refreshAnimationClipPanel(selected.activeClip!!) }
+                    }
                 }
             }
             onCreateClip = { showCreateAnimationClipDialog() }
@@ -607,6 +609,7 @@ class FullscreenEditor(
             }
         }
         addView(animationPanel, animationPanelParams())
+        refreshAnimationClipPanel(animationClipLibrary.activeClip!!)
         refreshSelectionState()
     }
 
@@ -1543,12 +1546,7 @@ class FullscreenEditor(
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
                     val graphTrack = loadedClip.tracks.firstOrNull()
                     val loadedKeyframes = graphTrack?.keyframes.orEmpty().map { it.frame }.toSet()
-                    if (::animationPanel.isInitialized) {
-                        animationPanel.setFrameRange(loadedClip.startFrame, loadedClip.endFrame)
-                        animationPanel.setKeyframeFrames(loadedKeyframes)
-                        animationPanel.setGraphKeyframes(graphTrack?.keyframes.orEmpty(), graphTrack?.channel ?: AnimationChannel.POSITION)
-                        animationPanel.setPlayheadFrame(loadedClip.startFrame)
-                    }
+                    if (::animationPanel.isInitialized) refreshAnimationClipPanel(loadedClip)
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
