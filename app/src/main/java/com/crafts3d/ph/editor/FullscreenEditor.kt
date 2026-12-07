@@ -670,7 +670,7 @@ class FullscreenEditor(
                         } else {
                             val updated = current.withoutKeyframe(selectedId, channel, frame)
                             animationBridge.replaceClipPreservingScene(updated, frame)
-                            syncActiveAnimationClip(updated)
+                            recordAnimationEdit(updated)
                             post {
                                 animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                                 animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
@@ -714,7 +714,7 @@ class FullscreenEditor(
                                 AnimationKeyframe(frame, value, interpolation)
                             )
                             animationBridge.replaceClipPreservingScene(updatedClip, frame)
-                            syncActiveAnimationClip(updatedClip)
+                            recordAnimationEdit(updatedClip)
                             post {
                                 animationPanel.setFrameRange(updatedClip.startFrame, updatedClip.endFrame)
                                 animationPanel.setKeyframeFrames(updatedClip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
@@ -1518,7 +1518,7 @@ class FullscreenEditor(
                 updated = updated.withKeyframe(objectId, channel, AnimationKeyframe(frame, value, interpolation))
             }
             animationBridge.replaceClipPreservingScene(updated, frame)
-            syncActiveAnimationClip(updated)
+            recordAnimationEdit(updated)
             post {
                 animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                 animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
