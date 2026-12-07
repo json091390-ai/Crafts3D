@@ -44,6 +44,7 @@ class AnimationPanelTest {
     @Test
     fun undoRedoControlsStartDisabledAndInvokeTheirCallbacks() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
         var undoCount = 0
         var redoCount = 0
         panel.onUndo = { undoCount++ }
@@ -72,6 +73,7 @@ class AnimationPanelTest {
     @Test
     fun timelinePanelAndEachStateTimelineFillTheirAvailableHeight() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
         assertEquals(LinearLayout.HORIZONTAL, panel.orientation)
         assertEquals("Animation Panel", panel.contentDescription)
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, panel.timelinePanel.layoutParams.height)
@@ -112,7 +114,9 @@ class AnimationPanelTest {
 
     @Test
     fun everyAlphabetLetterResizesItsOwnTimeline() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(3) { addState.performClick() }
 
@@ -145,7 +149,9 @@ class AnimationPanelTest {
 
     @Test
     fun timelineWidthsAreClampedForEveryStateIncludingA() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(2) { addState.performClick() }
 
@@ -188,7 +194,9 @@ class AnimationPanelTest {
 
     @Test
     fun stateKeyframeMarkersAreIndependentAndFollowTheSelectedState() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         addState.performClick()
         addState.performClick()
@@ -231,7 +239,9 @@ class AnimationPanelTest {
 
     @Test
     fun changingClipRangeHidesAndRestoresOutOfRangeStateMarkersWithoutLosingThem() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         addState.performClick()
         timeline.setKeyframeFrames(setOf(7, 12))
@@ -248,6 +258,7 @@ class AnimationPanelTest {
     @Test
     fun animationPanelPropagatesDynamicRangeToEveryStateTimeline() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
         val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         addState.performClick()
@@ -289,7 +300,9 @@ class AnimationPanelTest {
 
     @Test
     fun alphabeticStateNamesContinuePastZ() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(27) { addState.performClick() }
 
@@ -365,6 +378,7 @@ class AnimationPanelTest {
     @Test
     fun keyframeClipboardControlsReportSelectedFrameForCopyPasteAndMove() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
         panel.setFrameRange(1, 48)
         panel.setPlayheadFrame(17)
         val actions = mutableListOf<Pair<String, Int>>()
