@@ -522,7 +522,7 @@ class FullscreenEditor(
             }
             onRedo = {
                 glView.queueEvent {
-                    if (animationStateLibrary.activeStateId != null) {
+                    if (stateEditingMode) {
                         animationStateUndoHistory.redo()?.let { restored ->
                             animationStateLibrary = restored
                             val state = restored.activeState
