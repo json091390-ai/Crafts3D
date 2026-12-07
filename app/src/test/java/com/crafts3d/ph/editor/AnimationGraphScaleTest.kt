@@ -44,4 +44,49 @@ class AnimationGraphScaleTest {
         assertEquals(0f, maximum, 0.0001f)
         assertEquals(0.5f, AnimationGraphScale.normalize(0f, minimum, maximum), 0.0001f)
     }
+
+    @Test
+    fun sampledAnticipationCurveBoundsIncludeRealEvaluatorUndershoot() {
+        val values = sampledValues(com.crafts3d.ph.animation.AnimationInterpolation.ANTICIPATION)
+        val (minimum, maximum) = AnimationGraphScale.bounds(values)
+
+        assertEquals(true, minimum < 0f)
+        assertEquals(10f, maximum, 0.0001f)
+        assertEquals(0f, AnimationGraphScale.normalize(minimum, minimum, maximum), 0.0001f)
+    }
+
+    @Test
+    fun sampledSpringCurveBoundsIncludeRealEvaluatorOvershoot() {
+        val values = sampledValues(com.crafts3d.ph.animation.AnimationInterpolation.SPRING_DAMPING)
+        val (minimum, maximum) = AnimationGraphScale.bounds(values)
+
+        assertEquals(0f, minimum, 0.0001f)
+        assertEquals(true, maximum > 10f)
+        assertEquals(1f, AnimationGraphScale.normalize(maximum, minimum, maximum), 0.0001f)
+    }
+
+    private fun sampledValues(
+        interpolation: com.crafts3d.ph.animation.AnimationInterpolation
+    ): List<Float> {
+        val track = com.crafts3d.ph.animation.AnimationTrack(
+            objectId = "graph-test",
+            channel = com.crafts3d.ph.animation.AnimationChannel.POSITION,
+            keyframes = listOf(
+                com.crafts3d.ph.animation.AnimationKeyframe(
+                    1,
+                    com.crafts3d.ph.scene.Vector3(0f, 0f, 0f),
+                    interpolation
+                ),
+                com.crafts3d.ph.animation.AnimationKeyframe(
+                    101,
+                    com.crafts3d.ph.scene.Vector3(10f, 10f, 10f)
+                )
+            )
+        )
+        return (0..100).mapNotNull { sample ->
+            com.crafts3d.ph.animation.AnimationEvaluator.evaluate(track, 1.0 + sample)
+                ?.x
+        }
+    }
+
 }
