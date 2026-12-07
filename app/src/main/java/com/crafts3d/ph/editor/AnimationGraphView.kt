@@ -124,6 +124,14 @@ class AnimationGraphView(context: Context) : View(context) {
         val laneHeight = (bottom - top) / 3f
         val minFrameInt = keyframes.first().frame
         val maxFrameInt = keyframes.last().frame
+        // Include both evenly spaced samples and exact keyframe positions. The
+        // resulting bounds include easing overshoot, not just authored key values.
+        val sampleFrames = ((0..100).map { index ->
+            minFrame + (maxFrame - minFrame) * index / 100.0
+        } + keyframes.map { it.frame.toDouble() }).distinct().sorted()
+        val samples = sampleFrames.mapNotNull { frame ->
+            AnimationEvaluator.evaluate(track, frame)?.let { frame to it }
+        }
 
         selectedFrame?.takeIf { it in minFrameInt..maxFrameInt }?.let { frame ->
             val x = left + ((frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
@@ -136,9 +144,7 @@ class AnimationGraphView(context: Context) : View(context) {
             val laneInset = dp(5f)
             val plotTop = laneTop + laneInset
             val plotBottom = laneBottom - laneInset
-            val values = keyframes.map { component(it.value) }
-            val minValue = values.minOrNull() ?: 0f
-            val maxValue = values.maxOrNull() ?: 1f
+            val (minValue, maxValue) = AnimationGraphScale.bounds(samples.map { component(it.second) })
 
             for (i in 0..2) {
                 val y = plotTop + (plotBottom - plotTop) * i / 2f
@@ -147,13 +153,12 @@ class AnimationGraphView(context: Context) : View(context) {
             canvas.drawText(axisLabels[axis], dp(3f), laneTop + dp(10f), axisPaints[axis])
 
             val path = Path()
-            for (i in 0..100) {
-                val frame = minFrame + (maxFrame - minFrame) * i / 100.0
-                val value = AnimationEvaluator.evaluate(track, frame) ?: continue
+            samples.forEachIndexed { index, sample ->
+                val (frame, value) = sample
                 val x = left + ((frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
                 val normalized = AnimationGraphScale.normalize(component(value), minValue, maxValue)
                 val y = plotBottom - normalized * (plotBottom - plotTop)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             canvas.drawPath(path, axisPaints[axis])
 
