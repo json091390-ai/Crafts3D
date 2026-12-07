@@ -73,43 +73,10 @@ class AnimationGraphView(context: Context) : View(context) {
             if (right > left && event.x in left..right) {
                 val minFrame = keyframes.first().frame
                 val maxFrame = keyframes.last().frame
-                val minValue = keyframes.minOf { minOf(it.value.x, it.value.y, it.value.z) }
-                val maxValue = keyframes.maxOf { maxOf(it.value.x, it.value.y, it.value.z) }
-                val valueRange = (maxValue - minValue).coerceAtLeast(1f)
-                val top = dp(14f)
-                val bottom = height - dp(18f)
-                val nearestDot = keyframes.minByOrNull { key ->
-                    val x = left + ((key.frame - minFrame).toFloat() /
-                        (maxFrame - minFrame).coerceAtLeast(1)) * (right - left)
-                    val ys = listOf(key.value.x, key.value.y, key.value.z).map { value ->
-                        bottom - ((value - minValue) / valueRange) * (bottom - top)
-                    }
-                    ys.minOf { y ->
-                        val dx = event.x - x
-                        val dy = event.y - y
-                        dx * dx + dy * dy
-                    }
-                }
-                val nearestDistance = nearestDot?.let { key ->
-                    val x = left + ((key.frame - minFrame).toFloat() /
-                        (maxFrame - minFrame).coerceAtLeast(1)) * (right - left)
-                    val ys = listOf(key.value.x, key.value.y, key.value.z).map { value ->
-                        bottom - ((value - minValue) / valueRange) * (bottom - top)
-                    }
-                    ys.minOf { y ->
-                        val dx = event.x - x
-                        val dy = event.y - y
-                        dx * dx + dy * dy
-                    }
-                } ?: Float.MAX_VALUE
-                val selected = if (nearestDistance <= dp(28f) * dp(28f)) {
-                    nearestDot
-                } else {
-                    val progress = ((event.x - left) / (right - left)).coerceIn(0f, 1f)
-                    val target = (minFrame + (maxFrame - minFrame) * progress).toInt()
-                    keyframes.minByOrNull { abs(it.frame - target) }
-                }
-                selected?.let { onFrameSelected?.invoke(it.frame) }
+                val progress = ((event.x - left) / (right - left)).coerceIn(0f, 1f)
+                val targetFrame = (minFrame + (maxFrame - minFrame) * progress).toInt()
+                keyframes.minByOrNull { abs(it.frame - targetFrame) }
+                    ?.let { onFrameSelected?.invoke(it.frame) }
             }
             performClick()
             return true
@@ -141,59 +108,65 @@ class AnimationGraphView(context: Context) : View(context) {
         val top = dp(14f)
         val bottom = height - dp(18f)
         if (right <= left || bottom <= top) return
-        for (i in 0..4) {
-            val y = top + (bottom - top) * i / 4f
-            canvas.drawLine(left, y, right, y, gridPaint)
-        }
-        for (i in 0..6) {
-            val x = left + (right - left) * i / 6f
-            canvas.drawLine(x, top, x, bottom, gridPaint)
-        }
         canvas.drawText("GRAPH · $channel", left, dp(10f), labelPaint)
         if (keyframes.isEmpty()) {
             canvas.drawText("Add keyframes to preview the animation curve", left, (top + bottom) / 2f, labelPaint)
             return
         }
+
         val track = AnimationTrack("graph-preview", channel, keyframes)
         val minFrame = keyframes.first().frame.toDouble()
         val maxFrame = keyframes.last().frame.toDouble().coerceAtLeast(minFrame + 1.0)
         val components: List<(com.crafts3d.ph.scene.Vector3) -> Float> = listOf(
             { it.x }, { it.y }, { it.z }
         )
-        val allValues = keyframes.flatMap { key ->
-            listOf(key.value.x, key.value.y, key.value.z)
-        }
-        val minValue = (allValues.minOrNull() ?: 0f).toDouble()
-        val maxValue = (allValues.maxOrNull() ?: 1f).toDouble()
-        val range = (maxValue - minValue).coerceAtLeast(1.0)
-        selectedFrame?.takeIf { it in keyframes.first().frame..keyframes.last().frame }?.let { frame ->
+        val axisLabels = listOf("X", "Y", "Z")
+        val laneHeight = (bottom - top) / 3f
+        val minFrameInt = keyframes.first().frame
+        val maxFrameInt = keyframes.last().frame
+
+        selectedFrame?.takeIf { it in minFrameInt..maxFrameInt }?.let { frame ->
             val x = left + ((frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
             canvas.drawLine(x, top, x, bottom, selectionPaint)
         }
-        val samples = 100
+
         components.forEachIndexed { axis, component ->
+            val laneTop = top + laneHeight * axis
+            val laneBottom = laneTop + laneHeight
+            val laneInset = dp(5f)
+            val plotTop = laneTop + laneInset
+            val plotBottom = laneBottom - laneInset
+            val values = keyframes.map { component(it.value) }
+            val minValue = values.minOrNull() ?: 0f
+            val maxValue = values.maxOrNull() ?: 1f
+
+            for (i in 0..2) {
+                val y = plotTop + (plotBottom - plotTop) * i / 2f
+                canvas.drawLine(left, y, right, y, gridPaint)
+            }
+            canvas.drawText(axisLabels[axis], dp(3f), laneTop + dp(10f), axisPaints[axis])
+
             val path = Path()
-            for (i in 0..samples) {
-                val frame = minFrame + (maxFrame - minFrame) * i / samples
+            for (i in 0..100) {
+                val frame = minFrame + (maxFrame - minFrame) * i / 100.0
                 val value = AnimationEvaluator.evaluate(track, frame) ?: continue
                 val x = left + ((frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
-                val y = bottom - ((component(value) - minValue) / range).toFloat() * (bottom - top)
+                val normalized = AnimationGraphScale.normalize(component(value), minValue, maxValue)
+                val y = plotBottom - normalized * (plotBottom - plotTop)
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             canvas.drawPath(path, axisPaints[axis])
+
             keyframes.forEach { key ->
                 val x = left + ((key.frame - minFrame) / (maxFrame - minFrame)).toFloat() * (right - left)
-                val y = bottom - ((component(key.value) - minValue) / range).toFloat() * (bottom - top)
+                val normalized = AnimationGraphScale.normalize(component(key.value), minValue, maxValue)
+                val y = plotBottom - normalized * (plotBottom - plotTop)
                 canvas.drawCircle(x, y, dp(3f), keyPaints[axis])
                 if (key.frame == selectedFrame) {
                     canvas.drawCircle(x, y, dp(6f), selectionPaint)
                 }
             }
         }
-        val legendY = height - dp(4f)
-        canvas.drawText("X", left, legendY, axisPaints[0])
-        canvas.drawText("Y", left + dp(18f), legendY, axisPaints[1])
-        canvas.drawText("Z", left + dp(36f), legendY, axisPaints[2])
     }
 
     private fun dp(value: Float): Float = value * density
