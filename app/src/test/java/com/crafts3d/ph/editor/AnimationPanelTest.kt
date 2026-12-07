@@ -19,6 +19,27 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 class AnimationPanelTest {
     @Test
+    fun autoKeyToggleReportsItsStateAndStartsDisabled() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        val changes = mutableListOf<Boolean>()
+        panel.onAutoKeyChanged = { changes += it }
+
+        val toggle = findViewWithDescription(panel, "Toggle automatic keyframe recording")!!
+        assertFalse(panel.isAutoKeyEnabled())
+        assertEquals("AUTO —", (toggle as android.widget.TextView).text.toString())
+
+        toggle.performClick()
+        assertTrue(panel.isAutoKeyEnabled())
+        assertEquals("AUTO ✓", toggle.text.toString())
+        assertEquals(listOf(true), changes)
+
+        toggle.performClick()
+        assertFalse(panel.isAutoKeyEnabled())
+        assertEquals("AUTO —", toggle.text.toString())
+        assertEquals(listOf(true, false), changes)
+    }
+
+    @Test
     fun timelinePanelAndEachStateTimelineFillTheirAvailableHeight() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
         assertEquals(LinearLayout.HORIZONTAL, panel.orientation)
