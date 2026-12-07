@@ -78,11 +78,15 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     fun refreshStateMode(state: AnimationState) {
         if (state.id !in statesById) return
         statesById[state.id] = state
-        val index = statesById.keys.indexOf(state.id)
-        val item = statesRow.childrenSequence().filterIsInstance<LinearLayout>().firstOrNull { row ->
-            (row.getChildAt(0)?.tag as? String) == state.id
-        } ?: return
-        val modeButton = item.getChildAt(1) as? TextView ?: return
+        var item: LinearLayout? = null
+        for (index in 0 until statesRow.childCount) {
+            val candidate = statesRow.getChildAt(index) as? LinearLayout ?: continue
+            if ((candidate.getChildAt(0)?.tag as? String) == state.id) {
+                item = candidate
+                break
+            }
+        }
+        val modeButton = item?.getChildAt(1) as? TextView ?: return
         modeButton.text = if (state.mode == AnimationStateMode.CONTINUE_POSE) "C" else "I"
         modeButton.contentDescription = stateModeDescription(state)
         modeButton.background = pillBackground(
