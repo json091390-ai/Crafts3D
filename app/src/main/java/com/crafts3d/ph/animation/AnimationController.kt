@@ -24,6 +24,15 @@ class AnimationController(
     val currentFramePosition: Double
         get() = framePosition
 
+    /** Updates clip data without restarting playback or discarding the current frame. */
+    fun replaceClipPreservingPlayback(nextClip: AnimationClip?) {
+        val wasPlaying = isPlaying
+        val previousPosition = framePosition
+        clip = nextClip
+        framePosition = nextClip?.let { previousPosition.coerceIn(it.startFrame.toDouble(), it.endFrame.toDouble()) } ?: 1.0
+        isPlaying = wasPlaying && nextClip != null && nextClip.endFrame > nextClip.startFrame
+    }
+
     fun setClip(nextClip: AnimationClip?) {
         isPlaying = false
         clip = nextClip
