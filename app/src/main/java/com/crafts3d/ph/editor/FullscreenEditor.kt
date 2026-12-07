@@ -407,6 +407,18 @@ class FullscreenEditor(
             onLoopChanged = { enabled ->
                 glView.queueEvent { animationController.isLooping = enabled }
             }
+            onClipSelected = { clipId ->
+                glView.queueEvent {
+                    animationController.clip?.let { syncActiveAnimationClip(it) }
+                    val selected = animationClipLibrary.select(clipId)
+                    animationClipLibrary = selected
+                    animationBridge.setClip(selected.activeClip)
+                    post { refreshAnimationClipPanel(selected.activeClip!!) }
+                }
+            }
+            onCreateClip = { showCreateAnimationClipDialog() }
+            onRenameClip = { showRenameAnimationClipDialog() }
+            onDeleteClip = { showDeleteAnimationClipDialog() }
             onEditKeyframe = { frame, channel ->
                 val selectedId = scene.selectedObject()?.takeIf {
                     it.type != SceneObjectType.CAMERA &&
@@ -1350,6 +1362,118 @@ class FullscreenEditor(
             )
         )
         if (::cameraSettingsPanel.isInitialized && cameraSettingsExpanded) refreshCameraSettingsPanel()
+    }
+
+    private fun refreshAnimationClipPanel(clip: AnimationClip) {
+        if (!::animationPanel.isInitialized) return
+        val library = animationClipLibrary
+        animationPanel.setClipOptions(library.clips.map { it.id to it.name }, library.activeClipId)
+        animationPanel.setFrameRange(clip.startFrame, clip.endFrame)
+        val firstTrack = clip.tracks.firstOrNull()
+        animationPanel.setKeyframeFrames(firstTrack?.keyframes.orEmpty().map { it.frame }.toSet())
+        animationPanel.setGraphKeyframes(
+            firstTrack?.keyframes.orEmpty(),
+            firstTrack?.channel ?: AnimationChannel.POSITION
+        )
+        animationPanel.setPlayheadFrame(clip.startFrame)
+    }
+
+    private fun showCreateAnimationClipDialog() {
+        val nameInput = EditText(context).apply {
+            hint = "Clip name"
+            setText("Animation " + (animationClipLibrary.clips.size + 1))
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Create Animation Clip")
+            .setView(nameInput)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CREATE") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isBlank()) {
+                    Toast.makeText(context, "Clip name cannot be empty", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                glView.queueEvent {
+                    animationController.clip?.let { syncActiveAnimationClip(it) }
+                    val previous = animationClipLibrary.activeClip
+                    val clip = AnimationClip(
+                        name = name,
+                        framesPerSecond = previous?.framesPerSecond ?: 24,
+                        startFrame = previous?.startFrame ?: 1,
+                        endFrame = previous?.endFrame ?: 24
+                    )
+                    animationClipLibrary = animationClipLibrary.add(clip, select = true)
+                    animationBridge.setClip(clip)
+                    post {
+                        refreshAnimationClipPanel(clip)
+                        Toast.makeText(context, "Clip created", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showRenameAnimationClipDialog() {
+        val active = animationClipLibrary.activeClip ?: return
+        val nameInput = EditText(context).apply {
+            hint = "Clip name"
+            setText(active.name)
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Rename Animation Clip")
+            .setView(nameInput)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isBlank()) {
+                    Toast.makeText(context, "Clip name cannot be empty", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                glView.queueEvent {
+                    animationController.clip?.let { syncActiveAnimationClip(it) }
+                    val currentId = animationClipLibrary.activeClipId
+                    if (currentId != null) {
+                        animationClipLibrary = animationClipLibrary.rename(currentId, name)
+                        val renamed = animationClipLibrary.activeClip!!
+                        post {
+                            refreshAnimationClipPanel(renamed)
+                            Toast.makeText(context, "Clip renamed", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showDeleteAnimationClipDialog() {
+        val active = animationClipLibrary.activeClip ?: return
+        AlertDialog.Builder(context)
+            .setTitle("Delete Animation Clip")
+            .setMessage("Delete \"" + active.name + "\"? This removes its keyframes from this project.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("DELETE") { _, _ ->
+                glView.queueEvent {
+                    animationController.clip?.let { syncActiveAnimationClip(it) }
+                    val deletingId = animationClipLibrary.activeClipId
+                    if (deletingId != null) {
+                        var updated = animationClipLibrary.delete(deletingId)
+                        if (updated.clips.isEmpty()) {
+                            val replacement = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+                            updated = updated.add(replacement, select = true)
+                        }
+                        animationClipLibrary = updated
+                        val next = updated.activeClip!!
+                        animationBridge.setClip(next)
+                        post {
+                            refreshAnimationClipPanel(next)
+                            Toast.makeText(context, "Clip deleted", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .show()
     }
 
     /** Keep persisted clips synchronized with keyframe edits on the GL thread. */
