@@ -9,6 +9,7 @@ import org.junit.Test
 
 class AnimationUndoHistoryTest {
     private fun clip(name: String, frame: Int = 1) = AnimationClip(
+        id = "test-$name",
         name = name,
         endFrame = 24,
         tracks = listOf(
