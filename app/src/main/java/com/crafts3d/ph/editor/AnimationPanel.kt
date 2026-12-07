@@ -36,6 +36,9 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onAddKeyframe: ((Int, AnimationChannel, AnimationInterpolation) -> Unit)? = null
     var onEditKeyframe: ((Int, AnimationChannel) -> Unit)? = null
     var onDeleteKeyframe: ((Int, AnimationChannel) -> Unit)? = null
+    var onCopyKeyframes: ((Int) -> Unit)? = null
+    var onPasteKeyframes: ((Int) -> Unit)? = null
+    var onMoveKeyframes: ((Int) -> Unit)? = null
     private var selectedInterpolation = AnimationInterpolation.LINEAR
     private lateinit var interpolationButtonLabel: TextView
     private var selectedChannel = AnimationChannel.POSITION
@@ -220,6 +223,15 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         }, LayoutParams(dp(34), dp(22)).apply {
             marginStart = dp(4)
         })
+        keyframeControls.addView(transportButton("COPY", "Copy all keyframes at selected frame") {
+            onCopyKeyframes?.invoke(displayedFrame)
+        }, LayoutParams(dp(42), dp(22)).apply { marginStart = dp(4) })
+        keyframeControls.addView(transportButton("PASTE", "Paste copied keyframes at selected frame") {
+            onPasteKeyframes?.invoke(displayedFrame)
+        }, LayoutParams(dp(46), dp(22)).apply { marginStart = dp(4) })
+        keyframeControls.addView(transportButton("MOVE", "Move all keyframes from selected frame") {
+            onMoveKeyframes?.invoke(displayedFrame)
+        }, LayoutParams(dp(42), dp(22)).apply { marginStart = dp(4) })
         val keyframeControlsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
