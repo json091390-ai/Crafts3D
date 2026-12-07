@@ -203,14 +203,14 @@ class FullscreenEditor(
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
             })
-            addView(buildTransformToolbar())
-            // Animation toggle sits immediately beside the Gizmo Control Axis toolbar icon.
+            // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             }, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
-                marginStart = dp(4)
+                marginEnd = dp(4)
             })
+            addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
