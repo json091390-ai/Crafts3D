@@ -1801,17 +1801,19 @@ class FullscreenEditor(
             val activeState = activeStateId?.let { id -> animationStateLibrary.states.firstOrNull { it.id == id } }
             if (activeState != null) {
                 val frame = animationStatePlayback.currentFrame.coerceIn(activeState.startFrame, activeState.endFrame)
-                var updatedState = activeState
-                changed.forEach { (channel, value) ->
+                var updatedState: AnimationState = activeState
+                for ((channel, value) in changed) {
                     updatedState = updatedState.withKeyframe(
                         objectId,
                         channel,
                         AnimationKeyframe(frame, value, interpolation)
                     )
                 }
-                val updatedLibrary = animationStateLibrary.update(activeState.id) { updatedState }
+                val stateToSave = updatedState
+                val stateIdToSave = activeState.id
+                val updatedLibrary = animationStateLibrary.update(stateIdToSave) { stateToSave }
                 recordAnimationStateEdit(updatedLibrary)
-                animationStateBridge.apply(updatedLibrary, activeState.id, frame.toDouble())
+                animationStateBridge.apply(updatedLibrary, stateIdToSave, frame.toDouble())
                 post {
                     animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
                     animationPanel.setPlayheadFrame(frame)
