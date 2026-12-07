@@ -12,6 +12,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatTextView
+import com.crafts3d.ph.animation.AnimationState
 
 /**
  * Horizontal state strip. Every State owns an independent, full-height KeyframeTimeline.
@@ -23,11 +24,13 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
-    private val stateNames = mutableListOf<String>()
+    private val statesById = linkedMapOf<String, AnimationState>()
     private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
     private val expandedStates = mutableSetOf<String>()
     private val keyframeFramesByState = linkedMapOf<String, Set<Int>>()
     private var activeState: String? = null
+    var onAddState: (() -> Unit)? = null
+    var onSelectState: ((String) -> Unit)? = null
     private var frameRangeStart: Int = 1
     private var frameRangeEnd: Int = 24
     private var currentPlayheadFrame: Int = 1
@@ -52,23 +55,38 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
         addStateButton()
     }
 
-    fun stateCount(): Int = stateNames.size
+    fun stateCount(): Int = statesById.size
 
     /** Updates only the currently active State timeline; other States retain their own markers. */
     fun setKeyframeFrames(frames: Set<Int>) {
-        val state = activeState ?: stateNames.firstOrNull() ?: return
+        val state = activeState ?: statesById.keys.firstOrNull() ?: return
         setKeyframeFrames(state, frames)
     }
 
     /** Explicit State-scoped marker update for callers that manage multiple animation tracks. */
     fun setKeyframeFrames(state: String, frames: Set<Int>) {
-        if (state !in stateNames) return
+        if (state !in statesById) return
         val stateFrames = frames.toSet()
         keyframeFramesByState[state] = stateFrames
         timelinesByState[state]?.setKeyframeFrames(stateFrames)
     }
 
-    fun activeStateName(): String? = activeState
+    fun activeStateName(): String? = activeState?.let { statesById[it]?.name }
+    fun activeStateId(): String? = activeState
+
+    /** Rebuilds the visible State strip from the persistent model, keyed by stable IDs. */
+    fun setAnimationStates(states: List<AnimationState>, activeStateId: String?) {
+        val expanded = expandedStates.toSet()
+        statesById.clear()
+        states.forEach { statesById[it.id] = it }
+        keyframeFramesByState.keys.retainAll(statesById.keys)
+        timelinesByState.keys.retainAll(statesById.keys)
+        expandedStates.retainAll(statesById.keys)
+        activeState = activeStateId?.takeIf { it in statesById }
+        statesRow.removeAllViews()
+        states.forEachIndexed { index, state -> addStateItem(state, index, state.id in expanded) }
+        refreshStateStyles()
+    }
 
     fun setFrameRange(startFrame: Int, endFrame: Int) {
         frameRangeStart = startFrame.coerceAtLeast(1)
@@ -95,7 +113,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
 
     /** Public for deterministic regression coverage; the State's own letter calls this path. */
     fun resizeTimeline(state: String, deltaPx: Int): Int {
-        if (state !in stateNames) return 0
+        if (state !in statesById) return 0
         val timeline = timelinesByState[state] ?: return 0
         val currentWidth = timeline.layoutParams?.width ?: defaultTimelineWidth
         val newWidth = (currentWidth + deltaPx).coerceIn(minTimelineWidth, maxTimelineWidth)
@@ -112,72 +130,60 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0)
             background = pillBackground(Color.argb(75, 95, 145, 205))
-            contentDescription = "Add State"
+            contentDescription = "Add Animation State"
             isClickable = true
             isFocusable = true
-            setOnClickListener {
-                val name = alphabeticName(stateNames.size)
-                stateNames.add(name)
-
-                val stateItem = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    contentDescription = "State item $name"
-                }
-                activeState = name
-                keyframeFramesByState[name] = emptySet()
-                val timeline = KeyframeTimeline(context, name).apply {
-                    visibility = View.GONE
-                    setFrameRange(frameRangeStart, frameRangeEnd)
-                    setKeyframeFrames(keyframeFramesByState.getValue(name))
-                    setPlayheadFrame(currentPlayheadFrame)
-                }
-                timelinesByState[name] = timeline
-                val stateView = StateHandleView(
-                    context = context,
-                    onTap = { toggleState(name) },
-                    onResize = { delta -> resizeTimeline(name, delta) }
-                ).apply {
-                    text = name
-                    textSize = 12f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.rgb(220, 232, 248))
-                    minWidth = dp(36)
-                    setPadding(dp(8), 0, dp(8), 0)
-                    contentDescription = "State $name"
-                    tag = name
-                    background = pillBackground(Color.argb(65, 100, 130, 170))
-                }
-
-                stateItem.addView(stateView, LayoutParams(dp(36), LayoutParams.MATCH_PARENT))
-                stateItem.addView(
-                    timeline,
-                    LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
-                        marginStart = dp(3)
-                    }
-                )
-                statesRow.addView(
-                    stateItem,
-                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
-                        marginEnd = dp(5)
-                    }
-                )
-                refreshStateStyles()
-                (statesRow.parent as? HorizontalScrollView)?.post {
-                    (statesRow.parent as? HorizontalScrollView)?.fullScroll(HorizontalScrollView.FOCUS_RIGHT)
-                }
-            }
+            setOnClickListener { onAddState?.invoke() }
         }
         addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(6)
         })
     }
 
+    private fun addStateItem(state: AnimationState, index: Int, expanded: Boolean) {
+        val id = state.id
+        keyframeFramesByState.putIfAbsent(id, state.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+        val stateItem = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = "Animation State ${state.name}"
+        }
+        val timeline = KeyframeTimeline(context, id).apply {
+            visibility = if (expanded) View.VISIBLE else View.GONE
+            setFrameRange(frameRangeStart, frameRangeEnd)
+            setKeyframeFrames(keyframeFramesByState.getValue(id))
+            setPlayheadFrame(currentPlayheadFrame)
+        }
+        timelinesByState[id] = timeline
+        val stateView = StateHandleView(
+            context = context,
+            onTap = { toggleState(id) },
+            onResize = { delta -> resizeTimeline(id, delta) }
+        ).apply {
+            text = alphabeticName(index)
+            textSize = 12f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(220, 232, 248))
+            minWidth = dp(36)
+            setPadding(dp(8), 0, dp(8), 0)
+            contentDescription = "State ${state.name}, ${state.mode.name}"
+            tag = id
+            background = pillBackground(Color.argb(65, 100, 130, 170))
+        }
+        stateItem.addView(stateView, LayoutParams(dp(36), LayoutParams.MATCH_PARENT))
+        stateItem.addView(timeline, LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
+            marginStart = dp(3)
+        })
+        statesRow.addView(stateItem, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply {
+            marginEnd = dp(5)
+        })
+    }
 
     private fun toggleState(state: String) {
         val timeline = timelinesByState[state] ?: return
         activeState = state
+        onSelectState?.invoke(state)
         val shouldOpen = timeline.visibility != View.VISIBLE
         timeline.visibility = if (shouldOpen) View.VISIBLE else View.GONE
         if (shouldOpen) expandedStates.add(state) else expandedStates.remove(state)
