@@ -39,6 +39,10 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onCopyKeyframes: ((Int) -> Unit)? = null
     var onPasteKeyframes: ((Int) -> Unit)? = null
     var onMoveKeyframes: ((Int) -> Unit)? = null
+    var onUndo: (() -> Unit)? = null
+    var onRedo: (() -> Unit)? = null
+    private lateinit var undoButton: TextView
+    private lateinit var redoButton: TextView
     private var selectedInterpolation = AnimationInterpolation.LINEAR
     private lateinit var interpolationButtonLabel: TextView
     private var selectedChannel = AnimationChannel.POSITION
@@ -232,6 +236,10 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         keyframeControls.addView(transportButton("MOVE", "Move all keyframes from selected frame") {
             onMoveKeyframes?.invoke(displayedFrame)
         }, LayoutParams(dp(42), dp(22)).apply { marginStart = dp(4) })
+        undoButton = transportButton("↶", "Undo animation edit") { onUndo?.invoke() }.apply { isEnabled = false; alpha = 0.45f }
+        keyframeControls.addView(undoButton, LayoutParams(dp(30), dp(22)).apply { marginStart = dp(4) })
+        redoButton = transportButton("↷", "Redo animation edit") { onRedo?.invoke() }.apply { isEnabled = false; alpha = 0.45f }
+        keyframeControls.addView(redoButton, LayoutParams(dp(30), dp(22)).apply { marginStart = dp(4) })
         val keyframeControlsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -273,6 +281,14 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             isFocusable = true
             setOnClickListener { action() }
         }
+
+    fun setUndoRedoEnabled(canUndo: Boolean, canRedo: Boolean) {
+        if (!::undoButton.isInitialized || !::redoButton.isInitialized) return
+        undoButton.isEnabled = canUndo
+        undoButton.alpha = if (canUndo) 1f else 0.45f
+        redoButton.isEnabled = canRedo
+        redoButton.alpha = if (canRedo) 1f else 0.45f
+    }
 
     fun currentInterpolation(): AnimationInterpolation = selectedInterpolation
     fun isAutoKeyEnabled(): Boolean = autoKeyEnabled

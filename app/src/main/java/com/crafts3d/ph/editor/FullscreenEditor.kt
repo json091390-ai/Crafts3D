@@ -35,6 +35,7 @@ import com.crafts3d.ph.animation.copyKeyframesAtFrame
 import com.crafts3d.ph.animation.pasteKeyframesAtFrame
 import com.crafts3d.ph.animation.moveKeyframesAtFrame
 import com.crafts3d.ph.animation.AnimationController
+import com.crafts3d.ph.animation.AnimationUndoHistory
 import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.CameraOrbitMath
@@ -83,6 +84,7 @@ class FullscreenEditor(
     private val initialAnimationClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
     @Volatile private var animationClipLibrary = AnimationClipLibrary(listOf(initialAnimationClip), initialAnimationClip.id)
     private val animationController = AnimationController(initialClip = initialAnimationClip)
+    private val animationUndoHistory = AnimationUndoHistory(initialAnimationClip)
     @Volatile private var autoKeyEnabled = false
     @Volatile private var keyframeClipboard: AnimationKeyframeClipboard? = null
     private val animationBridge = AnimationSceneBridge(
@@ -417,12 +419,47 @@ class FullscreenEditor(
                 glView.queueEvent { animationController.isLooping = enabled }
             }
             onAutoKeyChanged = { enabled -> autoKeyEnabled = enabled }
+            onUndo = {
+                glView.queueEvent {
+                    val restored = animationUndoHistory.undo()
+                    if (restored != null) {
+                        val frame = animationController.currentFrame
+                        animationBridge.replaceClipPreservingScene(restored, frame)
+                        syncActiveAnimationClip(restored)
+                        post {
+                            animationPanel.setFrameRange(restored.startFrame, restored.endFrame)
+                            animationPanel.setKeyframeFrames(restored.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                            animationPanel.setPlayheadFrame(frame)
+                            animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
+                            glView.requestRender()
+                        }
+                    }
+                }
+            }
+            onRedo = {
+                glView.queueEvent {
+                    val restored = animationUndoHistory.redo()
+                    if (restored != null) {
+                        val frame = animationController.currentFrame
+                        animationBridge.replaceClipPreservingScene(restored, frame)
+                        syncActiveAnimationClip(restored)
+                        post {
+                            animationPanel.setFrameRange(restored.startFrame, restored.endFrame)
+                            animationPanel.setKeyframeFrames(restored.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                            animationPanel.setPlayheadFrame(frame)
+                            animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
+                            glView.requestRender()
+                        }
+                    }
+                }
+            }
             onClipSelected = { clipId ->
                 if (clipId != animationClipLibrary.activeClipId) {
                     glView.queueEvent {
                         animationController.clip?.let { syncActiveAnimationClip(it) }
                         val selected = animationClipLibrary.select(clipId)
                         animationClipLibrary = selected
+                        animationUndoHistory.reset(selected.activeClip)
                         animationBridge.setClip(selected.activeClip)
                         post { refreshAnimationClipPanel(selected.activeClip!!) }
                     }
@@ -457,7 +494,7 @@ class FullscreenEditor(
                         try {
                             val updated = clip.pasteKeyframesAtFrame(copied, frame)
                             animationBridge.replaceClipPreservingScene(updated, frame)
-                            syncActiveAnimationClip(updated)
+                            recordAnimationEdit(updated)
                             post {
                                 animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                                 animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
@@ -496,7 +533,7 @@ class FullscreenEditor(
                                             post { Toast.makeText(context, "No keyframes to move at frame $sourceFrame", Toast.LENGTH_SHORT).show() }
                                         } else {
                                             animationBridge.replaceClipPreservingScene(updated, targetFrame)
-                                            syncActiveAnimationClip(updated)
+                                            recordAnimationEdit(updated)
                                             post {
                                                 animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                                                 animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
@@ -595,7 +632,7 @@ class FullscreenEditor(
                                                         )
                                                     )
                                                     animationBridge.replaceClipPreservingScene(updated, frame)
-                                                    syncActiveAnimationClip(updated)
+                                                    recordAnimationEdit(updated)
                                                     post {
                                                         animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
                                                         animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
@@ -691,6 +728,7 @@ class FullscreenEditor(
         }
         addView(animationPanel, animationPanelParams())
         refreshAnimationClipPanel(animationClipLibrary.activeClip!!)
+        animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
         refreshSelectionState()
     }
 
@@ -1516,6 +1554,7 @@ class FullscreenEditor(
                         endFrame = previous?.endFrame ?: 24
                     )
                     animationClipLibrary = animationClipLibrary.add(clip, select = true)
+                    animationUndoHistory.reset(clip)
                     animationBridge.setClip(clip)
                     post {
                         refreshAnimationClipPanel(clip)
@@ -1552,7 +1591,9 @@ class FullscreenEditor(
                         animationClipLibrary = animationClipLibrary.rename(targetClipId, name)
                         val renamed = animationClipLibrary.clips.first { it.id == targetClipId }
                         if (animationController.clip?.id == targetClipId) {
+                            animationUndoHistory.record(renamed)
                             animationBridge.replaceClipPreservingPlayback(renamed)
+                            post { animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo) }
                         }
                         post {
                             animationLibraryRefreshAfterClipAction(renamed)
@@ -1584,6 +1625,7 @@ class FullscreenEditor(
                         }
                         animationClipLibrary = updated
                         val next = updated.activeClip!!
+                        if (deletingActiveClip) animationUndoHistory.reset(next)
                         // Deleting an inactive clip must not restart or replace playback.
                         if (deletingActiveClip) animationBridge.setClip(next)
                         post {
@@ -1598,6 +1640,15 @@ class FullscreenEditor(
 
     private fun animationLibraryRefreshAfterClipAction(fallback: AnimationClip) {
         refreshAnimationClipPanel(animationClipLibrary.activeClip ?: fallback)
+    }
+
+    /** Record one committed user edit, then synchronize persistence and toolbar state. */
+    private fun recordAnimationEdit(clip: AnimationClip) {
+        animationUndoHistory.record(clip)
+        syncActiveAnimationClip(clip)
+        post {
+            animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
+        }
     }
 
     /** Keep persisted clips synchronized with keyframe edits on the GL thread. */
@@ -1663,6 +1714,7 @@ class FullscreenEditor(
                     }
                     val loadedActiveId = document.activeAnimationClipId?.takeIf { id -> loadedClips.any { it.id == id } } ?: loadedClips.first().id
                     animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
+                    animationUndoHistory.reset(animationClipLibrary.activeClip)
                     val loadedClip = animationClipLibrary.activeClip!!
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
                     if (::animationPanel.isInitialized) refreshAnimationClipPanel(loadedClip)

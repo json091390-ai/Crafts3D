@@ -40,6 +40,34 @@ class AnimationPanelTest {
     }
 
     @Test
+    fun undoRedoControlsStartDisabledAndInvokeTheirCallbacks() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        var undoCount = 0
+        var redoCount = 0
+        panel.onUndo = { undoCount++ }
+        panel.onRedo = { redoCount++ }
+
+        val undo = findViewWithDescription(panel, "Undo animation edit")!!
+        val redo = findViewWithDescription(panel, "Redo animation edit")!!
+        assertFalse(undo.isEnabled)
+        assertFalse(redo.isEnabled)
+
+        panel.setUndoRedoEnabled(true, false)
+        assertTrue(undo.isEnabled)
+        assertFalse(redo.isEnabled)
+        undo.performClick()
+        redo.performClick()
+        assertEquals(1, undoCount)
+        assertEquals(0, redoCount)
+
+        panel.setUndoRedoEnabled(false, true)
+        undo.performClick()
+        redo.performClick()
+        assertEquals(1, undoCount)
+        assertEquals(1, redoCount)
+    }
+
+    @Test
     fun timelinePanelAndEachStateTimelineFillTheirAvailableHeight() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
         assertEquals(LinearLayout.HORIZONTAL, panel.orientation)
