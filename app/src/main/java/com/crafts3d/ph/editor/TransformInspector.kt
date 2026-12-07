@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.Transform3D
 
 /**
  * Compact, editable inspector for the currently selected scene object.
@@ -23,13 +24,15 @@ import com.crafts3d.ph.scene.Vector3
 class TransformInspector(
     context: Context,
     private val scene: SceneManager,
-    private val onTransformChanged: () -> Unit
+    private val onTransformChanged: (String, Transform3D, Transform3D) -> Unit
 ) : LinearLayout(context) {
     private val objectName = TextView(context)
     private val fields = mutableMapOf<String, EditText>()
     private var refreshing = false
     private var suppressCommit = false
     private var lastSelectedId: String? = null
+    private var editStartObjectId: String? = null
+    private var editStartTransform: Transform3D? = null
 
     init {
         orientation = VERTICAL
@@ -64,6 +67,8 @@ class TransformInspector(
         if (selected?.id != lastSelectedId) {
             suppressCommit = true
             fields.values.forEach { it.clearFocus() }
+            editStartObjectId = null
+            editStartTransform = null
             suppressCommit = false
             lastSelectedId = selected?.id
         }
@@ -134,20 +139,34 @@ class TransformInspector(
             val key = "${keyPrefix}_${axis}"
             fields[key] = input
             input.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) commit(key, input)
+                if (hasFocus) {
+                    val selected = scene.selectedObject()
+                    editStartObjectId = selected?.id
+                    editStartTransform = selected?.transform
+                } else if (!suppressCommit) {
+                    commit(key, input, notifyChange = false)
+                    val objectId = editStartObjectId
+                    val before = editStartTransform
+                    val after = objectId?.let { scene.getObject(it)?.transform }
+                    if (objectId != null && before != null && after != null && before != after) {
+                        onTransformChanged(objectId, before, after)
+                    }
+                    editStartObjectId = null
+                    editStartTransform = null
+                }
             }
             input.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) {
                     if (!refreshing && !suppressCommit && input.hasFocus()) {
-                        commit(key, input, showError = false)
+                        commit(key, input, showError = false, notifyChange = false)
                     }
                 }
             })
             input.setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    commit(key, input)
+                    commit(key, input, notifyChange = false)
                     input.clearFocus()
                     true
                 } else false
@@ -161,7 +180,12 @@ class TransformInspector(
         sections.addView(row, LayoutParams(-1, dp(32)))
     }
 
-    private fun commit(key: String, input: EditText, showError: Boolean = true) {
+    private fun commit(
+        key: String,
+        input: EditText,
+        showError: Boolean = true,
+        notifyChange: Boolean = true
+    ) {
         if (refreshing || suppressCommit) return
         val selected = scene.selectedObject() ?: run {
             if (!input.hasFocus()) refresh()
@@ -203,7 +227,7 @@ class TransformInspector(
             else -> old.copy(scale = updatedVector)
         }
         if (scene.updateTransform(selected.id, updated)) {
-            onTransformChanged()
+            if (notifyChange) onTransformChanged(selected.id, old, updated)
             if (!input.hasFocus()) refresh()
         }
     }

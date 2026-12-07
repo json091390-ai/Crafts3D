@@ -13,6 +13,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import android.app.AlertDialog
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -20,6 +23,26 @@ import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.crafts3d.ph.animation.AnimationClip
+import com.crafts3d.ph.animation.AnimationClipLibrary
+import com.crafts3d.ph.animation.AnimationChannel
+import com.crafts3d.ph.animation.AnimationKeyframe
+import com.crafts3d.ph.animation.AnimationInterpolation
+import com.crafts3d.ph.animation.withKeyframe
+import com.crafts3d.ph.animation.withoutKeyframe
+import com.crafts3d.ph.animation.AnimationKeyframeClipboard
+import com.crafts3d.ph.animation.copyKeyframesAtFrame
+import com.crafts3d.ph.animation.pasteKeyframesAtFrame
+import com.crafts3d.ph.animation.moveKeyframesAtFrame
+import com.crafts3d.ph.animation.AnimationController
+import com.crafts3d.ph.animation.AnimationUndoHistory
+import com.crafts3d.ph.animation.AnimationStateLibrary
+import com.crafts3d.ph.animation.AnimationStateUndoHistory
+import com.crafts3d.ph.animation.AnimationState
+import com.crafts3d.ph.animation.AnimationStatePlaybackController
+import com.crafts3d.ph.animation.AnimationStateSceneBridge
+import com.crafts3d.ph.animation.AnimationStateMode
+import com.crafts3d.ph.animation.AnimationSceneBridge
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.CameraOrbitMath
 import com.crafts3d.ph.engine.FaceExtrudeGeometry
@@ -41,6 +64,8 @@ import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.input.CameraInputController
+import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.Transform3D
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
@@ -61,7 +86,42 @@ class FullscreenEditor(
     private val camera = Camera3D()
     private val scene = SceneManager()
     private val meshSelectionState = MeshComponentSelectionState()
-    private val renderer = Renderer3D(camera, scene, meshSelectionState)
+    // Scene animation is evaluated on the existing GLSurfaceView render thread.
+    private val initialAnimationClip = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+    @Volatile private var animationClipLibrary = AnimationClipLibrary(listOf(initialAnimationClip), initialAnimationClip.id)
+    @Volatile private var animationStateLibrary = AnimationStateLibrary()
+    private val animationStateUndoHistory = AnimationStateUndoHistory()
+    private val animationStatePlayback = AnimationStatePlaybackController()
+    @Volatile private var stateEditingMode = false
+    private val animationController = AnimationController(initialClip = initialAnimationClip)
+    private val animationUndoHistory = AnimationUndoHistory(initialAnimationClip)
+    @Volatile private var autoKeyEnabled = false
+    @Volatile private var keyframeClipboard: AnimationKeyframeClipboard? = null
+    @Volatile private var animationStateClipboard: AnimationKeyframeClipboard? = null
+    private val animationBridge = AnimationSceneBridge(
+        controller = animationController,
+        readTransform = { id -> scene.getObject(id)?.transform },
+        writeTransform = { id, transform -> scene.updateTransform(id, transform) }
+    )
+    private val animationStateBridge = AnimationStateSceneBridge(
+        readTransform = { id -> scene.getObject(id)?.transform },
+        writeTransform = { id, transform -> scene.updateTransform(id, transform) }
+    )
+    private val renderer = Renderer3D(
+        camera = camera,
+        scene = scene,
+        meshSelection = meshSelectionState,
+        animationBridge = animationBridge,
+        stateBridge = animationStateBridge,
+        statePlayback = animationStatePlayback,
+        stateLibraryProvider = { animationStateLibrary },
+        animationFramesPerSecond = { animationController.clip?.framesPerSecond ?: 24 },
+        onAnimationFrameChanged = { frame ->
+            post {
+                if (::animationPanel.isInitialized) animationPanel.setPlayheadFrame(frame)
+            }
+        }
+    )
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
         post {
@@ -165,6 +225,7 @@ class FullscreenEditor(
         // A fresh editor opens with an empty user scene. The internal Default Camera
         // remains available for MainViewport rendering but is hidden from the SCList.
         scene.ensureDefaultCamera()
+        cameraInput.onObjectTransformCommitted = ::recordAutoKeyChanges
         glView.apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
@@ -221,7 +282,8 @@ class FullscreenEditor(
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
-        transformInspector = TransformInspector(context, scene) {
+        transformInspector = TransformInspector(context, scene) { objectId, before, after ->
+            recordAutoKeyChanges(objectId, before, after)
             // Keep the camera fixed and avoid rebuilding Scene Tree rows for every typed digit.
             transformInspector.refresh()
         }.apply { visibility = View.GONE }
@@ -369,13 +431,600 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
-        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
+        animationPanel = AnimationPanel(context).apply {
+            visibility = View.GONE
+            onPlay = {
+                glView.queueEvent {
+                    val state = animationStateLibrary.activeState
+                    if (state != null) {
+                        animationBridge.stop()
+                        if (animationStatePlayback.activeStateId != state.id) animationStatePlayback.select(state)
+                        animationStatePlayback.play()
+                        animationStateBridge.apply(animationStateLibrary, state.id, animationStatePlayback.currentFramePosition)
+                    } else {
+                        animationStateBridge.restore()
+                        animationStatePlayback.select(null)
+                        animationBridge.play()
+                    }
+                }
+            }
+            onPause = {
+                glView.queueEvent {
+                    if (animationStatePlayback.activeStateId != null) animationStatePlayback.pause()
+                    else animationBridge.pause()
+                }
+            }
+            onStop = {
+                glView.queueEvent {
+                    if (animationStatePlayback.activeStateId != null) {
+                        val frame = animationStatePlayback.stop()
+                        animationStateBridge.apply(animationStateLibrary, animationStatePlayback.activeStateId!!, frame.toDouble())
+                    } else {
+                        animationBridge.stop()
+                    }
+                }
+            }
+            onSeek = { frame ->
+                glView.queueEvent {
+                    val stateId = animationStatePlayback.activeStateId
+                    if (stateId != null) {
+                        animationStatePlayback.seek(frame)
+                        animationStateBridge.apply(animationStateLibrary, stateId, animationStatePlayback.currentFramePosition)
+                    } else {
+                        animationBridge.seek(frame)
+                    }
+                }
+                glView.requestRender()
+            }
+            onLoopChanged = { enabled ->
+                glView.queueEvent {
+                    animationController.isLooping = enabled
+                    animationStatePlayback.isLooping = enabled
+                }
+            }
+            onAutoKeyChanged = { enabled -> autoKeyEnabled = enabled }
+            onUndo = {
+                glView.queueEvent {
+                    if (stateEditingMode) {
+                        animationStateUndoHistory.undo()?.let { restored ->
+                            animationStateLibrary = restored
+                            val state = restored.activeState
+                            if (state != null) {
+                                animationStatePlayback.select(state)
+                                animationStateBridge.apply(restored, state.id, state.startFrame.toDouble())
+                            } else {
+                                animationStatePlayback.select(null)
+                                animationStateBridge.restore()
+                            }
+                            post {
+                                animationPanel.setAnimationStates(restored.states, restored.activeStateId)
+                                animationPanel.setActiveAnimationState(restored.activeStateId)
+                                animationPanel.setFrameRange(state?.startFrame ?: 1, state?.endFrame ?: 24)
+                                animationPanel.setPlayheadFrame(state?.startFrame ?: 1)
+                                animationPanel.setUndoRedoEnabled(animationStateUndoHistory.canUndo, animationStateUndoHistory.canRedo)
+                                glView.requestRender()
+                            }
+                        }
+                    } else {
+                        val restored = animationUndoHistory.undo()
+                        if (restored != null) {
+                            val frame = animationController.currentFrame
+                            animationBridge.replaceClipPreservingScene(restored, frame)
+                            syncActiveAnimationClip(restored)
+                            post {
+                                animationPanel.setFrameRange(restored.startFrame, restored.endFrame)
+                                animationPanel.setKeyframeFrames(restored.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                animationPanel.setPlayheadFrame(frame)
+                                animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
+                                glView.requestRender()
+                            }
+                        }
+                    }
+                }
+            }
+            onRedo = {
+                glView.queueEvent {
+                    if (stateEditingMode) {
+                        animationStateUndoHistory.redo()?.let { restored ->
+                            animationStateLibrary = restored
+                            val state = restored.activeState
+                            if (state != null) {
+                                animationStatePlayback.select(state)
+                                animationStateBridge.apply(restored, state.id, state.startFrame.toDouble())
+                            } else {
+                                animationStatePlayback.select(null)
+                                animationStateBridge.restore()
+                            }
+                            post {
+                                animationPanel.setAnimationStates(restored.states, restored.activeStateId)
+                                animationPanel.setActiveAnimationState(restored.activeStateId)
+                                animationPanel.setFrameRange(state?.startFrame ?: 1, state?.endFrame ?: 24)
+                                animationPanel.setPlayheadFrame(state?.startFrame ?: 1)
+                                animationPanel.setUndoRedoEnabled(animationStateUndoHistory.canUndo, animationStateUndoHistory.canRedo)
+                                glView.requestRender()
+                            }
+                        }
+                    } else {
+                        val restored = animationUndoHistory.redo()
+                        if (restored != null) {
+                            val frame = animationController.currentFrame
+                            animationBridge.replaceClipPreservingScene(restored, frame)
+                            syncActiveAnimationClip(restored)
+                            post {
+                                animationPanel.setFrameRange(restored.startFrame, restored.endFrame)
+                                animationPanel.setKeyframeFrames(restored.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                animationPanel.setPlayheadFrame(frame)
+                                animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
+                                glView.requestRender()
+                            }
+                        }
+                    }
+                }
+            }
+            onClipSelected = { clipId ->
+                if (clipId != animationClipLibrary.activeClipId) {
+                    glView.queueEvent {
+                        animationStateBridge.restore()
+                        animationStatePlayback.select(null)
+                        animationStateLibrary = animationStateLibrary.clearSelection()
+                        stateEditingMode = false
+                        animationPanel.setActiveAnimationState(null)
+                        animationController.clip?.let { syncActiveAnimationClip(it) }
+                        val selected = animationClipLibrary.select(clipId)
+                        animationClipLibrary = selected
+                        animationUndoHistory.reset(selected.activeClip)
+                        animationBridge.setClip(selected.activeClip)
+                        post { refreshAnimationClipPanel(selected.activeClip!!) }
+                    }
+                }
+            }
+            onCreateClip = { showCreateAnimationClipDialog() }
+            onRenameClip = { showRenameAnimationClipDialog() }
+            onDeleteClip = { showDeleteAnimationClipDialog() }
+            onAddState = {
+                val clip = animationClipLibrary.activeClip
+                if (clip != null) {
+                    val existing = animationStateLibrary.states
+                    val pose = scene.allObjects()
+                        .filter { it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP }
+                        .associate { it.id to it.transform }
+                    val state = AnimationState(
+                        name = "State ${existing.size + 1}",
+                        mode = AnimationStateMode.CONTINUE_POSE,
+                        startFrame = clip.startFrame,
+                        endFrame = clip.endFrame,
+                        initialPose = pose
+                    )
+                    recordAnimationStateEdit(animationStateLibrary.add(state))
+                    stateEditingMode = true
+                    glView.queueEvent {
+                        animationBridge.stop()
+                        animationStatePlayback.select(animationStateLibrary.activeState)
+                        animationStateBridge.apply(animationStateLibrary, state.id, state.startFrame.toDouble())
+                    }
+                    animationPanel.setAnimationStates(
+                        animationStateLibrary.states,
+                        animationStateLibrary.activeStateId
+                    )
+                    Toast.makeText(context, "${state.name} added", Toast.LENGTH_SHORT).show()
+                }
+            }
+            onSelectState = { stateId ->
+                glView.queueEvent {
+                    animationBridge.stop()
+                    stateEditingMode = true
+                    animationStateLibrary = animationStateLibrary.select(stateId)
+                    val state = animationStateLibrary.activeState
+                    animationStatePlayback.select(state)
+                    if (state != null) {
+                        animationStateBridge.apply(animationStateLibrary, state.id, state.startFrame.toDouble())
+                    }
+                    post {
+                        animationPanel.setActiveAnimationState(animationStateLibrary.activeStateId)
+                        animationPanel.setFrameRange(state?.startFrame ?: 1, state?.endFrame ?: 24)
+                        animationPanel.setPlayheadFrame(state?.startFrame ?: 1)
+                        glView.requestRender()
+                    }
+                }
+            }
+            onToggleStateMode = { stateId ->
+                val current = animationStateLibrary.states.firstOrNull { it.id == stateId }
+                if (current != null) {
+                    val updatedMode = if (current.mode == AnimationStateMode.CONTINUE_POSE) {
+                        AnimationStateMode.INDEPENDENT
+                    } else {
+                        AnimationStateMode.CONTINUE_POSE
+                    }
+                    recordAnimationStateEdit(animationStateLibrary.update(stateId) {
+                        it.copy(mode = updatedMode)
+                    })
+                    animationStateLibrary.states.firstOrNull { it.id == stateId }?.let {
+                        animationPanel.refreshAnimationStateMode(it)
+                        Toast.makeText(
+                            context,
+                            "${it.name}: ${if (it.mode == AnimationStateMode.CONTINUE_POSE) "Continue Pose" else "Independent"}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            onCopyKeyframes = { frame ->
+                glView.queueEvent {
+                    val state = animationStateLibrary.activeState
+                    if (state != null) {
+                        val copied = state.copyKeyframesAtFrame(frame)
+                        animationStateClipboard = copied.takeUnless { it.isEmpty }
+                        keyframeClipboard = null
+                        post {
+                            Toast.makeText(context,
+                                if (copied.isEmpty) "No State keyframes at frame $frame" else "Copied ${copied.entries.size} State keyframe(s)",
+                                Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        val clip = animationController.clip
+                        if (clip == null) {
+                            post { Toast.makeText(context, "No active animation clip", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            val copied = clip.copyKeyframesAtFrame(frame)
+                            keyframeClipboard = copied.takeUnless { it.isEmpty }
+                            animationStateClipboard = null
+                            post {
+                                Toast.makeText(context,
+                                    if (copied.isEmpty) "No keyframes at frame $frame" else "Copied ${copied.entries.size} keyframe(s)",
+                                    Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
+            onPasteKeyframes = { frame ->
+                glView.queueEvent {
+                    val state = animationStateLibrary.activeState
+                    if (state != null) {
+                        val copied = animationStateClipboard
+                        if (copied == null) {
+                            post { Toast.makeText(context, "Copy keyframes from this State first", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            try {
+                                val updated = state.pasteKeyframesAtFrame(copied, frame)
+                                recordAnimationStateEdit(animationStateLibrary.update(state.id) { updated })
+                                post {
+                                    animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Pasted ${copied.entries.size} State keyframe(s) at frame $frame", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (error: IllegalArgumentException) {
+                                post { Toast.makeText(context, error.message ?: "Paste failed", Toast.LENGTH_SHORT).show() }
+                            }
+                        }
+                    } else {
+                        val clip = animationController.clip
+                        val copied = keyframeClipboard
+                        if (clip == null || copied == null) {
+                            post { Toast.makeText(context, "Copy keyframes first", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            try {
+                                val updated = clip.pasteKeyframesAtFrame(copied, frame)
+                                animationBridge.replaceClipPreservingScene(updated, frame)
+                                recordAnimationEdit(updated)
+                                post {
+                                    animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                    animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Pasted ${copied.entries.size} keyframe(s) at frame $frame", Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (error: IllegalArgumentException) {
+                                post { Toast.makeText(context, error.message ?: "Paste failed", Toast.LENGTH_SHORT).show() }
+                            }
+                        }
+                    }
+                }
+            }
+            onMoveKeyframes = { sourceFrame ->
+                val targetInput = EditText(context).apply {
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    hint = "Target frame"
+                }
+                AlertDialog.Builder(context)
+                    .setTitle("Move Keyframes from Frame $sourceFrame")
+                    .setView(targetInput)
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("MOVE") { _, _ ->
+                        val targetFrame = targetInput.text.toString().toIntOrNull()
+                        if (targetFrame == null) {
+                            Toast.makeText(context, "Enter a valid target frame", Toast.LENGTH_SHORT).show()
+                        } else {
+                            glView.queueEvent {
+                                val state = animationStateLibrary.activeState
+                                if (state != null) {
+                                    try {
+                                        val updated = state.moveKeyframesAtFrame(sourceFrame, targetFrame)
+                                        if (updated == state) {
+                                            post { Toast.makeText(context, "No State keyframes to move at frame $sourceFrame", Toast.LENGTH_SHORT).show() }
+                                        } else {
+                                            recordAnimationStateEdit(animationStateLibrary.update(state.id) { updated })
+                                            post {
+                                                animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                                animationPanel.setPlayheadFrame(targetFrame)
+                                                glView.requestRender()
+                                                Toast.makeText(context, "State keyframes moved to frame $targetFrame", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    } catch (error: IllegalArgumentException) {
+                                        post { Toast.makeText(context, error.message ?: "Move failed", Toast.LENGTH_SHORT).show() }
+                                    }
+                                } else {
+                                    val clip = animationController.clip
+                                    if (clip == null) {
+                                        post { Toast.makeText(context, "No active animation clip", Toast.LENGTH_SHORT).show() }
+                                    } else {
+                                        try {
+                                            val updated = clip.moveKeyframesAtFrame(sourceFrame, targetFrame)
+                                            if (updated == clip) {
+                                                post { Toast.makeText(context, "No keyframes to move at frame $sourceFrame", Toast.LENGTH_SHORT).show() }
+                                            } else {
+                                                animationBridge.replaceClipPreservingScene(updated, targetFrame)
+                                                recordAnimationEdit(updated)
+                                                post {
+                                                    animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                                    animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                                    animationPanel.setPlayheadFrame(targetFrame)
+                                                    glView.requestRender()
+                                                    Toast.makeText(context, "Keyframes moved to frame $targetFrame", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        } catch (error: IllegalArgumentException) {
+                                            post { Toast.makeText(context, error.message ?: "Move failed", Toast.LENGTH_SHORT).show() }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .show()
+            }
+            onEditKeyframe = { frame, channel ->
+                val selectedId = scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.CAMERA &&
+                        it.type != SceneObjectType.GROUP &&
+                        !it.locked
+                }?.id
+                if (selectedId == null) {
+                    Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val targetStateId = animationStateLibrary.activeStateId
+                    glView.queueEvent {
+                        val state = targetStateId?.let { id -> animationStateLibrary.states.firstOrNull { it.id == id } }
+                        val clip = if (targetStateId == null) animationController.clip else null
+                        val key = state?.tracks?.firstOrNull {
+                            it.objectId == selectedId && it.channel == channel
+                        }?.keyframes?.firstOrNull { it.frame == frame }
+                            ?: clip?.tracks?.firstOrNull {
+                                it.objectId == selectedId && it.channel == channel
+                            }?.keyframes?.firstOrNull { it.frame == frame }
+                        post {
+                            if ((state == null && clip == null) || key == null) {
+                                Toast.makeText(context, "No keyframe for this object/channel at frame " + frame, Toast.LENGTH_SHORT).show()
+                            } else {
+                                val fields = listOf(
+                                    EditText(context).apply { setText(key.value.x.toString()); hint = "X" },
+                                    EditText(context).apply { setText(key.value.y.toString()); hint = "Y" },
+                                    EditText(context).apply { setText(key.value.z.toString()); hint = "Z" }
+                                )
+                                val interpolationOptions = AnimationInterpolation.values()
+                                val interpolationSpinner = Spinner(context).apply {
+                                    adapter = ArrayAdapter(
+                                        context,
+                                        android.R.layout.simple_spinner_dropdown_item,
+                                        interpolationOptions.map { it.name }
+                                    )
+                                    setSelection(interpolationOptions.indexOf(key.interpolation).coerceAtLeast(0))
+                                }
+                                val editor = LinearLayout(context).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    setPadding(dp(20), dp(8), dp(20), dp(4))
+                                    fields.forEach { field ->
+                                        field.inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                                            android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
+                                            android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                                        addView(field, LinearLayout.LayoutParams(
+                                            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+                                        ))
+                                    }
+                                    addView(TextView(context).apply {
+                                        text = "Interpolation to next keyframe"
+                                        textSize = 12f
+                                    }, LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
+                                    ))
+                                    addView(interpolationSpinner, LinearLayout.LayoutParams(
+                                        LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+                                    ))
+                                }
+                                val editDialog = AlertDialog.Builder(context)
+                                    .setTitle("Edit " + channel.name + " · Frame " + frame)
+                                    .setView(editor)
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("SAVE", null)
+                                    .create()
+                                editDialog.setOnShowListener {
+                                    editDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                        val values = fields.map { it.text.toString().trim().toFloatOrNull() }
+                                        if (values.any { it == null || !it.isFinite() }) {
+                                            Toast.makeText(context, "Enter three valid finite numbers", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val x = values[0]!!
+                                            val y = values[1]!!
+                                            val z = values[2]!!
+                                            editDialog.dismiss()
+                                            glView.queueEvent {
+                                                val editedKey = AnimationKeyframe(
+                                                    frame,
+                                                    Vector3(x, y, z),
+                                                    interpolationOptions.getOrNull(interpolationSpinner.selectedItemPosition) ?: key.interpolation
+                                                )
+                                                if (targetStateId != null) {
+                                                    val currentState = animationStateLibrary.states.firstOrNull { it.id == targetStateId }
+                                                    if (currentState != null) {
+                                                        val updatedState = currentState.withKeyframe(selectedId, channel, editedKey)
+                                                        recordAnimationStateEdit(animationStateLibrary.update(targetStateId) { updatedState })
+                                                        post {
+                                                            animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                                            animationPanel.setPlayheadFrame(frame)
+                                                            glView.requestRender()
+                                                            Toast.makeText(context, "State keyframe updated", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                } else {
+                                                    val current = animationController.clip
+                                                    if (current != null) {
+                                                        val updated = current.withKeyframe(selectedId, channel, editedKey)
+                                                        animationBridge.replaceClipPreservingScene(updated, frame)
+                                                        recordAnimationEdit(updated)
+                                                        post {
+                                                            animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                                            animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                                            Toast.makeText(context, "Keyframe updated", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                editDialog.show()
+                            }
+                        }
+                    }
+                }
+            }
+            onDeleteKeyframe = { frame, channel ->
+                val selectedId = scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.CAMERA &&
+                        it.type != SceneObjectType.GROUP &&
+                        !it.locked
+                }?.id
+                if (selectedId == null) {
+                    Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val targetStateId = animationStateLibrary.activeStateId
+                    glView.queueEvent {
+                        val currentState = targetStateId?.let { id -> animationStateLibrary.states.firstOrNull { it.id == id } }
+                        val current = if (targetStateId == null) animationController.clip else null
+                        val track = currentState?.tracks?.firstOrNull {
+                            it.objectId == selectedId && it.channel == channel
+                        } ?: current?.tracks?.firstOrNull {
+                            it.objectId == selectedId && it.channel == channel
+                        }
+                        if ((currentState == null && current == null) || track?.keyframes?.none { it.frame == frame } != false) {
+                            post {
+                                Toast.makeText(context, "No keyframe to delete at frame " + frame, Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            if (targetStateId != null && currentState != null) {
+                                val updatedState = currentState.withoutKeyframe(selectedId, channel, frame)
+                                recordAnimationStateEdit(animationStateLibrary.update(targetStateId) { updatedState })
+                                post {
+                                    animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "State keyframe deleted", Toast.LENGTH_SHORT).show()
+                                }
+                            } else if (current != null) {
+                                val updated = current.withoutKeyframe(selectedId, channel, frame)
+                                animationBridge.replaceClipPreservingScene(updated, frame)
+                                recordAnimationEdit(updated)
+                                post {
+                                    animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                    animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Keyframe deleted", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            onAddKeyframe = { frame, channel, interpolation ->
+                val selectedId = scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.CAMERA &&
+                        it.type != SceneObjectType.GROUP &&
+                        !it.locked
+                }?.id
+                if (selectedId == null) {
+                    Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val targetStateId = animationStateLibrary.activeStateId
+                    glView.queueEvent {
+                        val selected = scene.getObject(selectedId)
+                        val transform = selected?.takeIf {
+                            it.type != SceneObjectType.CAMERA &&
+                                it.type != SceneObjectType.GROUP &&
+                                !it.locked
+                        }?.transform
+                        if (transform == null) {
+                            post { Toast.makeText(context, "Selected object is no longer editable", Toast.LENGTH_SHORT).show() }
+                        } else {
+                            val value = when (channel) {
+                                AnimationChannel.POSITION -> transform.position
+                                AnimationChannel.ROTATION -> transform.rotation
+                                AnimationChannel.SCALE -> transform.scale
+                            }
+                            val newKeyframe = AnimationKeyframe(frame, value, interpolation)
+                            if (targetStateId != null) {
+                                val currentState = animationStateLibrary.states.firstOrNull { it.id == targetStateId }
+                                if (currentState == null) {
+                                    post { Toast.makeText(context, "Active Animation State no longer exists", Toast.LENGTH_SHORT).show() }
+                                } else {
+                                    try {
+                                        val updatedState = currentState.withKeyframe(selectedId, channel, newKeyframe)
+                                        recordAnimationStateEdit(animationStateLibrary.update(targetStateId) { updatedState })
+                                        post {
+                                            animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                            animationPanel.setPlayheadFrame(frame)
+                                            glView.requestRender()
+                                            Toast.makeText(context, channel.name + " State keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
+                                        }
+                                    } catch (error: IllegalArgumentException) {
+                                        post { Toast.makeText(context, error.message ?: "State keyframe could not be added", Toast.LENGTH_SHORT).show() }
+                                    }
+                                }
+                            } else {
+                                val activeClip = animationController.clip
+                                    ?: AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+                                val updatedClip = activeClip.withKeyframe(selectedId, channel, newKeyframe)
+                                animationBridge.replaceClipPreservingScene(updatedClip, frame)
+                                recordAnimationEdit(updatedClip)
+                                post {
+                                    animationPanel.setFrameRange(updatedClip.startFrame, updatedClip.endFrame)
+                                    animationPanel.setKeyframeFrames(updatedClip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
+                                    animationPanel.setPlayheadFrame(frame)
+                                    Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         addView(animationPanel, animationPanelParams())
+        refreshAnimationClipPanel(animationClipLibrary.activeClip!!)
+        animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
         refreshSelectionState()
     }
 
-    fun onResume() = glView.onResume()
-    fun onPause() = glView.onPause()
+    fun onResume() {
+        renderer.resetAnimationClock()
+        glView.onResume()
+    }
+
+    fun onPause() {
+        renderer.resetAnimationClock()
+        glView.onPause()
+    }
 
     /** Ask the Activity to launch Android's SAF create-document picker. */
     fun requestSaveProject(projectName: String) {
@@ -1121,12 +1770,228 @@ class FullscreenEditor(
         if (::cameraSettingsPanel.isInitialized && cameraSettingsExpanded) refreshCameraSettingsPanel()
     }
 
+    private fun refreshAnimationClipPanel(clip: AnimationClip) {
+        if (!::animationPanel.isInitialized) return
+        val library = animationClipLibrary
+        animationPanel.setClipOptions(library.clips.map { it.id to it.name }, library.activeClipId)
+        animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+        animationPanel.setFrameRange(clip.startFrame, clip.endFrame)
+        animationPanel.setKeyframeFrames(clip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
+        animationPanel.setPlayheadFrame(clip.startFrame)
+    }
+
+    /**
+     * Records only transform channels that actually changed. Gesture edits and inspector edits
+     * share this path so Auto Key behaves consistently across both input methods.
+     */
+    private fun recordAutoKeyChanges(objectId: String, before: Transform3D, after: Transform3D) {
+        if (!autoKeyEnabled || before == after) return
+        val target = scene.getObject(objectId) ?: return
+        if (target.type == SceneObjectType.CAMERA || target.type == SceneObjectType.GROUP || target.locked) return
+        val changed = mutableListOf<Pair<AnimationChannel, Vector3>>()
+        if (before.position != after.position) changed += AnimationChannel.POSITION to after.position
+        if (before.rotation != after.rotation) changed += AnimationChannel.ROTATION to after.rotation
+        if (before.scale != after.scale) changed += AnimationChannel.SCALE to after.scale
+        if (changed.isEmpty()) return
+
+        glView.queueEvent {
+            if (!autoKeyEnabled || animationController.isPlaying || animationStatePlayback.isPlaying) return@queueEvent
+            val interpolation = if (::animationPanel.isInitialized) animationPanel.currentInterpolation() else AnimationInterpolation.LINEAR
+            val activeStateId = animationStateLibrary.activeStateId
+            val activeState = activeStateId?.let { id -> animationStateLibrary.states.firstOrNull { it.id == id } }
+            if (activeState != null) {
+                val frame = animationStatePlayback.currentFrame.coerceIn(activeState.startFrame, activeState.endFrame)
+                var updatedState: AnimationState = activeState
+                for ((channel, value) in changed) {
+                    updatedState = updatedState.withKeyframe(
+                        objectId,
+                        channel,
+                        AnimationKeyframe(frame, value, interpolation)
+                    )
+                }
+                val stateToSave = updatedState
+                val stateIdToSave = activeState.id
+                val updatedLibrary = animationStateLibrary.update(stateIdToSave) { stateToSave }
+                recordAnimationStateEdit(updatedLibrary)
+                animationStateBridge.apply(updatedLibrary, stateIdToSave, frame.toDouble())
+                post {
+                    animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                    animationPanel.setPlayheadFrame(frame)
+                    glView.requestRender()
+                    Toast.makeText(context, "STATE AUTO KEY · " + changed.joinToString { it.first.name } + " · F" + frame, Toast.LENGTH_SHORT).show()
+                }
+                return@queueEvent
+            }
+
+            var updated = animationController.clip ?: return@queueEvent
+            val frame = animationController.currentFrame
+            changed.forEach { (channel, value) ->
+                updated = updated.withKeyframe(objectId, channel, AnimationKeyframe(frame, value, interpolation))
+            }
+            animationBridge.replaceClipPreservingScene(updated, frame)
+            recordAnimationEdit(updated)
+            post {
+                animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
+                animationPanel.setPlayheadFrame(frame)
+                glView.requestRender()
+                Toast.makeText(context, "AUTO KEY · " + changed.joinToString { it.first.name } + " · F" + frame, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    private fun showCreateAnimationClipDialog() {
+        val nameInput = EditText(context).apply {
+            hint = "Clip name"
+            setText("Animation " + (animationClipLibrary.clips.size + 1))
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Create Animation Clip")
+            .setView(nameInput)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CREATE") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isBlank()) {
+                    Toast.makeText(context, "Clip name cannot be empty", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                glView.queueEvent {
+                    animationController.clip?.let { syncActiveAnimationClip(it) }
+                    val previous = animationClipLibrary.activeClip
+                    val clip = AnimationClip(
+                        name = name,
+                        framesPerSecond = previous?.framesPerSecond ?: 24,
+                        startFrame = previous?.startFrame ?: 1,
+                        endFrame = previous?.endFrame ?: 24
+                    )
+                    animationClipLibrary = animationClipLibrary.add(clip, select = true)
+                    animationUndoHistory.reset(clip)
+                    animationBridge.setClip(clip)
+                    post {
+                        refreshAnimationClipPanel(clip)
+                        Toast.makeText(context, "Clip created", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showRenameAnimationClipDialog() {
+        val active = animationClipLibrary.activeClip ?: return
+        // Bind the dialog to the clip shown when it opened. The user may switch
+        // clips before confirming, and that must not redirect the rename.
+        val targetClipId = active.id
+        val nameInput = EditText(context).apply {
+            hint = "Clip name"
+            setText(active.name)
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Rename Animation Clip")
+            .setView(nameInput)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isBlank()) {
+                    Toast.makeText(context, "Clip name cannot be empty", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                glView.queueEvent {
+                    animationController.clip?.let { syncActiveAnimationClip(it) }
+                    if (animationClipLibrary.clips.any { it.id == targetClipId }) {
+                        animationClipLibrary = animationClipLibrary.rename(targetClipId, name)
+                        val renamed = animationClipLibrary.clips.first { it.id == targetClipId }
+                        if (animationController.clip?.id == targetClipId) {
+                            animationUndoHistory.record(renamed)
+                            animationBridge.replaceClipPreservingPlayback(renamed)
+                            post { animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo) }
+                        }
+                        post {
+                            animationLibraryRefreshAfterClipAction(renamed)
+                            Toast.makeText(context, "Clip renamed", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showDeleteAnimationClipDialog() {
+        val active = animationClipLibrary.activeClip ?: return
+        // Keep the confirmation bound to the clip whose name is displayed.
+        val targetClipId = active.id
+        AlertDialog.Builder(context)
+            .setTitle("Delete Animation Clip")
+            .setMessage("Delete \"" + active.name + "\"? This removes its keyframes from this project.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("DELETE") { _, _ ->
+                glView.queueEvent {
+                    animationController.clip?.let { syncActiveAnimationClip(it) }
+                    if (animationClipLibrary.clips.any { it.id == targetClipId }) {
+                        val deletingActiveClip = animationClipLibrary.activeClipId == targetClipId
+                        var updated = animationClipLibrary.delete(targetClipId)
+                        if (updated.clips.isEmpty()) {
+                            val replacement = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+                            updated = updated.add(replacement, select = true)
+                        }
+                        animationClipLibrary = updated
+                        val next = updated.activeClip!!
+                        if (deletingActiveClip) animationUndoHistory.reset(next)
+                        // Deleting an inactive clip must not restart or replace playback.
+                        if (deletingActiveClip) animationBridge.setClip(next)
+                        post {
+                            refreshAnimationClipPanel(next)
+                            Toast.makeText(context, "Clip deleted", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun animationLibraryRefreshAfterClipAction(fallback: AnimationClip) {
+        refreshAnimationClipPanel(animationClipLibrary.activeClip ?: fallback)
+    }
+
+    /** Record one committed State edit and refresh State history controls. */
+    private fun recordAnimationStateEdit(library: AnimationStateLibrary) {
+        animationStateUndoHistory.record(library)
+        animationStateLibrary = library
+        post {
+            animationPanel.setUndoRedoEnabled(animationStateUndoHistory.canUndo, animationStateUndoHistory.canRedo)
+        }
+    }
+
+    /** Record one committed user edit, then synchronize persistence and toolbar state. */
+    private fun recordAnimationEdit(clip: AnimationClip) {
+        animationUndoHistory.record(clip)
+        syncActiveAnimationClip(clip)
+        post {
+            animationPanel.setUndoRedoEnabled(animationUndoHistory.canUndo, animationUndoHistory.canRedo)
+        }
+    }
+
+    /** Keep persisted clips synchronized with keyframe edits on the GL thread. */
+    private fun syncActiveAnimationClip(clip: AnimationClip) {
+        val current = animationClipLibrary
+        animationClipLibrary = if (current.clips.any { it.id == clip.id }) current.update(clip.id) { clip }
+        else current.add(clip, select = true)
+    }
+
     /** Serialize a stable scene snapshot and write it to the selected SAF URI. */
     fun saveProjectTo(uri: Uri, resolver: ContentResolver) {
         val identity = scene.projectIdentity()
         syncActiveCameraPerspectiveToScene()
         val snapshot = scene.allObjects()
-        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId()) }
+        val animationLibrary = animationClipLibrary
+        val payload = runCatching {
+            SceneProjectCodec.encode(
+                identity, snapshot, scene.activeCameraId(),
+                animationClips = animationLibrary.clips,
+                activeAnimationClipId = animationLibrary.activeClipId,
+                animationStates = animationStateLibrary.states
+            )
+        }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
                 return
@@ -1164,6 +2029,21 @@ class FullscreenEditor(
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
+                    // Replace animation data without restoring transforms from the previous scene.
+                    val loadedClips = document.animationClips.ifEmpty {
+                        listOf(AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24))
+                    }
+                    val loadedActiveId = document.activeAnimationClipId?.takeIf { id -> loadedClips.any { it.id == id } } ?: loadedClips.first().id
+                    animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
+                    animationStateLibrary = AnimationStateLibrary(document.animationStates)
+                    animationStateUndoHistory.reset(animationStateLibrary)
+                    animationStatePlayback.select(animationStateLibrary.activeState)
+                    stateEditingMode = animationStateLibrary.activeStateId != null
+                    animationStateBridge.restore()
+                    animationUndoHistory.reset(animationClipLibrary.activeClip)
+                    val loadedClip = animationClipLibrary.activeClip!!
+                    animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
+                    if (::animationPanel.isInitialized) refreshAnimationClipPanel(loadedClip)
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)

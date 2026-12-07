@@ -4,6 +4,10 @@ import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.crafts3d.ph.animation.AnimationSceneBridge
+import com.crafts3d.ph.animation.AnimationStateLibrary
+import com.crafts3d.ph.animation.AnimationStatePlaybackController
+import com.crafts3d.ph.animation.AnimationStateSceneBridge
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -23,8 +27,25 @@ enum class TransformMode { SELECT, MOVE, ROTATE, SCALE }
 class Renderer3D(
     private val camera: Camera3D,
     private val scene: SceneManager,
-    private val meshSelection: MeshComponentSelectionState
+    private val meshSelection: MeshComponentSelectionState,
+    private val animationBridge: AnimationSceneBridge? = null,
+    private val stateBridge: AnimationStateSceneBridge? = null,
+    private val statePlayback: AnimationStatePlaybackController? = null,
+    private val stateLibraryProvider: (() -> AnimationStateLibrary)? = null,
+    private val animationFramesPerSecond: (() -> Int)? = null,
+    private val onAnimationFrameChanged: ((Int) -> Unit)? = null
 ) : GLSurfaceView.Renderer {
+    @Volatile private var lastAnimationFrameNanos = 0L
+    private var lastReportedAnimationFrame = -1
+    private var lastAppliedStateId: String? = null
+    private var lastAppliedStateFrame = Double.NaN
+    private var lastAppliedStateLibrary: AnimationStateLibrary? = null
+
+    /** Reset after Activity pause/resume so suspended time is not added to playback. */
+    fun resetAnimationClock() {
+        lastAnimationFrameNanos = 0L
+    }
+
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
@@ -276,6 +297,68 @@ class Renderer3D(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        val stateController = statePlayback
+        val stateId = stateController?.activeStateId
+        if (stateId != null && stateBridge != null && stateLibraryProvider != null) {
+            val now = System.nanoTime()
+            val previous = lastAnimationFrameNanos
+            if (stateController.isPlaying) {
+                lastAnimationFrameNanos = now
+                if (previous != 0L) {
+                    // Cap delayed frames so a brief rendering stall cannot skip a large pose range.
+                    val deltaSeconds = ((now - previous).coerceAtLeast(0L) / 1_000_000_000.0)
+                        .coerceAtMost(0.1)
+                    stateController.advance(deltaSeconds, animationFramesPerSecond?.invoke() ?: 24)
+                }
+            } else {
+                lastAnimationFrameNanos = 0L
+            }
+            val frame = stateController.currentFrame
+            val framePosition = stateController.currentFramePosition
+            val library = stateLibraryProvider.invoke()
+            // While paused, keep the sampled pose stable so the user can manipulate objects.
+            // Re-evaluate only for active playback or when State, frame, or immutable library data changes.
+            val stateSampleChanged = stateId != lastAppliedStateId ||
+                framePosition != lastAppliedStateFrame ||
+                library !== lastAppliedStateLibrary
+            if (stateController.isPlaying || stateSampleChanged) {
+                stateBridge.apply(library, stateId, framePosition)
+                lastAppliedStateId = stateId
+                lastAppliedStateFrame = framePosition
+                lastAppliedStateLibrary = library
+            }
+            if (frame != lastReportedAnimationFrame) {
+                lastReportedAnimationFrame = frame
+                onAnimationFrameChanged?.invoke(frame)
+            }
+        } else {
+            lastAppliedStateId = null
+            lastAppliedStateFrame = Double.NaN
+            lastAppliedStateLibrary = null
+            val animation = animationBridge
+            if (animation?.isPlaying == true) {
+                val now = System.nanoTime()
+                val previous = lastAnimationFrameNanos
+                lastAnimationFrameNanos = now
+                if (previous != 0L) {
+                    // Cap a delayed frame to avoid a large visual jump after a brief stall.
+                    val deltaSeconds = ((now - previous).coerceAtLeast(0L) / 1_000_000_000.0)
+                        .coerceAtMost(0.1)
+                    val frame = animation.advance(deltaSeconds)
+                    if (frame != lastReportedAnimationFrame) {
+                        lastReportedAnimationFrame = frame
+                        onAnimationFrameChanged?.invoke(frame)
+                    }
+                }
+            } else {
+                lastAnimationFrameNanos = 0L
+                val frame = animation?.currentFrame
+                if (frame != null && frame != lastReportedAnimationFrame) {
+                    lastReportedAnimationFrame = frame
+                    onAnimationFrameChanged?.invoke(frame)
+                }
+            }
+        }
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val fpvId = fpvCameraId

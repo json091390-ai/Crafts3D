@@ -28,6 +28,8 @@ class KeyframeTimeline(
     private val rulerView = TimelineRulerView(context)
     private lateinit var timelineScroll: HorizontalScrollView
     private lateinit var scrollbar: TimelineScrollbarView
+    private var frameRangeStart = 1
+    private var frameRangeEnd = 24
 
     init {
         orientation = VERTICAL
@@ -40,7 +42,7 @@ class KeyframeTimeline(
             setStroke(dp(1), Color.argb(55, 155, 185, 220))
         }
 
-        val contentWidth = dp(TimelineRulerView.FRAME_COUNT * TimelineRulerView.FRAME_SPACING_DP + 20)
+        val contentWidth = contentWidthPx()
         timelineScroll = TimelineScrollView(context) {
             if (::scrollbar.isInitialized) scrollbar.invalidate()
         }.apply {
@@ -72,6 +74,17 @@ class KeyframeTimeline(
         addView(scrollbar, LayoutParams(LayoutParams.MATCH_PARENT, dp(10)))
     }
 
+    /** Set the clip's visible frame range and resize the scrollable ruler accordingly. */
+    fun setFrameRange(startFrame: Int, endFrame: Int) {
+        frameRangeStart = startFrame.coerceAtLeast(1)
+        frameRangeEnd = endFrame.coerceAtLeast(frameRangeStart)
+        rulerView.setFrameRange(frameRangeStart, frameRangeEnd)
+        rulerView.layoutParams = rulerView.layoutParams.apply { width = contentWidthPx() }
+        rulerView.requestLayout()
+        setPlayheadFrame(rulerView.playheadFrame)
+        scrollbar.invalidate()
+    }
+
     /** Set the frames that should display a diamond overlay. Numbers remain underneath. */
     fun setKeyframeFrames(frames: Set<Int>) {
         rulerView.setKeyframeFrames(frames)
@@ -84,8 +97,9 @@ class KeyframeTimeline(
 
     /** The playback controller updates this frame; increasing moves right, decreasing moves left. */
     fun setPlayheadFrame(frame: Int) {
-        rulerView.setPlayheadFrame(frame)
-        val targetX = rulerView.frameCenterPx(frame)
+        val clampedFrame = frame.coerceIn(frameRangeStart, frameRangeEnd)
+        rulerView.setPlayheadFrame(clampedFrame)
+        val targetX = rulerView.frameCenterPx(clampedFrame)
         val left = timelineScroll.scrollX
         val right = left + timelineScroll.width
         if (targetX < left || targetX > right) {
@@ -106,6 +120,9 @@ class KeyframeTimeline(
         params.width = widthPx
         layoutParams = params
     }
+
+    private fun contentWidthPx(): Int =
+        dp((frameRangeEnd - frameRangeStart) * TimelineRulerView.FRAME_SPACING_DP + 20)
 
     private fun dp(value: Int): Int = (value * density).toInt()
 
@@ -160,6 +177,8 @@ class KeyframeTimeline(
         }
         private val diamondPath = Path()
         private var keyframeFrames: Set<Int> = emptySet()
+        private var frameRangeStart: Int = 1
+        private var frameRangeEnd: Int = FRAME_COUNT
         var playheadFrame: Int = 1
             private set
 
@@ -168,48 +187,65 @@ class KeyframeTimeline(
             setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         }
 
+        fun setFrameRange(startFrame: Int, endFrame: Int) {
+            frameRangeStart = startFrame.coerceAtLeast(1)
+            frameRangeEnd = endFrame.coerceAtLeast(frameRangeStart)
+            keyframeFrames = keyframeFrames.filter { it in frameRangeStart..frameRangeEnd }.toSet()
+            playheadFrame = playheadFrame.coerceIn(frameRangeStart, frameRangeEnd)
+            invalidate()
+        }
+
         fun setKeyframeFrames(frames: Set<Int>) {
-            keyframeFrames = frames.filter { it in 1..FRAME_COUNT }.toSet()
+            keyframeFrames = frames.filter { it in frameRangeStart..frameRangeEnd }.toSet()
             invalidate()
         }
 
         fun hasKeyframeAt(frame: Int): Boolean = frame in keyframeFrames
 
-        fun hasDiamondMarkerAt(frame: Int): Boolean = frame in 1..FRAME_COUNT
+        fun hasDiamondMarkerAt(frame: Int): Boolean = frame in frameRangeStart..frameRangeEnd
 
         fun setPlayheadFrame(frame: Int) {
-            playheadFrame = frame.coerceIn(1, FRAME_COUNT)
+            playheadFrame = frame.coerceIn(frameRangeStart, frameRangeEnd)
             invalidate()
         }
 
         fun frameCenterPx(frame: Int): Float =
-            dp(10).toFloat() + (frame.coerceIn(1, FRAME_COUNT) - 1) * dp(FRAME_SPACING_DP)
+            dp(10).toFloat() + (frame.coerceIn(frameRangeStart, frameRangeEnd) - frameRangeStart) * dp(FRAME_SPACING_DP)
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val baselineY = dp(21).toFloat()
             canvas.drawLine(dp(10).toFloat(), baselineY, width - dp(10).toFloat(), baselineY, linePaint)
 
-            // Long ticks are directly above their numbers; short ticks sit between them.
-            for (frame in 1..FRAME_COUNT) {
-                val x = frameCenterPx(frame)
-                canvas.drawLine(x, 0f, x, baselineY, linePaint)
-                if (frame < FRAME_COUNT) {
-                    for (part in 1..3) {
-                        val minorX = x + dp(FRAME_SPACING_DP) * (part / 4f)
-                        canvas.drawLine(minorX, dp(9).toFloat(), minorX, baselineY, linePaint)
-                    }
-                }
-            }
+            // Only visit frames intersecting the current viewport. A long clip may
+            // contain 1,000 frames, but a phone typically displays only a few dozen.
+            val spacingPx = dp(FRAME_SPACING_DP).coerceAtLeast(1)
+            val clip = canvas.clipBounds
+            val firstVisibleFrame = (
+                frameRangeStart + kotlin.math.floor((clip.left - dp(10)) / spacingPx.toFloat()).toInt() - 1
+            ).coerceIn(frameRangeStart, frameRangeEnd)
+            val lastVisibleFrame = (
+                frameRangeStart + kotlin.math.floor((clip.right - dp(10)) / spacingPx.toFloat()).toInt() + 1
+            ).coerceIn(frameRangeStart, frameRangeEnd)
 
-            // Keep the playhead behind frame labels so it does not obscure the numbers.
+            // Keep the playhead behind frame labels so it does not obscure numbers.
             val playheadX = frameCenterPx(playheadFrame)
             canvas.drawLine(playheadX, 0f, playheadX, height.toFloat(), playheadPaint)
 
-            // A subtle guide diamond is visible on every frame immediately.
-            // Actual keyframes use a stronger fill/outline but remain separate data.
-            for (frame in 1..FRAME_COUNT) {
+            for (frame in firstVisibleFrame..lastVisibleFrame) {
                 val x = frameCenterPx(frame)
+
+                // Long ticks are directly above their numbers; short ticks sit between them.
+                canvas.drawLine(x, 0f, x, baselineY, linePaint)
+                if (frame < frameRangeEnd) {
+                    for (part in 1..3) {
+                        val minorX = x + spacingPx * (part / 4f)
+                        canvas.drawLine(minorX, dp(9).toFloat(), minorX, baselineY, linePaint)
+                    }
+                }
+
+                // A subtle guide diamond is visible on every frame. Actual
+                // keyframes use a stronger fill/outline but remain separate data.
                 val centerY = dp(35).toFloat()
                 val radius = dp(6).toFloat()
                 val isKeyframe = frame in keyframeFrames
@@ -231,10 +267,8 @@ class KeyframeTimeline(
                 diamondPath.close()
                 canvas.drawPath(diamondPath, diamondFillPaint)
                 canvas.drawPath(diamondPath, diamondOutlinePaint)
-            }
 
-            for (frame in 1..FRAME_COUNT) {
-                canvas.drawText(frame.toString(), frameCenterPx(frame), dp(39).toFloat(), numberPaint)
+                canvas.drawText(frame.toString(), x, dp(39).toFloat(), numberPaint)
             }
             canvas.drawCircle(playheadX, dp(3).toFloat(), dp(3).toFloat(), playheadPaint)
         }

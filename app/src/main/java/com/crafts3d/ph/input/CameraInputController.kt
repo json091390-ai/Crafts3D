@@ -14,6 +14,7 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.PrimitiveMesh
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.Transform3D
 import com.crafts3d.ph.scene.CameraCompositionMode
 import kotlin.math.abs
 import kotlin.math.cos
@@ -57,6 +58,9 @@ class CameraInputController(
     private var globalAxis = true
     private var activeAxis: AxisHit? = null
     private var objectTransformed = false
+    private var transformObjectIdAtDown: String? = null
+    private var transformAtDown: Transform3D? = null
+    var onObjectTransformCommitted: ((String, Transform3D, Transform3D) -> Unit)? = null
     // Once a multi-touch gesture starts, never reinterpret the remaining finger as orbit.
     private var multiTouchGesture = false
     private var pairedScaleDragAccumulation = 0f
@@ -125,6 +129,8 @@ class CameraInputController(
                 pendingPanY = 0f
                 panAxis = null
                 val selectedAtDown = scene.selectedObject()
+                transformObjectIdAtDown = selectedAtDown?.id
+                transformAtDown = selectedAtDown?.transform
                 val selectedWorld = selectedAtDown?.let { scene.worldTransform(it.id) }
                 val selectedComponent = selectedAtDown?.let { item ->
                     meshSelection.snapshot()?.takeIf { transformMode != TransformMode.SELECT && it.objectId == item.id }
@@ -366,6 +372,14 @@ class CameraInputController(
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (objectTransformed) {
+                    val objectId = transformObjectIdAtDown
+                    val before = transformAtDown
+                    val after = objectId?.let { scene.getObject(it)?.transform }
+                    if (objectId != null && before != null && after != null && before != after) {
+                        onObjectTransformCommitted?.invoke(objectId, before, after)
+                    }
+                }
                 if (!moved) {
                     selectAt(event.x, event.y)
                     // Selection may focus the orbit target once; object transforms never re-anchor it.
@@ -863,6 +877,8 @@ class CameraInputController(
         moved = false
         multiTouchGesture = false
         activeAxis = null
+        transformObjectIdAtDown = null
+        transformAtDown = null
         pairedScaleDragAccumulation = 0f
     }
 

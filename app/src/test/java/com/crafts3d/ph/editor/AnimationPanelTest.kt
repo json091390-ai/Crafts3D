@@ -1,6 +1,8 @@
 package com.crafts3d.ph.editor
 
 import android.os.Looper
+import com.crafts3d.ph.animation.AnimationState
+import com.crafts3d.ph.animation.AnimationStateMode
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -19,8 +21,60 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 class AnimationPanelTest {
     @Test
+    fun autoKeyToggleReportsItsStateAndStartsDisabled() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val changes = mutableListOf<Boolean>()
+        panel.onAutoKeyChanged = { changes += it }
+
+        val toggle = findViewWithDescription(panel, "Toggle automatic keyframe recording")!!
+        assertFalse(panel.isAutoKeyEnabled())
+        assertEquals("AUTO —", (toggle as android.widget.TextView).text.toString())
+
+        toggle.performClick()
+        assertTrue(panel.isAutoKeyEnabled())
+        assertEquals("AUTO ✓", toggle.text.toString())
+        assertEquals(listOf(true), changes)
+
+        toggle.performClick()
+        assertFalse(panel.isAutoKeyEnabled())
+        assertEquals("AUTO —", toggle.text.toString())
+        assertEquals(listOf(true, false), changes)
+    }
+
+    @Test
+    fun undoRedoControlsStartDisabledAndInvokeTheirCallbacks() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        var undoCount = 0
+        var redoCount = 0
+        panel.onUndo = { undoCount++ }
+        panel.onRedo = { redoCount++ }
+
+        val undo = findViewWithDescription(panel, "Undo animation edit")!!
+        val redo = findViewWithDescription(panel, "Redo animation edit")!!
+        assertFalse(undo.isEnabled)
+        assertFalse(redo.isEnabled)
+
+        panel.setUndoRedoEnabled(true, false)
+        assertTrue(undo.isEnabled)
+        assertFalse(redo.isEnabled)
+        undo.performClick()
+        assertEquals(1, undoCount)
+        assertEquals(0, redoCount)
+
+        panel.setUndoRedoEnabled(false, true)
+        assertFalse(undo.isEnabled)
+        assertTrue(redo.isEnabled)
+        redo.performClick()
+        assertEquals(1, undoCount)
+        assertEquals(1, redoCount)
+    }
+
+    @Test
     fun timelinePanelAndEachStateTimelineFillTheirAvailableHeight() {
         val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
         assertEquals(LinearLayout.HORIZONTAL, panel.orientation)
         assertEquals("Animation Panel", panel.contentDescription)
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, panel.timelinePanel.layoutParams.height)
@@ -35,7 +89,9 @@ class AnimationPanelTest {
 
     @Test
     fun eachStateOwnsAnIndependentTimelineThatTogglesWithoutClosingOthers() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(3) { addState.performClick() }
 
@@ -59,7 +115,9 @@ class AnimationPanelTest {
 
     @Test
     fun everyAlphabetLetterResizesItsOwnTimeline() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(3) { addState.performClick() }
 
@@ -92,7 +150,9 @@ class AnimationPanelTest {
 
     @Test
     fun timelineWidthsAreClampedForEveryStateIncludingA() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(2) { addState.performClick() }
 
@@ -134,6 +194,93 @@ class AnimationPanelTest {
     }
 
     @Test
+    fun stateKeyframeMarkersAreIndependentAndFollowTheSelectedState() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")!!
+        addState.performClick()
+        addState.performClick()
+
+        timeline.setKeyframeFrames(setOf(3, 7))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(3))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(7))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(3))
+
+        findViewWithDescription(timeline, "State A")!!.performClick()
+        timeline.setKeyframeFrames(setOf(12))
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(12))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(3))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(3))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(7))
+    }
+
+    @Test
+    fun timelineRulerUsesTheActiveClipFrameRange() {
+        val timeline = KeyframeTimeline(RuntimeEnvironment.getApplication(), "A")
+        timeline.setFrameRange(10, 48)
+        timeline.setKeyframeFrames(setOf(1, 10, 24, 48, 49))
+        timeline.setPlayheadFrame(24)
+
+        assertFalse(timeline.hasDiamondMarkerAt(9))
+        assertTrue(timeline.hasDiamondMarkerAt(10))
+        assertTrue(timeline.hasDiamondMarkerAt(48))
+        assertFalse(timeline.hasDiamondMarkerAt(49))
+        assertFalse(timeline.hasKeyframeAt(1))
+        assertTrue(timeline.hasKeyframeAt(10))
+        assertTrue(timeline.hasKeyframeAt(24))
+        assertTrue(timeline.hasKeyframeAt(48))
+        val expectedSpacing = 42f * timeline.resources.displayMetrics.density
+        assertEquals(expectedSpacing * 38f, timeline.frameNumberCenterPx(48) - timeline.frameNumberCenterPx(10), 0.5f)
+        assertEquals(24, timeline.playheadFrame())
+
+        timeline.setPlayheadFrame(100)
+        assertEquals(48, timeline.playheadFrame())
+    }
+
+    @Test
+    fun changingClipRangeHidesAndRestoresOutOfRangeStateMarkersWithoutLosingThem() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")!!
+        addState.performClick()
+        timeline.setKeyframeFrames(setOf(7, 12))
+
+        timeline.setFrameRange(10, 48)
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(7))
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(12))
+
+        timeline.setFrameRange(1, 48)
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(7))
+        assertTrue(timeline.timelineForState("A")!!.hasKeyframeAt(12))
+    }
+
+    @Test
+    fun animationPanelPropagatesDynamicRangeToEveryStateTimeline() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
+        val addState = findViewWithDescription(timeline, "Add State")!!
+        addState.performClick()
+        addState.performClick()
+
+        panel.setFrameRange(5, 36)
+        panel.setKeyframeFrames(setOf(5, 24, 36, 37))
+
+        assertTrue(timeline.timelineForState("A")!!.hasDiamondMarkerAt(5))
+        assertTrue(timeline.timelineForState("A")!!.hasDiamondMarkerAt(36))
+        assertFalse(timeline.timelineForState("A")!!.hasDiamondMarkerAt(4))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(37))
+        assertTrue(timeline.timelineForState("B")!!.hasDiamondMarkerAt(5))
+        // State B is active after creation, so it owns the supplied keyframes.
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(24))
+        assertTrue(timeline.timelineForState("B")!!.hasKeyframeAt(36))
+        assertFalse(timeline.timelineForState("B")!!.hasKeyframeAt(37))
+        assertFalse(timeline.timelineForState("A")!!.hasKeyframeAt(24))
+    }
+
+    @Test
     fun playheadFrameCanMoveForwardAndBackwardAcrossTheRuler() {
         val timeline = KeyframeTimeline(RuntimeEnvironment.getApplication(), "A")
         timeline.setPlayheadFrame(12)
@@ -154,13 +301,50 @@ class AnimationPanelTest {
 
     @Test
     fun alphabeticStateNamesContinuePastZ() {
-        val timeline = AnimationPanel(RuntimeEnvironment.getApplication()).timelinePanel
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        val timeline = panel.timelinePanel
         val addState = findViewWithDescription(timeline, "Add State")!!
         repeat(27) { addState.performClick() }
 
         assertEquals(27, timeline.stateCount())
         assertNotNull(findViewWithDescription(timeline, "State Z"))
         assertNotNull(findViewWithDescription(timeline, "State AA"))
+    }
+
+
+    /** Unit tests supply a real in-memory State model, matching the editor's production callback path. */
+    private fun connectTestStateModel(panel: AnimationPanel) {
+        val timeline = panel.timelinePanel
+        val states = mutableListOf<AnimationState>()
+        var activeId: String? = null
+        panel.onAddState = {
+            val name = alphabeticNameForTest(states.size)
+            val state = AnimationState(
+                id = name,
+                name = name,
+                startFrame = 1,
+                endFrame = 24
+            )
+            states += state
+            activeId = state.id
+            panel.setAnimationStates(states.toList(), activeId)
+        }
+        panel.onSelectState = { stateId ->
+            activeId = stateId
+            panel.setActiveAnimationState(activeId)
+        }
+    }
+
+    private fun alphabeticNameForTest(index: Int): String {
+        var value = index + 1
+        val result = StringBuilder()
+        while (value > 0) {
+            value--
+            result.insert(0, ('A'.code + value % 26).toChar())
+            value /= 26
+        }
+        return result.toString()
     }
 
     private fun dragHandle(view: View, deltaX: Float) {
@@ -191,4 +375,62 @@ class AnimationPanelTest {
         }
         return null
     }
+
+    @Test
+    fun stateModeToggleSwitchesBetweenContinuePoseAndIndependent() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        val states = mutableListOf(
+            AnimationState(id = "state-a", name = "A", mode = AnimationStateMode.CONTINUE_POSE)
+        )
+        panel.setAnimationStates(states, "state-a")
+        panel.onToggleStateMode = { stateId ->
+            val index = states.indexOfFirst { it.id == stateId }
+            val current = states[index]
+            states[index] = current.copy(
+                mode = if (current.mode == AnimationStateMode.CONTINUE_POSE) {
+                    AnimationStateMode.INDEPENDENT
+                } else {
+                    AnimationStateMode.CONTINUE_POSE
+                }
+            )
+            panel.refreshAnimationStateMode(states[index])
+        }
+
+        val continueButton = findViewWithDescription(
+            panel,
+            "Change State A mode from Continue Pose"
+        )!!
+        assertEquals("C", (continueButton as android.widget.TextView).text.toString())
+        continueButton.performClick()
+
+        val independentButton = findViewWithDescription(
+            panel,
+            "Change State A mode from Independent"
+        )!!
+        assertEquals(AnimationStateMode.INDEPENDENT, states.single().mode)
+        assertEquals("I", (independentButton as android.widget.TextView).text.toString())
+        independentButton.performClick()
+
+        assertEquals(AnimationStateMode.CONTINUE_POSE, states.single().mode)
+        assertNotNull(findViewWithDescription(panel, "Change State A mode from Continue Pose"))
+    }
+
+    @Test
+    fun keyframeClipboardControlsReportSelectedFrameForCopyPasteAndMove() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        connectTestStateModel(panel)
+        panel.setFrameRange(1, 48)
+        panel.setPlayheadFrame(17)
+        val actions = mutableListOf<Pair<String, Int>>()
+        panel.onCopyKeyframes = { actions += "copy" to it }
+        panel.onPasteKeyframes = { actions += "paste" to it }
+        panel.onMoveKeyframes = { actions += "move" to it }
+
+        findViewWithDescription(panel, "Copy all keyframes at selected frame")!!.performClick()
+        findViewWithDescription(panel, "Paste copied keyframes at selected frame")!!.performClick()
+        findViewWithDescription(panel, "Move all keyframes from selected frame")!!.performClick()
+
+        assertEquals(listOf("copy" to 17, "paste" to 17, "move" to 17), actions)
+    }
+
 }
