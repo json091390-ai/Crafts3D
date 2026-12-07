@@ -73,6 +73,11 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
 
     fun activeStateName(): String? = activeState?.let { statesById[it]?.name }
     fun activeStateId(): String? = activeState
+    fun setActiveStateId(stateId: String?) {
+        require(stateId == null || stateId in statesById) { "Active State must exist in the timeline" }
+        activeState = stateId
+        refreshStateStyles()
+    }
 
     /** Rebuilds the visible State strip from the persistent model, keyed by stable IDs. */
     fun setAnimationStates(states: List<AnimationState>, activeStateId: String?) {
@@ -170,7 +175,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
             setTextColor(Color.rgb(220, 232, 248))
             minWidth = dp(36)
             setPadding(dp(8), 0, dp(8), 0)
-            contentDescription = "State ${state.name}, ${state.mode.name}"
+            contentDescription = "State ${state.name}"
             tag = id
             background = pillBackground(Color.argb(65, 100, 130, 170))
         }
