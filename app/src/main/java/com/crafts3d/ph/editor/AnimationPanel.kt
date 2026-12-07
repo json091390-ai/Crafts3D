@@ -263,6 +263,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         }
 
     fun currentInterpolation(): AnimationInterpolation = selectedInterpolation
+    fun isAutoKeyEnabled(): Boolean = autoKeyEnabled
 
     fun setDisplayedFrame(frame: Int) {
         displayedFrame = frame.coerceIn(frameRangeStart, frameRangeEnd)
