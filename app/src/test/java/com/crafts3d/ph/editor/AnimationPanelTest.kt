@@ -294,4 +294,22 @@ class AnimationPanelTest {
         }
         return null
     }
+
+    @Test
+    fun keyframeClipboardControlsReportSelectedFrameForCopyPasteAndMove() {
+        val panel = AnimationPanel(RuntimeEnvironment.getApplication())
+        panel.setFrameRange(1, 48)
+        panel.setPlayheadFrame(17)
+        val actions = mutableListOf<Pair<String, Int>>()
+        panel.onCopyKeyframes = { actions += "copy" to it }
+        panel.onPasteKeyframes = { actions += "paste" to it }
+        panel.onMoveKeyframes = { actions += "move" to it }
+
+        findViewWithDescription(panel, "Copy all keyframes at selected frame")!!.performClick()
+        findViewWithDescription(panel, "Paste copied keyframes at selected frame")!!.performClick()
+        findViewWithDescription(panel, "Move all keyframes from selected frame")!!.performClick()
+
+        assertEquals(listOf("copy" to 17, "paste" to 17, "move" to 17), actions)
+    }
+
 }
