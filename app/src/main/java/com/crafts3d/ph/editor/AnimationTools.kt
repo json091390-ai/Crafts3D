@@ -2,9 +2,8 @@ package com.crafts3d.ph.editor
 
 import android.content.Context
 import android.view.Gravity
-import android.widget.Toast
 
-/** Top HBox row: transparent, full width, with 44dp action targets. */
+/** Top HBox row: transparent, full width, with 44dp visual placeholders. */
 class AnimationTools(context: Context) : HBoxContainer(context) {
     init {
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -18,10 +17,8 @@ class AnimationTools(context: Context) : HBoxContainer(context) {
             Triple("⟲", "Loop", "Loop"),
             Triple("●", "Record", "Record")
         )
-        actions.forEach { (symbol, label, description) ->
-            addView(AnimationActionButton(context, symbol, description, 44) {
-                Toast.makeText(context, "$label is not connected yet", Toast.LENGTH_SHORT).show()
-            })
+        actions.forEach { (symbol, _, description) ->
+            addView(AnimationActionButton(context, symbol, description, 44))
         }
     }
 }
