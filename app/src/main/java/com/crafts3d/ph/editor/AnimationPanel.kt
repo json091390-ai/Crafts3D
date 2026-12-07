@@ -12,6 +12,7 @@ import android.widget.Spinner
 import android.widget.ArrayAdapter
 import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationInterpolation
+import com.crafts3d.ph.animation.AnimationState
 
 /**
  * Native animation transport and keyframe authoring controls.
@@ -30,6 +31,8 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onCreateClip: (() -> Unit)? = null
     var onRenameClip: (() -> Unit)? = null
     var onDeleteClip: (() -> Unit)? = null
+    var onAddState: (() -> Unit)? = null
+    var onSelectState: ((String) -> Unit)? = null
     private lateinit var clipSelector: Spinner
     private var clipIds: List<String> = emptyList()
     private var updatingClipSelector = false
@@ -251,7 +254,10 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             marginStart = dp(7)
             marginEnd = dp(7)
         })
-        timelinePanel = TimelinePanel(context)
+        timelinePanel = TimelinePanel(context).apply {
+            onAddState = { this@AnimationPanel.onAddState?.invoke() }
+            onSelectState = { stateId -> this@AnimationPanel.onSelectState?.invoke(stateId) }
+        }
         addView(timelinePanel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
 
@@ -308,6 +314,9 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     }
 
     fun setKeyframeFrames(frames: Set<Int>) { timelinePanel.setKeyframeFrames(frames) }
+    fun setAnimationStates(states: List<AnimationState>, activeStateId: String?) {
+        timelinePanel.setAnimationStates(states, activeStateId)
+    }
     fun setPlayheadFrame(frame: Int) {
         setDisplayedFrame(frame)
         timelinePanel.setPlayheadFrame(frame)
