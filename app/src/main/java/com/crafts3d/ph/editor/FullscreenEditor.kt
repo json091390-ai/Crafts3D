@@ -1795,10 +1795,34 @@ class FullscreenEditor(
         if (changed.isEmpty()) return
 
         glView.queueEvent {
-            if (!autoKeyEnabled || animationController.isPlaying) return@queueEvent
+            if (!autoKeyEnabled || animationController.isPlaying || animationStatePlayback.isPlaying) return@queueEvent
+            val interpolation = if (::animationPanel.isInitialized) animationPanel.currentInterpolation() else AnimationInterpolation.LINEAR
+            val activeStateId = animationStateLibrary.activeStateId
+            val activeState = activeStateId?.let { id -> animationStateLibrary.states.firstOrNull { it.id == id } }
+            if (activeState != null) {
+                val frame = animationStatePlayback.currentFrame.coerceIn(activeState.startFrame, activeState.endFrame)
+                var updatedState = activeState
+                changed.forEach { (channel, value) ->
+                    updatedState = updatedState.withKeyframe(
+                        objectId,
+                        channel,
+                        AnimationKeyframe(frame, value, interpolation)
+                    )
+                }
+                val updatedLibrary = animationStateLibrary.update(activeState.id) { updatedState }
+                recordAnimationStateEdit(updatedLibrary)
+                animationStateBridge.apply(updatedLibrary, activeState.id, frame.toDouble())
+                post {
+                    animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                    animationPanel.setPlayheadFrame(frame)
+                    glView.requestRender()
+                    Toast.makeText(context, "STATE AUTO KEY · " + changed.joinToString { it.first.name } + " · F" + frame, Toast.LENGTH_SHORT).show()
+                }
+                return@queueEvent
+            }
+
             var updated = animationController.clip ?: return@queueEvent
             val frame = animationController.currentFrame
-            val interpolation = if (::animationPanel.isInitialized) animationPanel.currentInterpolation() else AnimationInterpolation.LINEAR
             changed.forEach { (channel, value) ->
                 updated = updated.withKeyframe(objectId, channel, AnimationKeyframe(frame, value, interpolation))
             }
