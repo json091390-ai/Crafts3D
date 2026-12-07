@@ -317,6 +317,9 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     fun setAnimationStates(states: List<AnimationState>, activeStateId: String?) {
         timelinePanel.setAnimationStates(states, activeStateId)
     }
+    fun setActiveAnimationState(activeStateId: String?) {
+        timelinePanel.setActiveStateId(activeStateId)
+    }
     fun setPlayheadFrame(frame: Int) {
         setDisplayedFrame(frame)
         timelinePanel.setPlayheadFrame(frame)
