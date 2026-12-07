@@ -85,3 +85,49 @@ object AnimationStateEvaluator {
         previousStateEndPose: Map<String, Transform3D>? = null
     ): Map<String, Transform3D> = evaluate(state, state.endFrame.toDouble(), previousStateEndPose)
 }
+
+/** Returns a copy of this State with one keyframe inserted or replaced. */
+fun AnimationState.withKeyframe(
+    objectId: String,
+    channel: AnimationChannel,
+    keyframe: AnimationKeyframe
+): AnimationState {
+    require(objectId.isNotBlank()) { "Animation target object ID cannot be blank" }
+    require(keyframe.frame in startFrame..endFrame) {
+        "Keyframe must be inside the State frame range"
+    }
+    val existing = tracks.firstOrNull { it.objectId == objectId && it.channel == channel }
+    val updatedTrack = AnimationTrack(
+        objectId = objectId,
+        channel = channel,
+        keyframes = (existing?.keyframes.orEmpty()
+            .filterNot { it.frame == keyframe.frame } + keyframe).sortedBy { it.frame }
+    )
+    val updatedTracks = if (existing == null) {
+        tracks + updatedTrack
+    } else {
+        tracks.map { if (it.objectId == objectId && it.channel == channel) updatedTrack else it }
+    }
+    return copy(tracks = updatedTracks)
+}
+
+/** Removes one keyframe and drops its track when it becomes empty; missing keys are a no-op. */
+fun AnimationState.withoutKeyframe(
+    objectId: String,
+    channel: AnimationChannel,
+    frame: Int
+): AnimationState {
+    require(objectId.isNotBlank()) { "Animation target object ID cannot be blank" }
+    val existing = tracks.firstOrNull { it.objectId == objectId && it.channel == channel } ?: return this
+    if (existing.keyframes.none { it.frame == frame }) return this
+    val remaining = existing.keyframes.filterNot { it.frame == frame }
+    val updatedTracks = if (remaining.isEmpty()) {
+        tracks.filterNot { it.objectId == objectId && it.channel == channel }
+    } else {
+        tracks.map {
+            if (it.objectId == objectId && it.channel == channel) it.copy(keyframes = remaining) else it
+        }
+    }
+    return copy(tracks = updatedTracks)
+}
+
