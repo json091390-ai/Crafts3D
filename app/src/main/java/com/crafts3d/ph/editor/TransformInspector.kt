@@ -178,7 +178,12 @@ class TransformInspector(
         sections.addView(row, LayoutParams(-1, dp(32)))
     }
 
-    private fun commit(\n        key: String,\n        input: EditText,\n        showError: Boolean = true,\n        notifyChange: Boolean = true\n    ) {
+    private fun commit(
+        key: String,
+        input: EditText,
+        showError: Boolean = true,
+        notifyChange: Boolean = true
+    ) {
         if (refreshing || suppressCommit) return
         val selected = scene.selectedObject() ?: run {
             if (!input.hasFocus()) refresh()
