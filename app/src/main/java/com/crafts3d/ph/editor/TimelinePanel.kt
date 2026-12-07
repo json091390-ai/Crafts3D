@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatTextView
 import com.crafts3d.ph.animation.AnimationState
+import com.crafts3d.ph.animation.AnimationStateMode
 
 /**
  * Horizontal state strip. Every State owns an independent, full-height KeyframeTimeline.
@@ -31,6 +32,7 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
     private var activeState: String? = null
     var onAddState: (() -> Unit)? = null
     var onSelectState: ((String) -> Unit)? = null
+    var onToggleStateMode: ((String) -> Unit)? = null
     private var frameRangeStart: Int = 1
     private var frameRangeEnd: Int = 24
     private var currentPlayheadFrame: Int = 1
@@ -73,6 +75,24 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
 
     fun activeStateName(): String? = activeState?.let { statesById[it]?.name }
     fun activeStateId(): String? = activeState
+    fun refreshStateMode(state: AnimationState) {
+        if (state.id !in statesById) return
+        statesById[state.id] = state
+        val index = statesById.keys.indexOf(state.id)
+        val item = statesRow.childrenSequence().filterIsInstance<LinearLayout>().firstOrNull { row ->
+            (row.getChildAt(0)?.tag as? String) == state.id
+        } ?: return
+        val modeButton = item.getChildAt(1) as? TextView ?: return
+        modeButton.text = if (state.mode == AnimationStateMode.CONTINUE_POSE) "C" else "I"
+        modeButton.contentDescription = stateModeDescription(state)
+        modeButton.background = pillBackground(
+            if (state.mode == AnimationStateMode.CONTINUE_POSE) Color.argb(75, 85, 145, 195)
+            else Color.argb(105, 145, 105, 190)
+        )
+    }
+
+    private fun stateModeDescription(state: AnimationState): String =
+        "Change State ${state.name} mode from ${if (state.mode == AnimationStateMode.CONTINUE_POSE) "Continue Pose" else "Independent"}"
     fun setActiveStateId(stateId: String?) {
         require(stateId == null || stateId in statesById) { "Active State must exist in the timeline" }
         activeState = stateId
@@ -180,6 +200,25 @@ class TimelinePanel(context: Context) : LinearLayout(context) {
             background = pillBackground(Color.argb(65, 100, 130, 170))
         }
         stateItem.addView(stateView, LayoutParams(dp(36), LayoutParams.MATCH_PARENT))
+        val modeButton = TextView(context).apply {
+            text = if (state.mode == AnimationStateMode.CONTINUE_POSE) "C" else "I"
+            textSize = 10f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            contentDescription = stateModeDescription(state)
+            isClickable = true
+            isFocusable = true
+            background = pillBackground(
+                if (state.mode == AnimationStateMode.CONTINUE_POSE) Color.argb(75, 85, 145, 195)
+                else Color.argb(105, 145, 105, 190)
+            )
+            setOnClickListener { onToggleStateMode?.invoke(id) }
+        }
+        stateItem.addView(modeButton, LayoutParams(dp(26), dp(26)).apply {
+            marginStart = dp(3)
+            marginEnd = dp(2)
+        })
         stateItem.addView(timeline, LayoutParams(defaultTimelineWidth, LayoutParams.MATCH_PARENT).apply {
             marginStart = dp(3)
         })
