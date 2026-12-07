@@ -3,27 +3,41 @@ package com.crafts3d.ph.editor
 import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
-import androidx.appcompat.widget.AppCompatTextView
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.appcompat.widget.AppCompatImageView
+import androidx.core.content.ContextCompat
+import com.crafts3d.ph.R
 
-/** Minimal transparent, visual-only icon target used by the Animation UI foundation. */
+/**
+ * Transparent 44dp animation control target with a centered 20dp vector icon.
+ * Controls remain visual placeholders until their actions are implemented.
+ */
 internal class AnimationActionButton(
     context: Context,
-    symbol: String,
+    @androidx.annotation.DrawableRes iconRes: Int,
     description: String,
     targetSizeDp: Int = 44
-) : AppCompatTextView(context) {
+) : FrameLayout(context) {
+
     init {
-        text = symbol
         contentDescription = description
-        textSize = 18f
-        setTextColor(Color.rgb(215, 224, 238))
-        gravity = Gravity.CENTER
         isClickable = false
         isFocusable = false
         setBackgroundColor(Color.TRANSPARENT)
-        layoutParams = android.widget.LinearLayout.LayoutParams(
-            dp(targetSizeDp), dp(targetSizeDp)
-        )
+
+        val icon = AppCompatImageView(context).apply {
+            setImageDrawable(ContextCompat.getDrawable(context, iconRes))
+            imageTintList = android.content.res.ColorStateList.valueOf(
+                Color.rgb(215, 224, 238)
+            )
+            contentDescription = null
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            layoutParams = LayoutParams(dp(20), dp(20), Gravity.CENTER)
+        }
+        addView(icon)
+
+        layoutParams = LinearLayout.LayoutParams(dp(targetSizeDp), dp(targetSizeDp))
     }
 
     private fun dp(value: Int): Int =
