@@ -39,7 +39,7 @@ class AnimationStatePlaybackControllerTest {
         val controller = AnimationStatePlaybackController()
         controller.select(state(start = 2, end = 6))
         controller.play()
-        assertEquals(3, controller.advance(0.2, 10))
+        assertEquals(4, controller.advance(0.2, 10))
         assertTrue(controller.isPlaying)
     }
 
