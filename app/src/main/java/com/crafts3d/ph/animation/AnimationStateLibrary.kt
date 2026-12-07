@@ -19,7 +19,7 @@ class AnimationStateLibrary(
         require(this.states.map { it.id }.distinct().size == this.states.size) {
             "Animation State IDs must be unique"
         }
-        require(if (this.states.isEmpty()) activeStateId == null else this.states.any { it.id == activeStateId }) {
+        require(activeStateId == null || this.states.any { it.id == activeStateId }) {
             "Active Animation State ID must reference a State in the library"
         }
     }
@@ -28,6 +28,10 @@ class AnimationStateLibrary(
         require(states.any { it.id == stateId }) { "Animation State does not exist: $stateId" }
         return AnimationStateLibrary(states, stateId)
     }
+
+    /** Clears State selection so the shared transport controls operate on the active Clip. */
+    fun clearSelection(): AnimationStateLibrary =
+        if (activeStateId == null) this else AnimationStateLibrary(states, null)
 
     fun add(state: AnimationState, select: Boolean = true): AnimationStateLibrary {
         require(states.none { it.id == state.id }) { "Animation State ID already exists: ${state.id}" }
