@@ -8,6 +8,8 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import com.crafts3d.ph.animation.AnimationChannel
 import com.crafts3d.ph.animation.AnimationInterpolation
 import com.crafts3d.ph.animation.AnimationKeyframe
@@ -26,6 +28,13 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onStop: (() -> Unit)? = null
     var onSeek: ((Int) -> Unit)? = null
     var onLoopChanged: ((Boolean) -> Unit)? = null
+    var onClipSelected: ((String) -> Unit)? = null
+    var onCreateClip: (() -> Unit)? = null
+    var onRenameClip: (() -> Unit)? = null
+    var onDeleteClip: (() -> Unit)? = null
+    private lateinit var clipSelector: Spinner
+    private var clipIds: List<String> = emptyList()
+    private var updatingClipSelector = false
     var onAddKeyframe: ((Int, AnimationChannel, AnimationInterpolation) -> Unit)? = null
     var onEditKeyframe: ((Int, AnimationChannel) -> Unit)? = null
     var onDeleteKeyframe: ((Int, AnimationChannel) -> Unit)? = null
@@ -56,18 +65,31 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             orientation = VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             addView(TextView(context).apply {
-                text = "ANIMATION"
+                text = "ANIMATION CLIP"
                 setTextColor(Color.rgb(225, 234, 246))
-                textSize = 10f
+                textSize = 9f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             })
-            addView(TextView(context).apply {
-                text = "STATES"
-                setTextColor(Color.rgb(125, 145, 170))
-                textSize = 8f
-            })
+            clipSelector = Spinner(context).apply {
+                setBackgroundColor(Color.argb(90, 90, 125, 170))
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        if (!updatingClipSelector) clipIds.getOrNull(position)?.let { onClipSelected?.invoke(it) }
+                    }
+                }
+            }
+            addView(clipSelector, LayoutParams(dp(132), dp(30)))
+            val clipActions = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            clipActions.addView(clipActionButton("+", "Create animation clip") { onCreateClip?.invoke() })
+            clipActions.addView(clipActionButton("✎", "Rename animation clip") { onRenameClip?.invoke() })
+            clipActions.addView(clipActionButton("−", "Delete animation clip") { onDeleteClip?.invoke() })
+            addView(clipActions, LayoutParams(LayoutParams.WRAP_CONTENT, dp(24)))
         }
-        addView(heading, LayoutParams(dp(66), LayoutParams.MATCH_PARENT))
+        addView(heading, LayoutParams(dp(142), LayoutParams.MATCH_PARENT))
 
         addView(View(context).apply {
             setBackgroundColor(Color.argb(90, 125, 150, 180))
@@ -216,6 +238,33 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         }
         addView(graphView, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
+
+    fun setClipOptions(clips: List<Pair<String, String>>, activeClipId: String?) {
+        updatingClipSelector = true
+        clipIds = clips.map { it.first }
+        val adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, clips.map { it.second }).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        clipSelector.adapter = adapter
+        val selectedIndex = clips.indexOfFirst { it.first == activeClipId }
+        if (selectedIndex >= 0) clipSelector.setSelection(selectedIndex, false)
+        clipSelector.isEnabled = clips.isNotEmpty()
+        updatingClipSelector = false
+    }
+
+    private fun clipActionButton(label: String, description: String, action: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            contentDescription = description
+            gravity = Gravity.CENTER
+            textSize = 12f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(225, 235, 248))
+            setPadding(dp(6), 0, dp(6), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
 
     fun setDisplayedFrame(frame: Int) {
         displayedFrame = frame.coerceIn(frameRangeStart, frameRangeEnd)
