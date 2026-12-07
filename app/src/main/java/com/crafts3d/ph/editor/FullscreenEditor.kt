@@ -511,7 +511,7 @@ class FullscreenEditor(
                                                     }
                                                     post {
                                                         animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
-                                                        animationPanel.setKeyframeFrames(updatedTrack?.keyframes.orEmpty().map { it.frame }.toSet())
+                                                        animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
                                                         animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
                                                         Toast.makeText(context, "Keyframe updated", Toast.LENGTH_SHORT).show()
                                                     }
@@ -553,7 +553,7 @@ class FullscreenEditor(
                             }
                             post {
                                 animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
-                                animationPanel.setKeyframeFrames(updatedTrack?.keyframes.orEmpty().map { it.frame }.toSet())
+                                animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
                                 animationPanel.setGraphKeyframes(updatedTrack?.keyframes.orEmpty(), channel)
                                 animationPanel.setPlayheadFrame(frame)
                                 glView.requestRender()
@@ -601,7 +601,7 @@ class FullscreenEditor(
                             }
                             post {
                                 animationPanel.setFrameRange(updatedClip.startFrame, updatedClip.endFrame)
-                                animationPanel.setKeyframeFrames(updatedTrack?.keyframes.orEmpty().map { it.frame }.toSet())
+                                animationPanel.setKeyframeFrames(updatedClip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
                                 animationPanel.setGraphKeyframes(updatedClip.tracks.firstOrNull { it.objectId == selectedId && it.channel == channel }?.keyframes.orEmpty(), channel)
                                 animationPanel.setPlayheadFrame(frame)
                                 Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
