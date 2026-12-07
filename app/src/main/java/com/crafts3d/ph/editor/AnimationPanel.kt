@@ -33,6 +33,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onDeleteClip: (() -> Unit)? = null
     var onAddState: (() -> Unit)? = null
     var onSelectState: ((String) -> Unit)? = null
+    var onToggleStateMode: ((String) -> Unit)? = null
     private lateinit var clipSelector: Spinner
     private var clipIds: List<String> = emptyList()
     private var updatingClipSelector = false
@@ -257,6 +258,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
         timelinePanel = TimelinePanel(context).apply {
             onAddState = { this@AnimationPanel.onAddState?.invoke() }
             onSelectState = { stateId -> this@AnimationPanel.onSelectState?.invoke(stateId) }
+            onToggleStateMode = { stateId -> this@AnimationPanel.onToggleStateMode?.invoke(stateId) }
         }
         addView(timelinePanel, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
     }
@@ -319,6 +321,9 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     }
     fun setActiveAnimationState(activeStateId: String?) {
         timelinePanel.setActiveStateId(activeStateId)
+    }
+    fun refreshAnimationStateMode(state: AnimationState) {
+        timelinePanel.refreshStateMode(state)
     }
     fun setPlayheadFrame(frame: Int) {
         setDisplayedFrame(frame)
