@@ -5,13 +5,12 @@ import android.graphics.Color
 import android.view.Gravity
 import androidx.appcompat.widget.AppCompatTextView
 
-/** Minimal transparent icon-only action target used by the Animation UI foundation. */
+/** Minimal transparent, visual-only icon target used by the Animation UI foundation. */
 internal class AnimationActionButton(
     context: Context,
     symbol: String,
     description: String,
-    targetSizeDp: Int = 44,
-    onClick: () -> Unit
+    targetSizeDp: Int = 44
 ) : AppCompatTextView(context) {
     init {
         text = symbol
@@ -19,10 +18,9 @@ internal class AnimationActionButton(
         textSize = 18f
         setTextColor(Color.rgb(215, 224, 238))
         gravity = Gravity.CENTER
-        isClickable = true
-        isFocusable = true
+        isClickable = false
+        isFocusable = false
         setBackgroundColor(Color.TRANSPARENT)
-        setOnClickListener { onClick() }
         layoutParams = android.widget.LinearLayout.LayoutParams(
             dp(targetSizeDp), dp(targetSizeDp)
         )
