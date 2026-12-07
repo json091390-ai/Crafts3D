@@ -22,6 +22,11 @@ class AnimationSceneBridge(
     val currentFrame: Int
         get() = controller.currentFrame
 
+    /** Updates active clip metadata while retaining frame, playback, and captured scene baseline. */
+    fun replaceClipPreservingPlayback(clip: AnimationClip?) {
+        controller.replaceClipPreservingPlayback(clip)
+    }
+
     /** Replaces the active clip, restoring any scene state owned by the previous clip first. */
     fun setClip(clip: AnimationClip?) {
         restoreOriginalTransforms()
