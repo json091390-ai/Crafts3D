@@ -86,6 +86,7 @@ class FullscreenEditor(
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
+    private lateinit var animationPanel: AnimationPanel
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -203,6 +204,13 @@ class FullscreenEditor(
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
+            // Animation toggle sits immediately beside the Gizmo Control Axis toolbar icon.
+            addView(iconButton("▤", "Animation Panel") {
+                animationPanel.visibility =
+                    if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginStart = dp(4)
+            })
         }
         addView(topToolbar, topRightParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
@@ -366,9 +374,10 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
-        // Transparent 80dp Animation System dock, anchored to the bottom edge.
+        // Transparent 80dp Animation System dock; opened from the top-right toolbar toggle.
+        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
         addView(
-            AnimationPanel(context),
+            animationPanel,
             LayoutParams(LayoutParams.MATCH_PARENT, dp(80)).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
             }
