@@ -67,6 +67,8 @@ class TransformInspector(
         if (selected?.id != lastSelectedId) {
             suppressCommit = true
             fields.values.forEach { it.clearFocus() }
+            editStartObjectId = null
+            editStartTransform = null
             suppressCommit = false
             lastSelectedId = selected?.id
         }
