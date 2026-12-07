@@ -498,6 +498,27 @@ class FullscreenEditor(
                 animationStateLibrary = animationStateLibrary.select(stateId)
                 animationPanel.setActiveAnimationState(animationStateLibrary.activeStateId)
             }
+            onToggleStateMode = { stateId ->
+                val current = animationStateLibrary.states.firstOrNull { it.id == stateId }
+                if (current != null) {
+                    val updatedMode = if (current.mode == AnimationStateMode.CONTINUE_POSE) {
+                        AnimationStateMode.INDEPENDENT
+                    } else {
+                        AnimationStateMode.CONTINUE_POSE
+                    }
+                    animationStateLibrary = animationStateLibrary.update(stateId) {
+                        it.copy(mode = updatedMode)
+                    }
+                    animationStateLibrary.states.firstOrNull { it.id == stateId }?.let {
+                        animationPanel.refreshAnimationStateMode(it)
+                        Toast.makeText(
+                            context,
+                            "${it.name}: ${if (it.mode == AnimationStateMode.CONTINUE_POSE) "Continue Pose" else "Independent"}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
             onCopyKeyframes = { frame ->
                 glView.queueEvent {
                     val clip = animationController.clip
