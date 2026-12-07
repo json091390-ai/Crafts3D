@@ -5,6 +5,9 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.crafts3d.ph.animation.AnimationSceneBridge
+import com.crafts3d.ph.animation.AnimationStateLibrary
+import com.crafts3d.ph.animation.AnimationStatePlaybackController
+import com.crafts3d.ph.animation.AnimationStateSceneBridge
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -26,6 +29,10 @@ class Renderer3D(
     private val scene: SceneManager,
     private val meshSelection: MeshComponentSelectionState,
     private val animationBridge: AnimationSceneBridge? = null,
+    private val stateBridge: AnimationStateSceneBridge? = null,
+    private val statePlayback: AnimationStatePlaybackController? = null,
+    private val stateLibraryProvider: (() -> AnimationStateLibrary)? = null,
+    private val animationFramesPerSecond: (() -> Int)? = null,
     private val onAnimationFrameChanged: ((Int) -> Unit)? = null
 ) : GLSurfaceView.Renderer {
     @Volatile private var lastAnimationFrameNanos = 0L
@@ -287,27 +294,51 @@ class Renderer3D(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val animation = animationBridge
-        if (animation?.isPlaying == true) {
+        val stateController = statePlayback
+        val stateId = stateController?.activeStateId
+        if (stateId != null && stateBridge != null && stateLibraryProvider != null) {
             val now = System.nanoTime()
             val previous = lastAnimationFrameNanos
-            lastAnimationFrameNanos = now
-            if (previous != 0L) {
-                // Cap a delayed frame to avoid a large visual jump after a brief stall.
-                val deltaSeconds = ((now - previous).coerceAtLeast(0L) / 1_000_000_000.0)
-                    .coerceAtMost(0.1)
-                val frame = animation.advance(deltaSeconds)
-                if (frame != lastReportedAnimationFrame) {
+            if (stateController.isPlaying) {
+                lastAnimationFrameNanos = now
+                if (previous != 0L) {
+                    // Cap delayed frames so a brief rendering stall cannot skip a large pose range.
+                    val deltaSeconds = ((now - previous).coerceAtLeast(0L) / 1_000_000_000.0)
+                        .coerceAtMost(0.1)
+                    stateController.advance(deltaSeconds, animationFramesPerSecond?.invoke() ?: 24)
+                }
+            } else {
+                lastAnimationFrameNanos = 0L
+            }
+            val frame = stateController.currentFrame
+            stateBridge.apply(stateLibraryProvider.invoke(), stateId, stateController.currentFramePosition)
+            if (frame != lastReportedAnimationFrame) {
+                lastReportedAnimationFrame = frame
+                onAnimationFrameChanged?.invoke(frame)
+            }
+        } else {
+            val animation = animationBridge
+            if (animation?.isPlaying == true) {
+                val now = System.nanoTime()
+                val previous = lastAnimationFrameNanos
+                lastAnimationFrameNanos = now
+                if (previous != 0L) {
+                    // Cap a delayed frame to avoid a large visual jump after a brief stall.
+                    val deltaSeconds = ((now - previous).coerceAtLeast(0L) / 1_000_000_000.0)
+                        .coerceAtMost(0.1)
+                    val frame = animation.advance(deltaSeconds)
+                    if (frame != lastReportedAnimationFrame) {
+                        lastReportedAnimationFrame = frame
+                        onAnimationFrameChanged?.invoke(frame)
+                    }
+                }
+            } else {
+                lastAnimationFrameNanos = 0L
+                val frame = animation?.currentFrame
+                if (frame != null && frame != lastReportedAnimationFrame) {
                     lastReportedAnimationFrame = frame
                     onAnimationFrameChanged?.invoke(frame)
                 }
-            }
-        } else {
-            lastAnimationFrameNanos = 0L
-            val frame = animation?.currentFrame
-            if (frame != null && frame != lastReportedAnimationFrame) {
-                lastReportedAnimationFrame = frame
-                onAnimationFrameChanged?.invoke(frame)
             }
         }
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
