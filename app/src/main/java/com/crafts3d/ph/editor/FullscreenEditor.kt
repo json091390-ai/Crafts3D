@@ -435,7 +435,7 @@ class FullscreenEditor(
                     val state = animationStateLibrary.activeState
                     if (state != null) {
                         animationBridge.stop()
-                        animationStatePlayback.select(state)
+                        if (animationStatePlayback.activeStateId != state.id) animationStatePlayback.select(state)
                         animationStatePlayback.play()
                         animationStateBridge.apply(animationStateLibrary, state.id, animationStatePlayback.currentFramePosition)
                     } else {
@@ -485,8 +485,19 @@ class FullscreenEditor(
                     if (animationStateLibrary.activeStateId != null) {
                         animationStateUndoHistory.undo()?.let { restored ->
                             animationStateLibrary = restored
+                            val state = restored.activeState
+                            if (state != null) {
+                                animationStatePlayback.select(state)
+                                animationStateBridge.apply(restored, state.id, state.startFrame.toDouble())
+                            } else {
+                                animationStatePlayback.select(null)
+                                animationStateBridge.restore()
+                            }
                             post {
                                 animationPanel.setAnimationStates(restored.states, restored.activeStateId)
+                                animationPanel.setActiveAnimationState(restored.activeStateId)
+                                animationPanel.setFrameRange(state?.startFrame ?: 1, state?.endFrame ?: 24)
+                                animationPanel.setPlayheadFrame(state?.startFrame ?: 1)
                                 animationPanel.setUndoRedoEnabled(animationStateUndoHistory.canUndo, animationStateUndoHistory.canRedo)
                                 glView.requestRender()
                             }
@@ -513,8 +524,19 @@ class FullscreenEditor(
                     if (animationStateLibrary.activeStateId != null) {
                         animationStateUndoHistory.redo()?.let { restored ->
                             animationStateLibrary = restored
+                            val state = restored.activeState
+                            if (state != null) {
+                                animationStatePlayback.select(state)
+                                animationStateBridge.apply(restored, state.id, state.startFrame.toDouble())
+                            } else {
+                                animationStatePlayback.select(null)
+                                animationStateBridge.restore()
+                            }
                             post {
                                 animationPanel.setAnimationStates(restored.states, restored.activeStateId)
+                                animationPanel.setActiveAnimationState(restored.activeStateId)
+                                animationPanel.setFrameRange(state?.startFrame ?: 1, state?.endFrame ?: 24)
+                                animationPanel.setPlayheadFrame(state?.startFrame ?: 1)
                                 animationPanel.setUndoRedoEnabled(animationStateUndoHistory.canUndo, animationStateUndoHistory.canRedo)
                                 glView.requestRender()
                             }
@@ -541,6 +563,8 @@ class FullscreenEditor(
                     glView.queueEvent {
                         animationStateBridge.restore()
                         animationStatePlayback.select(null)
+                        animationStateLibrary = animationStateLibrary.clearSelection()
+                        animationPanel.setActiveAnimationState(null)
                         animationController.clip?.let { syncActiveAnimationClip(it) }
                         val selected = animationClipLibrary.select(clipId)
                         animationClipLibrary = selected
@@ -1981,6 +2005,8 @@ class FullscreenEditor(
                     animationClipLibrary = AnimationClipLibrary(loadedClips, loadedActiveId)
                     animationStateLibrary = AnimationStateLibrary(document.animationStates)
                     animationStateUndoHistory.reset(animationStateLibrary)
+                    animationStatePlayback.select(animationStateLibrary.activeState)
+                    animationStateBridge.restore()
                     animationUndoHistory.reset(animationClipLibrary.activeClip)
                     val loadedClip = animationClipLibrary.activeClip!!
                     animationBridge.replaceClipPreservingScene(loadedClip, loadedClip.startFrame)
