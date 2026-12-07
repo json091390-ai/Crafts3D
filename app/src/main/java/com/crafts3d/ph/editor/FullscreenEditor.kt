@@ -1428,6 +1428,9 @@ class FullscreenEditor(
 
     private fun showRenameAnimationClipDialog() {
         val active = animationClipLibrary.activeClip ?: return
+        // Bind the dialog to the clip shown when it opened. The user may switch
+        // clips before confirming, and that must not redirect the rename.
+        val targetClipId = active.id
         val nameInput = EditText(context).apply {
             hint = "Clip name"
             setText(active.name)
@@ -1445,15 +1448,14 @@ class FullscreenEditor(
                 }
                 glView.queueEvent {
                     animationController.clip?.let { syncActiveAnimationClip(it) }
-                    val currentId = animationClipLibrary.activeClipId
-                    if (currentId != null) {
-                        animationClipLibrary = animationClipLibrary.rename(currentId, name)
-                        val renamed = animationClipLibrary.activeClip!!
-                        if (animationController.clip?.id == currentId) {
+                    if (animationClipLibrary.clips.any { it.id == targetClipId }) {
+                        animationClipLibrary = animationClipLibrary.rename(targetClipId, name)
+                        val renamed = animationClipLibrary.clips.first { it.id == targetClipId }
+                        if (animationController.clip?.id == targetClipId) {
                             animationBridge.replaceClipPreservingPlayback(renamed)
                         }
                         post {
-                            refreshAnimationClipPanel(animationClipLibrary.activeClip ?: renamed)
+                            animationLibraryRefreshAfterClipAction(renamed)
                             Toast.makeText(context, "Clip renamed", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -1464,6 +1466,8 @@ class FullscreenEditor(
 
     private fun showDeleteAnimationClipDialog() {
         val active = animationClipLibrary.activeClip ?: return
+        // Keep the confirmation bound to the clip whose name is displayed.
+        val targetClipId = active.id
         AlertDialog.Builder(context)
             .setTitle("Delete Animation Clip")
             .setMessage("Delete \"" + active.name + "\"? This removes its keyframes from this project.")
@@ -1471,16 +1475,17 @@ class FullscreenEditor(
             .setPositiveButton("DELETE") { _, _ ->
                 glView.queueEvent {
                     animationController.clip?.let { syncActiveAnimationClip(it) }
-                    val deletingId = animationClipLibrary.activeClipId
-                    if (deletingId != null) {
-                        var updated = animationClipLibrary.delete(deletingId)
+                    if (animationClipLibrary.clips.any { it.id == targetClipId }) {
+                        val deletingActiveClip = animationClipLibrary.activeClipId == targetClipId
+                        var updated = animationClipLibrary.delete(targetClipId)
                         if (updated.clips.isEmpty()) {
                             val replacement = AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
                             updated = updated.add(replacement, select = true)
                         }
                         animationClipLibrary = updated
                         val next = updated.activeClip!!
-                        animationBridge.setClip(next)
+                        // Deleting an inactive clip must not restart or replace playback.
+                        if (deletingActiveClip) animationBridge.setClip(next)
                         post {
                             refreshAnimationClipPanel(next)
                             Toast.makeText(context, "Clip deleted", Toast.LENGTH_SHORT).show()
@@ -1489,6 +1494,10 @@ class FullscreenEditor(
                 }
             }
             .show()
+    }
+
+    private fun animationLibraryRefreshAfterClipAction(fallback: AnimationClip) {
+        refreshAnimationClipPanel(animationClipLibrary.activeClip ?: fallback)
     }
 
     /** Keep persisted clips synchronized with keyframe edits on the GL thread. */
