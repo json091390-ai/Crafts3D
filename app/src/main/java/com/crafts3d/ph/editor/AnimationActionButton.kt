@@ -3,7 +3,7 @@ package com.crafts3d.ph.editor
 import android.content.Context
 import android.graphics.Color
 import android.view.Gravity
-import android.widget.TextView
+import androidx.appcompat.widget.AppCompatTextView
 
 /** Minimal transparent icon-only action target used by the Animation UI foundation. */
 internal class AnimationActionButton(
@@ -12,7 +12,7 @@ internal class AnimationActionButton(
     description: String,
     targetSizeDp: Int = 44,
     onClick: () -> Unit
-) : TextView(context) {
+) : AppCompatTextView(context) {
     init {
         text = symbol
         contentDescription = description
