@@ -37,6 +37,9 @@ class Renderer3D(
 ) : GLSurfaceView.Renderer {
     @Volatile private var lastAnimationFrameNanos = 0L
     private var lastReportedAnimationFrame = -1
+    private var lastAppliedStateId: String? = null
+    private var lastAppliedStateFrame = Double.NaN
+    private var lastAppliedStateLibrary: AnimationStateLibrary? = null
 
     /** Reset after Activity pause/resume so suspended time is not added to playback. */
     fun resetAnimationClock() {
@@ -311,12 +314,27 @@ class Renderer3D(
                 lastAnimationFrameNanos = 0L
             }
             val frame = stateController.currentFrame
-            stateBridge.apply(stateLibraryProvider.invoke(), stateId, stateController.currentFramePosition)
+            val framePosition = stateController.currentFramePosition
+            val library = stateLibraryProvider.invoke()
+            // While paused, keep the sampled pose stable so the user can manipulate objects.
+            // Re-evaluate only for active playback or when State, frame, or immutable library data changes.
+            val stateSampleChanged = stateId != lastAppliedStateId ||
+                framePosition != lastAppliedStateFrame ||
+                library !== lastAppliedStateLibrary
+            if (stateController.isPlaying || stateSampleChanged) {
+                stateBridge.apply(library, stateId, framePosition)
+                lastAppliedStateId = stateId
+                lastAppliedStateFrame = framePosition
+                lastAppliedStateLibrary = library
+            }
             if (frame != lastReportedAnimationFrame) {
                 lastReportedAnimationFrame = frame
                 onAnimationFrameChanged?.invoke(frame)
             }
         } else {
+            lastAppliedStateId = null
+            lastAppliedStateFrame = Double.NaN
+            lastAppliedStateLibrary = null
             val animation = animationBridge
             if (animation?.isPlaying == true) {
                 val now = System.nanoTime()
