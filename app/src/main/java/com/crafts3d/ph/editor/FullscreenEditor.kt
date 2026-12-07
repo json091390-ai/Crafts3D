@@ -374,7 +374,7 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
-        // Transparent 80dp Animation System dock; opened from the top-right toolbar toggle.
+        // Transparent 88dp Animation System dock; opened from the top-right toolbar toggle.
         animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
         addView(
             animationPanel,
