@@ -611,13 +611,18 @@ class FullscreenEditor(
                 if (selectedId == null) {
                     Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
                 } else {
+                    val targetStateId = animationStateLibrary.activeStateId
                     glView.queueEvent {
-                        val clip = animationController.clip
-                        val key = clip?.tracks?.firstOrNull {
+                        val state = targetStateId?.let { id -> animationStateLibrary.states.firstOrNull { it.id == id } }
+                        val clip = if (targetStateId == null) animationController.clip else null
+                        val key = state?.tracks?.firstOrNull {
                             it.objectId == selectedId && it.channel == channel
                         }?.keyframes?.firstOrNull { it.frame == frame }
+                            ?: clip?.tracks?.firstOrNull {
+                                it.objectId == selectedId && it.channel == channel
+                            }?.keyframes?.firstOrNull { it.frame == frame }
                         post {
-                            if (clip == null || key == null) {
+                            if ((state == null && clip == null) || key == null) {
                                 Toast.makeText(context, "No keyframe for this object/channel at frame " + frame, Toast.LENGTH_SHORT).show()
                             } else {
                                 val fields = listOf(
@@ -672,22 +677,34 @@ class FullscreenEditor(
                                             val z = values[2]!!
                                             editDialog.dismiss()
                                             glView.queueEvent {
-                                                val current = animationController.clip
-                                                if (current != null) {
-                                                    val updated = current.withKeyframe(
-                                                        selectedId, channel,
-                                                        AnimationKeyframe(
-                                                            frame,
-                                                            Vector3(x, y, z),
-                                                            interpolationOptions.getOrNull(interpolationSpinner.selectedItemPosition) ?: key.interpolation
-                                                        )
-                                                    )
-                                                    animationBridge.replaceClipPreservingScene(updated, frame)
-                                                    recordAnimationEdit(updated)
-                                                    post {
-                                                        animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
-                                                        animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-                                                        Toast.makeText(context, "Keyframe updated", Toast.LENGTH_SHORT).show()
+                                                val editedKey = AnimationKeyframe(
+                                                    frame,
+                                                    Vector3(x, y, z),
+                                                    interpolationOptions.getOrNull(interpolationSpinner.selectedItemPosition) ?: key.interpolation
+                                                )
+                                                if (targetStateId != null) {
+                                                    val currentState = animationStateLibrary.states.firstOrNull { it.id == targetStateId }
+                                                    if (currentState != null) {
+                                                        val updatedState = currentState.withKeyframe(selectedId, channel, editedKey)
+                                                        animationStateLibrary = animationStateLibrary.update(targetStateId) { updatedState }
+                                                        post {
+                                                            animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                                            animationPanel.setPlayheadFrame(frame)
+                                                            glView.requestRender()
+                                                            Toast.makeText(context, "State keyframe updated", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                } else {
+                                                    val current = animationController.clip
+                                                    if (current != null) {
+                                                        val updated = current.withKeyframe(selectedId, channel, editedKey)
+                                                        animationBridge.replaceClipPreservingScene(updated, frame)
+                                                        recordAnimationEdit(updated)
+                                                        post {
+                                                            animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                                            animationPanel.setKeyframeFrames(updated.tracks.flatMap { it.keyframes }.map { it.frame }.toSet())
+                                                            Toast.makeText(context, "Keyframe updated", Toast.LENGTH_SHORT).show()
+                                                        }
                                                     }
                                                 }
                                             }
@@ -709,25 +726,40 @@ class FullscreenEditor(
                 if (selectedId == null) {
                     Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
                 } else {
+                    val targetStateId = animationStateLibrary.activeStateId
                     glView.queueEvent {
-                        val current = animationController.clip
-                        val track = current?.tracks?.firstOrNull {
+                        val currentState = targetStateId?.let { id -> animationStateLibrary.states.firstOrNull { it.id == id } }
+                        val current = if (targetStateId == null) animationController.clip else null
+                        val track = currentState?.tracks?.firstOrNull {
+                            it.objectId == selectedId && it.channel == channel
+                        } ?: current?.tracks?.firstOrNull {
                             it.objectId == selectedId && it.channel == channel
                         }
-                        if (current == null || track?.keyframes?.none { it.frame == frame } != false) {
+                        if ((currentState == null && current == null) || track?.keyframes?.none { it.frame == frame } != false) {
                             post {
                                 Toast.makeText(context, "No keyframe to delete at frame " + frame, Toast.LENGTH_SHORT).show()
                             }
                         } else {
-                            val updated = current.withoutKeyframe(selectedId, channel, frame)
-                            animationBridge.replaceClipPreservingScene(updated, frame)
-                            recordAnimationEdit(updated)
-                            post {
-                                animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
-                                animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-                                animationPanel.setPlayheadFrame(frame)
-                                glView.requestRender()
-                                Toast.makeText(context, "Keyframe deleted", Toast.LENGTH_SHORT).show()
+                            if (targetStateId != null && currentState != null) {
+                                val updatedState = currentState.withoutKeyframe(selectedId, channel, frame)
+                                animationStateLibrary = animationStateLibrary.update(targetStateId) { updatedState }
+                                post {
+                                    animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "State keyframe deleted", Toast.LENGTH_SHORT).show()
+                                }
+                            } else if (current != null) {
+                                val updated = current.withoutKeyframe(selectedId, channel, frame)
+                                animationBridge.replaceClipPreservingScene(updated, frame)
+                                recordAnimationEdit(updated)
+                                post {
+                                    animationPanel.setFrameRange(updated.startFrame, updated.endFrame)
+                                    animationPanel.setKeyframeFrames(updated.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
+                                    animationPanel.setPlayheadFrame(frame)
+                                    glView.requestRender()
+                                    Toast.makeText(context, "Keyframe deleted", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
@@ -742,6 +774,7 @@ class FullscreenEditor(
                 if (selectedId == null) {
                     Toast.makeText(context, "Select an unlocked 3D object first", Toast.LENGTH_SHORT).show()
                 } else {
+                    val targetStateId = animationStateLibrary.activeStateId
                     glView.queueEvent {
                         val selected = scene.getObject(selectedId)
                         val transform = selected?.takeIf {
@@ -757,20 +790,37 @@ class FullscreenEditor(
                                 AnimationChannel.ROTATION -> transform.rotation
                                 AnimationChannel.SCALE -> transform.scale
                             }
-                            val activeClip = animationController.clip
-                                ?: AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
-                            val updatedClip = activeClip.withKeyframe(
-                                selectedId,
-                                channel,
-                                AnimationKeyframe(frame, value, interpolation)
-                            )
-                            animationBridge.replaceClipPreservingScene(updatedClip, frame)
-                            recordAnimationEdit(updatedClip)
-                            post {
-                                animationPanel.setFrameRange(updatedClip.startFrame, updatedClip.endFrame)
-                                animationPanel.setKeyframeFrames(updatedClip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
-                                animationPanel.setPlayheadFrame(frame)
-                                Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
+                            val newKeyframe = AnimationKeyframe(frame, value, interpolation)
+                            if (targetStateId != null) {
+                                val currentState = animationStateLibrary.states.firstOrNull { it.id == targetStateId }
+                                if (currentState == null) {
+                                    post { Toast.makeText(context, "Active Animation State no longer exists", Toast.LENGTH_SHORT).show() }
+                                } else {
+                                    try {
+                                        val updatedState = currentState.withKeyframe(selectedId, channel, newKeyframe)
+                                        animationStateLibrary = animationStateLibrary.update(targetStateId) { updatedState }
+                                        post {
+                                            animationPanel.setAnimationStates(animationStateLibrary.states, animationStateLibrary.activeStateId)
+                                            animationPanel.setPlayheadFrame(frame)
+                                            glView.requestRender()
+                                            Toast.makeText(context, channel.name + " State keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
+                                        }
+                                    } catch (error: IllegalArgumentException) {
+                                        post { Toast.makeText(context, error.message ?: "State keyframe could not be added", Toast.LENGTH_SHORT).show() }
+                                    }
+                                }
+                            } else {
+                                val activeClip = animationController.clip
+                                    ?: AnimationClip(name = "Untitled", startFrame = 1, endFrame = 24)
+                                val updatedClip = activeClip.withKeyframe(selectedId, channel, newKeyframe)
+                                animationBridge.replaceClipPreservingScene(updatedClip, frame)
+                                recordAnimationEdit(updatedClip)
+                                post {
+                                    animationPanel.setFrameRange(updatedClip.startFrame, updatedClip.endFrame)
+                                    animationPanel.setKeyframeFrames(updatedClip.tracks.flatMap { track -> track.keyframes }.map { it.frame }.toSet())
+                                    animationPanel.setPlayheadFrame(frame)
+                                    Toast.makeText(context, channel.name + " keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
