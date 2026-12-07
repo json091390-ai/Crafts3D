@@ -25,6 +25,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     var onStop: (() -> Unit)? = null
     var onSeek: ((Int) -> Unit)? = null
     var onLoopChanged: ((Boolean) -> Unit)? = null
+    var onAutoKeyChanged: ((Boolean) -> Unit)? = null
     var onClipSelected: ((String) -> Unit)? = null
     var onCreateClip: (() -> Unit)? = null
     var onRenameClip: (() -> Unit)? = null
@@ -40,6 +41,7 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
     private var selectedChannel = AnimationChannel.POSITION
     private lateinit var channelButtonLabel: TextView
     private var looping = true
+    private var autoKeyEnabled = false
     private var displayedFrame = 1
     private var frameRangeStart = 1
     private var frameRangeEnd = 24
@@ -154,6 +156,15 @@ class AnimationPanel(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
         }
         keyframeControls.addView(loopToggle!!, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)))
+        var autoKeyToggle: TextView? = null
+        autoKeyToggle = transportButton("AUTO —", "Toggle automatic keyframe recording") {
+            autoKeyEnabled = !autoKeyEnabled
+            autoKeyToggle?.text = if (autoKeyEnabled) "AUTO ✓" else "AUTO —"
+            onAutoKeyChanged?.invoke(autoKeyEnabled)
+        }
+        keyframeControls.addView(autoKeyToggle!!, LayoutParams(LayoutParams.WRAP_CONTENT, dp(22)).apply {
+            marginStart = dp(4)
+        })
         val channelButton = transportButton("POS", "Cycle animation channel") {
             selectedChannel = when (selectedChannel) {
                 AnimationChannel.POSITION -> AnimationChannel.ROTATION
