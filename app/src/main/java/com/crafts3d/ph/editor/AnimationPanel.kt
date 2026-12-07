@@ -1,31 +1,34 @@
 package com.crafts3d.ph.editor
 
 import android.content.Context
-import android.graphics.Color
 import android.view.Gravity
-import android.widget.LinearLayout
 
 /**
- * Root VBoxContainer for the Animation System.
- * Fixed 80dp panel: 30dp AnimationTools row + 50dp PlayAndTime row.
- * Every container remains fully transparent and keeps its layout constraints.
+ * VBox root for the Animation System.
+ * Row 1: full-width AnimationTools.
+ * Row 2: PlaybackControls + the remaining empty TimelinePanel.
  */
-class AnimationPanel(context: Context) : LinearLayout(context) {
+class AnimationPanel(context: Context) : VBoxContainer(context) {
     init {
-        orientation = VERTICAL
         gravity = Gravity.TOP
-        setBackgroundColor(Color.TRANSPARENT)
-        clipChildren = false
-        clipToPadding = false
 
-        addView(
-            AnimationTools(context),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
-        )
-        addView(
-            PlayAndTime(context),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(50))
-        )
+        val toolsRow = HBoxContainer(context).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            addView(
+                AnimationTools(context),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(44))
+            )
+        }
+        addView(toolsRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+
+        val playAndTimeRow = HBoxContainer(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                PlayAndTime(context),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(44))
+            )
+        }
+        addView(playAndTimeRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
     }
 
     private fun dp(value: Int): Int =
