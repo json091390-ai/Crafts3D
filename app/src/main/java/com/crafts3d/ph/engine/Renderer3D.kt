@@ -79,6 +79,106 @@ class Renderer3D(
     private var componentVertexCount = 0
     private var componentDrawMode = GLES30.GL_POINTS
 
+    @Volatile private var interactionViewProjection = FloatArray(16)
+    @Volatile private var interactionFrame = intArrayOf(0, 0, 1, 1)
+
+    data class PathAnchorHit(val pathId: String, val pointIndex: Int)
+    data class PathHandleHit(val pathId: String, val pointIndex: Int, val incoming: Boolean)
+
+    /** Converts a screen touch into a world-space point on the editor floor (Y=0). */
+    fun screenToFloor(screenX: Float, screenY: Float): com.crafts3d.ph.scene.Vector3? {
+        val frame = interactionFrame
+        val width = frame[2].coerceAtLeast(1)
+        val height = frame[3].coerceAtLeast(1)
+        val left = frame[0]
+        val bottom = frame[1]
+        val screenTop = viewportHeight - (bottom + height)
+        if (screenX < left || screenX > left + width ||
+            screenY < screenTop || screenY > screenTop + height) return null
+        val ndcX = ((screenX - left) / width) * 2f - 1f
+        val ndcY = 1f - ((screenY - screenTop) / height) * 2f
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, interactionViewProjection, 0)) return null
+        fun unproject(z: Float): FloatArray? {
+            val out = FloatArray(4)
+            Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(ndcX, ndcY, z, 1f), 0)
+            if (kotlin.math.abs(out[3]) < 0.000001f) return null
+            return floatArrayOf(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+        }
+        val near = unproject(-1f) ?: return null
+        val far = unproject(1f) ?: return null
+        val dy = far[1] - near[1]
+        if (kotlin.math.abs(dy) < 0.000001f) return null
+        val t = -near[1] / dy
+        if (t < 0f) return null
+        return com.crafts3d.ph.scene.Vector3(
+            near[0] + (far[0] - near[0]) * t,
+            0f,
+            near[2] + (far[2] - near[2]) * t
+        )
+    }
+
+    /** Picks the nearest visible Bezier anchor using a forgiving 24px touch radius. */
+    fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
+        var best: PathAnchorHit? = null
+        var bestDistance = 24f
+        pathMotionPaths.forEach { path ->
+            path.points.forEachIndexed { index, point ->
+                val projected = projectPathPoint(point.position) ?: return@forEachIndexed
+                val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
+                if (distance < bestDistance) {
+                    bestDistance = distance
+                    best = PathAnchorHit(path.id, index)
+                }
+            }
+        }
+        return best
+    }
+
+    /** Picks visible incoming/outgoing Bezier handles for direct viewport dragging. */
+    fun pickPathHandle(screenX: Float, screenY: Float): PathHandleHit? {
+        var best: PathHandleHit? = null
+        var bestDistance = 22f
+        pathMotionPaths.forEach { path ->
+            path.points.forEachIndexed { index, point ->
+                val handles = listOf(
+                    Triple(point.incomingHandle, true, point.incomingHandle.length()),
+                    Triple(point.outgoingHandle, false, point.outgoingHandle.length())
+                )
+                handles.forEach { (offset, incoming, length) ->
+                    if (length < 0.0001f) return@forEach
+                    val world = com.crafts3d.ph.scene.Vector3(
+                        point.position.x + offset.x,
+                        point.position.y + offset.y,
+                        point.position.z + offset.z
+                    )
+                    val projected = projectPathPoint(world) ?: return@forEach
+                    val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
+                    if (distance < bestDistance) {
+                        bestDistance = distance
+                        best = PathHandleHit(path.id, index, incoming)
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    private fun projectPathPoint(point: com.crafts3d.ph.scene.Vector3): FloatArray? {
+        val frame = interactionFrame
+        val clip = FloatArray(4)
+        Matrix.multiplyMV(clip, 0, interactionViewProjection, 0,
+            floatArrayOf(point.x, point.y, point.z, 1f), 0)
+        if (clip[3] <= 0.000001f) return null
+        val x = clip[0] / clip[3]
+        val y = clip[1] / clip[3]
+        val z = clip[2] / clip[3]
+        if (z < -1f || z > 1f) return null
+        val screenX = frame[0] + (x + 1f) * 0.5f * frame[2]
+        val screenY = viewportHeight - (frame[1] + (y + 1f) * 0.5f * frame[3])
+        return floatArrayOf(screenX, screenY)
+    }
+
     fun setPathMotionPaths(paths: List<BezierMotionPath>) {
         pathMotionPaths = paths.toList()
     }
@@ -339,6 +439,8 @@ class Renderer3D(
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, state.targetX, state.targetY, state.targetZ, 0f, 1f, 0f)
         }
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
+        interactionViewProjection = viewProjection.copyOf()
+        interactionFrame = intArrayOf(frameLeft, frameBottom, frameWidth, frameHeight)
 
         GLES30.glUseProgram(program)
         Matrix.setIdentityM(model, 0)
