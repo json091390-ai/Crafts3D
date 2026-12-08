@@ -8,7 +8,8 @@ import android.widget.LinearLayout
 /** Playback controls on the left and state/keyframe timeline area on the right. */
 class PlayAndTime(
     context: Context,
-    onTimelineDrag: (View, View, Float) -> Unit
+    onTimelineToggle: (View, View) -> Unit,
+    onTimelineDrag: (Float) -> Unit
 ) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
@@ -19,7 +20,7 @@ class PlayAndTime(
 
         addView(PlaybackControls(context), LayoutParams(dp(44) * 6, LayoutParams.MATCH_PARENT))
         addView(
-            TimelinePanel(context, onTimelineDrag),
+            TimelinePanel(context, onTimelineToggle, onTimelineDrag),
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
         )
     }
