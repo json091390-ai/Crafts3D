@@ -177,4 +177,83 @@ class AnimationEngineTest {
         assertFalse(engine.copyKeyframesAtFrame("A", 2, 8))
         assertTrue(engine.keyframes("A", "sphere").none { it.frame == 8 })
     }
+
+    @Test
+    fun deletingSceneObjectsPrunesTracksAndUndoRedoSnapshots() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.ensureState("B", AnimationFrameRange(0, 10))
+        engine.addKeyframe("A", "deleted-cube", 2, Transform3D())
+        engine.addKeyframe("A", "kept-sphere", 3, Transform3D(position = Vector3(3f, 0f, 0f)))
+        engine.addKeyframe("B", "deleted-cube", 4, Transform3D(position = Vector3(4f, 0f, 0f)))
+
+        assertTrue(engine.removeTracksForMissingObjects(setOf("kept-sphere")))
+        assertTrue(engine.snapshot("A")!!.tracks.none { it.objectId == "deleted-cube" })
+        assertTrue(engine.snapshot("B")!!.tracks.isEmpty())
+
+        // History must not reintroduce a track after the corresponding object is gone.
+        val undone = engine.undo("A")!!
+        assertTrue(undone.tracks.none { it.objectId == "deleted-cube" })
+    }
+
+    @Test
+    fun projectValidationDoesNotMutateCurrentAnimationAndRejectsInvalidPayload() {
+        val engine = AnimationEngine()
+        engine.ensureState("Current", AnimationFrameRange(0, 10))
+        val existing = Transform3D(position = Vector3(7f, 0f, 0f))
+        engine.addKeyframe("Current", "cube", 7, existing)
+        val before = engine.snapshot("Current")
+
+        val invalid = AnimationStateSnapshot(
+            "Invalid",
+            AnimationFrameRange(0, 10),
+            listOf(
+                TransformAnimationTrack(
+                    "cube",
+                    listOf(TransformKeyframe(2, Transform3D(scale = Vector3(0f, 1f, 1f))))
+                )
+            )
+        )
+
+        assertFalse(engine.canRestoreSnapshots(listOf(invalid)))
+        assertFalse(engine.restoreSnapshots(listOf(invalid)))
+        assertEquals(before, engine.snapshot("Current"))
+        assertEquals(listOf("Current"), engine.stateIds())
+    }
+
+    @Test
+    fun validProjectCanBePrevalidatedWithoutReplacingCurrentAnimation() {
+        val engine = AnimationEngine()
+        engine.ensureState("Current", AnimationFrameRange(0, 10))
+        engine.addKeyframe("Current", "cube", 5, Transform3D())
+        val incoming = listOf(
+            AnimationStateSnapshot(
+                "Loaded",
+                AnimationFrameRange(0, 20),
+                listOf(
+                    TransformAnimationTrack(
+                        "sphere",
+                        listOf(TransformKeyframe(12, Transform3D(position = Vector3(12f, 0f, 0f))))
+                    )
+                )
+            )
+        )
+
+        assertTrue(engine.canRestoreSnapshots(incoming))
+        assertEquals(listOf("Current"), engine.stateIds())
+        assertNotNull(engine.snapshot("Current"))
+    }
+
+    @Test
+    fun deletedObjectIsAlsoRemovedFromHistoryWhenItsLiveTrackWasAlreadyDeleted() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.addKeyframe("A", "deleted-cube", 4, Transform3D())
+        assertNotNull(engine.deleteKeyframe("A", "deleted-cube", 4))
+
+        // The live track is empty, but undo still contains the deleted object's old track.
+        assertTrue(engine.removeTracksForMissingObjects(emptySet()))
+        val restoredByUndo = engine.undo("A")!!
+        assertTrue(restoredByUndo.tracks.none { it.objectId == "deleted-cube" })
+    }
 }

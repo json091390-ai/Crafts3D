@@ -265,6 +265,7 @@ class FullscreenEditor(
             },
             onSceneChanged = {
                 pruneDeletedObjectEditingState()
+                animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
                 val currentActiveId = scene.activeCameraId()
                 if (currentActiveId != lastActiveCameraId) {
                     // Active-camera metadata must never replace the untouched MainViewport rig.
@@ -913,6 +914,7 @@ class FullscreenEditor(
                             .setPositiveButton("Delete") { _, _ ->
                                 if (cameraFpvCameraId == item.id) exitCameraFpv()
                                 if (scene.removeObject(item.id) != null) {
+                                    animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
                                     lastActiveCameraId = scene.activeCameraId()
                                     sceneTree.refresh()
                                     refreshSelectionState()
@@ -1211,9 +1213,22 @@ class FullscreenEditor(
             }
             Handler(Looper.getMainLooper()).post {
                 val document = decoded.getOrNull()
-                val restored = document != null &&
-                    scene.replaceScene(document.identity, document.objects, document.activeCameraId) &&
-                    animationEngine.restoreSnapshots(document.animation.states)
+                val previousIdentity = scene.projectIdentity()
+                val previousObjects = scene.allObjects()
+                val previousActiveCameraId = scene.activeCameraId()
+                val previousAnimation = animationEngine.snapshots()
+                val animationPayloadValid = document != null &&
+                    animationEngine.canRestoreSnapshots(document.animation.states)
+                val sceneReplaced = animationPayloadValid &&
+                    scene.replaceScene(document!!.identity, document.objects, document.activeCameraId)
+                val animationRestored = sceneReplaced &&
+                    animationEngine.restoreSnapshots(document!!.animation.states)
+                val restored = sceneReplaced && animationRestored
+                if (sceneReplaced && !animationRestored) {
+                    // Roll back both data owners if the second commit unexpectedly fails.
+                    scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
+                    animationEngine.restoreSnapshots(previousAnimation)
+                }
                 if (restored) {
                     scene.ensureDefaultCamera()
                     scene.activateCamera(

@@ -273,35 +273,77 @@ class AnimationEngine {
      * Replaces all in-memory animation data after validating the complete payload.
      * Undo/redo history is intentionally reset when opening a project.
      */
+    /** Validates a complete project payload without changing the live animation data. */
+    @Synchronized
+    fun canRestoreSnapshots(snapshots: List<AnimationStateSnapshot>): Boolean =
+        buildRestoredStates(snapshots) != null
+
+    /**
+     * Removes animation tracks for objects that no longer exist in the scene.
+     * Undo/redo snapshots are pruned too, so a later history operation cannot
+     * resurrect tracks belonging to deleted objects.
+     */
+    @Synchronized
+    fun removeTracksForMissingObjects(liveObjectIds: Set<String>): Boolean {
+        var changed = false
+        states.values.forEach { state ->
+            val hasStaleHistory = (state.undo.asSequence() + state.redo.asSequence())
+                .any { snapshot -> snapshot.tracks.any { it.objectId !in liveObjectIds } }
+            val removed = state.tracks.keys.filter { it !in liveObjectIds }.toSet()
+            if (removed.isNotEmpty() || hasStaleHistory) {
+                removed.forEach(state.tracks::remove)
+                changed = true
+                fun pruneHistory(history: MutableList<AnimationStateSnapshot>) {
+                    for (index in history.indices) {
+                        val snapshot = history[index]
+                        history[index] = snapshot.copy(
+                            tracks = snapshot.tracks.filter { it.objectId in liveObjectIds }
+                        )
+                    }
+                }
+                pruneHistory(state.undo)
+                pruneHistory(state.redo)
+            }
+        }
+        return changed
+    }
+
     @Synchronized
     fun restoreSnapshots(snapshots: List<AnimationStateSnapshot>): Boolean {
-        if (snapshots.size > MAX_PROJECT_STATES) return false
-        if (snapshots.map { it.stateId }.distinct().size != snapshots.size) return false
+        val restored = buildRestoredStates(snapshots) ?: return false
+        states.clear()
+        states.putAll(restored)
+        return true
+    }
+
+    private fun buildRestoredStates(
+        snapshots: List<AnimationStateSnapshot>
+    ): LinkedHashMap<String, MutableState>? {
+        if (snapshots.size > MAX_PROJECT_STATES) return null
+        if (snapshots.map { it.stateId }.distinct().size != snapshots.size) return null
         val restored = linkedMapOf<String, MutableState>()
         var totalKeyframes = 0
         for (snapshot in snapshots) {
-            if (snapshot.stateId.isBlank() || snapshot.tracks.size > MAX_TRACKS_PER_STATE) return false
+            if (snapshot.stateId.isBlank() || snapshot.tracks.size > MAX_TRACKS_PER_STATE) return null
             val trackIds = snapshot.tracks.map { it.objectId }
-            if (trackIds.any { it.isBlank() } || trackIds.distinct().size != trackIds.size) return false
+            if (trackIds.any { it.isBlank() } || trackIds.distinct().size != trackIds.size) return null
             val state = MutableState(frameRange = snapshot.frameRange)
             for (track in snapshot.tracks) {
-                if (track.keyframes.map { it.frame }.distinct().size != track.keyframes.size) return false
+                if (track.keyframes.map { it.frame }.distinct().size != track.keyframes.size) return null
                 val values = java.util.TreeMap<Int, Transform3D>()
                 for (keyframe in track.keyframes) {
                     if (keyframe.frame !in snapshot.frameRange.start..snapshot.frameRange.end ||
                         !isValid(keyframe.transform)
-                    ) return false
+                    ) return null
                     values[keyframe.frame] = keyframe.transform
                     totalKeyframes++
-                    if (totalKeyframes > MAX_PROJECT_KEYFRAMES) return false
+                    if (totalKeyframes > MAX_PROJECT_KEYFRAMES) return null
                 }
                 if (values.isNotEmpty()) state.tracks[track.objectId] = values
             }
             restored[snapshot.stateId] = state
         }
-        states.clear()
-        states.putAll(restored)
-        return true
+        return restored
     }
 
     companion object {
