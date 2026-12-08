@@ -117,6 +117,31 @@ class AnimationEngine {
         return true
     }
 
+    /** Copies every object's transform at one frame to another frame as one undoable action. */
+    @Synchronized
+    fun copyKeyframesAtFrame(stateId: String, sourceFrame: Int, targetFrame: Int): Boolean {
+        val state = states[stateId] ?: return false
+        if (sourceFrame == targetFrame) return false
+        if (sourceFrame !in state.frameRange.start..state.frameRange.end ||
+            targetFrame !in state.frameRange.start..state.frameRange.end
+        ) return false
+
+        val sourceValues = state.tracks.mapNotNull { (objectId, track) ->
+            track[sourceFrame]?.let { objectId to it }
+        }
+        if (sourceValues.isEmpty()) return false
+        // Never overwrite existing animation data; reject the whole copy atomically.
+        if (sourceValues.any { (objectId, _) -> state.tracks[objectId]?.containsKey(targetFrame) == true }) {
+            return false
+        }
+
+        pushUndo(stateId, state)
+        sourceValues.forEach { (objectId, transform) ->
+            state.tracks.getOrPut(objectId) { java.util.TreeMap() }[targetFrame] = transform
+        }
+        return true
+    }
+
     @Synchronized
     fun deleteKeyframe(stateId: String, objectId: String, frame: Int): Transform3D? {
         val state = states[stateId] ?: return null
