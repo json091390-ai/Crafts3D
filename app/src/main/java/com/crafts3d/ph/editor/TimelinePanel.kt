@@ -16,6 +16,14 @@ import android.widget.Toast
 import androidx.appcompat.widget.AppCompatTextView
 import kotlin.math.abs
 
+/** Immutable current playhead information for the active State. */
+data class TimelinePlaybackSnapshot(
+    val stateId: String,
+    val currentFrame: Int,
+    val startFrame: Int,
+    val endFrame: Int
+)
+
 /**
  * Horizontally ordered State items. Each State owns its own timeline.
  * The panel is a bounded viewport; only its State/timeline content scrolls.
@@ -29,6 +37,25 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     var onAddKeyframeRequested: ((String, Int, Int, Int) -> Boolean)? = null
     var onDeleteKeyframeRequested: ((String, Int) -> Boolean)? = null
     var onFrameChanged: ((String, Int) -> Unit)? = null
+    var onFrameRangeChanged: ((String, Int, Int) -> Unit)? = null
+
+    fun activeTimelineSnapshot(): TimelinePlaybackSnapshot? {
+        val timeline = activeTimeline ?: return null
+        return TimelinePlaybackSnapshot(
+            timeline.stateId,
+            timeline.getCurrentFrame(),
+            timeline.getStartFrame(),
+            timeline.getEndFrame()
+        )
+    }
+
+    /** Changes the active playhead and routes the frame through the normal scene-update callback. */
+    fun setActiveFrame(frame: Int, expectedStateId: String? = null): Boolean {
+        val timeline = activeTimeline ?: return false
+        if (expectedStateId != null && timeline.stateId != expectedStateId) return false
+        timeline.setCurrentFrame(frame)
+        return true
+    }
 
     init {
         isHorizontalScrollBarEnabled = false
@@ -92,8 +119,16 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
                     Toast.makeText(context, "Enter a valid frame number.", Toast.LENGTH_SHORT).show()
                 } else if (editStart) {
                     timeline.setStartFrame(value)
+                    onFrameRangeChanged?.invoke(
+                        timeline.stateId, timeline.getStartFrame(), timeline.getEndFrame()
+                    )
+                    onFrameChanged?.invoke(timeline.stateId, timeline.getCurrentFrame())
                 } else {
                     timeline.setEndFrame(value)
+                    onFrameRangeChanged?.invoke(
+                        timeline.stateId, timeline.getStartFrame(), timeline.getEndFrame()
+                    )
+                    onFrameChanged?.invoke(timeline.stateId, timeline.getCurrentFrame())
                 }
             }
             .show()
@@ -200,6 +235,9 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         val addButton = stateContainer.getChildAt(stateContainer.childCount - 1)
         stateContainer.addView(item, stateContainer.indexOfChild(addButton))
         activeTimeline = timeline
+        onFrameRangeChanged?.invoke(
+            timeline.stateId, timeline.getStartFrame(), timeline.getEndFrame()
+        )
         stateContainer.requestLayout()
     }
 
