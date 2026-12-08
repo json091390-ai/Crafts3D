@@ -1,0 +1,192 @@
+package com.crafts3d.ph.animation
+
+import com.crafts3d.ph.scene.Transform3D
+import com.crafts3d.ph.scene.Vector3
+import kotlin.math.abs
+
+/** Inclusive frame range owned by one Animation System State. */
+data class AnimationFrameRange(
+    val start: Int = 0,
+    val end: Int = 0
+) {
+    init {
+        require(start >= 0) { "Start frame must be non-negative" }
+        require(end >= start) { "End frame must not precede start frame" }
+    }
+
+    fun clamp(frame: Int): Int = frame.coerceIn(start, end)
+}
+
+/** A captured transform for one scene object at one timeline frame. */
+data class TransformKeyframe(
+    val frame: Int,
+    val transform: Transform3D
+)
+
+/** Transform animation track for a single stable SceneObject ID. */
+data class TransformAnimationTrack(
+    val objectId: String,
+    val keyframes: List<TransformKeyframe>
+)
+
+/** Immutable snapshot of one independently editable Animation System State. */
+data class AnimationStateSnapshot(
+    val stateId: String,
+    val frameRange: AnimationFrameRange,
+    val tracks: List<TransformAnimationTrack>
+)
+
+/**
+ * In-memory animation data model.
+ *
+ * Each State has independent frame bounds and transform tracks. Tracks are keyed by
+ * SceneObject ID, so object renames do not break animation ownership. This class is
+ * deliberately independent of Android Views and the renderer; the editor can safely
+ * capture/evaluate transforms and apply evaluated values through SceneManager.
+ */
+class AnimationEngine {
+    private data class MutableState(
+        var frameRange: AnimationFrameRange = AnimationFrameRange(),
+        val tracks: LinkedHashMap<String, java.util.TreeMap<Int, Transform3D>> = linkedMapOf()
+    )
+
+    private val states = linkedMapOf<String, MutableState>()
+
+    @Synchronized
+    fun ensureState(stateId: String, frameRange: AnimationFrameRange = AnimationFrameRange()): Boolean {
+        if (stateId.isBlank()) return false
+        states.getOrPut(stateId) { MutableState(frameRange = frameRange) }
+        return true
+    }
+
+    @Synchronized
+    fun removeState(stateId: String): Boolean = states.remove(stateId) != null
+
+    @Synchronized
+    fun setFrameRange(stateId: String, frameRange: AnimationFrameRange): Boolean {
+        val state = states[stateId] ?: return false
+        state.frameRange = frameRange
+        state.tracks.values.forEach { track ->
+            val outOfRange = track.keys.filter { it !in frameRange.start..frameRange.end }
+            outOfRange.forEach(track::remove)
+        }
+        state.tracks.entries.removeAll { it.value.isEmpty() }
+        return true
+    }
+
+    @Synchronized
+    fun frameRange(stateId: String): AnimationFrameRange? = states[stateId]?.frameRange
+
+    /** Adds one keyframe. Existing data at the same object/frame is never overwritten. */
+    @Synchronized
+    fun addKeyframe(
+        stateId: String,
+        objectId: String,
+        frame: Int,
+        transform: Transform3D
+    ): Boolean {
+        if (objectId.isBlank() || !isValid(transform)) return false
+        val state = states[stateId] ?: return false
+        if (frame !in state.frameRange.start..state.frameRange.end) return false
+        val track = state.tracks.getOrPut(objectId) { java.util.TreeMap() }
+        if (track.containsKey(frame)) return false
+        track[frame] = transform
+        return true
+    }
+
+    /** Replaces or creates a keyframe; intended for explicit Record/update operations. */
+    @Synchronized
+    fun putKeyframe(
+        stateId: String,
+        objectId: String,
+        frame: Int,
+        transform: Transform3D
+    ): Boolean {
+        if (objectId.isBlank() || !isValid(transform)) return false
+        val state = states[stateId] ?: return false
+        if (frame !in state.frameRange.start..state.frameRange.end) return false
+        state.tracks.getOrPut(objectId) { java.util.TreeMap() }[frame] = transform
+        return true
+    }
+
+    @Synchronized
+    fun deleteKeyframe(stateId: String, objectId: String, frame: Int): Transform3D? {
+        val state = states[stateId] ?: return null
+        val track = state.tracks[objectId] ?: return null
+        val removed = track.remove(frame) ?: return null
+        if (track.isEmpty()) state.tracks.remove(objectId)
+        return removed
+    }
+
+    @Synchronized
+    fun keyframes(stateId: String, objectId: String): List<TransformKeyframe> {
+        val track = states[stateId]?.tracks?.get(objectId) ?: return emptyList()
+        return track.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+    }
+
+    @Synchronized
+    fun evaluate(stateId: String, objectId: String, frame: Int): Transform3D? {
+        val state = states[stateId] ?: return null
+        val track = state.tracks[objectId] ?: return null
+        if (track.isEmpty()) return null
+
+        val targetFrame = state.frameRange.clamp(frame)
+        val lower = track.floorEntry(targetFrame)
+        val upper = track.ceilingEntry(targetFrame)
+        if (lower == null) return upper?.value
+        if (upper == null) return lower.value
+        if (lower.key == upper.key) return lower.value
+
+        val amount = (targetFrame - lower.key).toFloat() / (upper.key - lower.key).toFloat()
+        return interpolate(lower.value, upper.value, amount)
+    }
+
+    @Synchronized
+    fun snapshot(stateId: String): AnimationStateSnapshot? {
+        val state = states[stateId] ?: return null
+        val tracks = state.tracks.map { (objectId, values) ->
+            TransformAnimationTrack(
+                objectId,
+                values.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+            )
+        }
+        return AnimationStateSnapshot(stateId, state.frameRange, tracks)
+    }
+
+    @Synchronized
+    fun stateIds(): List<String> = states.keys.toList()
+
+    private fun interpolate(from: Transform3D, to: Transform3D, amount: Float): Transform3D =
+        Transform3D(
+            position = lerp(from.position, to.position, amount),
+            rotation = Vector3(
+                lerpAngle(from.rotation.x, to.rotation.x, amount),
+                lerpAngle(from.rotation.y, to.rotation.y, amount),
+                lerpAngle(from.rotation.z, to.rotation.z, amount)
+            ),
+            scale = lerp(from.scale, to.scale, amount)
+        )
+
+    private fun lerp(from: Vector3, to: Vector3, amount: Float) = Vector3(
+        from.x + (to.x - from.x) * amount,
+        from.y + (to.y - from.y) * amount,
+        from.z + (to.z - from.z) * amount
+    )
+
+    /** Interpolates the shortest angular path and normalizes the result to [0, 360). */
+    private fun lerpAngle(from: Float, to: Float, amount: Float): Float {
+        val delta = ((to - from + 540f) % 360f) - 180f
+        return ((from + delta * amount) % 360f + 360f) % 360f
+    }
+
+    private fun isValid(transform: Transform3D): Boolean =
+        isFinite(transform.position) &&
+            isFinite(transform.rotation) &&
+            isFinite(transform.scale) &&
+            abs(transform.scale.x) >= 0.001f &&
+            abs(transform.scale.y) >= 0.001f &&
+            abs(transform.scale.z) >= 0.001f
+
+    private fun isFinite(value: Vector3): Boolean =
+        value.x.isFinite() && value.y.isFinite() && value.z.isFinite()
+}
