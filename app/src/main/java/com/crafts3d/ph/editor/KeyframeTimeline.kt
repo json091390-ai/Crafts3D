@@ -78,8 +78,7 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         startFrame = value.coerceAtLeast(0)
         if (endFrame < startFrame) endFrame = startFrame
         currentFrame = currentFrame.coerceIn(startFrame, endFrame)
-        keyframes.retainAll { it in startFrame..endFrame }
-        selectedKeyframe?.let { if (it !in keyframes) selectedKeyframe = null }
+        selectedKeyframe?.let { if (it !in startFrame..endFrame) selectedKeyframe = null }
         resizedWidth = null
         updateExpansion()
     }
@@ -87,8 +86,7 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
     fun setEndFrame(value: Int) {
         endFrame = value.coerceAtLeast(startFrame)
         currentFrame = currentFrame.coerceIn(startFrame, endFrame)
-        keyframes.retainAll { it in startFrame..endFrame }
-        selectedKeyframe?.let { if (it !in keyframes) selectedKeyframe = null }
+        selectedKeyframe?.let { if (it !in startFrame..endFrame) selectedKeyframe = null }
         resizedWidth = null
         updateExpansion()
     }
