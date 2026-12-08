@@ -17,27 +17,30 @@ import androidx.appcompat.widget.AppCompatTextView
 import kotlin.math.abs
 
 /**
- * Horizontally ordered State items. Each State owns its own optional timeline;
- * State A's badge is the fixed anchor; resizing its timeline changes its item width,\n * naturally shifting later States while preserving each State's frame values.\n * + State always follows the last item instead of being pinned to the far edge.
+ * Horizontally ordered State items. Each State owns its own timeline.
+ * Every State badge is the hold-and-drag resize control for its timeline.
+ * The scroll viewport clips all content at its invisible left boundary.
  */
 class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var stateCount = 0
     private var activeTimeline: KeyframeTimeline? = null
     private val stateContainer = LinearLayout(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
 
     init {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        clipChildren = false
-        clipToPadding = false
+        // Keep a hard, invisible viewport boundary while content scrolls underneath it.
+        clipChildren = true
+        clipToPadding = true
         setBackgroundColor(Color.TRANSPARENT)
 
         stateContainer.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
         addView(stateContainer, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
 
@@ -99,8 +102,8 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         val item = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(60)
             ).apply { marginEnd = dp(4) }
@@ -115,7 +118,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
 
         val badge = AppCompatTextView(context).apply {
             text = label
-            contentDescription = "State $label. Tap to toggle its keyframe timeline; hold and drag to scroll its frames."
+            contentDescription = "State $label. Tap to toggle its keyframe timeline; hold and drag horizontally to resize that timeline."
             textSize = 14f
             setTextColor(Color.rgb(215, 224, 238))
             gravity = Gravity.CENTER
@@ -138,40 +141,65 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
 
         item.addView(badge)
         item.addView(timeline)
-        installPressDrag(badge, timeline)
+        installPressDrag(badge, item, timeline)
         val addButton = stateContainer.getChildAt(stateContainer.childCount - 1)
         stateContainer.addView(item, stateContainer.indexOfChild(addButton))
         activeTimeline = timeline
         stateContainer.requestLayout()
     }
 
-    private fun installPressDrag(badge: View, timeline: KeyframeTimeline) {
+    /**
+     * A short tap toggles the timeline. After a long press, horizontal movement
+     * resizes this State's timeline; no resize grip is placed inside the timeline.
+     */
+    private fun installPressDrag(
+        badge: View,
+        item: View,
+        timeline: KeyframeTimeline
+    ) {
         var downX = 0f
         var lastX = 0f
-        var dragging = false
+        var resizing = false
+
         badge.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     lastX = event.rawX
-                    dragging = false
+                    resizing = false
+                    badge.parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val x = event.rawX
-                    if (!dragging && abs(x - downX) > touchSlop) dragging = true
-                    if (dragging && timeline.visibility == View.VISIBLE) {
+                    val heldLongEnough = event.eventTime - event.downTime >= longPressTimeout
+                    if (!resizing && heldLongEnough && abs(x - downX) > touchSlop) {
+                        resizing = true
                         activeTimeline = timeline
-                        timeline.dragBy(x - lastX)
-                        lastX = x
+                        if (timeline.visibility != View.VISIBLE) {
+                            timeline.visibility = View.VISIBLE
+                            timeline.refreshRange()
+                            item.requestLayout()
+                        }
+                    }
+                    if (resizing) {
+                        val delta = (x - lastX).toInt()
+                        if (delta != 0) {
+                            timeline.resizeByFromState(delta)
+                            lastX = x
+                        }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!dragging) badge.performClick()
+                    if (!resizing) badge.performClick()
+                    badge.parent?.requestDisallowInterceptTouchEvent(false)
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_CANCEL -> {
+                    badge.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
                 else -> true
             }
         }
