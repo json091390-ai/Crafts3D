@@ -2,6 +2,8 @@ package com.crafts3d.ph.animation
 
 import com.crafts3d.ph.scene.CameraPerspectiveState
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.SceneObject
+import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.Vector3
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -101,6 +103,36 @@ class PathMotionRuntimeTest {
         val target = scene.getObject(camera.id)!!.cameraPerspective!!.target
         assertTrue(target.z < world.z - 1f)
         assertEquals(world.x, target.x, 0.001f)
+    }
+
+    @Test
+    fun shapesAndCharactersFollowIndependentPathsByRootTransform() {
+        val scene = SceneManager()
+        val shape = SceneObject(name = "Path Shape", type = SceneObjectType.SHAPE)
+        val character = SceneObject(name = "Path Character", type = SceneObjectType.CHARACTER)
+        assertTrue(scene.addObject(shape))
+        assertTrue(scene.addObject(character))
+        val shapePath = path("shape-path", 10f)
+        val characterPath = path("character-path", 20f).copy(
+            points = listOf(
+                BezierPathPoint(Vector3(0f, 3f, 0f)),
+                BezierPathPoint(Vector3(0f, 3f, -20f))
+            )
+        )
+        val data = PathMotionProjectData(
+            paths = listOf(shapePath, characterPath),
+            attachments = listOf(
+                PathMotionAttachment(shape.id, shapePath.id, startFrame = 0, endFrame = 10),
+                PathMotionAttachment(character.id, characterPath.id, startFrame = 0, endFrame = 10)
+            )
+        )
+        assertTrue(data.isValid(setOf(shape.id, character.id)))
+        val runtime = PathMotionRuntime(scene, PathMotionProjectStore(data))
+
+        assertEquals(2, runtime.applyFrame(5))
+        assertEquals(5f, scene.worldTransform(shape.id)!!.position.x, 0.001f)
+        assertEquals(3f, scene.worldTransform(character.id)!!.position.y, 0.001f)
+        assertEquals(-10f, scene.worldTransform(character.id)!!.position.z, 0.001f)
     }
 
     @Test
