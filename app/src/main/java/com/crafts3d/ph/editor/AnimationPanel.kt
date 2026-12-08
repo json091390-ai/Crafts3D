@@ -58,12 +58,6 @@ class AnimationPanel(
         }
     }
 
-    /** Detaches the floating tool strip so the editor can anchor it at the viewport TopCenter. */
-    fun detachToolsToolbar(): View {
-        (toolsScroll.parent as? ViewGroup)?.removeView(toolsScroll)
-        return toolsScroll
-    }
-
     /** Active State plus the selected keyframe (or playhead) for interpolation editing. */
     fun activeInterpolationTarget(): Pair<String, Int>? =
         playbackTimelinePanel.activeTimelineSnapshot()?.let { timeline ->
