@@ -21,7 +21,6 @@ class TimelineProgressIndicator(
     private val onFrameChanged: (Int) -> Unit,
     private val onKeyframeSelected: (Int) -> Unit
 ) : View(context) {
-    private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var startFrame = 0
     private var endFrame = 0
