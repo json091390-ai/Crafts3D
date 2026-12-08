@@ -408,6 +408,11 @@ class FullscreenEditor(
                     }
                 }
                 if (changed) glView.requestRender()
+            },
+            onFrameRangeChanged = { stateId, start, end ->
+                val range = AnimationFrameRange(start, end)
+                animationEngine.ensureState(stateId, range)
+                animationEngine.setFrameRange(stateId, range)
             }
         ).apply { visibility = View.GONE }
         addView(
@@ -420,7 +425,10 @@ class FullscreenEditor(
     }
 
     fun onResume() = glView.onResume()
-    fun onPause() = glView.onPause()
+    fun onPause() {
+        if (::animationPanel.isInitialized) animationPanel.stopPlayback()
+        glView.onPause()
+    }
 
     /** Ask the Activity to launch Android's SAF create-document picker. */
     fun requestSaveProject(projectName: String) {
