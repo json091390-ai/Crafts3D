@@ -41,6 +41,7 @@ import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.animation.AnimationEngine
+import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.animation.AnimationRecorder
 import com.crafts3d.ph.input.CameraInputController
@@ -1171,7 +1172,15 @@ class FullscreenEditor(
         val identity = scene.projectIdentity()
         syncActiveCameraPerspectiveToScene()
         val snapshot = scene.allObjects()
-        val payload = runCatching { SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId()) }
+        val timeline = if (::animationPanel.isInitialized) animationPanel.activeTimelineSnapshot() else null
+        val animationData = AnimationProjectData(
+            states = animationEngine.snapshots(),
+            activeStateId = timeline?.stateId,
+            activeFrame = timeline?.currentFrame
+        )
+        val payload = runCatching {
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData)
+        }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
                 return
@@ -1203,12 +1212,20 @@ class FullscreenEditor(
             Handler(Looper.getMainLooper()).post {
                 val document = decoded.getOrNull()
                 val restored = document != null &&
-                    scene.replaceScene(document.identity, document.objects, document.activeCameraId)
+                    scene.replaceScene(document.identity, document.objects, document.activeCameraId) &&
+                    animationEngine.restoreSnapshots(document.animation.states)
                 if (restored) {
                     scene.ensureDefaultCamera()
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
                     )
+                    if (::animationPanel.isInitialized) {
+                        animationPanel.restoreAnimationStates(
+                            document.animation.states,
+                            document.animation.activeStateId,
+                            document.animation.activeFrame
+                        )
+                    }
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
