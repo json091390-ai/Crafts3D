@@ -23,6 +23,8 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
     private val keyframes = linkedSetOf<Int>()
     private var selectedKeyframe: Int? = null
     var onActivated: (() -> Unit)? = null
+    var stateId: String = ""
+    var onFrameChanged: ((String, Int) -> Unit)? = null
 
     private val frameLayer = FrameLayout(context)
     private val ruler = FrameRuler(context)
@@ -32,12 +34,14 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         onFrameChanged = { frame ->
             currentFrame = frame
             onActivated?.invoke()
+            onFrameChanged?.invoke(stateId, frame)
             refreshVisuals()
         },
         onKeyframeSelected = { frame ->
             currentFrame = frame
             selectedKeyframe = frame
             onActivated?.invoke()
+            onFrameChanged?.invoke(stateId, frame)
             refreshVisuals()
         }
     )
