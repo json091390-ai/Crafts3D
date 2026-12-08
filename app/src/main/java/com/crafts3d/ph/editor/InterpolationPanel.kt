@@ -78,7 +78,7 @@ class InterpolationPanel(
             "In-Out" to InterpolationMode.EASE_IN_OUT
         ).forEach { (label, mode) ->
             modes.addView(smallButton(label) {
-                update(settings.copy(mode = mode))
+                update(settings.copy(mode = mode, curve = presetCurve(mode)))
             }, LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(3) })
         }
         body.addView(modes)
@@ -98,13 +98,21 @@ class InterpolationPanel(
 
     fun setInterpolation(value: InterpolationSettings) {
         settings = value
-        graph.setCurve(value.curve)
+        graph.setCurve(if (value.mode == InterpolationMode.CUSTOM) value.curve else presetCurve(value.mode))
     }
 
     private fun update(value: InterpolationSettings) {
         settings = value
-        graph.setCurve(value.curve)
+        graph.setCurve(if (value.mode == InterpolationMode.CUSTOM) value.curve else presetCurve(value.mode))
         onSettingsChanged(value)
+    }
+
+    private fun presetCurve(mode: InterpolationMode): InterpolationCurve = when (mode) {
+        InterpolationMode.LINEAR -> InterpolationCurve(0.33f, 0.33f, 0.67f, 0.67f)
+        InterpolationMode.EASE_IN -> InterpolationCurve(0.42f, 0f, 1f, 1f)
+        InterpolationMode.EASE_OUT -> InterpolationCurve(0f, 0f, 0.58f, 1f)
+        InterpolationMode.EASE_IN_OUT -> InterpolationCurve(0.42f, 0f, 0.58f, 1f)
+        InterpolationMode.CUSTOM -> settings.curve
     }
 
     private fun smallButton(label: String, action: () -> Unit) = Button(context).apply {
