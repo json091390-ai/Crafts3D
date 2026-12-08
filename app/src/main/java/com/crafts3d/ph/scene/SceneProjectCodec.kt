@@ -2,20 +2,26 @@ package com.crafts3d.ph.scene
 
 import org.json.JSONArray
 import org.json.JSONObject
+import com.crafts3d.ph.animation.AnimationFrameRange
+import com.crafts3d.ph.animation.AnimationProjectData
+import com.crafts3d.ph.animation.AnimationStateSnapshot
+import com.crafts3d.ph.animation.TransformAnimationTrack
+import com.crafts3d.ph.animation.TransformKeyframe
 
 /** Versioned, deterministic JSON representation of a complete Crafts3D scene. */
 data class SceneProjectDocument(
     val identity: ProjectIdentity,
     val objects: List<SceneObject>,
-    val activeCameraId: String? = null
+    val activeCameraId: String? = null,
+    val animation: AnimationProjectData = AnimationProjectData()
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 6
+    const val CURRENT_SCHEMA_VERSION = 7
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null): String {
+    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData()): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         val root = JSONObject()
@@ -25,6 +31,7 @@ object SceneProjectCodec {
                 .put("id", identity.id)
                 .put("name", identity.name))
             .put("activeCameraId", activeCameraId ?: JSONObject.NULL)
+            .put("animation", animationJson(animation))
         val items = JSONArray()
         objects.forEach { item ->
             val transform = item.transform
@@ -69,6 +76,9 @@ object SceneProjectCodec {
 
         val activeCameraValue = root.opt("activeCameraId")
         val activeCameraId = if (activeCameraValue == null || activeCameraValue === JSONObject.NULL) null else activeCameraValue as String
+        val animation = if (root.has("animation") && !root.isNull("animation")) {
+            readAnimation(root.optJSONObject("animation") ?: return null) ?: return null
+        } else AnimationProjectData()
         val array = root.getJSONArray("objects")
         val restored = ArrayList<SceneObject>(array.length())
         for (index in 0 until array.length()) {
@@ -126,10 +136,128 @@ object SceneProjectCodec {
             }
         }
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
-        SceneProjectDocument(identity, restored, activeCameraId)
+        if (animation.activeStateId != null) {
+            val activeState = animation.states.firstOrNull { it.stateId == animation.activeStateId } ?: return null
+            if (animation.activeFrame != null && animation.activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
+        } else if (animation.activeFrame != null) return null
+        SceneProjectDocument(identity, restored, activeCameraId, animation)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun animationJson(animation: AnimationProjectData): JSONObject {
+        require(animation.states.size <= com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_STATES)
+        require(animation.states.map { it.stateId }.distinct().size == animation.states.size)
+        val activeState = animation.activeStateId?.let { id -> animation.states.firstOrNull { it.stateId == id } }
+        require(animation.activeStateId == null || activeState != null)
+        require(animation.activeFrame == null || (activeState != null && animation.activeFrame in activeState.frameRange.start..activeState.frameRange.end))
+        val states = JSONArray()
+        var totalKeyframes = 0
+        animation.states.forEach { state ->
+            require(state.stateId.isNotBlank())
+            require(state.tracks.size <= com.crafts3d.ph.animation.AnimationEngine.MAX_TRACKS_PER_STATE)
+            val tracks = JSONArray()
+            require(state.tracks.map { it.objectId }.distinct().size == state.tracks.size)
+            state.tracks.forEach { track ->
+                require(track.objectId.isNotBlank())
+                val frames = JSONArray()
+                require(track.keyframes.map { it.frame }.distinct().size == track.keyframes.size)
+                track.keyframes.sortedBy { it.frame }.forEach { keyframe ->
+                    require(keyframe.frame in state.frameRange.start..state.frameRange.end)
+                    require(isValidAnimationTransform(keyframe.transform))
+                    frames.put(JSONObject()
+                        .put("frame", keyframe.frame)
+                        .put("transform", transformJson(keyframe.transform)))
+                    totalKeyframes++
+                    require(totalKeyframes <= com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_KEYFRAMES)
+                }
+                tracks.put(JSONObject().put("objectId", track.objectId).put("keyframes", frames))
+            }
+            states.put(JSONObject()
+                .put("stateId", state.stateId)
+                .put("startFrame", state.frameRange.start)
+                .put("endFrame", state.frameRange.end)
+                .put("tracks", tracks))
+        }
+        return JSONObject()
+            .put("activeStateId", animation.activeStateId ?: JSONObject.NULL)
+            .put("activeFrame", animation.activeFrame ?: JSONObject.NULL)
+            .put("states", states)
+    }
+
+    private fun readAnimation(value: JSONObject): AnimationProjectData? {
+        return try {
+            val statesJson = value.getJSONArray("states")
+            if (statesJson.length() > com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_STATES) return null
+            val states = ArrayList<AnimationStateSnapshot>(statesJson.length())
+            var totalKeyframes = 0
+            for (stateIndex in 0 until statesJson.length()) {
+                val stateJson = statesJson.getJSONObject(stateIndex)
+                val stateId = stateJson.getString("stateId")
+                if (stateId.isBlank() || states.any { it.stateId == stateId }) return null
+                val range = AnimationFrameRange(
+                    stateJson.getInt("startFrame"),
+                    stateJson.getInt("endFrame")
+                )
+                val tracksJson = stateJson.getJSONArray("tracks")
+                if (tracksJson.length() > com.crafts3d.ph.animation.AnimationEngine.MAX_TRACKS_PER_STATE) return null
+                val tracks = ArrayList<TransformAnimationTrack>(tracksJson.length())
+                for (trackIndex in 0 until tracksJson.length()) {
+                    val trackJson = tracksJson.getJSONObject(trackIndex)
+                    val objectId = trackJson.getString("objectId")
+                    if (objectId.isBlank() || tracks.any { it.objectId == objectId }) return null
+                    val keyframesJson = trackJson.getJSONArray("keyframes")
+                    if (keyframesJson.length() > com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_KEYFRAMES - totalKeyframes) return null
+                    val keyframes = ArrayList<TransformKeyframe>(keyframesJson.length())
+                    val seenFrames = mutableSetOf<Int>()
+                    for (keyframeIndex in 0 until keyframesJson.length()) {
+                        val keyframeJson = keyframesJson.getJSONObject(keyframeIndex)
+                        val frame = keyframeJson.getInt("frame")
+                        if (frame !in range.start..range.end || !seenFrames.add(frame)) return null
+                        val transform = readTransform(keyframeJson.getJSONObject("transform")) ?: return null
+                        keyframes += TransformKeyframe(frame, transform)
+                        totalKeyframes++
+                    }
+                    tracks += TransformAnimationTrack(objectId, keyframes.sortedBy { it.frame })
+                }
+                states += AnimationStateSnapshot(stateId, range, tracks)
+            }
+            val activeIdValue = value.opt("activeStateId")
+            val activeStateId = if (activeIdValue == null || activeIdValue === JSONObject.NULL) null else activeIdValue as String
+            val activeFrameValue = value.opt("activeFrame")
+            val activeFrame = if (activeFrameValue == null || activeFrameValue === JSONObject.NULL) null else (activeFrameValue as Number).toInt()
+            if (activeStateId != null && states.none { it.stateId == activeStateId }) return null
+            if (activeFrame != null) {
+                val activeState = states.firstOrNull { it.stateId == activeStateId } ?: return null
+                if (activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
+            }
+            AnimationProjectData(states, activeStateId, activeFrame)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun transformJson(transform: Transform3D): JSONObject = JSONObject()
+        .put("position", vectorJson(transform.position))
+        .put("rotation", vectorJson(transform.rotation))
+        .put("scale", vectorJson(transform.scale))
+
+    private fun readTransform(value: JSONObject): Transform3D? = try {
+        val transform = Transform3D(
+            position = readVector(value.getJSONObject("position")),
+            rotation = readVector(value.getJSONObject("rotation")),
+            scale = readVector(value.getJSONObject("scale"))
+        )
+        transform.takeIf { isValidAnimationTransform(it) }
+    } catch (_: Exception) { null }
+
+    private fun isValidAnimationTransform(value: Transform3D): Boolean {
+        fun finite(vector: Vector3) = vector.x.isFinite() && vector.y.isFinite() && vector.z.isFinite()
+        return finite(value.position) && finite(value.rotation) && finite(value.scale) &&
+            kotlin.math.abs(value.scale.x) >= 0.001f &&
+            kotlin.math.abs(value.scale.y) >= 0.001f &&
+            kotlin.math.abs(value.scale.z) >= 0.001f
     }
 
     private fun cameraPerspectiveJson(state: CameraPerspectiveState): JSONObject {

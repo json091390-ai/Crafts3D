@@ -20,7 +20,7 @@ class AnimationPanel(
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
     onRedoRequested: (String) -> AnimationStateSnapshot? = { null },
     onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null },
-    onRecordToggle: (Boolean) -> Unit = {}
+    private val onRecordToggle: (Boolean) -> Unit = {}
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
     private lateinit var animationTools: AnimationTools
@@ -54,6 +54,23 @@ class AnimationPanel(
     /** Current State and playhead used by automatic transform recording. */
     fun activeRecordingTarget(): Pair<String, Int>? =
         playbackTimelinePanel.activeTimelineSnapshot()?.let { it.stateId to it.currentFrame }
+
+    /** Returns the selected timeline and playhead for project persistence. */
+    fun activeTimelineSnapshot(): TimelinePlaybackSnapshot? =
+        playbackTimelinePanel.activeTimelineSnapshot()
+
+    /** Restores the State rows and selected playhead after a project has loaded. */
+    fun restoreAnimationStates(
+        snapshots: List<AnimationStateSnapshot>,
+        activeStateId: String?,
+        activeFrame: Int?
+    ) {
+        stopPlayback()
+        recordEnabled = false
+        animationTools.setRecordEnabled(false)
+        onRecordToggle(false)
+        playbackTimelinePanel.restoreStates(snapshots, activeStateId, activeFrame)
+    }
 
     /** Stops the timer and leaves the playhead on its current frame. */
     fun stopPlayback() {

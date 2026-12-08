@@ -36,6 +36,13 @@ data class AnimationStateSnapshot(
     val tracks: List<TransformAnimationTrack>
 )
 
+/** Animation data embedded in a saved Crafts3D project. */
+data class AnimationProjectData(
+    val states: List<AnimationStateSnapshot> = emptyList(),
+    val activeStateId: String? = null,
+    val activeFrame: Int? = null
+)
+
 /**
  * In-memory animation data model.
  *
@@ -257,6 +264,51 @@ class AnimationEngine {
 
     @Synchronized
     fun stateIds(): List<String> = states.keys.toList()
+
+    /** Returns immutable snapshots of every State in stable creation order. */
+    @Synchronized
+    fun snapshots(): List<AnimationStateSnapshot> = states.keys.mapNotNull { snapshot(it) }
+
+    /**
+     * Replaces all in-memory animation data after validating the complete payload.
+     * Undo/redo history is intentionally reset when opening a project.
+     */
+    @Synchronized
+    fun restoreSnapshots(snapshots: List<AnimationStateSnapshot>): Boolean {
+        if (snapshots.size > MAX_PROJECT_STATES) return false
+        if (snapshots.map { it.stateId }.distinct().size != snapshots.size) return false
+        val restored = linkedMapOf<String, MutableState>()
+        var totalKeyframes = 0
+        for (snapshot in snapshots) {
+            if (snapshot.stateId.isBlank() || snapshot.tracks.size > MAX_TRACKS_PER_STATE) return false
+            val trackIds = snapshot.tracks.map { it.objectId }
+            if (trackIds.any { it.isBlank() } || trackIds.distinct().size != trackIds.size) return false
+            val state = MutableState(frameRange = snapshot.frameRange)
+            for (track in snapshot.tracks) {
+                if (track.keyframes.map { it.frame }.distinct().size != track.keyframes.size) return false
+                val values = java.util.TreeMap<Int, Transform3D>()
+                for (keyframe in track.keyframes) {
+                    if (keyframe.frame !in snapshot.frameRange.start..snapshot.frameRange.end ||
+                        !isValid(keyframe.transform)
+                    ) return false
+                    values[keyframe.frame] = keyframe.transform
+                    totalKeyframes++
+                    if (totalKeyframes > MAX_PROJECT_KEYFRAMES) return false
+                }
+                if (values.isNotEmpty()) state.tracks[track.objectId] = values
+            }
+            restored[snapshot.stateId] = state
+        }
+        states.clear()
+        states.putAll(restored)
+        return true
+    }
+
+    companion object {
+        const val MAX_PROJECT_STATES = 100
+        const val MAX_TRACKS_PER_STATE = 1000
+        const val MAX_PROJECT_KEYFRAMES = 100_000
+    }
 
     private fun interpolate(from: Transform3D, to: Transform3D, amount: Float): Transform3D =
         Transform3D(
