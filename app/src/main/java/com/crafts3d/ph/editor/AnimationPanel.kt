@@ -27,6 +27,7 @@ class AnimationPanel(
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var isPlaying = false
     private var loopEnabled = false
+    private var sequenceModeEnabled = false
     private var recordEnabled = false
     private var playingStateId: String? = null
     private val playbackFrameDelayMs = 33L
@@ -40,10 +41,17 @@ class AnimationPanel(
                 return
             }
             val nextFrame = PlaybackFrameStepper.nextFrame(
-                timeline.currentFrame, timeline.startFrame, timeline.endFrame, loopEnabled
+                timeline.currentFrame,
+                timeline.startFrame,
+                timeline.endFrame,
+                loopEnabled && !sequenceModeEnabled
             )
             if (nextFrame == null) {
-                stopPlayback()
+                if (sequenceModeEnabled && advanceSequence(timeline.stateId)) {
+                    if (isPlaying) playbackHandler.postDelayed(this, playbackFrameDelayMs)
+                } else {
+                    stopPlayback()
+                }
                 return
             }
             playbackTimelinePanel.setActiveFrame(nextFrame, timeline.stateId)
@@ -77,6 +85,18 @@ class AnimationPanel(
         isPlaying = false
         playingStateId = null
         playbackHandler.removeCallbacks(playbackTick)
+    }
+
+    /** Advances to the next State; Loop wraps the complete sequence to its first State. */
+    private fun advanceSequence(currentStateId: String): Boolean {
+        val nextStateId = playbackTimelinePanel.nextStateId(currentStateId)
+            ?: if (loopEnabled) playbackTimelinePanel.firstStateId() else null
+            ?: return false
+        val nextTimeline = playbackTimelinePanel.activateState(nextStateId)
+            ?: return false
+        playbackTimelinePanel.setActiveFrame(nextTimeline.startFrame, nextTimeline.stateId)
+        playingStateId = nextTimeline.stateId
+        return true
     }
 
     private fun handlePlaybackAction(action: PlaybackAction) {
@@ -200,6 +220,18 @@ class AnimationPanel(
                     onRecordToggle(recordEnabled)
                     Toast.makeText(context, if (recordEnabled) "Animation recording enabled." else "Animation recording disabled.", Toast.LENGTH_SHORT).show()
                 }
+            },
+            onIndependentClick = {
+                stopPlayback()
+                sequenceModeEnabled = false
+                animationTools.setSequenceMode(false)
+                Toast.makeText(context, "Independent State playback selected.", Toast.LENGTH_SHORT).show()
+            },
+            onSequenceClick = {
+                stopPlayback()
+                sequenceModeEnabled = true
+                animationTools.setSequenceMode(true)
+                Toast.makeText(context, "Sequence playback selected: States play in order.", Toast.LENGTH_SHORT).show()
             }
         )
         addView(animationTools, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
