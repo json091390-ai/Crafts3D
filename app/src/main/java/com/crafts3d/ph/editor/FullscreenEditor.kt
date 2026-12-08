@@ -376,11 +376,7 @@ class FullscreenEditor(
             setMargins(0, dp(10), dp(10), 0)
         })
         // Transparent 80dp Animation System dock; opened from the top-right toolbar toggle.
-        animationPanel = AnimationPanel(
-            context,
-            onTimelineToggle = { badge, addButton -> toggleKeyframeTimeline(badge, addButton) },
-            onTimelineDrag = { deltaX -> keyframeTimeline?.takeIf { it.visibility == View.VISIBLE }?.dragBy(deltaX) }
-        ).apply { visibility = View.GONE }
+        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
         addView(
             animationPanel,
             LayoutParams(LayoutParams.MATCH_PARENT, dp(80)).apply {
