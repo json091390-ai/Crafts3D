@@ -135,8 +135,8 @@ class InterpolationPanel(
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
-                    startX = params.leftMargin.toFloat()
-                    startY = params.topMargin.toFloat()
+                    startX = view.x
+                    startY = view.y
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
