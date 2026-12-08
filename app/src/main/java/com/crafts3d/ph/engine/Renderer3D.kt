@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -28,6 +29,7 @@ class Renderer3D(
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
+    @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -76,6 +78,10 @@ class Renderer3D(
     private var componentColors: FloatBuffer? = null
     private var componentVertexCount = 0
     private var componentDrawMode = GLES30.GL_POINTS
+
+    fun setPathMotionPaths(paths: List<BezierMotionPath>) {
+        pathMotionPaths = paths.toList()
+    }
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
@@ -347,6 +353,7 @@ class Renderer3D(
                 it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
+        drawPathMotionPaths()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -354,6 +361,89 @@ class Renderer3D(
             drawMeshComponentSelection()
             drawFacePairSelection()
             if (compositionMode != CameraCompositionMode.FULL_LANDSCAPE) drawCompositionFrame()
+        }
+    }
+
+    /** Draw editable Bezier motion paths in world space above the scene geometry. */
+    private fun drawPathMotionPaths() {
+        val paths = pathMotionPaths
+        if (paths.isEmpty()) return
+
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glLineWidth(2.5f)
+
+        paths.forEach { path ->
+            if (!path.isValid()) return@forEach
+
+            val curve = ArrayList<Float>()
+            for (segment in 0 until path.points.lastIndex) {
+                val a = path.points[segment]
+                val b = path.points[segment + 1]
+                val p0x = a.position.x
+                val p0y = a.position.y
+                val p0z = a.position.z
+                val p1x = p0x + a.outgoingHandle.x
+                val p1y = p0y + a.outgoingHandle.y
+                val p1z = p0z + a.outgoingHandle.z
+                val p3x = b.position.x
+                val p3y = b.position.y
+                val p3z = b.position.z
+                val p2x = p3x + b.incomingHandle.x
+                val p2y = p3y + b.incomingHandle.y
+                val p2z = p3z + b.incomingHandle.z
+                for (step in 0..32) {
+                    if (segment > 0 && step == 0) continue
+                    val t = step / 32f
+                    val u = 1f - t
+                    val uu = u * u
+                    val tt = t * t
+                    curve.add(p0x * uu * u + 3f * p1x * uu * t + 3f * p2x * u * tt + p3x * tt * t)
+                    curve.add(p0y * uu * u + 3f * p1y * uu * t + 3f * p2y * u * tt + p3y * tt * t)
+                    curve.add(p0z * uu * u + 3f * p1z * uu * t + 3f * p2z * u * tt + p3z * tt * t)
+                }
+            }
+            if (curve.size >= 6) {
+                val curveColors = FloatArray(curve.size) { index ->
+                    when (index % 3) { 0 -> 0.20f; 1 -> 0.82f; else -> 1.0f }
+                }
+                drawGeometry(floatBuffer(curve.toFloatArray()), floatBuffer(curveColors), curve.size / 3, GLES30.GL_LINE_STRIP)
+            }
+
+            val handlePositions = ArrayList<Float>()
+            val handleColors = ArrayList<Float>()
+            val anchorPositions = ArrayList<Float>()
+            val anchorColors = ArrayList<Float>()
+            fun addSegment(target: ArrayList<Float>, colors: ArrayList<Float>, x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, r: Float, g: Float, blue: Float) {
+                target.addAll(listOf(x1, y1, z1, x2, y2, z2))
+                repeat(2) { colors.addAll(listOf(r, g, blue)) }
+            }
+            path.points.forEach { point ->
+                val px = point.position.x
+                val py = point.position.y
+                val pz = point.position.z
+                val incoming = point.incomingHandle
+                val outgoing = point.outgoingHandle
+                if (incoming.x != 0f || incoming.y != 0f || incoming.z != 0f) {
+                    addSegment(handlePositions, handleColors, px, py, pz, px + incoming.x, py + incoming.y, pz + incoming.z, 0.95f, 0.62f, 0.20f)
+                }
+                if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
+                    addSegment(handlePositions, handleColors, px, py, pz, px + outgoing.x, py + outgoing.y, pz + outgoing.z, 0.95f, 0.62f, 0.20f)
+                }
+                val size = 0.10f
+                addSegment(anchorPositions, anchorColors, px - size, py, pz, px + size, py, pz, 1f, 0.82f, 0.22f)
+                addSegment(anchorPositions, anchorColors, px, py - size, pz, px, py + size, pz, 1f, 0.82f, 0.22f)
+                addSegment(anchorPositions, anchorColors, px, py, pz - size, px, py, pz + size, 1f, 0.82f, 0.22f)
+            }
+            if (handlePositions.isNotEmpty()) {
+                drawGeometry(floatBuffer(handlePositions.toFloatArray()), floatBuffer(handleColors.toFloatArray()), handlePositions.size / 3, GLES30.GL_LINES)
+            }
+            if (anchorPositions.isNotEmpty()) {
+                GLES30.glLineWidth(3f)
+                drawGeometry(floatBuffer(anchorPositions.toFloatArray()), floatBuffer(anchorColors.toFloatArray()), anchorPositions.size / 3, GLES30.GL_LINES)
+                GLES30.glLineWidth(2.5f)
+            }
         }
     }
 

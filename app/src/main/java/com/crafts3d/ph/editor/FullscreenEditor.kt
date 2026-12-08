@@ -185,6 +185,7 @@ class FullscreenEditor(
         // A fresh editor opens with an empty user scene. The internal Default Camera
         // remains available for MainViewport rendering but is hidden from the SCList.
         scene.ensureDefaultCamera()
+        renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
         glView.apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
@@ -554,8 +555,14 @@ class FullscreenEditor(
     fun pathMotionProjectSnapshot(): PathMotionProjectData = pathMotionStore.snapshot()
 
     /** Replace Path Motion data only when every attachment targets an existing transformable scene object. */
-    fun updatePathMotionProject(data: PathMotionProjectData): Boolean =
-        pathMotionStore.restore(data, pathMotionTargetIds(scene.allObjects()))
+    fun updatePathMotionProject(data: PathMotionProjectData): Boolean {
+        val restored = pathMotionStore.restore(data, pathMotionTargetIds(scene.allObjects()))
+        if (restored) {
+            renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
+            glView.requestRender()
+        }
+        return restored
+    }
 
     private fun pathMotionTargetIds(objects: List<SceneObject>): Set<String> =
         objects.asSequence()
@@ -1343,6 +1350,9 @@ class FullscreenEditor(
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                 }
+                // Keep the GL renderer aligned with either the newly loaded project or rollback state.
+                renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
+                glView.requestRender()
                 if (restored) {
                     scene.ensureDefaultCamera()
                     scene.activateCamera(
