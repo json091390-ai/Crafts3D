@@ -1,25 +1,25 @@
 package com.crafts3d.ph.editor
 
 import android.content.Context
-import android.graphics.Color
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 
-/** Bottom HBox row: compact playback controls on the left, timeline panel fills the rest. */
-class PlayAndTime(context: Context) : LinearLayout(context) {
+/** Playback controls on the left and state/keyframe timeline area on the right. */
+class PlayAndTime(
+    context: Context,
+    onTimelineDrag: (View, View, Float) -> Unit
+) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setBackgroundColor(Color.TRANSPARENT)
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         clipChildren = false
         clipToPadding = false
 
+        addView(PlaybackControls(context), LayoutParams(dp(44) * 6, LayoutParams.MATCH_PARENT))
         addView(
-            PlaybackControls(context),
-            LayoutParams(dp(44) * 6, LayoutParams.MATCH_PARENT)
-        )
-        addView(
-            TimelinePanel(context),
+            TimelinePanel(context, onTimelineDrag),
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
         )
     }

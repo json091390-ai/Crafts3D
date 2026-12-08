@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.view.ViewGroup
 import android.widget.Toast
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.CameraOrbitMath
@@ -87,6 +88,7 @@ class FullscreenEditor(
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
+    private var keyframeTimeline: KeyframeTimeline? = null
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -375,7 +377,9 @@ class FullscreenEditor(
             setMargins(0, dp(10), dp(10), 0)
         })
         // Transparent 88dp Animation System dock; opened from the top-right toolbar toggle.
-        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
+        animationPanel = AnimationPanel(context) { badge, addButton, deltaX ->
+            showKeyframeTimeline(badge, addButton, deltaX)
+        }.apply { visibility = View.GONE }
         addView(
             animationPanel,
             LayoutParams(LayoutParams.MATCH_PARENT, dp(88)).apply {
@@ -383,6 +387,41 @@ class FullscreenEditor(
             }
         )
         refreshSelectionState()
+    }
+
+    private fun showKeyframeTimeline(badge: View, addButton: View, deltaX: Float) {
+        val badgePosition = IntArray(2)
+        val addPosition = IntArray(2)
+        val rootPosition = IntArray(2)
+        badge.getLocationOnScreen(badgePosition)
+        addButton.getLocationOnScreen(addPosition)
+        getLocationOnScreen(rootPosition)
+
+        val left = badgePosition[0] + badge.width - rootPosition[0]
+        val right = addPosition[0] - rootPosition[0]
+        val availableWidth = (right - left).coerceAtLeast(dp(1))
+
+        var ruler = keyframeTimeline
+        if (ruler == null) {
+            ruler = KeyframeTimeline(context)
+            keyframeTimeline = ruler
+            addView(
+                ruler,
+                LayoutParams(availableWidth, LayoutParams.MATCH_PARENT).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    leftMargin = left
+                }
+            )
+        } else {
+            val params = ruler.layoutParams as LayoutParams
+            params.width = availableWidth
+            params.height = LayoutParams.MATCH_PARENT
+            params.leftMargin = left
+            ruler.layoutParams = params
+            ruler.bringToFront()
+            animationPanel.bringToFront()
+        }
+        ruler?.dragBy(deltaX)
     }
 
     fun onResume() = glView.onResume()
