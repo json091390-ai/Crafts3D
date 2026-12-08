@@ -8,7 +8,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import kotlin.math.floor
 
 /**
  * Per-State frame ruler. Its width is controlled by the owning State letter.
@@ -80,7 +79,7 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         if (endFrame < startFrame) endFrame = startFrame
         currentFrame = currentFrame.coerceIn(startFrame, endFrame)
         keyframes.retainAll { it in startFrame..endFrame }
-        if (selectedKeyframe !in keyframes) selectedKeyframe = null
+        selectedKeyframe?.let { if (it !in keyframes) selectedKeyframe = null }
         resizedWidth = null
         updateExpansion()
     }
