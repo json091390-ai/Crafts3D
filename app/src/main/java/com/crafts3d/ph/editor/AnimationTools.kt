@@ -14,9 +14,11 @@ class AnimationTools(
     onCopyClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onAddKeyframeClick: () -> Unit,
-    onLoopClick: () -> Unit = {}
+    onLoopClick: () -> Unit = {},
+    onRecordClick: () -> Unit = {}
 ) : HBoxContainer(context) {
     private lateinit var loopButton: AnimationActionButton
+    private lateinit var recordButton: AnimationActionButton
 
     init {
         gravity = Gravity.CENTER
@@ -34,8 +36,11 @@ class AnimationTools(
         }
         loopButton = AnimationActionButton(context, R.drawable.ic_anim_loop, "Loop", 30, onLoopClick)
         addView(loopButton)
-        addView(AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 30, null))
+        recordButton = AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 30, onRecordClick)
+        addView(recordButton)
     }
 
     fun setLoopEnabled(enabled: Boolean) = loopButton.setActive(enabled)
+
+    fun setRecordEnabled(enabled: Boolean) = recordButton.setActive(enabled)
 }

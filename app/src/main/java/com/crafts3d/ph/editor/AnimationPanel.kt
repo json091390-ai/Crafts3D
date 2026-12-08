@@ -19,13 +19,15 @@ class AnimationPanel(
     onFrameRangeChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
     onRedoRequested: (String) -> AnimationStateSnapshot? = { null },
-    onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null }
+    onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null },
+    onRecordToggle: (Boolean) -> Unit = {}
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
     private lateinit var animationTools: AnimationTools
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var isPlaying = false
     private var loopEnabled = false
+    private var recordEnabled = false
     private var playingStateId: String? = null
     private val playbackFrameDelayMs = 33L
 
@@ -48,6 +50,10 @@ class AnimationPanel(
             if (isPlaying) playbackHandler.postDelayed(this, playbackFrameDelayMs)
         }
     }
+
+    /** Current State and playhead used by automatic transform recording. */
+    fun activeRecordingTarget(): Pair<String, Int>? =
+        playbackTimelinePanel.activeTimelineSnapshot()?.let { it.stateId to it.currentFrame }
 
     /** Stops the timer and leaves the playhead on its current frame. */
     fun stopPlayback() {
@@ -167,6 +173,16 @@ class AnimationPanel(
                 loopEnabled = !loopEnabled
                 animationTools.setLoopEnabled(loopEnabled)
                 Toast.makeText(context, if (loopEnabled) "Loop playback enabled." else "Loop playback disabled.", Toast.LENGTH_SHORT).show()
+            },
+            onRecordClick = {
+                if (playAndTime.timelinePanel.activeTimelineSnapshot() == null) {
+                    Toast.makeText(context, "Add or select a State before recording.", Toast.LENGTH_SHORT).show()
+                } else {
+                    recordEnabled = !recordEnabled
+                    animationTools.setRecordEnabled(recordEnabled)
+                    onRecordToggle(recordEnabled)
+                    Toast.makeText(context, if (recordEnabled) "Animation recording enabled." else "Animation recording disabled.", Toast.LENGTH_SHORT).show()
+                }
             }
         )
         addView(animationTools, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))

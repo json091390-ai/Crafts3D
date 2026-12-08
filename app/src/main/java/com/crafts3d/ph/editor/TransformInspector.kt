@@ -23,10 +23,12 @@ import com.crafts3d.ph.scene.Vector3
 class TransformInspector(
     context: Context,
     private val scene: SceneManager,
-    private val onTransformChanged: () -> Unit
+    private val onTransformChanged: () -> Unit,
+    private val onTransformCommitted: () -> Unit = {}
 ) : LinearLayout(context) {
     private val objectName = TextView(context)
     private val fields = mutableMapOf<String, EditText>()
+    private val dirtyFields = mutableSetOf<String>()
     private var refreshing = false
     private var suppressCommit = false
     private var lastSelectedId: String? = null
@@ -62,6 +64,7 @@ class TransformInspector(
     fun refresh() {
         val selected = scene.selectedObject()
         if (selected?.id != lastSelectedId) {
+            dirtyFields.clear()
             suppressCommit = true
             fields.values.forEach { it.clearFocus() }
             suppressCommit = false
@@ -134,7 +137,11 @@ class TransformInspector(
             val key = "${keyPrefix}_${axis}"
             fields[key] = input
             input.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus) commit(key, input)
+                if (!hasFocus && !suppressCommit) {
+                    commit(key, input)
+                    if (input.error == null && dirtyFields.remove(key)) onTransformCommitted()
+                    else dirtyFields.remove(key)
+                }
             }
             input.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -203,6 +210,7 @@ class TransformInspector(
             else -> old.copy(scale = updatedVector)
         }
         if (scene.updateTransform(selected.id, updated)) {
+            dirtyFields.add(key)
             onTransformChanged()
             if (!input.hasFocus()) refresh()
         }
