@@ -13,11 +13,12 @@ import kotlin.math.abs
 
 /**
  * State badges and the fixed-size + State control.
- * A state opens the full-height keyframe ruler only after a press-and-drag gesture.
+ * Tap a badge to toggle the ruler; hold and drag it to scroll the open ruler.
  */
 class TimelinePanel(
     context: Context,
-    private val onTimelineDrag: (View, View, Float) -> Unit
+    private val onTimelineToggle: (View, View) -> Unit,
+    private val onTimelineDrag: (Float) -> Unit
 ) : LinearLayout(context) {
 
     private var stateCount = 0
@@ -38,8 +39,10 @@ class TimelinePanel(
             clipChildren = false
             clipToPadding = false
         }
-
         addView(stateContainer, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+
+        // This flexible gap gives the full-height ruler room while keeping + State fixed.
+        addView(View(context), LayoutParams(0, 1, 1f))
 
         addStateButton = AppCompatTextView(context).apply {
             text = "+ State"
@@ -63,7 +66,7 @@ class TimelinePanel(
         stateCount += 1
         val badge = AppCompatTextView(context).apply {
             text = label
-            contentDescription = "State $label. Press and drag horizontally to open keyframe timeline."
+            contentDescription = "State $label. Tap to toggle keyframe timeline; hold and drag to scroll."
             textSize = 14f
             setTextColor(Color.rgb(215, 224, 238))
             gravity = Gravity.CENTER
@@ -71,6 +74,7 @@ class TimelinePanel(
             isFocusable = true
             background = circleOutlineBackground()
             layoutParams = LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(8) }
+            setOnClickListener { onTimelineToggle(this, addStateButton) }
         }
         installPressDrag(badge)
         stateContainer.addView(badge)
@@ -92,12 +96,16 @@ class TimelinePanel(
                     val x = event.rawX
                     if (!dragging && abs(x - downX) > touchSlop) dragging = true
                     if (dragging) {
-                        onTimelineDrag(badge, addStateButton, x - lastX)
+                        onTimelineDrag(x - lastX)
                         lastX = x
                     }
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) badge.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
                 else -> true
             }
         }
