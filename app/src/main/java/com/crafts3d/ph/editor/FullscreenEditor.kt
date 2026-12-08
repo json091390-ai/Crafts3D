@@ -229,29 +229,7 @@ class FullscreenEditor(
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                if (animationPanel.visibility == View.VISIBLE && ::pathMotionPanel.isInitialized) {
-                    pathMotionPanel.visibility = View.GONE
-                }
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                marginEnd = dp(4)
-            })
-            addView(iconButton("⌁", "Path Motion") {
-                val opening = ::pathMotionPanel.isInitialized && pathMotionPanel.visibility != View.VISIBLE
-                if (::pathMotionPanel.isInitialized) {
-                    pathMotionPanel.visibility = if (opening) View.VISIBLE else View.GONE
-                    if (opening) {
-                        animationPanel.visibility = View.GONE
-                        interpolationPanel.visibility = View.GONE
-                        cameraListPanel.visibility = View.GONE
-                        cameraSettingsScroll.visibility = View.GONE
-                        projectMenu.visibility = View.GONE
-                        shapeLibrary.visibility = View.GONE
-                        sceneTree.visibility = View.GONE
-                        transformInspector.visibility = View.GONE
-                        pathMotionPanel.refresh()
-                        pathMotionPanel.bringToFront()
-                    }
-                }
+                if (animationPanel.visibility != View.VISIBLE) animationPanel.hidePathMotionPanel()
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
@@ -481,7 +459,7 @@ class FullscreenEditor(
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(104)).apply {
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
             }
         )
@@ -525,12 +503,10 @@ class FullscreenEditor(
                     glView.requestRender()
                 }
                 saved
-            }
+            },
+            contentHeightDp = 160
         ).apply { visibility = View.GONE }
-        addView(pathMotionPanel, LayoutParams(dp(286), LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.TOP or Gravity.END
-            setMargins(0, dp(58), dp(10), 0)
-        })
+        animationPanel.attachPathMotionPanel(pathMotionPanel)
         refreshSelectionState()
     }
 
