@@ -1350,6 +1350,9 @@ class FullscreenEditor(
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                 }
+                // Keep the GL renderer aligned with either the newly loaded project or rollback state.
+                renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
+                glView.requestRender()
                 if (restored) {
                     scene.ensureDefaultCamera()
                     scene.activateCamera(
