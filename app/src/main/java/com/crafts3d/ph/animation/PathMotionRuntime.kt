@@ -8,11 +8,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Applies timeline-evaluated paths to added scene FPV cameras.
- *
- * Camera positions are written in world space so parented cameras follow the
- * same path coordinates as unparented cameras. The Internal Perspective View
- * camera is deliberately excluded.
+ * Applies timeline-evaluated paths to transformable scene objects.
+ * Scene-object root transforms are updated, preserving any future character
+ * bone/IK pose data. Camera look direction remains camera-specific.
  */
 class PathMotionRuntime(
     private val scene: SceneManager,
@@ -27,22 +25,30 @@ class PathMotionRuntime(
         var applied = 0
 
         project.attachments.forEach { attachment ->
-            if (attachment.cameraId == CameraPerspectiveState.DEFAULT_CAMERA_ID) return@forEach
-            val camera = scene.getObject(attachment.cameraId) ?: return@forEach
-            if (camera.type != SceneObjectType.CAMERA) return@forEach
-            val perspective = camera.cameraPerspective ?: return@forEach
+            if (attachment.targetId == CameraPerspectiveState.DEFAULT_CAMERA_ID) return@forEach
+            val targetObject = scene.getObject(attachment.targetId) ?: return@forEach
+            if (targetObject.type == SceneObjectType.GROUP) return@forEach
             val path = pathsById[attachment.pathId] ?: return@forEach
             val sample = PathMotionEvaluator.evaluate(path, attachment, frame) ?: return@forEach
+            if (!scene.updateWorldPosition(targetObject.id, sample.position)) return@forEach
 
-            if (!scene.updateWorldPosition(camera.id, sample.position)) return@forEach
-
-            val lookVector = sample.lookAtTarget - sample.position
-            val baseDirection = lookVector.normalizedOr(sample.direction.normalizedOr(Vector3(0f, 0f, -1f)))
-            val direction = rotateByEulerOffset(baseDirection, attachment.rotationOffset)
-            val targetDistance = perspective.distance.coerceAtLeast(0.0001f)
-            val target = sample.position + direction * targetDistance
-            if (scene.updateCameraPerspective(camera.id, perspective.copy(target = target))) {
-                applied++
+            if (targetObject.type == SceneObjectType.CAMERA) {
+                val perspective = targetObject.cameraPerspective ?: return@forEach
+                val lookVector = sample.lookAtTarget - sample.position
+                val baseDirection = lookVector.normalizedOr(sample.direction.normalizedOr(Vector3(0f, 0f, -1f)))
+                val direction = rotateByEulerOffset(baseDirection, attachment.rotationOffset)
+                val targetDistance = perspective.distance.coerceAtLeast(0.0001f)
+                val target = sample.position + direction * targetDistance
+                if (scene.updateCameraPerspective(targetObject.id, perspective.copy(target = target))) applied++
+            } else {
+                // Move the scene object's root along the path and align its local -Z
+                // axis with the tangent. Character bone/IK data remains untouched.
+                val tangent = sample.direction.normalizedOr(Vector3(0f, 0f, -1f))
+                val yaw = Math.toDegrees(kotlin.math.atan2(tangent.x.toDouble(), -tangent.z.toDouble())).toFloat()
+                val pitch = Math.toDegrees(kotlin.math.asin(tangent.y.coerceIn(-1f, 1f).toDouble())).toFloat()
+                val world = scene.worldTransform(targetObject.id) ?: targetObject.transform
+                val rotation = Vector3(pitch + attachment.rotationOffset.x, yaw + attachment.rotationOffset.y, world.rotation.z + attachment.rotationOffset.z)
+                if (scene.updateWorldRotation(targetObject.id, rotation)) applied++
             }
         }
         return applied
