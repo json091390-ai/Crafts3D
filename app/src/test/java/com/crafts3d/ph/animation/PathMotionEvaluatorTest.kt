@@ -63,6 +63,7 @@ class PathMotionEvaluatorTest {
         assertEquals(10f, sample.position.x, 0.03f)
         assertEquals(5f, middle.position.x, 0.08f)
         assertTrue(sample.direction.x < 0f)
+        assertTrue(sample.lookAtTarget.x < sample.position.x)
     }
 
     @Test
