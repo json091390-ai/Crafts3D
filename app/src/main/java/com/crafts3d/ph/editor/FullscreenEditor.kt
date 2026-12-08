@@ -376,9 +376,11 @@ class FullscreenEditor(
             setMargins(0, dp(10), dp(10), 0)
         })
         // Transparent 88dp Animation System dock; opened from the top-right toolbar toggle.
-        animationPanel = AnimationPanel(context) { badge, addButton, deltaX ->
-            showKeyframeTimeline(badge, addButton, deltaX)
-        }.apply { visibility = View.GONE }
+        animationPanel = AnimationPanel(
+            context,
+            onTimelineToggle = { badge, addButton -> toggleKeyframeTimeline(badge, addButton) },
+            onTimelineDrag = { deltaX -> keyframeTimeline?.takeIf { it.visibility == View.VISIBLE }?.dragBy(deltaX) }
+        ).apply { visibility = View.GONE }
         addView(
             animationPanel,
             LayoutParams(LayoutParams.MATCH_PARENT, dp(88)).apply {
@@ -388,7 +390,13 @@ class FullscreenEditor(
         refreshSelectionState()
     }
 
-    private fun showKeyframeTimeline(badge: View, addButton: View, deltaX: Float) {
+    private fun toggleKeyframeTimeline(badge: View, addButton: View) {
+        val existing = keyframeTimeline
+        if (existing?.visibility == View.VISIBLE) {
+            existing.visibility = View.GONE
+            return
+        }
+
         val badgePosition = IntArray(2)
         val addPosition = IntArray(2)
         val rootPosition = IntArray(2)
@@ -400,27 +408,22 @@ class FullscreenEditor(
         val right = addPosition[0] - rootPosition[0]
         val availableWidth = (right - left).coerceAtLeast(dp(1))
 
-        var ruler = keyframeTimeline
-        if (ruler == null) {
-            ruler = KeyframeTimeline(context)
-            keyframeTimeline = ruler
-            addView(
-                ruler,
-                LayoutParams(availableWidth, LayoutParams.MATCH_PARENT).apply {
-                    gravity = Gravity.TOP or Gravity.START
-                    leftMargin = left
-                }
-            )
+        val ruler = existing ?: KeyframeTimeline(context).also { keyframeTimeline = it }
+        val params = (ruler.layoutParams as? LayoutParams)
+            ?: LayoutParams(availableWidth, LayoutParams.MATCH_PARENT)
+        params.width = availableWidth
+        params.height = LayoutParams.MATCH_PARENT
+        params.gravity = Gravity.TOP or Gravity.START
+        params.leftMargin = left
+        params.topMargin = 0
+
+        if (ruler.parent == null) {
+            addView(ruler, params)
         } else {
-            val params = ruler.layoutParams as LayoutParams
-            params.width = availableWidth
-            params.height = LayoutParams.MATCH_PARENT
-            params.leftMargin = left
             ruler.layoutParams = params
-            ruler.bringToFront()
-            animationPanel.bringToFront()
+            ruler.visibility = View.VISIBLE
         }
-        ruler?.dragBy(deltaX)
+        ruler.bringToFront()
     }
 
     fun onResume() = glView.onResume()
