@@ -1341,7 +1341,7 @@ class FullscreenEditor(
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
-                    pathMotionStore.restore(previousPathMotion, previousFpvCameraIds)
+                    pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                 }
                 if (restored) {
                     scene.ensureDefaultCamera()
