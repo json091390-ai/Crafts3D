@@ -87,6 +87,30 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         return true
     }
 
+
+    /** State IDs in their visible creation order, used by sequence playback. */
+    fun orderedStateIds(): List<String> = timelinesByState.keys.toList()
+
+    /** Activates a State and optionally moves its playhead to the supplied frame. */
+    fun activateState(stateId: String, frame: Int? = null): TimelinePlaybackSnapshot? {
+        val timeline = timelinesByState[stateId] ?: return null
+        activeTimeline = timeline
+        val targetFrame = (frame ?: timeline.getCurrentFrame())
+            .coerceIn(timeline.getStartFrame(), timeline.getEndFrame())
+        timeline.setCurrentFrame(targetFrame)
+        onFrameChanged?.invoke(stateId, targetFrame)
+        return activeTimelineSnapshot()
+    }
+
+    /** Returns the next State in creation order, or null at the final State. */
+    fun nextStateId(stateId: String): String? {
+        val ids = orderedStateIds()
+        val index = ids.indexOf(stateId)
+        return if (index >= 0) ids.getOrNull(index + 1) else null
+    }
+
+    fun firstStateId(): String? = timelinesByState.keys.firstOrNull()
+
     init {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
