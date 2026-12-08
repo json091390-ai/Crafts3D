@@ -7,13 +7,22 @@ import android.view.Gravity
  * Animation System dock: 30dp tools row plus 60dp playback/state row.
  * Total dock height is 90dp.
  */
-class AnimationPanel(context: Context) : VBoxContainer(context) {
+class AnimationPanel(
+    context: Context,
+    onAddKeyframe: (String, Int, Int, Int) -> Boolean = { _, _, _, _ -> true },
+    onDeleteKeyframe: (String, Int) -> Boolean = { _, _ -> true },
+    onFrameChanged: (String, Int) -> Unit = { _, _ -> }
+) : VBoxContainer(context) {
     init {
         gravity = Gravity.TOP
         clipChildren = false
         clipToPadding = false
 
-        val playAndTime = PlayAndTime(context)
+        val playAndTime = PlayAndTime(context).apply {
+            timelinePanel.onAddKeyframeRequested = onAddKeyframe
+            timelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
+            timelinePanel.onFrameChanged = onFrameChanged
+        }
         val toolsRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER
             clipChildren = false

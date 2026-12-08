@@ -26,6 +26,9 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private val stateContainer = LinearLayout(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
+    var onAddKeyframeRequested: ((String, Int, Int, Int) -> Boolean)? = null
+    var onDeleteKeyframeRequested: ((String, Int) -> Boolean)? = null
+    var onFrameChanged: ((String, Int) -> Unit)? = null
 
     init {
         isHorizontalScrollBarEnabled = false
@@ -110,6 +113,13 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             requestLayout()
         }
         val frame = timeline.getCurrentFrame()
+        val accepted = onAddKeyframeRequested?.invoke(
+            timeline.stateId, frame, timeline.getStartFrame(), timeline.getEndFrame()
+        ) ?: true
+        if (!accepted) {
+            Toast.makeText(context, "Select an unlocked 3D object before adding its keyframe.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (timeline.addKeyframe()) {
             Toast.makeText(context, "Keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
         } else {
@@ -127,6 +137,11 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         val selectedFrame = timeline.getSelectedKeyframe()
         if (selectedFrame == null) {
             Toast.makeText(context, "Tap a pink diamond keyframe first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val accepted = onDeleteKeyframeRequested?.invoke(timeline.stateId, selectedFrame) ?: true
+        if (!accepted) {
+            Toast.makeText(context, "No animation keyframe data exists at this frame.", Toast.LENGTH_SHORT).show()
             return
         }
         if (timeline.deleteSelectedKeyframe()) {
@@ -147,6 +162,8 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         }
 
         val timeline = KeyframeTimeline(context).apply {
+            stateId = label
+            onFrameChanged = { state, frame -> this@TimelinePanel.onFrameChanged?.invoke(state, frame) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(60)
