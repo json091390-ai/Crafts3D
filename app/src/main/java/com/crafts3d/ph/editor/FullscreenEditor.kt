@@ -109,6 +109,7 @@ class FullscreenEditor(
     private lateinit var animationPanel: AnimationPanel
     private lateinit var interpolationPanel: InterpolationPanel
     private lateinit var pathMotionPanel: PathMotionPanel
+    private lateinit var pathViewportEditor: PathMotionViewportEditor
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -185,6 +186,11 @@ class FullscreenEditor(
         // A fresh editor opens with an empty user scene. The internal Default Camera
         // remains available for MainViewport rendering but is hidden from the SCList.
         scene.ensureDefaultCamera()
+        pathViewportEditor = PathMotionViewportEditor(
+            renderer = renderer,
+            readProject = { pathMotionStore.snapshot() },
+            writeProject = { data -> updatePathMotionProject(data) }
+        )
         renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
         glView.apply {
             setEGLContextClientVersion(3)
@@ -197,11 +203,15 @@ class FullscreenEditor(
             val handled = if (cameraFpvCameraId != null) {
                 handleCameraFpvTouch(event)
             } else {
-                val normalHandled = cameraInput.onTouchEvent(event)
+                val pathHandled = pathViewportEditor.onTouch(event)
+                val normalHandled = if (pathHandled) true else cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     // Keep Scene List, viewport selection and the visible Gizmo on the
                     // same authoritative SceneManager selection after every completed touch.
                     if (::sceneTree.isInitialized) sceneTree.refresh()
+                    if (::pathMotionPanel.isInitialized && pathViewportEditor.isEnabled()) {
+                        pathMotionPanel.setProjectData(pathMotionStore.snapshot())
+                    }
                     refreshSelectionState()
                     if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
                 }
@@ -502,7 +512,17 @@ class FullscreenEditor(
                 saved
             },
             contentHeightDp = 150,
-            onClose = { pathMotionPanel.visibility = View.GONE }
+            onClose = {
+                pathViewportEditor.setEnabled(false)
+                pathViewportEditor.setDrawing(false)
+                pathMotionPanel.visibility = View.GONE
+            },
+            onViewportModeChanged = { enabled, drawing ->
+                pathViewportEditor.setActivePathId(pathMotionPanel.selectedPathId())
+                pathViewportEditor.setEnabled(enabled)
+                pathViewportEditor.setDrawing(drawing)
+                glView.requestRender()
+            }
         ).apply { visibility = View.GONE }
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         addView(pathMotionPanel, LayoutParams(dp(minOf(300, (screenWidthDp - 24).coerceAtLeast(180))), LayoutParams.WRAP_CONTENT).apply {
