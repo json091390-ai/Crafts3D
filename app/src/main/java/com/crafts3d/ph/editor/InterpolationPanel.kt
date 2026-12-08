@@ -67,26 +67,27 @@ class InterpolationPanel(
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(27)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        body.orientation = HORIZONTAL
-        body.gravity = Gravity.CENTER_VERTICAL
+        // Row 1: interpolation presets. Row 2: full-width editable graph.
+        body.orientation = VERTICAL
+        body.gravity = Gravity.CENTER_HORIZONTAL
         val modes = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         listOf(
-            Triple("Linear", InterpolationMode.LINEAR, 48),
-            Triple("In", InterpolationMode.EASE_IN, 30),
-            Triple("Out", InterpolationMode.EASE_OUT, 34),
-            Triple("In-Out", InterpolationMode.EASE_IN_OUT, 48)
+            Triple("Linear", InterpolationMode.LINEAR, 54),
+            Triple("In", InterpolationMode.EASE_IN, 38),
+            Triple("Out", InterpolationMode.EASE_OUT, 42),
+            Triple("In-Out", InterpolationMode.EASE_IN_OUT, 54)
         ).forEach { (label, mode, buttonWidth) ->
             modes.addView(smallButton(label) {
                 update(settings.copy(mode = mode, curve = presetCurve(mode)))
-            }, LayoutParams(dp(buttonWidth), dp(30)).apply { marginEnd = dp(3) })
+            }, LayoutParams(dp(buttonWidth), dp(28)).apply { marginEnd = dp(3) })
         }
-        body.addView(modes, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+        body.addView(modes, LayoutParams(LayoutParams.MATCH_PARENT, dp(31)))
         graph.onCurveChanged = { curve -> update(settings.copy(mode = InterpolationMode.CUSTOM, curve = curve)) }
-        body.addView(graph, LayoutParams(0, dp(48), 1f).apply {
-            marginStart = dp(5)
+        body.addView(graph, LayoutParams(LayoutParams.MATCH_PARENT, dp(68)).apply {
+            topMargin = dp(3)
         })
         header.setOnTouchListener(DragHandleTouchListener())
     }
