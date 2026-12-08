@@ -148,8 +148,8 @@ object SceneProjectCodec {
             }
         }
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
-        val fpvCameraIds = restored.asSequence().filter { it.type == SceneObjectType.CAMERA && it.id != CameraPerspectiveState.DEFAULT_CAMERA_ID }.map { it.id }.toSet()
-        if (!pathMotion.isValid(fpvCameraIds)) return null
+        val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
+        if (!pathMotion.isValid(pathMotionTargetIds)) return null
         if (animation.activeStateId != null) {
             val activeState = animation.states.firstOrNull { it.stateId == animation.activeStateId } ?: return null
             if (animation.activeFrame != null && animation.activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
@@ -275,8 +275,8 @@ object SceneProjectCodec {
     }
 
     private fun pathMotionJson(data: PathMotionProjectData, objects: List<SceneObject>): JSONObject {
-        val fpvCameraIds = objects.asSequence().filter { it.type == SceneObjectType.CAMERA && it.id != CameraPerspectiveState.DEFAULT_CAMERA_ID }.map { it.id }.toSet()
-        require(data.isValid(fpvCameraIds))
+        val pathMotionTargetIds = objects.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
+        require(data.isValid(pathMotionTargetIds))
         val paths = JSONArray()
         data.paths.forEach { path ->
             val points = JSONArray()
@@ -287,7 +287,7 @@ object SceneProjectCodec {
         }
         val attachments = JSONArray()
         data.attachments.forEach { a ->
-            attachments.put(JSONObject().put("cameraId", a.cameraId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)))
+            attachments.put(JSONObject().put("targetId", a.targetId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)))
         }
         return JSONObject().put("paths", paths).put("attachments", attachments)
     }
@@ -314,8 +314,8 @@ object SceneProjectCodec {
             val attachments = ArrayList<PathMotionAttachment>(attachmentsJson.length())
             for (i in 0 until attachmentsJson.length()) {
                 val item = attachmentsJson.getJSONObject(i)
-                val attachment = PathMotionAttachment(item.getString("cameraId"), item.getString("pathId"), item.getInt("startFrame"), item.getInt("endFrame"), item.getDouble("speed").toFloat(), item.getBoolean("loop"), item.getBoolean("reverse"), item.getBoolean("lookAhead"), item.getDouble("lookAheadDistance").toFloat(), readVector(item.getJSONObject("rotationOffset")))
-                if (!attachment.isValid() || attachments.any { it.cameraId == attachment.cameraId }) return null
+                val attachment = PathMotionAttachment(item.optString("targetId", item.optString("cameraId")), item.getString("pathId"), item.getInt("startFrame"), item.getInt("endFrame"), item.getDouble("speed").toFloat(), item.getBoolean("loop"), item.getBoolean("reverse"), item.getBoolean("lookAhead"), item.getDouble("lookAheadDistance").toFloat(), readVector(item.getJSONObject("rotationOffset")))
+                if (!attachment.isValid() || attachments.any { it.targetId == attachment.targetId }) return null
                 attachments += attachment
             }
             PathMotionProjectData(paths, attachments)
