@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.Gravity
 import com.crafts3d.ph.R
 
-/** Centered 35dp toolbar row with frame-range controls beside Undo and Redo. */
+/** Centered 30dp toolbar row with frame-range controls beside Undo and Redo. */
 class AnimationTools(
     context: Context,
     onStartClick: () -> Unit,
@@ -25,7 +25,7 @@ class AnimationTools(
             Triple(R.drawable.ic_anim_record, "Record", null)
         )
         actions.forEach { (iconRes, description, callback) ->
-            addView(AnimationActionButton(context, iconRes, description, 35, callback))
+            addView(AnimationActionButton(context, iconRes, description, 30, callback))
         }
     }
 }
