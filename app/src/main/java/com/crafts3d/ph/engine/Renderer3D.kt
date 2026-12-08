@@ -121,7 +121,7 @@ class Renderer3D(
     /** Picks the nearest visible Bezier anchor using a forgiving 24px touch radius. */
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
         var best: PathAnchorHit? = null
-        var bestDistance = 24f
+        var bestDistance = 36f
         pathMotionPaths.forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val projected = projectPathPoint(point.position) ?: return@forEachIndexed
@@ -138,7 +138,7 @@ class Renderer3D(
     /** Picks visible incoming/outgoing Bezier handles for direct viewport dragging. */
     fun pickPathHandle(screenX: Float, screenY: Float): PathHandleHit? {
         var best: PathHandleHit? = null
-        var bestDistance = 22f
+        var bestDistance = 34f
         pathMotionPaths.forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val handles = listOf(
@@ -473,8 +473,9 @@ class Renderer3D(
 
         Matrix.setIdentityM(model, 0)
         setMvp(model)
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-        GLES30.glLineWidth(2.5f)
+        // Draw as a viewport overlay so the floor grid and scene depth cannot hide it.
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glLineWidth(5f)
 
         paths.forEach { path ->
             if (!path.isValid()) return@forEach
@@ -533,20 +534,25 @@ class Renderer3D(
                 if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
                     addSegment(handlePositions, handleColors, px, py, pz, px + outgoing.x, py + outgoing.y, pz + outgoing.z, 0.95f, 0.62f, 0.20f)
                 }
-                val size = 0.10f
-                addSegment(anchorPositions, anchorColors, px - size, py, pz, px + size, py, pz, 1f, 0.82f, 0.22f)
-                addSegment(anchorPositions, anchorColors, px, py - size, pz, px, py + size, pz, 1f, 0.82f, 0.22f)
-                addSegment(anchorPositions, anchorColors, px, py, pz - size, px, py, pz + size, 1f, 0.82f, 0.22f)
+                val isEndpoint = path.points.lastIndex > 0 && path.points.last() === point
+                val size = if (isEndpoint) 0.24f else 0.18f
+                val red = if (isEndpoint) 0.18f else 1f
+                val green = if (isEndpoint) 1f else 0.82f
+                val blue = if (isEndpoint) 0.42f else 0.22f
+                addSegment(anchorPositions, anchorColors, px - size, py, pz, px + size, py, pz, red, green, blue)
+                addSegment(anchorPositions, anchorColors, px, py - size, pz, px, py + size, pz, red, green, blue)
+                addSegment(anchorPositions, anchorColors, px, py, pz - size, px, py, pz + size, red, green, blue)
             }
             if (handlePositions.isNotEmpty()) {
                 drawGeometry(floatBuffer(handlePositions.toFloatArray()), floatBuffer(handleColors.toFloatArray()), handlePositions.size / 3, GLES30.GL_LINES)
             }
             if (anchorPositions.isNotEmpty()) {
-                GLES30.glLineWidth(3f)
+                GLES30.glLineWidth(6f)
                 drawGeometry(floatBuffer(anchorPositions.toFloatArray()), floatBuffer(anchorColors.toFloatArray()), anchorPositions.size / 3, GLES30.GL_LINES)
-                GLES30.glLineWidth(2.5f)
+                GLES30.glLineWidth(5f)
             }
         }
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     /** Draw a 16:9 or 9:16 guide over the full landscape display without rotating the app. */

@@ -26,13 +26,15 @@ class PathMotionPanel(
     initialData: PathMotionProjectData,
     private val targetsProvider: () -> List<SceneObject>,
     private val onProjectChanged: (PathMotionProjectData) -> Boolean,
+    private val selectedTargetProvider: () -> SceneObject? = { null },
+    private val targetPositionProvider: (String) -> Vector3? = { null },
     private val contentHeightDp: Int = 150,
     private val onClose: () -> Unit = {},
     private val onViewportModeChanged: (enabled: Boolean, drawing: Boolean) -> Unit = { _, _ -> }
 ) : LinearLayout(context) {
     private var project = initialData
     private var selectedPathId: String? = project.paths.firstOrNull()?.id
-    private var selectedTargetId: String? = null
+    private var selectedTargetId: String? = selectedTargetProvider()?.id
     private var viewportEditEnabled = false
     private var viewportDrawing = false
     private val content = LinearLayout(context)
@@ -108,7 +110,7 @@ class PathMotionPanel(
         content.addView(viewportRow, LayoutParams(-1, dp(36)))
         label(if (viewportEditEnabled) {
             if (viewportDrawing) "Drag on the floor to draw or extend the selected path."
-            else "Drag yellow anchors or orange Bezier handles in the viewport."
+            else "Drag yellow points, the green endpoint to extend, or orange Bezier handles."
         } else "Viewport editing is off.")
 
         project.paths.forEach { path ->
@@ -181,14 +183,27 @@ class PathMotionPanel(
             item.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
 
     private fun createPath() {
+        val target = selectedTargetProvider()?.takeIf { isSupportedTarget(it) }
+            ?: targetsProvider().firstOrNull { it.id == selectedTargetId && isSupportedTarget(it) }
+            ?: return toast("Select a Shape, Object, or Character before creating a path.")
+        val start = targetPositionProvider(target.id) ?: target.transform.position
         val path = BezierMotionPath(
             name = "Path " + (project.paths.size + 1).toString().padStart(2, '0'),
             points = listOf(
-                BezierPathPoint(Vector3(0f, 0f, 0f)),
-                BezierPathPoint(Vector3(0f, 0f, -5f))
+                BezierPathPoint(start),
+                BezierPathPoint(Vector3(start.x, start.y, start.z - 5f))
             )
         )
-        commit(project.copy(paths = project.paths + path), path.id)
+        val attachment = project.attachments.firstOrNull { it.targetId == target.id }
+            ?.copy(pathId = path.id) ?: PathMotionAttachment(target.id, path.id)
+        selectedTargetId = target.id
+        commit(
+            project.copy(
+                paths = project.paths + path,
+                attachments = project.attachments.filterNot { it.targetId == target.id } + attachment
+            ),
+            path.id
+        )
     }
 
     private fun addPoint() {
