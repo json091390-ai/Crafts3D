@@ -4,11 +4,13 @@ import android.content.Context
 import android.view.Gravity
 import com.crafts3d.ph.R
 
-/** Centered 30dp toolbar row with frame-range controls beside Undo and Redo. */
+/** Centered 30dp toolbar row with frame-range, keyframe-add and keyframe-delete actions. */
 class AnimationTools(
     context: Context,
     onStartClick: () -> Unit,
-    onEndClick: () -> Unit
+    onEndClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onAddKeyframeClick: () -> Unit
 ) : HBoxContainer(context) {
     init {
         gravity = Gravity.CENTER
@@ -19,8 +21,8 @@ class AnimationTools(
             Triple(R.drawable.ic_anim_start, "Set Start Frame", onStartClick),
             Triple(R.drawable.ic_anim_end, "Set End Frame", onEndClick),
             Triple(R.drawable.ic_anim_copy, "Copy", null),
-            Triple(R.drawable.ic_anim_delete, "Delete", null),
-            Triple(R.drawable.ic_anim_keyframe, "Add Keyframe", null),
+            Triple(R.drawable.ic_anim_delete, "Delete", onDeleteClick),
+            Triple(R.drawable.ic_anim_keyframe, "Add Keyframe", onAddKeyframeClick),
             Triple(R.drawable.ic_anim_loop, "Loop", null),
             Triple(R.drawable.ic_anim_record, "Record", null)
         )
