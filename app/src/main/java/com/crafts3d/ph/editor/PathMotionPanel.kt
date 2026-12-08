@@ -25,7 +25,8 @@ class PathMotionPanel(
     context: Context,
     initialData: PathMotionProjectData,
     private val camerasProvider: () -> List<SceneObject>,
-    private val onProjectChanged: (PathMotionProjectData) -> Boolean
+    private val onProjectChanged: (PathMotionProjectData) -> Boolean,
+    private val contentHeightDp: Int = 340
 ) : LinearLayout(context) {
     private var project = initialData
     private var selectedPathId: String? = project.paths.firstOrNull()?.id
@@ -60,7 +61,7 @@ class PathMotionPanel(
         content.orientation = VERTICAL
         content.removeAllViews()
         val scroll = ScrollView(context).apply { addView(content) }
-        addView(scroll, LayoutParams(-1, dp(340)))
+        addView(scroll, LayoutParams(-1, dp(contentHeightDp)))
 
         val createRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         createRow.addView(smallButton("＋ New Path") { createPath() }, LayoutParams(0, dp(38), 1f))
