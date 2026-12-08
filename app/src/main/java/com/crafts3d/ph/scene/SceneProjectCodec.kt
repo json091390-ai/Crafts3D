@@ -287,7 +287,7 @@ object SceneProjectCodec {
         }
         val attachments = JSONArray()
         data.attachments.forEach { a ->
-            attachments.put(JSONObject().put("targetId", a.targetId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)))
+            attachments.put(JSONObject().put("targetId", a.targetId).put("cameraId", a.targetId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)))
         }
         return JSONObject().put("paths", paths).put("attachments", attachments)
     }
