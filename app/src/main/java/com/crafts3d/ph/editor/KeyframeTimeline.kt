@@ -9,7 +9,7 @@ import kotlin.math.floor
 import kotlin.math.max
 
 /**
- * Full-height horizontal keyframe ruler. Dragging the state badge left advances
+ * 60dp horizontal keyframe ruler. Dragging the state badge left advances
  * the visible frame numbers; dragging right moves back through the sequence.
  */
 class KeyframeTimeline(context: Context) : View(context) {
@@ -56,7 +56,7 @@ class KeyframeTimeline(context: Context) : View(context) {
         val fractional = scrollOffset % spacing
         val startX = -fractional
         val topTickHeight = 28f * density
-        val labelY = (height * 0.5f).coerceAtLeast(48f * density)
+        val labelY = (height * 0.5f).coerceAtLeast(42f * density)
 
         canvas.drawLine(0f, topTickHeight, width.toFloat(), topTickHeight, guidePaint)
 
