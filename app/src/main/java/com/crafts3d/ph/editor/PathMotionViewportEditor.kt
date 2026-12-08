@@ -34,6 +34,9 @@ internal class PathMotionViewportEditor(
     }
 
     fun isEnabled(): Boolean = enabled
+    fun setActivePathId(id: String?) {
+        activePathId = id
+    }
 
     fun onTouch(event: MotionEvent): Boolean {
         if (!enabled) return false
