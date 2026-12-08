@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.Gravity
 import com.crafts3d.ph.R
 
-/** Centered 30dp toolbar row with frame-range, keyframe-add and keyframe-delete actions. */
+/** Centered 30dp toolbar row with frame-range, keyframe and playback-mode actions. */
 class AnimationTools(
     context: Context,
     onUndoClick: () -> Unit,
@@ -13,11 +13,13 @@ class AnimationTools(
     onEndClick: () -> Unit,
     onCopyClick: () -> Unit,
     onDeleteClick: () -> Unit,
-    onAddKeyframeClick: () -> Unit
+    onAddKeyframeClick: () -> Unit,
+    onLoopClick: () -> Unit = {}
 ) : HBoxContainer(context) {
+    private lateinit var loopButton: AnimationActionButton
+
     init {
         gravity = Gravity.CENTER
-
         val actions = listOf(
             Triple(R.drawable.ic_anim_undo, "Undo", onUndoClick),
             Triple(R.drawable.ic_anim_redo, "Redo", onRedoClick),
@@ -25,12 +27,15 @@ class AnimationTools(
             Triple(R.drawable.ic_anim_end, "Set End Frame", onEndClick),
             Triple(R.drawable.ic_anim_copy, "Copy Keyframe", onCopyClick),
             Triple(R.drawable.ic_anim_delete, "Delete", onDeleteClick),
-            Triple(R.drawable.ic_anim_keyframe, "Add Keyframe", onAddKeyframeClick),
-            Triple(R.drawable.ic_anim_loop, "Loop", null),
-            Triple(R.drawable.ic_anim_record, "Record", null)
+            Triple(R.drawable.ic_anim_keyframe, "Add Keyframe", onAddKeyframeClick)
         )
         actions.forEach { (iconRes, description, callback) ->
             addView(AnimationActionButton(context, iconRes, description, 30, callback))
         }
+        loopButton = AnimationActionButton(context, R.drawable.ic_anim_loop, "Loop", 30, onLoopClick)
+        addView(loopButton)
+        addView(AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 30, null))
     }
+
+    fun setLoopEnabled(enabled: Boolean) = loopButton.setActive(enabled)
 }
