@@ -58,7 +58,7 @@ class PathMotionPanel(
         content.orientation = VERTICAL
         scroll.isFillViewport = false
         scroll.isVerticalScrollBarEnabled = true
-        scroll.addView(content, ScrollView.LayoutParams(-1, -2))
+        scroll.addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
         addView(scroll, LayoutParams(-1, dp(contentHeightDp)))
         refresh()
     }
