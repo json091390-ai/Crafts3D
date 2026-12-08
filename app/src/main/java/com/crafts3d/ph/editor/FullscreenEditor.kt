@@ -413,7 +413,9 @@ class FullscreenEditor(
                 val range = AnimationFrameRange(start, end)
                 animationEngine.ensureState(stateId, range)
                 animationEngine.setFrameRange(stateId, range)
-            }
+            },
+            onUndoRequested = { stateId -> animationEngine.undo(stateId) },
+            onRedoRequested = { stateId -> animationEngine.redo(stateId) }
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
