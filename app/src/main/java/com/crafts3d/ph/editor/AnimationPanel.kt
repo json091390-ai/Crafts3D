@@ -7,6 +7,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.Toast
@@ -22,10 +24,12 @@ class AnimationPanel(
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
     onRedoRequested: (String) -> AnimationStateSnapshot? = { null },
     onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null },
-    private val onRecordToggle: (Boolean) -> Unit = {}
+    private val onRecordToggle: (Boolean) -> Unit = {},
+    private val onInterpolationClick: () -> Unit = {}
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
     private lateinit var animationTools: AnimationTools
+    private lateinit var toolsScroll: HorizontalScrollView
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var isPlaying = false
     private var loopEnabled = false
@@ -53,6 +57,18 @@ class AnimationPanel(
             }
         }
     }
+
+    /** Detaches the floating tool strip so the editor can anchor it at the viewport TopCenter. */
+    fun detachToolsToolbar(): View {
+        (toolsScroll.parent as? ViewGroup)?.removeView(toolsScroll)
+        return toolsScroll
+    }
+
+    /** Active State plus the selected keyframe (or playhead) for interpolation editing. */
+    fun activeInterpolationTarget(): Pair<String, Int>? =
+        playbackTimelinePanel.activeTimelineSnapshot()?.let { timeline ->
+            timeline.stateId to (playbackTimelinePanel.activeSelectedKeyframe() ?: timeline.currentFrame)
+        }
 
     /** Current State and playhead used by automatic transform recording. */
     fun activeRecordingTarget(): Pair<String, Int>? =
@@ -265,9 +281,10 @@ class AnimationPanel(
                 sequenceModeEnabled = true
                 animationTools.setSequenceMode(true)
                 Toast.makeText(context, "Sequence playback selected: States play in order.", Toast.LENGTH_SHORT).show()
-            }
+            },
+            onInterpolationClick = onInterpolationClick
         )
-        val toolsScroll = HorizontalScrollView(context).apply {
+        toolsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = android.view.View.OVER_SCROLL_NEVER
             clipChildren = false
@@ -277,7 +294,7 @@ class AnimationPanel(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT
             ))
         }
-        addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+        addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL

@@ -18,9 +18,27 @@ data class AnimationFrameRange(
 }
 
 /** A captured transform for one scene object at one timeline frame. */
+enum class InterpolationMode { LINEAR, EASE_IN, EASE_OUT, EASE_IN_OUT, CUSTOM }
+
+data class InterpolationCurve(
+    val x1: Float = 0.25f,
+    val y1: Float = 0.10f,
+    val x2: Float = 0.25f,
+    val y2: Float = 1.0f
+) {
+    fun isValid(): Boolean = listOf(x1, y1, x2, y2).all { it.isFinite() && it in 0f..1f }
+}
+
+data class InterpolationSettings(
+    val mode: InterpolationMode = InterpolationMode.LINEAR,
+    val curve: InterpolationCurve = InterpolationCurve()
+)
+
 data class TransformKeyframe(
     val frame: Int,
-    val transform: Transform3D
+    val transform: Transform3D,
+    /** Easing applied from this keyframe to the next keyframe in the same track. */
+    val interpolation: InterpolationSettings = InterpolationSettings()
 )
 
 /** Transform animation track for a single stable SceneObject ID. */
@@ -55,6 +73,7 @@ class AnimationEngine {
     private data class MutableState(
         var frameRange: AnimationFrameRange = AnimationFrameRange(),
         val tracks: LinkedHashMap<String, java.util.TreeMap<Int, Transform3D>> = linkedMapOf(),
+        val interpolation: LinkedHashMap<String, java.util.TreeMap<Int, InterpolationSettings>> = linkedMapOf(),
         val undo: MutableList<AnimationStateSnapshot> = mutableListOf(),
         val redo: MutableList<AnimationStateSnapshot> = mutableListOf()
     )
@@ -82,6 +101,10 @@ class AnimationEngine {
             outOfRange.forEach(track::remove)
         }
         state.tracks.entries.removeAll { it.value.isEmpty() }
+        state.interpolation.forEach { (objectId, values) ->
+            values.keys.filter { it !in frameRange.start..frameRange.end }.forEach(values::remove)
+        }
+        state.interpolation.entries.removeAll { it.value.isEmpty() }
         return true
     }
 
@@ -156,6 +179,8 @@ class AnimationEngine {
         val existing = track[frame] ?: return null
         pushUndo(stateId, state)
         val removed = track.remove(frame) ?: return null
+        state.interpolation[objectId]?.remove(frame)
+        if (state.interpolation[objectId]?.isEmpty() == true) state.interpolation.remove(objectId)
         if (track.isEmpty()) state.tracks.remove(objectId)
         return removed
     }
@@ -168,13 +193,18 @@ class AnimationEngine {
         pushUndo(stateId, state)
         state.tracks.values.forEach { it.remove(frame) }
         state.tracks.entries.removeAll { it.value.isEmpty() }
+        state.interpolation.values.forEach { it.remove(frame) }
+        state.interpolation.entries.removeAll { it.value.isEmpty() }
         return true
     }
 
     @Synchronized
     fun keyframes(stateId: String, objectId: String): List<TransformKeyframe> {
         val track = states[stateId]?.tracks?.get(objectId) ?: return emptyList()
-        return track.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+        val state = states[stateId] ?: return emptyList()
+        return track.map { (frame, transform) ->
+            TransformKeyframe(frame, transform, state.interpolation[objectId]?.get(frame) ?: InterpolationSettings())
+        }
     }
 
     @Synchronized
@@ -190,8 +220,33 @@ class AnimationEngine {
         if (upper == null) return lower.value
         if (lower.key == upper.key) return lower.value
 
-        val amount = (targetFrame - lower.key).toFloat() / (upper.key - lower.key).toFloat()
-        return interpolate(lower.value, upper.value, amount)
+        val rawAmount = (targetFrame - lower.key).toFloat() / (upper.key - lower.key).toFloat()
+        val settings = state.interpolation[objectId]?.get(lower.key) ?: InterpolationSettings()
+        return interpolate(lower.value, upper.value, applyEasing(rawAmount, settings))
+    }
+
+    /** Sets easing on the segment beginning at the specified keyframe. */
+    @Synchronized
+    fun setInterpolation(
+        stateId: String,
+        objectId: String,
+        frame: Int,
+        settings: InterpolationSettings
+    ): Boolean {
+        if (!settings.curve.isValid()) return false
+        val state = states[stateId] ?: return false
+        if (state.tracks[objectId]?.containsKey(frame) != true) return false
+        if (state.interpolation[objectId]?.get(frame) == settings) return true
+        pushUndo(stateId, state)
+        state.interpolation.getOrPut(objectId) { java.util.TreeMap() }[frame] = settings
+        return true
+    }
+
+    @Synchronized
+    fun interpolationSettings(stateId: String, objectId: String, frame: Int): InterpolationSettings? {
+        val state = states[stateId] ?: return null
+        if (state.tracks[objectId]?.containsKey(frame) != true) return null
+        return state.interpolation[objectId]?.get(frame) ?: InterpolationSettings()
     }
 
     @Synchronized
@@ -200,7 +255,7 @@ class AnimationEngine {
         val tracks = state.tracks.map { (objectId, values) ->
             TransformAnimationTrack(
                 objectId,
-                values.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+                values.map { (frame, transform) -> TransformKeyframe(frame, transform, state.interpolation[objectId]?.get(frame) ?: InterpolationSettings()) }
             )
         }
         return AnimationStateSnapshot(stateId, state.frameRange, tracks)
@@ -247,7 +302,9 @@ class AnimationEngine {
             state.tracks.map { (objectId, values) ->
                 TransformAnimationTrack(
                     objectId,
-                    values.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+                    values.map { (frame, transform) ->
+                        TransformKeyframe(frame, transform, state.interpolation[objectId]?.get(frame) ?: InterpolationSettings())
+                    }
                 )
             }
         )
@@ -255,10 +312,16 @@ class AnimationEngine {
     private fun restoreState(state: MutableState, snapshot: AnimationStateSnapshot) {
         state.frameRange = snapshot.frameRange
         state.tracks.clear()
+        state.interpolation.clear()
         snapshot.tracks.forEach { track ->
             val values = java.util.TreeMap<Int, Transform3D>()
-            track.keyframes.forEach { keyframe -> values[keyframe.frame] = keyframe.transform }
+            val settings = java.util.TreeMap<Int, InterpolationSettings>()
+            track.keyframes.forEach { keyframe ->
+                values[keyframe.frame] = keyframe.transform
+                if (keyframe.interpolation != InterpolationSettings()) settings[keyframe.frame] = keyframe.interpolation
+            }
             if (values.isNotEmpty()) state.tracks[track.objectId] = values
+            if (settings.isNotEmpty()) state.interpolation[track.objectId] = settings
         }
     }
 
@@ -291,7 +354,10 @@ class AnimationEngine {
                 .any { snapshot -> snapshot.tracks.any { it.objectId !in liveObjectIds } }
             val removed = state.tracks.keys.filter { it !in liveObjectIds }.toSet()
             if (removed.isNotEmpty() || hasStaleHistory) {
-                removed.forEach(state.tracks::remove)
+                removed.forEach {
+                    state.tracks.remove(it)
+                    state.interpolation.remove(it)
+                }
                 changed = true
                 fun pruneHistory(history: MutableList<AnimationStateSnapshot>) {
                     for (index in history.indices) {
@@ -336,6 +402,10 @@ class AnimationEngine {
                         !isValid(keyframe.transform)
                     ) return null
                     values[keyframe.frame] = keyframe.transform
+                    if (!keyframe.interpolation.curve.isValid()) return null
+                    if (keyframe.interpolation != InterpolationSettings()) {
+                        state.interpolation.getOrPut(track.objectId) { java.util.TreeMap() }[keyframe.frame] = keyframe.interpolation
+                    }
                     totalKeyframes++
                     if (totalKeyframes > MAX_PROJECT_KEYFRAMES) return null
                 }
@@ -350,6 +420,31 @@ class AnimationEngine {
         const val MAX_PROJECT_STATES = 100
         const val MAX_TRACKS_PER_STATE = 1000
         const val MAX_PROJECT_KEYFRAMES = 100_000
+    }
+
+    private fun applyEasing(amount: Float, settings: InterpolationSettings): Float {
+        val t = amount.coerceIn(0f, 1f)
+        return when (settings.mode) {
+            InterpolationMode.LINEAR -> t
+            InterpolationMode.EASE_IN -> t * t
+            InterpolationMode.EASE_OUT -> 1f - (1f - t) * (1f - t)
+            InterpolationMode.EASE_IN_OUT -> if (t < 0.5f) 2f * t * t else 1f - ((-2f * t + 2f).let { it * it }) / 2f
+            InterpolationMode.CUSTOM -> cubicBezierYForX(t, settings.curve)
+        }
+    }
+
+    private fun cubicBezierYForX(x: Float, curve: InterpolationCurve): Float {
+        fun bezier(t: Float, p1: Float, p2: Float): Float {
+            val u = 1f - t
+            return 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t
+        }
+        var low = 0f
+        var high = 1f
+        repeat(18) {
+            val mid = (low + high) * 0.5f
+            if (bezier(mid, curve.x1, curve.x2) < x) low = mid else high = mid
+        }
+        return bezier((low + high) * 0.5f, curve.y1, curve.y2).coerceIn(0f, 1f)
     }
 
     private fun interpolate(from: Transform3D, to: Transform3D, amount: Float): Transform3D =

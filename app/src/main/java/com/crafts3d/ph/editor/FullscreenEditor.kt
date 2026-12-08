@@ -44,6 +44,7 @@ import com.crafts3d.ph.animation.AnimationEngine
 import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.animation.AnimationRecorder
+import com.crafts3d.ph.animation.InterpolationSettings
 import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
@@ -101,6 +102,7 @@ class FullscreenEditor(
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
+    private lateinit var interpolationPanel: InterpolationPanel
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -438,15 +440,57 @@ class FullscreenEditor(
                     null
                 }
             },
-            onRecordToggle = { enabled -> animationRecorder.setRecording(enabled) }
+            onRecordToggle = { enabled -> animationRecorder.setRecording(enabled) },
+            onInterpolationClick = { showInterpolationPanel() }
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(90)).apply {
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(60)).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
             }
         )
+        val animationToolsOverlay = animationPanel.detachToolsToolbar()
+        addView(animationToolsOverlay, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(6), dp(68), dp(6), 0)
+        })
+        interpolationPanel = InterpolationPanel(
+            context = context,
+            onSettingsChanged = { settings ->
+                val target = animationPanel.activeInterpolationTarget()
+                val objectId = scene.selectedObject()?.id
+                if (target != null && objectId != null) {
+                    if (animationEngine.setInterpolation(target.first, objectId, target.second, settings)) {
+                        glView.requestRender()
+                    } else {
+                        Toast.makeText(context, "Select a keyframe for the selected object first.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onClose = { interpolationPanel.visibility = View.GONE }
+        ).apply { visibility = View.GONE }
+        addView(interpolationPanel, LayoutParams(dp(252), LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(58), dp(10), 0)
+        })
         refreshSelectionState()
+    }
+
+    private fun showInterpolationPanel() {
+        val target = animationPanel.activeInterpolationTarget()
+        val objectId = scene.selectedObject()?.id
+        if (target == null || objectId == null) {
+            Toast.makeText(context, "Select a State, object, and keyframe first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val current = animationEngine.interpolationSettings(target.first, objectId, target.second)
+        if (current == null) {
+            Toast.makeText(context, "Select an existing keyframe for this object first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        interpolationPanel.setInterpolation(current)
+        interpolationPanel.visibility = View.VISIBLE
+        interpolationPanel.bringToFront()
     }
 
     fun onResume() = glView.onResume()
