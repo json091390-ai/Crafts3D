@@ -98,13 +98,12 @@ class AnimationPanel(
         clipChildren = false
         clipToPadding = false
 
-        val playAndTime = PlayAndTime(context, ::handlePlaybackAction).apply {
-            timelinePanel = this.timelinePanel
-            timelinePanel.onAddKeyframeRequested = onAddKeyframe
-            timelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
-            timelinePanel.onFrameChanged = onFrameChanged
-            timelinePanel.onFrameRangeChanged = onFrameRangeChanged
-        }
+        val playAndTime = PlayAndTime(context, ::handlePlaybackAction)
+        timelinePanel = playAndTime.timelinePanel
+        timelinePanel.onAddKeyframeRequested = onAddKeyframe
+        timelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
+        timelinePanel.onFrameChanged = onFrameChanged
+        timelinePanel.onFrameRangeChanged = onFrameRangeChanged
         val toolsRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER
             clipChildren = false
