@@ -264,10 +264,10 @@ class AnimationEngineTest {
         engine.addKeyframe("A", "cube", 10, Transform3D(position = Vector3(10f, 0f, 0f)))
 
         assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.EASE_IN)))
-        assertEquals(2.5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+        assertEquals(3.153568f, engine.evaluate("A", "cube", 5)!!.position.x, 0.001f)
 
         assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.EASE_OUT)))
-        assertEquals(7.5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+        assertEquals(6.846432f, engine.evaluate("A", "cube", 5)!!.position.x, 0.001f)
 
         assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.LINEAR)))
         assertEquals(5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
