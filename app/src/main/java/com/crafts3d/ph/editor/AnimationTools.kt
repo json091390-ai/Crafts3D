@@ -4,22 +4,28 @@ import android.content.Context
 import android.view.Gravity
 import com.crafts3d.ph.R
 
-/** Top HBox row: transparent, full width, with 44dp vector icon targets. */
-class AnimationTools(context: Context) : HBoxContainer(context) {
+/** Centered 35dp toolbar row with frame-range controls beside Undo and Redo. */
+class AnimationTools(
+    context: Context,
+    onStartClick: () -> Unit,
+    onEndClick: () -> Unit
+) : HBoxContainer(context) {
     init {
-        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        gravity = Gravity.CENTER
 
         val actions = listOf(
-            R.drawable.ic_anim_undo to "Undo",
-            R.drawable.ic_anim_redo to "Redo",
-            R.drawable.ic_anim_copy to "Copy",
-            R.drawable.ic_anim_delete to "Delete",
-            R.drawable.ic_anim_keyframe to "Add Keyframe",
-            R.drawable.ic_anim_loop to "Loop",
-            R.drawable.ic_anim_record to "Record"
+            Triple(R.drawable.ic_anim_undo, "Undo", null),
+            Triple(R.drawable.ic_anim_redo, "Redo", null),
+            Triple(R.drawable.ic_anim_start, "Set Start Frame", onStartClick),
+            Triple(R.drawable.ic_anim_end, "Set End Frame", onEndClick),
+            Triple(R.drawable.ic_anim_copy, "Copy", null),
+            Triple(R.drawable.ic_anim_delete, "Delete", null),
+            Triple(R.drawable.ic_anim_keyframe, "Add Keyframe", null),
+            Triple(R.drawable.ic_anim_loop, "Loop", null),
+            Triple(R.drawable.ic_anim_record, "Record", null)
         )
-        actions.forEach { (iconRes, description) ->
-            addView(AnimationActionButton(context, iconRes, description, 44))
+        actions.forEach { (iconRes, description, callback) ->
+            addView(AnimationActionButton(context, iconRes, description, 35, callback))
         }
     }
 }

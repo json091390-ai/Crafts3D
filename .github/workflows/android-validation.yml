@@ -6,9 +6,10 @@ on:
     branches:
       - "audit/**"
       - "feature/**"
+      - "fix/**"
   pull_request:
     branches:
-      - main
+      - baseline/build114
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -16,7 +17,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   validate:

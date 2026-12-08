@@ -7,24 +7,24 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.content.ContextCompat
-import com.crafts3d.ph.R
 
 /**
- * Transparent 44dp animation control target with a centered 20dp vector icon.
- * Controls remain visual placeholders until their actions are implemented.
+ * Transparent animation control with a centered 20dp vector graphic.
  */
 internal class AnimationActionButton(
     context: Context,
     @androidx.annotation.DrawableRes iconRes: Int,
     description: String,
-    targetSizeDp: Int = 44
+    targetSizeDp: Int = 35,
+    onClick: (() -> Unit)? = null
 ) : FrameLayout(context) {
 
     init {
         contentDescription = description
-        isClickable = false
-        isFocusable = false
+        isClickable = onClick != null
+        isFocusable = onClick != null
         setBackgroundColor(Color.TRANSPARENT)
+        if (onClick != null) setOnClickListener { onClick.invoke() }
 
         val icon = AppCompatImageView(context).apply {
             setImageDrawable(ContextCompat.getDrawable(context, iconRes))
@@ -36,7 +36,6 @@ internal class AnimationActionButton(
             layoutParams = LayoutParams(dp(20), dp(20), Gravity.CENTER)
         }
         addView(icon)
-
         layoutParams = LinearLayout.LayoutParams(dp(targetSizeDp), dp(targetSizeDp))
     }
 

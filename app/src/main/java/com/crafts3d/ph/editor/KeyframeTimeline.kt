@@ -5,70 +5,120 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
+import android.widget.LinearLayout
 import kotlin.math.floor
-import kotlin.math.max
 
 /**
- * Full-height horizontal keyframe ruler. Dragging the state badge left advances
- * the visible frame numbers; dragging right moves back through the sequence.
+ * Per-State 50dp frame ruler. Start and End values are edited from the
+ * AnimationTools toolbar; this view renders the inclusive range only.
  */
-class KeyframeTimeline(context: Context) : View(context) {
+class KeyframeTimeline(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
-    private val spacing = 48f * density
+    private val frameSpacing = 28f * density
+    private var startFrame = 0
+    private var endFrame = 0
     private var scrollOffset = 0f
-
-    private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(178, 10, 16, 27)
-        style = Paint.Style.FILL
-    }
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(132, 158, 190)
-        strokeWidth = 1.5f * density
-    }
-    private val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(225, 233, 245)
-        textSize = 13f * density
-        textAlign = Paint.Align.CENTER
-    }
-    private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(100, 112, 139, 172)
-        strokeWidth = density
-    }
+    private val ruler = FrameRuler(context)
 
     init {
-        contentDescription = "Keyframe timeline ruler"
-        isClickable = false
-        isFocusable = false
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        orientation = HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(3), dp(4), dp(3))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.argb(178, 10, 16, 27))
+            cornerRadius = dp(5).toFloat()
+            setStroke(dp(1), Color.argb(100, 112, 139, 172))
+        }
+        clipChildren = false
+        clipToPadding = false
+        contentDescription = "Keyframe frame ruler"
+
+        addView(ruler, LayoutParams(dp(28), LayoutParams.MATCH_PARENT))
+        updateExpansion()
     }
+
+    fun getStartFrame(): Int = startFrame
+
+    fun getEndFrame(): Int = endFrame
+
+    fun setStartFrame(value: Int) {
+        startFrame = value.coerceAtLeast(0)
+        if (endFrame < startFrame) endFrame = startFrame
+        scrollOffset = 0f
+        updateExpansion()
+    }
+
+    fun setEndFrame(value: Int) {
+        endFrame = value.coerceAtLeast(startFrame)
+        scrollOffset = scrollOffset.coerceIn(
+            0f,
+            (endFrame - startFrame).coerceAtLeast(0) * frameSpacing
+        )
+        updateExpansion()
+    }
+
+    fun refreshRange() = updateExpansion()
 
     fun dragBy(deltaX: Float) {
-        // Finger moving left advances the ruler to higher frame numbers.
-        scrollOffset = max(0f, scrollOffset - deltaX)
-        invalidate()
+        // Dragging left advances toward End; dragging right moves back toward Start.
+        val maxOffset = (endFrame - startFrame).coerceAtLeast(0) * frameSpacing
+        scrollOffset = (scrollOffset - deltaX).coerceIn(0f, maxOffset)
+        ruler.invalidate()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
+    private fun updateExpansion() {
+        val frameCount = (endFrame - startFrame + 1).coerceAtLeast(1)
+        val rulerWidth = (frameCount * frameSpacing).toInt().coerceAtLeast(dp(28))
+        ruler.layoutParams = ruler.layoutParams?.apply { width = rulerWidth }
+            ?: LayoutParams(rulerWidth, LayoutParams.MATCH_PARENT)
+        val totalWidth = rulerWidth + dp(8)
+        layoutParams = layoutParams?.apply {
+            width = totalWidth
+            height = dp(50)
+        } ?: LayoutParams(totalWidth, dp(50))
+        scrollOffset = scrollOffset.coerceIn(
+            0f,
+            (endFrame - startFrame).coerceAtLeast(0) * frameSpacing
+        )
+        ruler.invalidate()
+        requestLayout()
+    }
 
-        val firstIndex = floor(scrollOffset / spacing).toInt()
-        val fractional = scrollOffset % spacing
-        val startX = -fractional
-        val topTickHeight = 28f * density
-        val labelY = (height * 0.5f).coerceAtLeast(48f * density)
+    private inner class FrameRuler(context: Context) : View(context) {
+        private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(132, 158, 190)
+            strokeWidth = 1.2f * density
+        }
+        private val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(225, 233, 245)
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+        }
+        private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(100, 112, 139, 172)
+            strokeWidth = density
+        }
 
-        canvas.drawLine(0f, topTickHeight, width.toFloat(), topTickHeight, guidePaint)
-
-        var x = startX
-        var index = firstIndex
-        while (x <= width + spacing) {
-            if (x >= -spacing) {
-                canvas.drawLine(x, 0f, x, topTickHeight, tickPaint)
-                canvas.drawText((index + 1).toString(), x, labelY, numberPaint)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val tickTop = dp(5).toFloat()
+            val labelY = height - dp(7).toFloat()
+            canvas.drawLine(0f, tickTop, width.toFloat(), tickTop, guidePaint)
+            val first = startFrame + floor(scrollOffset / frameSpacing).toInt()
+            val fractional = scrollOffset % frameSpacing
+            var x = frameSpacing / 2f - fractional
+            var frame = first
+            while (x <= width && frame <= endFrame) {
+                if (x >= 0f) {
+                    canvas.drawLine(x, tickTop, x, dp(17).toFloat(), tickPaint)
+                    canvas.drawText(frame.toString(), x, labelY, numberPaint)
+                }
+                x += frameSpacing
+                frame += 1
             }
-            x += spacing
-            index += 1
         }
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 }
