@@ -110,7 +110,7 @@ class PathMotionPanel(
         content.addView(viewportRow, LayoutParams(-1, dp(36)))
         label(if (viewportEditEnabled) {
             if (viewportDrawing) "Drag on the floor to draw or extend the selected path."
-            else "Drag yellow anchors or orange Bezier handles in the viewport."
+            else "Drag yellow points, the green endpoint to extend, or orange Bezier handles."
         } else "Viewport editing is off.")
 
         project.paths.forEach { path ->
