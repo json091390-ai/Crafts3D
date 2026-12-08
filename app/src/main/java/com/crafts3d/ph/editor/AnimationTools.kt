@@ -15,10 +15,14 @@ class AnimationTools(
     onDeleteClick: () -> Unit,
     onAddKeyframeClick: () -> Unit,
     onLoopClick: () -> Unit = {},
-    onRecordClick: () -> Unit = {}
+    onRecordClick: () -> Unit = {},
+    onIndependentClick: () -> Unit = {},
+    onSequenceClick: () -> Unit = {}
 ) : HBoxContainer(context) {
     private lateinit var loopButton: AnimationActionButton
     private lateinit var recordButton: AnimationActionButton
+    private lateinit var independentButton: AnimationActionButton
+    private lateinit var sequenceButton: AnimationActionButton
 
     init {
         gravity = Gravity.CENTER
@@ -38,9 +42,20 @@ class AnimationTools(
         addView(loopButton)
         recordButton = AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 30, onRecordClick)
         addView(recordButton)
+        independentButton = AnimationActionButton(context, R.drawable.ic_anim_independent, "Independent State", 30, onIndependentClick)
+        addView(independentButton)
+        sequenceButton = AnimationActionButton(context, R.drawable.ic_anim_sequence, "Sequence States", 30, onSequenceClick)
+        addView(sequenceButton)
+        setSequenceMode(false)
     }
 
     fun setLoopEnabled(enabled: Boolean) = loopButton.setActive(enabled)
 
     fun setRecordEnabled(enabled: Boolean) = recordButton.setActive(enabled)
+
+    /** Keeps the two playback modes mutually exclusive. */
+    fun setSequenceMode(enabled: Boolean) {
+        independentButton.setActive(!enabled)
+        sequenceButton.setActive(enabled)
+    }
 }
