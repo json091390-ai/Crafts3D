@@ -25,9 +25,9 @@ class AnimationPanel(
     onRedoRequested: (String) -> AnimationStateSnapshot? = { null },
     onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null },
     private val onRecordToggle: (Boolean) -> Unit = {},
-    private val onInterpolationClick: () -> Unit = {}
+    private val onInterpolationClick: () -> Unit = {},
+    private val onPathMotionClick: () -> Unit = {}
 ) : VBoxContainer(context) {
-    private var embeddedPathMotionPanel: View? = null
     private lateinit var playbackTimelinePanel: TimelinePanel
     private lateinit var animationTools: AnimationTools
     private lateinit var toolsScroll: HorizontalScrollView
@@ -57,28 +57,6 @@ class AnimationPanel(
                 playbackHandler.postDelayed(this, playbackFrameClock.delayUntilNextFrameMs())
             }
         }
-    }
-
-    /** Attach the Path Motion editor inside the Animation System dock. */
-    fun attachPathMotionPanel(panel: View) {
-        embeddedPathMotionPanel?.let { removeView(it) }
-        embeddedPathMotionPanel = panel
-        panel.visibility = View.GONE
-        addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-    }
-
-    private fun togglePathMotionPanel() {
-        val panel = embeddedPathMotionPanel
-        if (panel == null) {
-            Toast.makeText(context, "Path Motion editor is not ready.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        if (panel.visibility == View.VISIBLE) panel.bringToFront()
-    }
-
-    fun hidePathMotionPanel() {
-        embeddedPathMotionPanel?.visibility = View.GONE
     }
 
     /** Active State plus the selected keyframe (or playhead) for interpolation editing. */
@@ -300,7 +278,7 @@ class AnimationPanel(
                 Toast.makeText(context, "Sequence playback selected: States play in order.", Toast.LENGTH_SHORT).show()
             },
             onInterpolationClick = onInterpolationClick,
-            onPathMotionClick = { togglePathMotionPanel() }
+            onPathMotionClick = onPathMotionClick
         )
         toolsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
