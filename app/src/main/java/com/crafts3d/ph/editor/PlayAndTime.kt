@@ -15,7 +15,7 @@ class PlayAndTime(context: Context) : LinearLayout(context) {
 
         addView(
             PlaybackControls(context),
-            LayoutParams(dp(35) * 6, LayoutParams.MATCH_PARENT)
+            LayoutParams(dp(35) * 6 + dp(5), LayoutParams.MATCH_PARENT)
         )
         addView(
             TimelinePanel(context),
