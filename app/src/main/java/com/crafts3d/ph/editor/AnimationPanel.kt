@@ -99,7 +99,7 @@ class AnimationPanel(
         clipToPadding = false
 
         val playAndTime = PlayAndTime(context, ::handlePlaybackAction)
-        playbackTimelinePanel = playAndTime.playbackTimelinePanel
+        playbackTimelinePanel = playAndTime.timelinePanel
         playbackTimelinePanel.onAddKeyframeRequested = onAddKeyframe
         playbackTimelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
         playbackTimelinePanel.onFrameChanged = onFrameChanged
@@ -111,10 +111,10 @@ class AnimationPanel(
             addView(
                 AnimationTools(
                     context,
-                    onStartClick = { playAndTime.playbackTimelinePanel.promptFrameEdit(true) },
-                    onEndClick = { playAndTime.playbackTimelinePanel.promptFrameEdit(false) },
-                    onDeleteClick = { playAndTime.playbackTimelinePanel.deleteSelectedKeyframe() },
-                    onAddKeyframeClick = { playAndTime.playbackTimelinePanel.addKeyframeToActiveTimeline() }
+                    onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
+                    onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) },
+                    onDeleteClick = { playAndTime.timelinePanel.deleteSelectedKeyframe() },
+                    onAddKeyframeClick = { playAndTime.timelinePanel.addKeyframeToActiveTimeline() }
                 ),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
             )
