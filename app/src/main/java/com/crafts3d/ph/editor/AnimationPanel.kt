@@ -4,8 +4,8 @@ import android.content.Context
 import android.view.Gravity
 
 /**
- * Animation System dock with centered tools and a compact playback/state row.
- * Total dock height remains 80dp.
+ * Animation System dock: 35dp centered tools row plus 50dp playback/state row.
+ * Total dock height is 85dp.
  */
 class AnimationPanel(context: Context) : VBoxContainer(context) {
     init {
@@ -13,21 +13,32 @@ class AnimationPanel(context: Context) : VBoxContainer(context) {
         clipChildren = false
         clipToPadding = false
 
+        val playAndTime = PlayAndTime(context)
         val toolsRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER
             clipChildren = false
             clipToPadding = false
-            addView(AnimationTools(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+            addView(
+                AnimationTools(
+                    context,
+                    onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
+                    onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) }
+                ),
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(35))
+            )
         }
-        addView(toolsRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+        addView(toolsRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(35)))
 
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            addView(PlayAndTime(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(60)).apply { topMargin = -dp(8) })
+            addView(
+                playAndTime,
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(50))
+            )
         }
-        addView(playAndTimeRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        addView(playAndTimeRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
     }
 
     private fun dp(value: Int): Int =
