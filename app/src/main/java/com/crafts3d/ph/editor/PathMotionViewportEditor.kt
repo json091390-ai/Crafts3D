@@ -159,5 +159,4 @@ internal class PathMotionViewportEditor(
                 outgoingHandle = if (next != null) Vector3(tangentX * handleLength, 0f, tangentZ * handleLength) else Vector3()
             )
         }
-    }
 }
