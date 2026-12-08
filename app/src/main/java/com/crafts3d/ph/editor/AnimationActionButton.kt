@@ -18,6 +18,7 @@ internal class AnimationActionButton(
     onClick: (() -> Unit)? = null
 ) : FrameLayout(context) {
     private lateinit var iconView: AppCompatImageView
+    private val actionDescription = description
 
     init {
         contentDescription = description
@@ -44,7 +45,7 @@ internal class AnimationActionButton(
             setColor(Color.argb(48, 255, 190, 92))
             cornerRadius = dp(6).toFloat()
         } else null
-        contentDescription = if (active) "Loop enabled" else "Loop disabled"
+        contentDescription = if (active) "$actionDescription enabled" else "$actionDescription disabled"
         invalidate()
     }
 
