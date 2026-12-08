@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.widget.EditText
@@ -31,7 +32,7 @@ class AnimationPanel(
     private var sequenceModeEnabled = false
     private var recordEnabled = false
     private var playingStateId: String? = null
-    private val playbackFrameDelayMs = 33L
+    private val playbackFrameClock = PlaybackFrameClock()
 
     private val playbackTick = object : Runnable {
         override fun run() {
@@ -41,22 +42,15 @@ class AnimationPanel(
                 stopPlayback()
                 return
             }
-            val nextFrame = PlaybackFrameStepper.nextFrame(
-                timeline.currentFrame,
-                timeline.startFrame,
-                timeline.endFrame,
-                loopEnabled && !sequenceModeEnabled
-            )
-            if (nextFrame == null) {
-                if (sequenceModeEnabled && advanceSequence(timeline.stateId)) {
-                    if (isPlaying) playbackHandler.postDelayed(this, playbackFrameDelayMs)
-                } else {
-                    stopPlayback()
-                }
+
+            val framesDue = playbackFrameClock.consumeFrames(SystemClock.elapsedRealtimeNanos())
+            if (framesDue > 0 && !advancePlaybackFrames(framesDue)) {
+                stopPlayback()
                 return
             }
-            playbackTimelinePanel.setActiveFrame(nextFrame, timeline.stateId)
-            if (isPlaying) playbackHandler.postDelayed(this, playbackFrameDelayMs)
+            if (isPlaying) {
+                playbackHandler.postDelayed(this, playbackFrameClock.delayUntilNextFrameMs())
+            }
         }
     }
 
@@ -86,18 +80,55 @@ class AnimationPanel(
         isPlaying = false
         playingStateId = null
         playbackHandler.removeCallbacks(playbackTick)
+        playbackFrameClock.stop()
     }
 
-    /** Advances to the next State; Loop wraps the complete sequence to its first State. */
-    private fun advanceSequence(currentStateId: String): Boolean {
-        val nextStateId = playbackTimelinePanel.nextStateId(currentStateId)
-            ?: (if (loopEnabled) playbackTimelinePanel.firstStateId() else null)
-            ?: return false
-        val nextTimeline = playbackTimelinePanel.activateState(nextStateId)
-            ?: return false
-        playbackTimelinePanel.setActiveFrame(nextTimeline.startFrame, nextTimeline.stateId)
-        playingStateId = nextTimeline.stateId
-        return true
+    /**
+     * Advances by the number of frames elapsed on the monotonic playback clock.
+     * Only the final frame is rendered per tick, avoiding redundant scene updates
+     * when Android delivers a delayed UI callback.
+     */
+    private fun advancePlaybackFrames(framesToAdvance: Int): Boolean {
+        var timeline = playbackTimelinePanel.activeTimelineSnapshot() ?: return false
+        var stateId = timeline.stateId
+        var frame = timeline.currentFrame
+        var startFrame = timeline.startFrame
+        var endFrame = timeline.endFrame
+        var reachedEnd = false
+
+        for (step in 0 until framesToAdvance) {
+            val nextFrame = PlaybackFrameStepper.nextFrame(
+                frame,
+                startFrame,
+                endFrame,
+                loopEnabled && !sequenceModeEnabled
+            )
+            if (nextFrame != null) {
+                frame = nextFrame
+                continue
+            }
+
+            if (sequenceModeEnabled) {
+                val nextStateId = playbackTimelinePanel.nextStateId(stateId)
+                    ?: (if (loopEnabled) playbackTimelinePanel.firstStateId() else null)
+                val nextTimeline = nextStateId?.let { playbackTimelinePanel.activateState(it) }
+                if (nextTimeline != null) {
+                    timeline = nextTimeline
+                    stateId = timeline.stateId
+                    frame = timeline.startFrame
+                    startFrame = timeline.startFrame
+                    endFrame = timeline.endFrame
+                    continue
+                }
+            }
+
+            reachedEnd = true
+            break
+        }
+
+        playbackTimelinePanel.setActiveFrame(frame, stateId)
+        playingStateId = stateId
+        return !reachedEnd
     }
 
     private fun handlePlaybackAction(action: PlaybackAction) {
@@ -114,7 +145,8 @@ class AnimationPanel(
                 }
                 playingStateId = timeline.stateId
                 isPlaying = true
-                playbackHandler.postDelayed(playbackTick, playbackFrameDelayMs)
+                playbackFrameClock.start(SystemClock.elapsedRealtimeNanos())
+                playbackHandler.postDelayed(playbackTick, playbackFrameClock.delayUntilNextFrameMs())
             }
             PlaybackAction.PAUSE -> stopPlayback()
             PlaybackAction.GO_TO_START -> {
