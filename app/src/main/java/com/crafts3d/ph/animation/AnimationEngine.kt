@@ -128,6 +128,17 @@ class AnimationEngine {
         return removed
     }
 
+    /** Deletes all object keyframes at one frame as a single undoable user action. */
+    @Synchronized
+    fun deleteKeyframesAtFrame(stateId: String, frame: Int): Boolean {
+        val state = states[stateId] ?: return false
+        if (state.tracks.none { (_, track) -> track.containsKey(frame) }) return false
+        pushUndo(stateId, state)
+        state.tracks.values.forEach { it.remove(frame) }
+        state.tracks.entries.removeAll { it.value.isEmpty() }
+        return true
+    }
+
     @Synchronized
     fun keyframes(stateId: String, objectId: String): List<TransformKeyframe> {
         val track = states[stateId]?.tracks?.get(objectId) ?: return emptyList()
