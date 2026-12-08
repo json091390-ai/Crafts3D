@@ -8,6 +8,10 @@ import com.crafts3d.ph.animation.TransformKeyframe
 import com.crafts3d.ph.animation.InterpolationMode
 import com.crafts3d.ph.animation.InterpolationCurve
 import com.crafts3d.ph.animation.InterpolationSettings
+import com.crafts3d.ph.animation.BezierMotionPath
+import com.crafts3d.ph.animation.BezierPathPoint
+import com.crafts3d.ph.animation.PathMotionAttachment
+import com.crafts3d.ph.animation.PathMotionProjectData
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -61,6 +65,35 @@ class SceneProjectCodecAnimationTest {
         assertEquals(identity, decoded.identity)
         assertEquals(cube.id, decoded.objects.single().id)
         assertEquals(8, JSONObject(encoded).getInt("schemaVersion"))
+    }
+
+    @Test
+    fun roundTripsPathMotionAssignmentsForShapesAndCharacters() {
+        val identity = ProjectIdentity.create("Generic Path Motion")
+        val shape = SceneObject(name = "Shape", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val character = SceneObject(name = "Character", type = SceneObjectType.CHARACTER, projectId = identity.id)
+        val shapePath = BezierMotionPath(
+            id = "shape-path",
+            name = "Shape Path",
+            points = listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(5f, 0f, 0f)))
+        )
+        val characterPath = BezierMotionPath(
+            id = "character-path",
+            name = "Character Path",
+            points = listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(0f, 0f, -5f)))
+        )
+        val pathMotion = PathMotionProjectData(
+            paths = listOf(shapePath, characterPath),
+            attachments = listOf(
+                PathMotionAttachment(shape.id, shapePath.id),
+                PathMotionAttachment(character.id, characterPath.id)
+            )
+        )
+        val encoded = SceneProjectCodec.encode(identity, listOf(shape, character), pathMotion = pathMotion)
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        assertEquals(pathMotion, decoded!!.pathMotion)
     }
 
     @Test
