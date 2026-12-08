@@ -11,6 +11,7 @@ class AnimationTools(
     onRedoClick: () -> Unit,
     onStartClick: () -> Unit,
     onEndClick: () -> Unit,
+    onCopyClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onAddKeyframeClick: () -> Unit
 ) : HBoxContainer(context) {
@@ -22,7 +23,7 @@ class AnimationTools(
             Triple(R.drawable.ic_anim_redo, "Redo", onRedoClick),
             Triple(R.drawable.ic_anim_start, "Set Start Frame", onStartClick),
             Triple(R.drawable.ic_anim_end, "Set End Frame", onEndClick),
-            Triple(R.drawable.ic_anim_copy, "Copy", null),
+            Triple(R.drawable.ic_anim_copy, "Copy Keyframe", onCopyClick),
             Triple(R.drawable.ic_anim_delete, "Delete", onDeleteClick),
             Triple(R.drawable.ic_anim_keyframe, "Add Keyframe", onAddKeyframeClick),
             Triple(R.drawable.ic_anim_loop, "Loop", null),
