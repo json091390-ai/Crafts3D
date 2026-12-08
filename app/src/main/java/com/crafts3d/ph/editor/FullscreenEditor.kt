@@ -445,10 +445,15 @@ class FullscreenEditor(
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(90)).apply {
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(60)).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
             }
         )
+        val animationToolsOverlay = animationPanel.detachToolsToolbar()
+        addView(animationToolsOverlay, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setMargins(dp(6), dp(68), dp(6), 0)
+        })
         interpolationPanel = InterpolationPanel(
             context = context,
             onSettingsChanged = { settings ->
