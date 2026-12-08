@@ -18,7 +18,7 @@ import kotlin.math.abs
 
 /**
  * Horizontally ordered State items. Each State owns its own optional timeline;
- * + State always follows the last item instead of being pinned to the far edge.
+ * State A's badge is the fixed anchor; resizing its timeline changes its item width,\n * naturally shifting later States while preserving each State's frame values.\n * + State always follows the last item instead of being pinned to the far edge.
  */
 class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var stateCount = 0
@@ -102,14 +102,14 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             clipChildren = false
             clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(50)
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(60)
             ).apply { marginEnd = dp(4) }
         }
 
         val timeline = KeyframeTimeline(context).apply {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(50)
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(60)
             ).apply { marginStart = dp(4) }
         }
 

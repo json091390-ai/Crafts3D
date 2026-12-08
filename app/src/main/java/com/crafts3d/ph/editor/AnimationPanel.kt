@@ -4,8 +4,8 @@ import android.content.Context
 import android.view.Gravity
 
 /**
- * Animation System dock: 35dp centered tools row plus 50dp playback/state row.
- * Total dock height is 85dp.
+ * Animation System dock: 30dp tools row plus 60dp playback/state row.
+ * Total dock height is 90dp.
  */
 class AnimationPanel(context: Context) : VBoxContainer(context) {
     init {
@@ -24,10 +24,10 @@ class AnimationPanel(context: Context) : VBoxContainer(context) {
                     onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
                     onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) }
                 ),
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(35))
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
             )
         }
-        addView(toolsRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(35)))
+        addView(toolsRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
 
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -35,10 +35,10 @@ class AnimationPanel(context: Context) : VBoxContainer(context) {
             clipToPadding = false
             addView(
                 playAndTime,
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(50))
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(60))
             )
         }
-        addView(playAndTimeRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(50)))
+        addView(playAndTimeRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
     }
 
     private fun dp(value: Int): Int =
