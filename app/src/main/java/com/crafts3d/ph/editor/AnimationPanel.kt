@@ -1,9 +1,12 @@
 package com.crafts3d.ph.editor
 
+import android.app.AlertDialog
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.view.Gravity
+import android.widget.EditText
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 
@@ -18,7 +21,8 @@ class AnimationPanel(
     onFrameChanged: (String, Int) -> Unit = { _, _ -> },
     onFrameRangeChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
-    onRedoRequested: (String) -> AnimationStateSnapshot? = { null }
+    onRedoRequested: (String) -> AnimationStateSnapshot? = { null },
+    onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null }
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
     private val playbackHandler = Handler(Looper.getMainLooper())
@@ -136,6 +140,40 @@ class AnimationPanel(
                     },
                     onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
                     onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) },
+                    onCopyClick = {
+                        val timeline = playAndTime.timelinePanel.activeTimelineSnapshot()
+                        val sourceFrame = playAndTime.timelinePanel.activeSelectedKeyframe()
+                        if (timeline == null || sourceFrame == null) {
+                            Toast.makeText(context, "Tap a keyframe diamond to select it first.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val input = EditText(context).apply {
+                                inputType = InputType.TYPE_CLASS_NUMBER
+                                setSingleLine(true)
+                                setText((sourceFrame + 1).coerceAtMost(timeline.endFrame).toString())
+                                selectAll()
+                            }
+                            AlertDialog.Builder(context)
+                                .setTitle("Copy Keyframe")
+                                .setMessage("Copy keyframes from frame $sourceFrame to:")
+                                .setView(input)
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Copy") { _, _ ->
+                                    val targetFrame = input.text.toString().toIntOrNull()
+                                    if (targetFrame == null) {
+                                        Toast.makeText(context, "Enter a valid target frame.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val copied = onCopyRequested(timeline.stateId, sourceFrame, targetFrame)
+                                        if (copied != null) {
+                                            playAndTime.timelinePanel.applyAnimationSnapshot(copied)
+                                            Toast.makeText(context, "Keyframe copied to frame $targetFrame.", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Copy failed. Check the frame range and make sure the target has no existing keyframe.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                                .show()
+                        }
+                    },
                     onDeleteClick = { playAndTime.timelinePanel.deleteSelectedKeyframe() },
                     onAddKeyframeClick = { playAndTime.timelinePanel.addKeyframeToActiveTimeline() }
                 ),

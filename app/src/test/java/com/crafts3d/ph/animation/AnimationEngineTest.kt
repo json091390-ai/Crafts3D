@@ -141,4 +141,40 @@ class AnimationEngineTest {
         assertTrue(engine.setFrameRange("A", AnimationFrameRange(5, 15)))
         assertEquals(emptyList<TransformKeyframe>(), engine.keyframes("A", "cube"))
     }
+
+    @Test
+    fun copiesAllObjectKeyframesAtSelectedFrameToTargetFrame() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 20))
+        val cube = Transform3D(position = Vector3(2f, 0f, 0f))
+        val sphere = Transform3D(position = Vector3(0f, 5f, 0f))
+        assertTrue(engine.addKeyframe("A", "cube", 4, cube))
+        assertTrue(engine.addKeyframe("A", "sphere", 4, sphere))
+
+        assertTrue(engine.copyKeyframesAtFrame("A", 4, 12))
+        assertEquals(cube, engine.evaluate("A", "cube", 12))
+        assertEquals(sphere, engine.evaluate("A", "sphere", 12))
+        assertTrue(engine.canUndo("A"))
+
+        val undone = engine.undo("A")!!
+        assertTrue(undone.tracks.all { track -> track.keyframes.none { it.frame == 12 } })
+        val redone = engine.redo("A")!!
+        assertTrue(redone.tracks.all { track -> track.keyframes.any { it.frame == 12 } })
+    }
+
+    @Test
+    fun copyRejectsInvalidFramesEmptySourceAndExistingTargetWithoutPartialChanges() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        assertTrue(engine.addKeyframe("A", "cube", 2, Transform3D()))
+        assertTrue(engine.addKeyframe("A", "sphere", 2, Transform3D(position = Vector3(2f, 0f, 0f))))
+        assertTrue(engine.addKeyframe("A", "cube", 8, Transform3D(position = Vector3(8f, 0f, 0f))))
+
+        assertFalse(engine.copyKeyframesAtFrame("A", 2, 2))
+        assertFalse(engine.copyKeyframesAtFrame("A", 2, 11))
+        assertFalse(engine.copyKeyframesAtFrame("A", 7, 9))
+        // A collision on one object rejects the entire copy; sphere must not be partially copied.
+        assertFalse(engine.copyKeyframesAtFrame("A", 2, 8))
+        assertTrue(engine.keyframes("A", "sphere").none { it.frame == 8 })
+    }
 }

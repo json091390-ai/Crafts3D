@@ -411,7 +411,14 @@ class FullscreenEditor(
                 animationEngine.setFrameRange(stateId, range)
             },
             onUndoRequested = { stateId -> animationEngine.undo(stateId) },
-            onRedoRequested = { stateId -> animationEngine.redo(stateId) }
+            onRedoRequested = { stateId -> animationEngine.redo(stateId) },
+            onCopyRequested = { stateId, sourceFrame, targetFrame ->
+                if (animationEngine.copyKeyframesAtFrame(stateId, sourceFrame, targetFrame)) {
+                    animationEngine.snapshot(stateId)
+                } else {
+                    null
+                }
+            }
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
