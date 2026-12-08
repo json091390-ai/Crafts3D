@@ -50,7 +50,12 @@ class PathMotionRuntimeTest {
         val first = scene.addCamera()!!
         val second = scene.addCamera()!!
         val firstPath = path("first", 10f)
-        val secondPath = path("second", 20f)
+        val secondPath = path("second", 20f).copy(
+            points = listOf(
+                BezierPathPoint(Vector3(0f, 0f, 5f)),
+                BezierPathPoint(Vector3(20f, 0f, 5f))
+            )
+        )
         val attachments = listOf(
             PathMotionAttachment(first.id, firstPath.id, startFrame = 0, endFrame = 10),
             PathMotionAttachment(second.id, secondPath.id, startFrame = 0, endFrame = 20)
