@@ -107,13 +107,17 @@ object PathMotionEvaluator {
 
         val distance = table.length * progress
         val position = pointAtDistance(path, table, distance)
-        val tangent = tangentAtDistance(path, table, distance)
+        val pathTangent = tangentAtDistance(path, table, distance)
+        val tangent = if (attachment.reverse) pathTangent * -1f else pathTangent
         val lookDistance = if (attachment.lookAhead) {
-            (distance + attachment.lookAheadDistance).coerceAtMost(table.length)
+            (distance + if (attachment.reverse) -attachment.lookAheadDistance else attachment.lookAheadDistance)
+                .coerceIn(0f, table.length)
         } else {
             distance
         }
-        val target = if (attachment.lookAhead && lookDistance > distance + EPSILON) {
+        val hasLookAheadTarget = attachment.lookAhead &&
+            kotlin.math.abs(lookDistance - distance) > EPSILON
+        val target = if (hasLookAheadTarget) {
             pointAtDistance(path, table, lookDistance)
         } else {
             position + tangent
