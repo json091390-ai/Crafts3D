@@ -106,6 +106,7 @@ class FullscreenEditor(
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
     private lateinit var interpolationPanel: InterpolationPanel
+    private lateinit var pathMotionPanel: PathMotionPanel
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -226,6 +227,29 @@ class FullscreenEditor(
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                if (animationPanel.visibility == View.VISIBLE && ::pathMotionPanel.isInitialized) {
+                    pathMotionPanel.visibility = View.GONE
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                marginEnd = dp(4)
+            })
+            addView(iconButton("⌁", "Path Motion") {
+                val opening = ::pathMotionPanel.isInitialized && pathMotionPanel.visibility != View.VISIBLE
+                if (::pathMotionPanel.isInitialized) {
+                    pathMotionPanel.visibility = if (opening) View.VISIBLE else View.GONE
+                    if (opening) {
+                        animationPanel.visibility = View.GONE
+                        interpolationPanel.visibility = View.GONE
+                        cameraListPanel.visibility = View.GONE
+                        cameraSettingsScroll.visibility = View.GONE
+                        projectMenu.visibility = View.GONE
+                        shapeLibrary.visibility = View.GONE
+                        sceneTree.visibility = View.GONE
+                        transformInspector.visibility = View.GONE
+                        pathMotionPanel.refresh()
+                        pathMotionPanel.bringToFront()
+                    }
+                }
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
@@ -277,6 +301,10 @@ class FullscreenEditor(
                     lastActiveCameraId = currentActiveId
                 }
                 refreshCameraListPanel()
+                if (::pathMotionPanel.isInitialized) {
+                    prunePathMotionAttachments()
+                    pathMotionPanel.refresh()
+                }
             }
         ).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
@@ -473,6 +501,25 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(58), dp(12), 0)
         })
+        pathMotionPanel = PathMotionPanel(
+            context = context,
+            initialData = pathMotionStore.snapshot(),
+            camerasProvider = {
+                scene.allObjects().filter {
+                    it.type == SceneObjectType.CAMERA &&
+                        it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
+                }
+            },
+            onProjectChanged = { data ->
+                val saved = updatePathMotionProject(data)
+                if (saved) glView.requestRender()
+                saved
+            }
+        ).apply { visibility = View.GONE }
+        addView(pathMotionPanel, LayoutParams(dp(286), LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(58), dp(10), 0)
+        })
         refreshSelectionState()
     }
 
@@ -530,6 +577,14 @@ class FullscreenEditor(
             }
             .map { it.id }
             .toSet()
+
+    /** Remove assignments to deleted FPV Camera scene objects without touching the internal viewport camera. */
+    private fun prunePathMotionAttachments() {
+        val current = pathMotionStore.snapshot()
+        val validIds = fpvCameraIds(scene.allObjects())
+        val cleaned = current.copy(attachments = current.attachments.filter { it.cameraId in validIds })
+        if (cleaned != current) pathMotionStore.restore(cleaned, validIds)
+    }
 
     /** A Camera Object owns its FPV; opening it never activates or replaces MainViewport's camera rig. */
     private fun enterCameraFpv(id: String) {
@@ -1310,6 +1365,9 @@ class FullscreenEditor(
                             document.animation.activeStateId,
                             document.animation.activeFrame
                         )
+                    }
+                    if (::pathMotionPanel.isInitialized) {
+                        pathMotionPanel.setProjectData(pathMotionStore.snapshot())
                     }
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
