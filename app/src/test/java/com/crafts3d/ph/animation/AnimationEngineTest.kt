@@ -243,4 +243,17 @@ class AnimationEngineTest {
         assertEquals(listOf("Current"), engine.stateIds())
         assertNotNull(engine.snapshot("Current"))
     }
+
+    @Test
+    fun deletedObjectIsAlsoRemovedFromHistoryWhenItsLiveTrackWasAlreadyDeleted() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.addKeyframe("A", "deleted-cube", 4, Transform3D())
+        assertNotNull(engine.deleteKeyframe("A", "deleted-cube", 4))
+
+        // The live track is empty, but undo still contains the deleted object's old track.
+        assertTrue(engine.removeTracksForMissingObjects(emptySet()))
+        val restoredByUndo = engine.undo("A")!!
+        assertTrue(restoredByUndo.tracks.none { it.objectId == "deleted-cube" })
+    }
 }
