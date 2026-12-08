@@ -25,7 +25,7 @@ class AnimationPanel(context: Context) : VBoxContainer(context) {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            addView(PlayAndTime(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+            addView(PlayAndTime(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(60)).apply { topMargin = -dp(8) })
         }
         addView(playAndTimeRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
     }
