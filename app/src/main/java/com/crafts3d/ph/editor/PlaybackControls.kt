@@ -6,7 +6,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import com.crafts3d.ph.R
 
-/** Six playback actions with 35dp touch targets and compact horizontal spacing. */
+/** Six playback actions with 35dp touch targets, 20dp icons and 2dp gaps. */
 class PlaybackControls(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
@@ -27,7 +27,7 @@ class PlaybackControls(context: Context) : LinearLayout(context) {
             addView(
                 AnimationActionButton(context, iconRes, description, 35),
                 LayoutParams(dp(35), dp(35)).apply {
-                    if (index != actions.lastIndex) marginEnd = dp(1)
+                    if (index != actions.lastIndex) marginEnd = dp(2)
                 }
             )
         }
