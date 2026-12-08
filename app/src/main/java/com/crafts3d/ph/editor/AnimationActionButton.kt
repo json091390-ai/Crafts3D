@@ -9,20 +9,22 @@ import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.content.ContextCompat
 
 /**
- * Transparent compact playback target with a centered 20dp vector graphic.
+ * Transparent animation control with a centered 20dp vector graphic.
  */
 internal class AnimationActionButton(
     context: Context,
     @androidx.annotation.DrawableRes iconRes: Int,
     description: String,
-    targetSizeDp: Int = 35
+    targetSizeDp: Int = 35,
+    onClick: (() -> Unit)? = null
 ) : FrameLayout(context) {
 
     init {
         contentDescription = description
-        isClickable = false
-        isFocusable = false
+        isClickable = onClick != null
+        isFocusable = onClick != null
         setBackgroundColor(Color.TRANSPARENT)
+        setOnClickListener { onClick?.invoke() }
 
         val icon = AppCompatImageView(context).apply {
             setImageDrawable(ContextCompat.getDrawable(context, iconRes))
