@@ -87,7 +87,6 @@ class FullscreenEditor(
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
-    private var keyframeTimeline: KeyframeTimeline? = null
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -384,43 +383,6 @@ class FullscreenEditor(
             }
         )
         refreshSelectionState()
-    }
-
-    private fun toggleKeyframeTimeline(badge: View, addButton: View) {
-        val existing = keyframeTimeline
-        if (existing?.visibility == View.VISIBLE) {
-            existing.visibility = View.GONE
-            return
-        }
-
-        val badgePosition = IntArray(2)
-        val addPosition = IntArray(2)
-        val rootPosition = IntArray(2)
-        badge.getLocationOnScreen(badgePosition)
-        addButton.getLocationOnScreen(addPosition)
-        getLocationOnScreen(rootPosition)
-
-        val left = badgePosition[0] + badge.width - rootPosition[0]
-        val right = addPosition[0] - rootPosition[0]
-        val availableWidth = (right - left).coerceAtLeast(dp(1))
-
-        val ruler = existing ?: KeyframeTimeline(context).also { keyframeTimeline = it }
-        val params = (ruler.layoutParams as? LayoutParams)
-            ?: LayoutParams(availableWidth, dp(60))
-        params.width = availableWidth
-        params.height = dp(60)
-        params.gravity = Gravity.BOTTOM or Gravity.START
-        params.leftMargin = left
-        // Center the 60dp ruler over the 44dp state-badge row in the 80dp dock.
-        params.bottomMargin = -dp(8)
-
-        if (ruler.parent == null) {
-            addView(ruler, params)
-        } else {
-            ruler.layoutParams = params
-            ruler.visibility = View.VISIBLE
-        }
-        ruler.bringToFront()
     }
 
     fun onResume() = glView.onResume()
