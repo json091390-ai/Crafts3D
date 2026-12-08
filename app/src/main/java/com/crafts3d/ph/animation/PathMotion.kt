@@ -36,7 +36,7 @@ data class BezierMotionPath(
     }
 }
 
-/** Per-camera binding. A camera may be attached to only one path at a time. */
+/** Per-scene-target binding. The legacy cameraId field now stores any transformable scene target ID. */
 data class PathMotionAttachment(
     val cameraId: String,
     val pathId: String,
@@ -49,8 +49,11 @@ data class PathMotionAttachment(
     val lookAheadDistance: Float = 1f,
     val rotationOffset: Vector3 = Vector3()
 ) {
+    /** Generic target ID; cameraId is retained for schema/source compatibility with existing projects. */
+    val targetId: String get() = cameraId
+
     fun isValid(): Boolean =
-        cameraId.isNotBlank() &&
+        targetId.isNotBlank() &&
             pathId.isNotBlank() &&
             endFrame > startFrame &&
             speed.isFinite() && speed in MIN_SPEED..MAX_SPEED &&
