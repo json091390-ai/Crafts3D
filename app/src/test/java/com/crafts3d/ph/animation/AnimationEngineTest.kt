@@ -1,0 +1,101 @@
+package com.crafts3d.ph.animation
+
+import com.crafts3d.ph.scene.Transform3D
+import com.crafts3d.ph.scene.Vector3
+import org.junit.Assert.*
+import org.junit.Test
+
+class AnimationEngineTest {
+    @Test
+    fun statesKeepIndependentTracksAndFrameRanges() {
+        val engine = AnimationEngine()
+        assertTrue(engine.ensureState("A", AnimationFrameRange(0, 20)))
+        assertTrue(engine.ensureState("B", AnimationFrameRange(10, 30)))
+
+        assertTrue(engine.addKeyframe("A", "cube-1", 5, Transform3D(position = Vector3(5f, 0f, 0f))))
+        assertTrue(engine.addKeyframe("B", "cube-1", 15, Transform3D(position = Vector3(15f, 0f, 0f))))
+
+        assertEquals(5f, engine.evaluate("A", "cube-1", 5)?.position?.x ?: -1f, 0.0001f)
+        assertEquals(15f, engine.evaluate("B", "cube-1", 15)?.position?.x ?: -1f, 0.0001f)
+        assertEquals(listOf("A", "B"), engine.stateIds())
+    }
+
+    @Test
+    fun evaluatesPositionRotationAndScaleBetweenKeyframes() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.addKeyframe(
+            "A", "cube", 0,
+            Transform3D(Vector3(0f, 2f, 4f), Vector3(0f, 350f, 0f), Vector3(1f, 1f, 1f))
+        )
+        engine.addKeyframe(
+            "A", "cube", 10,
+            Transform3D(Vector3(10f, 4f, 8f), Vector3(0f, 10f, 0f), Vector3(3f, 3f, 3f))
+        )
+
+        val middle = engine.evaluate("A", "cube", 5)!!
+        assertEquals(5f, middle.position.x, 0.0001f)
+        assertEquals(3f, middle.position.y, 0.0001f)
+        assertEquals(6f, middle.position.z, 0.0001f)
+        assertEquals(0f, middle.rotation.y, 0.0001f)
+        assertEquals(2f, middle.scale.x, 0.0001f)
+    }
+
+    @Test
+    fun evaluationClampsToFirstAndLastKeyframes() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 20))
+        val first = Transform3D(position = Vector3(1f, 0f, 0f))
+        val last = Transform3D(position = Vector3(9f, 0f, 0f))
+        engine.addKeyframe("A", "cube", 5, first)
+        engine.addKeyframe("A", "cube", 15, last)
+
+        assertEquals(first, engine.evaluate("A", "cube", 0))
+        assertEquals(last, engine.evaluate("A", "cube", 20))
+    }
+
+    @Test
+    fun duplicateKeyframesAreRejectedAndCanBeUpdatedExplicitly() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        val first = Transform3D()
+        val updated = Transform3D(position = Vector3(2f, 0f, 0f))
+
+        assertTrue(engine.addKeyframe("A", "cube", 3, first))
+        assertFalse(engine.addKeyframe("A", "cube", 3, updated))
+        assertTrue(engine.putKeyframe("A", "cube", 3, updated))
+        assertEquals(updated, engine.evaluate("A", "cube", 3))
+    }
+
+    @Test
+    fun invalidTransformsAndOutOfRangeFramesAreRejected() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+
+        assertFalse(engine.addKeyframe("A", "cube", 11, Transform3D()))
+        assertFalse(engine.addKeyframe("A", "cube", 1, Transform3D(scale = Vector3(0f, 1f, 1f))))
+        assertFalse(engine.addKeyframe("A", " ", 1, Transform3D()))
+    }
+
+    @Test
+    fun deletingKeyframeRemovesEmptyTrack() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.addKeyframe("A", "cube", 4, Transform3D())
+
+        assertNotNull(engine.deleteKeyframe("A", "cube", 4))
+        assertTrue(engine.keyframes("A", "cube").isEmpty())
+        assertNull(engine.evaluate("A", "cube", 4))
+    }
+
+    @Test
+    fun changingRangeRemovesKeyframesOutsideNewBounds() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 20))
+        engine.addKeyframe("A", "cube", 2, Transform3D())
+        engine.addKeyframe("A", "cube", 18, Transform3D(position = Vector3(18f, 0f, 0f)))
+
+        assertTrue(engine.setFrameRange("A", AnimationFrameRange(5, 15)))
+        assertEquals(emptyList<TransformKeyframe>(), engine.keyframes("A", "cube"))
+    }
+}
