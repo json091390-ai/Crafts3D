@@ -89,6 +89,49 @@ class AnimationEngineTest {
     }
 
     @Test
+    fun undoAndRedoRestoreKeyframeSnapshots() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 20))
+        val first = Transform3D(position = Vector3(1f, 0f, 0f))
+        val second = Transform3D(position = Vector3(9f, 0f, 0f))
+
+        assertTrue(engine.addKeyframe("A", "cube", 2, first))
+        assertTrue(engine.addKeyframe("A", "cube", 18, second))
+        assertTrue(engine.canUndo("A"))
+
+        val undone = engine.undo("A")!!
+        assertEquals(listOf(TransformKeyframe(2, first)), undone.tracks.single().keyframes)
+        assertTrue(engine.canRedo("A"))
+
+        val redone = engine.redo("A")!!
+        assertEquals(listOf(TransformKeyframe(2, first), TransformKeyframe(18, second)), redone.tracks.single().keyframes)
+    }
+
+    @Test
+    fun undoHistoryIsIndependentForEachState() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.ensureState("B", AnimationFrameRange(0, 10))
+        val transform = Transform3D(position = Vector3(3f, 0f, 0f))
+
+        assertTrue(engine.addKeyframe("A", "cube", 3, transform))
+        assertFalse(engine.canUndo("B"))
+        assertNotNull(engine.undo("A"))
+        assertTrue(engine.keyframes("A", "cube").isEmpty())
+        assertTrue(engine.keyframes("B", "cube").isEmpty())
+    }
+
+    @Test
+    fun newEditAfterUndoClearsRedoHistory() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        assertTrue(engine.addKeyframe("A", "cube", 2, Transform3D()))
+        assertNotNull(engine.undo("A"))
+        assertTrue(engine.addKeyframe("A", "cube", 4, Transform3D(position = Vector3(4f, 0f, 0f))))
+        assertFalse(engine.canRedo("A"))
+    }
+
+    @Test
     fun changingRangeRemovesKeyframesOutsideNewBounds() {
         val engine = AnimationEngine()
         engine.ensureState("A", AnimationFrameRange(0, 20))

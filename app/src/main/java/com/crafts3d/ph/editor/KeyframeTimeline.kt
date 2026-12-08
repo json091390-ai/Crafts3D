@@ -78,6 +78,14 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
 
     fun getSelectedKeyframe(): Int? = selectedKeyframe
 
+    /** Replaces visible keyframe markers from the authoritative AnimationEngine snapshot. */
+    fun replaceKeyframes(frames: Collection<Int>) {
+        keyframes.clear()
+        keyframes.addAll(frames.filter { it in startFrame..endFrame }.sorted())
+        if (selectedKeyframe !in keyframes) selectedKeyframe = null
+        refreshVisuals()
+    }
+
     /** Sets the playhead from playback controls or timeline scrubbing. */
     fun setCurrentFrame(value: Int) {
         currentFrame = value.coerceIn(startFrame, endFrame)

@@ -47,7 +47,9 @@ data class AnimationStateSnapshot(
 class AnimationEngine {
     private data class MutableState(
         var frameRange: AnimationFrameRange = AnimationFrameRange(),
-        val tracks: LinkedHashMap<String, java.util.TreeMap<Int, Transform3D>> = linkedMapOf()
+        val tracks: LinkedHashMap<String, java.util.TreeMap<Int, Transform3D>> = linkedMapOf(),
+        val undo: MutableList<AnimationStateSnapshot> = mutableListOf(),
+        val redo: MutableList<AnimationStateSnapshot> = mutableListOf()
     )
 
     private val states = linkedMapOf<String, MutableState>()
@@ -65,6 +67,8 @@ class AnimationEngine {
     @Synchronized
     fun setFrameRange(stateId: String, frameRange: AnimationFrameRange): Boolean {
         val state = states[stateId] ?: return false
+        if (state.frameRange == frameRange) return true
+        pushUndo(stateId, state)
         state.frameRange = frameRange
         state.tracks.values.forEach { track ->
             val outOfRange = track.keys.filter { it !in frameRange.start..frameRange.end }
@@ -90,6 +94,7 @@ class AnimationEngine {
         if (frame !in state.frameRange.start..state.frameRange.end) return false
         val track = state.tracks.getOrPut(objectId) { java.util.TreeMap() }
         if (track.containsKey(frame)) return false
+        pushUndo(stateId, state)
         track[frame] = transform
         return true
     }
@@ -105,6 +110,9 @@ class AnimationEngine {
         if (objectId.isBlank() || !isValid(transform)) return false
         val state = states[stateId] ?: return false
         if (frame !in state.frameRange.start..state.frameRange.end) return false
+        val track = state.tracks[objectId]
+        if (track?.get(frame) == transform) return true
+        pushUndo(stateId, state)
         state.tracks.getOrPut(objectId) { java.util.TreeMap() }[frame] = transform
         return true
     }
@@ -113,9 +121,22 @@ class AnimationEngine {
     fun deleteKeyframe(stateId: String, objectId: String, frame: Int): Transform3D? {
         val state = states[stateId] ?: return null
         val track = state.tracks[objectId] ?: return null
+        val existing = track[frame] ?: return null
+        pushUndo(stateId, state)
         val removed = track.remove(frame) ?: return null
         if (track.isEmpty()) state.tracks.remove(objectId)
         return removed
+    }
+
+    /** Deletes all object keyframes at one frame as a single undoable user action. */
+    @Synchronized
+    fun deleteKeyframesAtFrame(stateId: String, frame: Int): Boolean {
+        val state = states[stateId] ?: return false
+        if (state.tracks.none { (_, track) -> track.containsKey(frame) }) return false
+        pushUndo(stateId, state)
+        state.tracks.values.forEach { it.remove(frame) }
+        state.tracks.entries.removeAll { it.value.isEmpty() }
+        return true
     }
 
     @Synchronized
@@ -151,6 +172,62 @@ class AnimationEngine {
             )
         }
         return AnimationStateSnapshot(stateId, state.frameRange, tracks)
+    }
+
+    /** Returns whether the selected State has an available undo operation. */
+    @Synchronized
+    fun canUndo(stateId: String): Boolean = states[stateId]?.undo?.isNotEmpty() == true
+
+    /** Returns whether the selected State has an available redo operation. */
+    @Synchronized
+    fun canRedo(stateId: String): Boolean = states[stateId]?.redo?.isNotEmpty() == true
+
+    /** Restores the previous animation-data snapshot for this State. */
+    @Synchronized
+    fun undo(stateId: String): AnimationStateSnapshot? {
+        val state = states[stateId] ?: return null
+        val previous = state.undo.removeLastOrNull() ?: return null
+        state.redo.add(snapshotOf(stateId, state))
+        restoreState(state, previous)
+        return snapshotOf(stateId, state)
+    }
+
+    /** Reapplies the most recently undone animation-data snapshot for this State. */
+    @Synchronized
+    fun redo(stateId: String): AnimationStateSnapshot? {
+        val state = states[stateId] ?: return null
+        val next = state.redo.removeLastOrNull() ?: return null
+        state.undo.add(snapshotOf(stateId, state))
+        restoreState(state, next)
+        return snapshotOf(stateId, state)
+    }
+
+    private fun pushUndo(stateId: String, state: MutableState) {
+        state.undo.add(snapshotOf(stateId, state))
+        if (state.undo.size > 100) state.undo.removeAt(0)
+        state.redo.clear()
+    }
+
+    private fun snapshotOf(stateId: String, state: MutableState): AnimationStateSnapshot =
+        AnimationStateSnapshot(
+            stateId,
+            state.frameRange,
+            state.tracks.map { (objectId, values) ->
+                TransformAnimationTrack(
+                    objectId,
+                    values.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+                )
+            }
+        )
+
+    private fun restoreState(state: MutableState, snapshot: AnimationStateSnapshot) {
+        state.frameRange = snapshot.frameRange
+        state.tracks.clear()
+        snapshot.tracks.forEach { track ->
+            val values = java.util.TreeMap<Int, Transform3D>()
+            track.keyframes.forEach { keyframe -> values[keyframe.frame] = keyframe.transform }
+            if (values.isNotEmpty()) state.tracks[track.objectId] = values
+        }
     }
 
     @Synchronized

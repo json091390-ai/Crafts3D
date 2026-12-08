@@ -392,11 +392,7 @@ class FullscreenEditor(
                 }
             },
             onDeleteKeyframe = { stateId, frame ->
-                val snapshot = animationEngine.snapshot(stateId)
-                val tracks = snapshot?.tracks.orEmpty()
-                tracks.fold(false) { removed, track ->
-                    (animationEngine.deleteKeyframe(stateId, track.objectId, frame) != null) || removed
-                }
+                animationEngine.deleteKeyframesAtFrame(stateId, frame)
             },
             onFrameChanged = { stateId, frame ->
                 val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
@@ -413,7 +409,9 @@ class FullscreenEditor(
                 val range = AnimationFrameRange(start, end)
                 animationEngine.ensureState(stateId, range)
                 animationEngine.setFrameRange(stateId, range)
-            }
+            },
+            onUndoRequested = { stateId -> animationEngine.undo(stateId) },
+            onRedoRequested = { stateId -> animationEngine.redo(stateId) }
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,

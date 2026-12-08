@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.widget.Toast
+import com.crafts3d.ph.animation.AnimationStateSnapshot
 
 /**
  * Animation System dock: 30dp tools row plus 60dp playback/state row.
@@ -15,7 +16,9 @@ class AnimationPanel(
     onAddKeyframe: (String, Int, Int, Int) -> Boolean = { _, _, _, _ -> true },
     onDeleteKeyframe: (String, Int) -> Boolean = { _, _ -> true },
     onFrameChanged: (String, Int) -> Unit = { _, _ -> },
-    onFrameRangeChanged: (String, Int, Int) -> Unit = { _, _, _ -> }
+    onFrameRangeChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
+    onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
+    onRedoRequested: (String) -> AnimationStateSnapshot? = { null }
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
     private val playbackHandler = Handler(Looper.getMainLooper())
@@ -111,6 +114,26 @@ class AnimationPanel(
             addView(
                 AnimationTools(
                     context,
+                    onUndoClick = {
+                        val stateId = playAndTime.timelinePanel.activeTimelineSnapshot()?.stateId
+                        val restored = stateId?.let(onUndoRequested)
+                        if (restored != null) {
+                            playAndTime.timelinePanel.applyAnimationSnapshot(restored)
+                            Toast.makeText(context, "Undo applied", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Nothing to undo in this State.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onRedoClick = {
+                        val stateId = playAndTime.timelinePanel.activeTimelineSnapshot()?.stateId
+                        val restored = stateId?.let(onRedoRequested)
+                        if (restored != null) {
+                            playAndTime.timelinePanel.applyAnimationSnapshot(restored)
+                            Toast.makeText(context, "Redo applied", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Nothing to redo in this State.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
                     onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) },
                     onDeleteClick = { playAndTime.timelinePanel.deleteSelectedKeyframe() },
