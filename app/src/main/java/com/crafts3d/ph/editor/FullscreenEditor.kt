@@ -500,6 +500,11 @@ class FullscreenEditor(
             context = context,
             initialData = pathMotionStore.snapshot(),
             targetsProvider = { scene.allObjects().filter { it.type != SceneObjectType.GROUP && it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID } },
+            selectedTargetProvider = { scene.selectedObject()?.takeIf { it.type != SceneObjectType.GROUP && it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID } },
+            targetPositionProvider = { id ->
+                scene.worldTransform(id)?.position
+                    ?: scene.getObject(id)?.transform?.position
+            },
             onProjectChanged = { data ->
                 val saved = updatePathMotionProject(data)
                 if (saved) {
