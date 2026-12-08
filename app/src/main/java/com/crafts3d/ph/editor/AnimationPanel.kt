@@ -22,7 +22,8 @@ class AnimationPanel(
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
     onRedoRequested: (String) -> AnimationStateSnapshot? = { null },
     onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null },
-    private val onRecordToggle: (Boolean) -> Unit = {}
+    private val onRecordToggle: (Boolean) -> Unit = {},
+    private val onInterpolationClick: () -> Unit = {}
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
     private lateinit var animationTools: AnimationTools
@@ -53,6 +54,12 @@ class AnimationPanel(
             }
         }
     }
+
+    /** Active State plus the selected keyframe (or playhead) for interpolation editing. */
+    fun activeInterpolationTarget(): Pair<String, Int>? =
+        playbackTimelinePanel.activeTimelineSnapshot()?.let { timeline ->
+            timeline.stateId to (playbackTimelinePanel.activeSelectedKeyframe() ?: timeline.currentFrame)
+        }
 
     /** Current State and playhead used by automatic transform recording. */
     fun activeRecordingTarget(): Pair<String, Int>? =
@@ -265,7 +272,8 @@ class AnimationPanel(
                 sequenceModeEnabled = true
                 animationTools.setSequenceMode(true)
                 Toast.makeText(context, "Sequence playback selected: States play in order.", Toast.LENGTH_SHORT).show()
-            }
+            },
+            onInterpolationClick = onInterpolationClick
         )
         val toolsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
