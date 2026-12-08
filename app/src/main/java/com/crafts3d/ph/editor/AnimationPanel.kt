@@ -22,7 +22,9 @@ class AnimationPanel(context: Context) : VBoxContainer(context) {
                 AnimationTools(
                     context,
                     onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
-                    onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) }
+                    onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) },
+                    onDeleteClick = { playAndTime.timelinePanel.deleteSelectedKeyframe() },
+                    onAddKeyframeClick = { playAndTime.timelinePanel.addKeyframeToActiveTimeline() }
                 ),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
             )
