@@ -43,11 +43,11 @@ class AnimationTools(
         addView(loopButton)
         recordButton = AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 30, onRecordClick)
         addView(recordButton)
+        addView(AnimationActionButton(context, R.drawable.ic_anim_interpolation, "Interpolation Graph", 30, onInterpolationClick))
         independentButton = AnimationActionButton(context, R.drawable.ic_anim_independent, "Independent State", 30, onIndependentClick)
         addView(independentButton)
         sequenceButton = AnimationActionButton(context, R.drawable.ic_anim_sequence, "Sequence States", 30, onSequenceClick)
         addView(sequenceButton)
-        addView(AnimationActionButton(context, R.drawable.ic_anim_interpolation, "Interpolation Graph", 30, onInterpolationClick))
         setSequenceMode(false)
     }
 
