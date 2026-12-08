@@ -86,7 +86,8 @@ class InterpolationPanel(
         }
         body.addView(modes, LayoutParams(LayoutParams.MATCH_PARENT, dp(31)))
         graph.onCurveChanged = { curve -> update(settings.copy(mode = InterpolationMode.CUSTOM, curve = curve)) }
-        body.addView(graph, LayoutParams(LayoutParams.MATCH_PARENT, dp(68)).apply {
+        // A taller graph keeps the floating editor useful without stretching across the viewport.
+        body.addView(graph, LayoutParams(LayoutParams.MATCH_PARENT, dp(132)).apply {
             topMargin = dp(3)
         })
         header.setOnTouchListener(DragHandleTouchListener())
