@@ -55,6 +55,20 @@ class AnimationPanel(
     fun activeRecordingTarget(): Pair<String, Int>? =
         playbackTimelinePanel.activeTimelineSnapshot()?.let { it.stateId to it.currentFrame }
 
+    /** Returns the selected timeline and playhead for project persistence. */
+    fun activeTimelineSnapshot(): TimelinePlaybackSnapshot? =
+        playbackTimelinePanel.activeTimelineSnapshot()
+
+    /** Restores the State rows and selected playhead after a project has loaded. */
+    fun restoreAnimationStates(
+        snapshots: List<AnimationStateSnapshot>,
+        activeStateId: String?,
+        activeFrame: Int?
+    ) {
+        stopPlayback()
+        playbackTimelinePanel.restoreStates(snapshots, activeStateId, activeFrame)
+    }
+
     /** Stops the timer and leaves the playhead on its current frame. */
     fun stopPlayback() {
         isPlaying = false
