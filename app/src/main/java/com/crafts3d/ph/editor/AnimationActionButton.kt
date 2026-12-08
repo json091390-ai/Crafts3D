@@ -24,7 +24,7 @@ internal class AnimationActionButton(
         isClickable = onClick != null
         isFocusable = onClick != null
         setBackgroundColor(Color.TRANSPARENT)
-        setOnClickListener { onClick?.invoke() }
+        if (onClick != null) setOnClickListener { onClick.invoke() }
 
         val icon = AppCompatImageView(context).apply {
             setImageDrawable(ContextCompat.getDrawable(context, iconRes))
