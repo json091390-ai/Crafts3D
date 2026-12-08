@@ -209,6 +209,9 @@ class FullscreenEditor(
                     // Keep Scene List, viewport selection and the visible Gizmo on the
                     // same authoritative SceneManager selection after every completed touch.
                     if (::sceneTree.isInitialized) sceneTree.refresh()
+                    if (::pathMotionPanel.isInitialized && pathViewportEditor.isEnabled()) {
+                        pathMotionPanel.setProjectData(pathMotionStore.snapshot())
+                    }
                     refreshSelectionState()
                     if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
                 }
