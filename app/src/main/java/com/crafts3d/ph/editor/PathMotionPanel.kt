@@ -118,7 +118,11 @@ class PathMotionPanel(
                 setTextColor(if (path.id == selectedPathId) 0xFF75C7FF.toInt() else 0xFFE6EAF0.toInt())
                 setPadding(dp(6), dp(5), dp(4), dp(5))
                 isClickable = true
-                setOnClickListener { selectedPathId = path.id; refresh() }
+                setOnClickListener {
+                    selectedPathId = path.id
+                    if (viewportEditEnabled) onViewportModeChanged(true, viewportDrawing)
+                    refresh()
+                }
             }, LayoutParams(-1, dp(28)))
         }
 
