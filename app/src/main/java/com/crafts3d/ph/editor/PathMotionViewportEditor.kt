@@ -42,19 +42,11 @@ internal class PathMotionViewportEditor(
         if (!enabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val floor = renderer.screenToFloor(event.x, event.y) ?: return false
                 if (drawing) {
+                    val floor = renderer.screenToFloor(event.x, event.y) ?: return false
                     beginDrawSegment(floor) ?: return false
                     captured = true
                     dragKind = DragKind.DRAW_ENDPOINT
-                    return true
-                }
-                val handle = renderer.pickPathHandle(event.x, event.y)
-                if (handle != null) {
-                    activePathId = handle.pathId
-                    activePointIndex = handle.pointIndex
-                    dragKind = if (handle.incoming) DragKind.INCOMING_HANDLE else DragKind.OUTGOING_HANDLE
-                    captured = true
                     return true
                 }
                 val anchor = renderer.pickPathAnchor(event.x, event.y)
@@ -62,6 +54,14 @@ internal class PathMotionViewportEditor(
                     activePathId = anchor.pathId
                     activePointIndex = anchor.pointIndex
                     dragKind = DragKind.ANCHOR
+                    captured = true
+                    return true
+                }
+                val handle = renderer.pickPathHandle(event.x, event.y)
+                if (handle != null) {
+                    activePathId = handle.pathId
+                    activePointIndex = handle.pointIndex
+                    dragKind = if (handle.incoming) DragKind.INCOMING_HANDLE else DragKind.OUTGOING_HANDLE
                     captured = true
                     return true
                 }
