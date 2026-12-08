@@ -91,7 +91,7 @@ class AnimationPanel(
     /** Advances to the next State; Loop wraps the complete sequence to its first State. */
     private fun advanceSequence(currentStateId: String): Boolean {
         val nextStateId = playbackTimelinePanel.nextStateId(currentStateId)
-            ?: if (loopEnabled) playbackTimelinePanel.firstStateId() else null
+            ?: (if (loopEnabled) playbackTimelinePanel.firstStateId() else null)
             ?: return false
         val nextTimeline = playbackTimelinePanel.activateState(nextStateId)
             ?: return false
@@ -240,9 +240,9 @@ class AnimationPanel(
             overScrollMode = android.view.View.OVER_SCROLL_NEVER
             clipChildren = false
             clipToPadding = false
-            addView(animationTools, HorizontalScrollView.LayoutParams(
-                HorizontalScrollView.LayoutParams.WRAP_CONTENT,
-                HorizontalScrollView.LayoutParams.MATCH_PARENT
+            addView(animationTools, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
             ))
         }
         addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
