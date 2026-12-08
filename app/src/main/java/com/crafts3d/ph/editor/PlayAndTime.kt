@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.Gravity
 import android.widget.LinearLayout
 
-/** Playback controls wrap their measured width; the State timeline expands into remaining space. */
+/** Playback controls reserve a fixed left width; the timeline uses only the remaining space. */
 class PlayAndTime(context: Context) : LinearLayout(context) {
     val timelinePanel = TimelinePanel(context)
 
@@ -17,11 +17,14 @@ class PlayAndTime(context: Context) : LinearLayout(context) {
 
         addView(
             PlaybackControls(context),
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            LayoutParams(dp(PlaybackControls.TOTAL_WIDTH_DP), LayoutParams.MATCH_PARENT)
         )
         addView(
             timelinePanel,
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
         )
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 }
