@@ -5,15 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import kotlin.math.floor
 
 /**
- * Per-State 60dp frame ruler. The right-edge grip resizes the visible timeline
- * without changing its Start/End frame values.
+ * Per-State 60dp frame ruler. Its width is controlled by the owning State
+ * letter's hold-and-drag gesture in TimelinePanel.
  */
 class KeyframeTimeline(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
@@ -23,11 +21,9 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
     private var scrollOffset = 0f
     private var resizedWidth: Int? = null
     private val ruler = FrameRuler(context)
-    private val resizeHandle = View(context)
 
     init {
         orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), dp(3), dp(4), dp(3))
         background = GradientDrawable().apply {
             setColor(Color.argb(178, 10, 16, 27))
@@ -36,16 +32,9 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         }
         clipChildren = true
         clipToPadding = true
-        contentDescription = "Keyframe frame ruler. Drag the right edge to resize."
+        contentDescription = "Keyframe frame ruler. Resize by holding and dragging its State letter."
 
         addView(ruler, LayoutParams(dp(28), LayoutParams.MATCH_PARENT))
-        resizeHandle.background = GradientDrawable().apply {
-            setColor(Color.argb(90, 132, 158, 190))
-            cornerRadius = dp(3).toFloat()
-        }
-        resizeHandle.contentDescription = "Resize timeline"
-        addView(resizeHandle, LayoutParams(dp(8), dp(24)))
-        installResizeGesture()
         updateExpansion()
     }
 
@@ -73,36 +62,9 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
 
     fun refreshRange() = updateExpansion()
 
-    fun dragBy(deltaX: Float) {
-        // Dragging left advances toward End; dragging right moves back toward Start.
-        val maxOffset = (endFrame - startFrame).coerceAtLeast(0) * frameSpacing
-        scrollOffset = (scrollOffset - deltaX).coerceIn(0f, maxOffset)
-        ruler.invalidate()
-    }
-
-    private fun installResizeGesture() {
-        var lastRawX = 0f
-        resizeHandle.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    lastRawX = event.rawX
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val delta = (event.rawX - lastRawX).toInt()
-                    if (delta != 0) {
-                        resizeBy(delta)
-                        lastRawX = event.rawX
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
-                else -> true
-            }
-        }
-    }
-
-    private fun resizeBy(deltaPx: Int) {
+    /** Called only by the corresponding State letter's hold-and-drag gesture. */
+    fun resizeByFromState(deltaPx: Int) {
+        if (deltaPx == 0) return
         val current = resizedWidth ?: width.takeIf { it > 0 } ?: naturalWidth()
         resizedWidth = (current + deltaPx).coerceAtLeast(dp(48))
         updateExpansion()
@@ -110,12 +72,12 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
 
     private fun naturalWidth(): Int {
         val frameCount = (endFrame - startFrame + 1).coerceAtLeast(1)
-        return (frameCount * frameSpacing).toInt().coerceAtLeast(dp(28)) + dp(16)
+        return (frameCount * frameSpacing).toInt().coerceAtLeast(dp(28)) + dp(8)
     }
 
     private fun updateExpansion() {
         val totalWidth = (resizedWidth ?: naturalWidth()).coerceAtLeast(dp(48))
-        val rulerWidth = (totalWidth - dp(24)).coerceAtLeast(dp(20))
+        val rulerWidth = (totalWidth - dp(8)).coerceAtLeast(dp(20))
         ruler.layoutParams = ruler.layoutParams?.apply { width = rulerWidth }
             ?: LayoutParams(rulerWidth, LayoutParams.MATCH_PARENT)
         layoutParams = layoutParams?.apply {
