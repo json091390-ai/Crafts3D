@@ -914,6 +914,7 @@ class FullscreenEditor(
                             .setPositiveButton("Delete") { _, _ ->
                                 if (cameraFpvCameraId == item.id) exitCameraFpv()
                                 if (scene.removeObject(item.id) != null) {
+                                    animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
                                     lastActiveCameraId = scene.activeCameraId()
                                     sceneTree.refresh()
                                     refreshSelectionState()
