@@ -6,6 +6,8 @@ import android.widget.LinearLayout
 
 /** Compact playback controls followed immediately by the horizontally scrolling State sequence. */
 class PlayAndTime(context: Context) : LinearLayout(context) {
+    val timelinePanel = TimelinePanel(context)
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -18,8 +20,8 @@ class PlayAndTime(context: Context) : LinearLayout(context) {
             LayoutParams(dp(35) * 6 + dp(5), LayoutParams.MATCH_PARENT)
         )
         addView(
-            TimelinePanel(context),
-            LayoutParams(0, dp(60), 1f)
+            timelinePanel,
+            LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
         )
     }
 
