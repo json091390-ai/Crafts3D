@@ -227,7 +227,14 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     }
 
     private fun addStateBadge(restoredState: AnimationStateSnapshot? = null) {
-        val label = restoredState?.stateId ?: stateLabel(stateCount)
+        val label = restoredState?.stateId ?: run {
+            var candidate = stateLabel(stateCount)
+            while (timelinesByState.containsKey(candidate)) {
+                stateCount++
+                candidate = stateLabel(stateCount)
+            }
+            candidate
+        }
         stateCount++
         val item = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
