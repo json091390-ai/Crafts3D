@@ -5,6 +5,9 @@ import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 import com.crafts3d.ph.animation.TransformAnimationTrack
 import com.crafts3d.ph.animation.TransformKeyframe
+import com.crafts3d.ph.animation.InterpolationMode
+import com.crafts3d.ph.animation.InterpolationCurve
+import com.crafts3d.ph.animation.InterpolationSettings
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -104,4 +107,28 @@ class SceneProjectCodecAnimationTest {
 
         assertNull(SceneProjectCodec.decode(root.toString()))
     }
+    @Test
+    fun roundTripsCustomInterpolationSettingsAndDefaultsOldKeyframesToLinear() {
+        val (identity, cube, animation) = sampleProject()
+        val custom = InterpolationSettings(
+            InterpolationMode.CUSTOM,
+            InterpolationCurve(0.2f, 0.1f, 0.7f, 0.95f)
+        )
+        val changedStates = animation.states.mapIndexed { index, state ->
+            if (index == 0) state.copy(
+                tracks = state.tracks.map { track ->
+                    track.copy(keyframes = track.keyframes.mapIndexed { keyIndex, keyframe ->
+                        if (keyIndex == 0) keyframe.copy(interpolation = custom) else keyframe
+                    })
+                }
+            ) else state
+        }
+        val source = animation.copy(states = changedStates)
+        val encoded = SceneProjectCodec.encode(identity, listOf(cube), animation = source)
+        val decoded = SceneProjectCodec.decode(encoded)!!
+
+        assertEquals(custom, decoded.animation.states.first().tracks.first().keyframes.first().interpolation)
+        assertEquals(InterpolationSettings(), decoded.animation.states.first().tracks.first().keyframes.last().interpolation)
+    }
+
 }
