@@ -18,7 +18,8 @@ class AnimationTools(
     onRecordClick: () -> Unit = {},
     onIndependentClick: () -> Unit = {},
     onSequenceClick: () -> Unit = {},
-    onInterpolationClick: () -> Unit = {}
+    onInterpolationClick: () -> Unit = {},
+    onPathMotionClick: () -> Unit = {}
 ) : HBoxContainer(context) {
     private lateinit var loopButton: AnimationActionButton
     private lateinit var recordButton: AnimationActionButton
@@ -44,6 +45,7 @@ class AnimationTools(
         recordButton = AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 44, onRecordClick)
         addView(recordButton)
         addView(AnimationActionButton(context, R.drawable.ic_anim_interpolation, "Interpolation Graph", 44, onInterpolationClick))
+        addView(AnimationActionButton(context, R.drawable.ic_anim_path_motion, "Path Motion", 44, onPathMotionClick))
         independentButton = AnimationActionButton(context, R.drawable.ic_anim_independent, "Independent State", 44, onIndependentClick)
         addView(independentButton)
         sequenceButton = AnimationActionButton(context, R.drawable.ic_anim_sequence, "Sequence States", 44, onSequenceClick)
