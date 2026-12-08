@@ -256,4 +256,40 @@ class AnimationEngineTest {
         val restoredByUndo = engine.undo("A")!!
         assertTrue(restoredByUndo.tracks.none { it.objectId == "deleted-cube" })
     }
+    @Test
+    fun interpolationModeShapesTheSegmentFromItsKeyframe() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.addKeyframe("A", "cube", 0, Transform3D(position = Vector3(0f, 0f, 0f)))
+        engine.addKeyframe("A", "cube", 10, Transform3D(position = Vector3(10f, 0f, 0f)))
+
+        assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.EASE_IN)))
+        assertEquals(2.5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+
+        assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.EASE_OUT)))
+        assertEquals(7.5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+
+        assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.LINEAR)))
+        assertEquals(5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+    }
+
+    @Test
+    fun customCurveIsKeptInSnapshotsAndUndoHistory() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.addKeyframe("A", "cube", 0, Transform3D())
+        engine.addKeyframe("A", "cube", 10, Transform3D(position = Vector3(10f, 0f, 0f)))
+        val custom = InterpolationSettings(
+            InterpolationMode.CUSTOM,
+            InterpolationCurve(0.15f, 0.05f, 0.8f, 0.95f)
+        )
+
+        assertTrue(engine.setInterpolation("A", "cube", 0, custom))
+        assertEquals(custom, engine.snapshot("A")!!.tracks.single().keyframes.first().interpolation)
+        assertNotNull(engine.undo("A"))
+        assertEquals(InterpolationSettings(), engine.interpolationSettings("A", "cube", 0))
+        assertNotNull(engine.redo("A"))
+        assertEquals(custom, engine.interpolationSettings("A", "cube", 0))
+    }
+
 }
