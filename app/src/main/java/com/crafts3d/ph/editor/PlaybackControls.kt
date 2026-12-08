@@ -6,8 +6,16 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import com.crafts3d.ph.R
 
+/** Actions available from the six-button playback strip. */
+enum class PlaybackAction {
+    GO_TO_START, STEP_BACK, PLAY, PAUSE, STEP_FORWARD, GO_TO_END
+}
+
 /** Six playback actions with 35dp touch targets, 20dp icons and 2dp gaps. */
-class PlaybackControls(context: Context) : LinearLayout(context) {
+class PlaybackControls(
+    context: Context,
+    private val onAction: (PlaybackAction) -> Unit = {}
+) : LinearLayout(context) {
     companion object {
         const val BUTTON_SIZE_DP = 35
         const val BUTTON_GAP_DP = 2
@@ -23,16 +31,18 @@ class PlaybackControls(context: Context) : LinearLayout(context) {
         clipToPadding = false
 
         val actions = listOf(
-            R.drawable.ic_anim_skip_back to "Skip Back",
-            R.drawable.ic_anim_rewind to "Rewind",
-            R.drawable.ic_anim_play to "Play",
-            R.drawable.ic_anim_pause to "Pause",
-            R.drawable.ic_anim_fast_forward to "Fast Forward",
-            R.drawable.ic_anim_skip_forward to "Skip Forward"
+            Triple(R.drawable.ic_anim_skip_back, "Stop / Go to Start", PlaybackAction.GO_TO_START),
+            Triple(R.drawable.ic_anim_rewind, "Rewind one frame", PlaybackAction.STEP_BACK),
+            Triple(R.drawable.ic_anim_play, "Play", PlaybackAction.PLAY),
+            Triple(R.drawable.ic_anim_pause, "Pause", PlaybackAction.PAUSE),
+            Triple(R.drawable.ic_anim_fast_forward, "Forward one frame", PlaybackAction.STEP_FORWARD),
+            Triple(R.drawable.ic_anim_skip_forward, "Go to End", PlaybackAction.GO_TO_END)
         )
-        actions.forEachIndexed { index, (iconRes, description) ->
+        actions.forEachIndexed { index, (iconRes, description, action) ->
             addView(
-                AnimationActionButton(context, iconRes, description, BUTTON_SIZE_DP),
+                AnimationActionButton(context, iconRes, description, BUTTON_SIZE_DP) {
+                    onAction(action)
+                },
                 LayoutParams(dp(BUTTON_SIZE_DP), dp(BUTTON_SIZE_DP)).apply {
                     if (index != actions.lastIndex) marginEnd = dp(BUTTON_GAP_DP)
                 }
