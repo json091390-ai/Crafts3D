@@ -17,7 +17,7 @@ class AnimationPanel(
     onFrameChanged: (String, Int) -> Unit = { _, _ -> },
     onFrameRangeChanged: (String, Int, Int) -> Unit = { _, _, _ -> }
 ) : VBoxContainer(context) {
-    private lateinit var timelinePanel: TimelinePanel
+    private lateinit var playbackTimelinePanel: TimelinePanel
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var isPlaying = false
     private var playingStateId: String? = null
@@ -26,7 +26,7 @@ class AnimationPanel(
     private val playbackTick = object : Runnable {
         override fun run() {
             if (!isPlaying) return
-            val timeline = timelinePanel.activeTimelineSnapshot()
+            val timeline = playbackTimelinePanel.activeTimelineSnapshot()
             if (timeline == null || timeline.stateId != playingStateId) {
                 stopPlayback()
                 return
@@ -35,7 +35,7 @@ class AnimationPanel(
                 stopPlayback()
                 return
             }
-            timelinePanel.setActiveFrame(timeline.currentFrame + 1, timeline.stateId)
+            playbackTimelinePanel.setActiveFrame(timeline.currentFrame + 1, timeline.stateId)
             if (isPlaying) playbackHandler.postDelayed(this, playbackFrameDelayMs)
         }
     }
@@ -48,7 +48,7 @@ class AnimationPanel(
     }
 
     private fun handlePlaybackAction(action: PlaybackAction) {
-        val timeline = timelinePanel.activeTimelineSnapshot()
+        val timeline = playbackTimelinePanel.activeTimelineSnapshot()
         if (timeline == null) {
             Toast.makeText(context, "Add or select a State first.", Toast.LENGTH_SHORT).show()
             return
@@ -57,7 +57,7 @@ class AnimationPanel(
             PlaybackAction.PLAY -> {
                 stopPlayback()
                 if (timeline.currentFrame >= timeline.endFrame) {
-                    timelinePanel.setActiveFrame(timeline.startFrame, timeline.stateId)
+                    playbackTimelinePanel.setActiveFrame(timeline.startFrame, timeline.stateId)
                 }
                 playingStateId = timeline.stateId
                 isPlaying = true
@@ -66,25 +66,25 @@ class AnimationPanel(
             PlaybackAction.PAUSE -> stopPlayback()
             PlaybackAction.GO_TO_START -> {
                 stopPlayback()
-                timelinePanel.setActiveFrame(timeline.startFrame, timeline.stateId)
+                playbackTimelinePanel.setActiveFrame(timeline.startFrame, timeline.stateId)
             }
             PlaybackAction.STEP_BACK -> {
                 stopPlayback()
-                timelinePanel.setActiveFrame(
+                playbackTimelinePanel.setActiveFrame(
                     (timeline.currentFrame - 1).coerceAtLeast(timeline.startFrame),
                     timeline.stateId
                 )
             }
             PlaybackAction.STEP_FORWARD -> {
                 stopPlayback()
-                timelinePanel.setActiveFrame(
+                playbackTimelinePanel.setActiveFrame(
                     (timeline.currentFrame + 1).coerceAtMost(timeline.endFrame),
                     timeline.stateId
                 )
             }
             PlaybackAction.GO_TO_END -> {
                 stopPlayback()
-                timelinePanel.setActiveFrame(timeline.endFrame, timeline.stateId)
+                playbackTimelinePanel.setActiveFrame(timeline.endFrame, timeline.stateId)
             }
         }
     }
@@ -99,11 +99,11 @@ class AnimationPanel(
         clipToPadding = false
 
         val playAndTime = PlayAndTime(context, ::handlePlaybackAction)
-        timelinePanel = playAndTime.timelinePanel
-        timelinePanel.onAddKeyframeRequested = onAddKeyframe
-        timelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
-        timelinePanel.onFrameChanged = onFrameChanged
-        timelinePanel.onFrameRangeChanged = onFrameRangeChanged
+        playbackTimelinePanel = playAndTime.playbackTimelinePanel
+        playbackTimelinePanel.onAddKeyframeRequested = onAddKeyframe
+        playbackTimelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
+        playbackTimelinePanel.onFrameChanged = onFrameChanged
+        playbackTimelinePanel.onFrameRangeChanged = onFrameRangeChanged
         val toolsRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER
             clipChildren = false
@@ -111,10 +111,10 @@ class AnimationPanel(
             addView(
                 AnimationTools(
                     context,
-                    onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
-                    onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) },
-                    onDeleteClick = { playAndTime.timelinePanel.deleteSelectedKeyframe() },
-                    onAddKeyframeClick = { playAndTime.timelinePanel.addKeyframeToActiveTimeline() }
+                    onStartClick = { playAndTime.playbackTimelinePanel.promptFrameEdit(true) },
+                    onEndClick = { playAndTime.playbackTimelinePanel.promptFrameEdit(false) },
+                    onDeleteClick = { playAndTime.playbackTimelinePanel.deleteSelectedKeyframe() },
+                    onAddKeyframeClick = { playAndTime.playbackTimelinePanel.addKeyframeToActiveTimeline() }
                 ),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
             )
