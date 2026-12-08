@@ -10,21 +10,26 @@ import com.crafts3d.ph.animation.TransformKeyframe
 import com.crafts3d.ph.animation.InterpolationMode
 import com.crafts3d.ph.animation.InterpolationCurve
 import com.crafts3d.ph.animation.InterpolationSettings
+import com.crafts3d.ph.animation.BezierMotionPath
+import com.crafts3d.ph.animation.BezierPathPoint
+import com.crafts3d.ph.animation.PathMotionAttachment
+import com.crafts3d.ph.animation.PathMotionProjectData
 
 /** Versioned, deterministic JSON representation of a complete Crafts3D scene. */
 data class SceneProjectDocument(
     val identity: ProjectIdentity,
     val objects: List<SceneObject>,
     val activeCameraId: String? = null,
-    val animation: AnimationProjectData = AnimationProjectData()
+    val animation: AnimationProjectData = AnimationProjectData(),
+    val pathMotion: PathMotionProjectData = PathMotionProjectData()
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 7
+    const val CURRENT_SCHEMA_VERSION = 8
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData()): String {
+    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData()): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         val root = JSONObject()
@@ -35,6 +40,7 @@ object SceneProjectCodec {
                 .put("name", identity.name))
             .put("activeCameraId", activeCameraId ?: JSONObject.NULL)
             .put("animation", animationJson(animation))
+            .put("pathMotion", pathMotionJson(pathMotion, objects))
         val items = JSONArray()
         objects.forEach { item ->
             val transform = item.transform
@@ -82,6 +88,9 @@ object SceneProjectCodec {
         val animation = if (root.has("animation") && !root.isNull("animation")) {
             readAnimation(root.optJSONObject("animation") ?: return null) ?: return null
         } else AnimationProjectData()
+        val pathMotion = if (root.has("pathMotion") && !root.isNull("pathMotion")) {
+            readPathMotion(root.optJSONObject("pathMotion") ?: return null) ?: return null
+        } else PathMotionProjectData()
         val array = root.getJSONArray("objects")
         val restored = ArrayList<SceneObject>(array.length())
         for (index in 0 until array.length()) {
@@ -139,11 +148,13 @@ object SceneProjectCodec {
             }
         }
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
+        val fpvCameraIds = restored.asSequence().filter { it.type == SceneObjectType.CAMERA && it.id != CameraPerspectiveState.DEFAULT_CAMERA_ID }.map { it.id }.toSet()
+        if (!pathMotion.isValid(fpvCameraIds)) return null
         if (animation.activeStateId != null) {
             val activeState = animation.states.firstOrNull { it.stateId == animation.activeStateId } ?: return null
             if (animation.activeFrame != null && animation.activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
         } else if (animation.activeFrame != null) return null
-        SceneProjectDocument(identity, restored, activeCameraId, animation)
+        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion)
         } catch (_: Exception) {
             null
         }
@@ -263,6 +274,53 @@ object SceneProjectCodec {
         }
     }
 
+    private fun pathMotionJson(data: PathMotionProjectData, objects: List<SceneObject>): JSONObject {
+        val fpvCameraIds = objects.asSequence().filter { it.type == SceneObjectType.CAMERA && it.id != CameraPerspectiveState.DEFAULT_CAMERA_ID }.map { it.id }.toSet()
+        require(data.isValid(fpvCameraIds))
+        val paths = JSONArray()
+        data.paths.forEach { path ->
+            val points = JSONArray()
+            path.points.forEach { point ->
+                points.put(JSONObject().put("position", vectorJson(point.position)).put("incomingHandle", vectorJson(point.incomingHandle)).put("outgoingHandle", vectorJson(point.outgoingHandle)))
+            }
+            paths.put(JSONObject().put("id", path.id).put("name", path.name).put("points", points))
+        }
+        val attachments = JSONArray()
+        data.attachments.forEach { a ->
+            attachments.put(JSONObject().put("cameraId", a.cameraId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)))
+        }
+        return JSONObject().put("paths", paths).put("attachments", attachments)
+    }
+
+    private fun readPathMotion(value: JSONObject): PathMotionProjectData? {
+        return try {
+            val pathsJson = value.getJSONArray("paths")
+            val attachmentsJson = value.getJSONArray("attachments")
+            if (pathsJson.length() > PathMotionProjectData.MAX_PATHS || attachmentsJson.length() > PathMotionProjectData.MAX_ATTACHMENTS) return null
+            val paths = ArrayList<BezierMotionPath>(pathsJson.length())
+            for (i in 0 until pathsJson.length()) {
+                val item = pathsJson.getJSONObject(i)
+                val pointsJson = item.getJSONArray("points")
+                if (pointsJson.length() !in 2..BezierMotionPath.MAX_PATH_POINTS) return null
+                val points = ArrayList<BezierPathPoint>(pointsJson.length())
+                for (j in 0 until pointsJson.length()) {
+                    val point = pointsJson.getJSONObject(j)
+                    points += BezierPathPoint(readVector(point.getJSONObject("position")), readVector(point.getJSONObject("incomingHandle")), readVector(point.getJSONObject("outgoingHandle")))
+                }
+                val path = BezierMotionPath(item.getString("id"), item.getString("name"), points)
+                if (!path.isValid() || paths.any { it.id == path.id }) return null
+                paths += path
+            }
+            val attachments = ArrayList<PathMotionAttachment>(attachmentsJson.length())
+            for (i in 0 until attachmentsJson.length()) {
+                val item = attachmentsJson.getJSONObject(i)
+                val attachment = PathMotionAttachment(item.getString("cameraId"), item.getString("pathId"), item.getInt("startFrame"), item.getInt("endFrame"), item.getDouble("speed").toFloat(), item.getBoolean("loop"), item.getBoolean("reverse"), item.getBoolean("lookAhead"), item.getDouble("lookAheadDistance").toFloat(), readVector(item.getJSONObject("rotationOffset")))
+                if (!attachment.isValid() || attachments.any { it.cameraId == attachment.cameraId }) return null
+                attachments += attachment
+            }
+            PathMotionProjectData(paths, attachments)
+        } catch (_: Exception) { null }
+    }
     private fun transformJson(transform: Transform3D): JSONObject = JSONObject()
         .put("position", vectorJson(transform.position))
         .put("rotation", vectorJson(transform.rotation))
