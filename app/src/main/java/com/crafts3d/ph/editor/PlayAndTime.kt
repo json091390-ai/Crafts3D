@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.Gravity
 import android.widget.LinearLayout
 
-/** Compact playback controls followed immediately by the horizontally scrolling State sequence. */
+/** Playback controls wrap their measured width; the State timeline expands into remaining space. */
 class PlayAndTime(context: Context) : LinearLayout(context) {
     val timelinePanel = TimelinePanel(context)
 
@@ -17,14 +17,11 @@ class PlayAndTime(context: Context) : LinearLayout(context) {
 
         addView(
             PlaybackControls(context),
-            LayoutParams(dp(35) * 6 + dp(5), LayoutParams.MATCH_PARENT)
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
         )
         addView(
             timelinePanel,
             LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
         )
     }
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
 }
