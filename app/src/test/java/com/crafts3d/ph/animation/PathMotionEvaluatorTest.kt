@@ -1,0 +1,104 @@
+package com.crafts3d.ph.animation
+
+import com.crafts3d.ph.scene.Vector3
+import org.junit.Assert.*
+import org.junit.Test
+
+class PathMotionEvaluatorTest {
+    private fun straightPath(id: String = "path-a", y: Float = 0f) = BezierMotionPath(
+        id = id,
+        name = id,
+        points = listOf(
+            BezierPathPoint(Vector3(0f, y, 0f), outgoingHandle = Vector3(3.33f, 0f, 0f)),
+            BezierPathPoint(Vector3(10f, y, 0f), incomingHandle = Vector3(-3.33f, 0f, 0f))
+        )
+    )
+
+    private fun attachment(
+        cameraId: String = "camera-a",
+        pathId: String = "path-a",
+        loop: Boolean = false,
+        reverse: Boolean = false
+    ) = PathMotionAttachment(
+        cameraId = cameraId,
+        pathId = pathId,
+        startFrame = 0,
+        endFrame = 100,
+        loop = loop,
+        reverse = reverse,
+        lookAheadDistance = 2f
+    )
+
+    @Test
+    fun evaluatesStartMiddleAndEndOfBezierPath() {
+        val path = straightPath()
+        val start = PathMotionEvaluator.evaluate(path, attachment(), 0)!!
+        val middle = PathMotionEvaluator.evaluate(path, attachment(), 50)!!
+        val end = PathMotionEvaluator.evaluate(path, attachment(), 100)!!
+
+        assertEquals(0f, start.position.x, 0.03f)
+        assertEquals(5f, middle.position.x, 0.08f)
+        assertEquals(10f, end.position.x, 0.03f)
+        assertEquals(1f, middle.direction.x, 0.001f)
+    }
+
+    @Test
+    fun independentCamerasCanFollowDifferentPaths() {
+        val first = straightPath("path-a", 0f)
+        val second = straightPath("path-b", 20f)
+        val a = PathMotionEvaluator.evaluate(first, attachment("camera-a", "path-a"), 50)!!
+        val b = PathMotionEvaluator.evaluate(second, attachment("camera-b", "path-b"), 50)!!
+
+        assertEquals(5f, a.position.x, 0.08f)
+        assertEquals(0f, a.position.y, 0.001f)
+        assertEquals(20f, b.position.y, 0.001f)
+        assertNotEquals(a.position, b.position)
+    }
+
+    @Test
+    fun reversePlaybackStartsAtEndAndMovesTowardBeginning() {
+        val sample = PathMotionEvaluator.evaluate(straightPath(), attachment(reverse = true), 0)!!
+        val middle = PathMotionEvaluator.evaluate(straightPath(), attachment(reverse = true), 50)!!
+
+        assertEquals(10f, sample.position.x, 0.03f)
+        assertEquals(5f, middle.position.x, 0.08f)
+        assertTrue(sample.direction.x < 0f)
+    }
+
+    @Test
+    fun loopWrapsToBeginningAfterDuration() {
+        val path = straightPath()
+        val settings = attachment(loop = true)
+        val atEnd = PathMotionEvaluator.evaluate(path, settings, 100)!!
+        val afterEnd = PathMotionEvaluator.evaluate(path, settings, 101)!!
+        val afterTwoCycles = PathMotionEvaluator.evaluate(path, settings, 200)!!
+
+        assertEquals(0f, atEnd.progress, 0.001f)
+        assertTrue(afterEnd.position.x < 0.2f)
+        assertEquals(0f, afterTwoCycles.position.x, 0.03f)
+    }
+
+    @Test
+    fun speedChangesProgressAndLookAheadProducesForwardTarget() {
+        val path = straightPath()
+        val faster = attachment().copy(speed = 2f)
+        val sample = PathMotionEvaluator.evaluate(path, faster, 25)!!
+
+        assertEquals(5f, sample.position.x, 0.08f)
+        assertTrue(sample.lookAtTarget.x > sample.position.x)
+    }
+
+    @Test
+    fun rejectsMismatchedPathIdsInvalidSettingsAndDegeneratePaths() {
+        assertNull(PathMotionEvaluator.evaluate(straightPath(), attachment(pathId = "other"), 10))
+        assertFalse(attachment().copy(speed = 0f).isValid())
+        assertFalse(attachment().copy(endFrame = 0).isValid())
+
+        val degenerate = BezierMotionPath(
+            id = "flat",
+            name = "Flat",
+            points = listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3()))
+        )
+        assertNull(PathMotionEvaluator.evaluate(degenerate, attachment(pathId = "flat"), 10))
+    }
+}
