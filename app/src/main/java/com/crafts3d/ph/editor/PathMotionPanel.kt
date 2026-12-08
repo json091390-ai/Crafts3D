@@ -43,6 +43,12 @@ class PathMotionPanel(
         refresh()
     }
 
+    fun setProjectData(data: PathMotionProjectData) {
+        project = data
+        if (selectedPathId !in project.paths.map { it.id }) selectedPathId = project.paths.firstOrNull()?.id
+        refresh()
+    }
+
     fun refresh() {
         removeAllViews()
         addView(TextView(context).apply {
