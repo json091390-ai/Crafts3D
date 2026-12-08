@@ -7,6 +7,8 @@ import com.crafts3d.ph.R
 /** Centered 30dp toolbar row with frame-range, keyframe-add and keyframe-delete actions. */
 class AnimationTools(
     context: Context,
+    onUndoClick: () -> Unit,
+    onRedoClick: () -> Unit,
     onStartClick: () -> Unit,
     onEndClick: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -16,8 +18,8 @@ class AnimationTools(
         gravity = Gravity.CENTER
 
         val actions = listOf(
-            Triple(R.drawable.ic_anim_undo, "Undo", null),
-            Triple(R.drawable.ic_anim_redo, "Redo", null),
+            Triple(R.drawable.ic_anim_undo, "Undo", onUndoClick),
+            Triple(R.drawable.ic_anim_redo, "Redo", onRedoClick),
             Triple(R.drawable.ic_anim_start, "Set Start Frame", onStartClick),
             Triple(R.drawable.ic_anim_end, "Set End Frame", onEndClick),
             Triple(R.drawable.ic_anim_copy, "Copy", null),
