@@ -40,6 +40,9 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     var onFrameChanged: ((String, Int) -> Unit)? = null
     var onFrameRangeChanged: ((String, Int, Int) -> Unit)? = null
 
+    /** Returns the selected keyframe frame for the active State, if any. */
+    fun activeSelectedKeyframe(): Int? = activeTimeline?.getSelectedKeyframe()
+
     fun activeTimelineSnapshot(): TimelinePlaybackSnapshot? {
         val timeline = activeTimeline ?: return null
         return TimelinePlaybackSnapshot(
