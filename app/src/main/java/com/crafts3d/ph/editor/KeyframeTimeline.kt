@@ -88,7 +88,7 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         endFrame = value.coerceAtLeast(startFrame)
         currentFrame = currentFrame.coerceIn(startFrame, endFrame)
         keyframes.retainAll { it in startFrame..endFrame }
-        if (selectedKeyframe !in keyframes) selectedKeyframe = null
+        selectedKeyframe?.let { if (it !in keyframes) selectedKeyframe = null }
         resizedWidth = null
         updateExpansion()
     }
