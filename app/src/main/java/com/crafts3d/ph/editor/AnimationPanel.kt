@@ -10,7 +10,8 @@ import android.view.View
  */
 class AnimationPanel(
     context: Context,
-    onTimelineDrag: (View, View, Float) -> Unit
+    onTimelineToggle: (View, View) -> Unit,
+    onTimelineDrag: (Float) -> Unit
 ) : VBoxContainer(context) {
     init {
         gravity = Gravity.TOP
@@ -24,7 +25,7 @@ class AnimationPanel(
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(
-                PlayAndTime(context, onTimelineDrag),
+                PlayAndTime(context, onTimelineToggle, onTimelineDrag),
                 LayoutParams(LayoutParams.MATCH_PARENT, dp(44))
             )
         }
