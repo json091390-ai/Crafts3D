@@ -375,7 +375,7 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(10), dp(10), 0)
         })
-        // Transparent 88dp Animation System dock; opened from the top-right toolbar toggle.
+        // Transparent 80dp Animation System dock; opened from the top-right toolbar toggle.
         animationPanel = AnimationPanel(
             context,
             onTimelineToggle = { badge, addButton -> toggleKeyframeTimeline(badge, addButton) },
@@ -383,7 +383,7 @@ class FullscreenEditor(
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(88)).apply {
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(80)).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
             }
         )
@@ -410,12 +410,13 @@ class FullscreenEditor(
 
         val ruler = existing ?: KeyframeTimeline(context).also { keyframeTimeline = it }
         val params = (ruler.layoutParams as? LayoutParams)
-            ?: LayoutParams(availableWidth, LayoutParams.MATCH_PARENT)
+            ?: LayoutParams(availableWidth, dp(60))
         params.width = availableWidth
-        params.height = LayoutParams.MATCH_PARENT
-        params.gravity = Gravity.TOP or Gravity.START
+        params.height = dp(60)
+        params.gravity = Gravity.BOTTOM or Gravity.START
         params.leftMargin = left
-        params.topMargin = 0
+        // Center the 60dp ruler over the 44dp state-badge row in the 80dp dock.
+        params.bottomMargin = -dp(8)
 
         if (ruler.parent == null) {
             addView(ruler, params)
