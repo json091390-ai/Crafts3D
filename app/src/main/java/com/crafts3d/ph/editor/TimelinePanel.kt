@@ -30,7 +30,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     init {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        fillViewport = true
+        isFillViewport = true
         clipChildren = true
         clipToPadding = true
         setBackgroundColor(Color.TRANSPARENT)
