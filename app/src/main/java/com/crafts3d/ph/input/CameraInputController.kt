@@ -11,6 +11,7 @@ import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.QuadFacePicker
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.Transform3D
 import com.crafts3d.ph.scene.PrimitiveMesh
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.Vector3
@@ -32,7 +33,8 @@ class CameraInputController(
     private val camera: Camera3D,
     private val scene: SceneManager,
     private val meshSelection: MeshComponentSelectionState,
-    private val onPairedScaleDrag: ((Float) -> Unit)? = null
+    private val onPairedScaleDrag: ((Float) -> Unit)? = null,
+    private val onObjectTransformCommitted: ((String, Transform3D) -> Unit)? = null
 ) {
     private var lastX = 0f
     private var lastY = 0f
@@ -57,6 +59,8 @@ class CameraInputController(
     private var globalAxis = true
     private var activeAxis: AxisHit? = null
     private var objectTransformed = false
+    private var gestureObjectId: String? = null
+    private var gestureStartTransform: Transform3D? = null
     // Once a multi-touch gesture starts, never reinterpret the remaining finger as orbit.
     private var multiTouchGesture = false
     private var pairedScaleDragAccumulation = 0f
@@ -125,6 +129,8 @@ class CameraInputController(
                 pendingPanY = 0f
                 panAxis = null
                 val selectedAtDown = scene.selectedObject()
+                gestureObjectId = selectedAtDown?.id
+                gestureStartTransform = selectedAtDown?.transform
                 val selectedWorld = selectedAtDown?.let { scene.worldTransform(it.id) }
                 val selectedComponent = selectedAtDown?.let { item ->
                     meshSelection.snapshot()?.takeIf { transformMode != TransformMode.SELECT && it.objectId == item.id }
@@ -366,6 +372,14 @@ class CameraInputController(
                 }
             }
             MotionEvent.ACTION_UP -> {
+                val transformedId = gestureObjectId
+                val startTransform = gestureStartTransform
+                if (objectTransformed && transformedId != null && startTransform != null) {
+                    val finalTransform = scene.getObject(transformedId)?.transform
+                    if (finalTransform != null && finalTransform != startTransform) {
+                        onObjectTransformCommitted?.invoke(transformedId, finalTransform)
+                    }
+                }
                 if (!moved) {
                     selectAt(event.x, event.y)
                     // Selection may focus the orbit target once; object transforms never re-anchor it.
@@ -863,6 +877,9 @@ class CameraInputController(
         moved = false
         multiTouchGesture = false
         activeAxis = null
+        objectTransformed = false
+        gestureObjectId = null
+        gestureStartTransform = null
         pairedScaleDragAccumulation = 0f
     }
 

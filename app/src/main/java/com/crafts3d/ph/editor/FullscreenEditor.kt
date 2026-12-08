@@ -42,6 +42,7 @@ import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.animation.AnimationEngine
 import com.crafts3d.ph.animation.AnimationFrameRange
+import com.crafts3d.ph.animation.AnimationRecorder
 import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
@@ -63,21 +64,30 @@ class FullscreenEditor(
     private val camera = Camera3D()
     private val scene = SceneManager()
     private val animationEngine = AnimationEngine()
+    private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
-    private val cameraInput = CameraInputController(camera, scene, meshSelectionState) { inwardDeltaPixels ->
-        post {
-            // The Scale-axis drag directly controls paired inward travel.
-            // There is deliberately no center/200% clamp: the user decides when to stop.
-            val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
-            // The user controls the full travel range. Face Delete is never
-            // gated by a calculated boundary distance or an over-travel warning.
-            if (nextDepth.isFinite() && updateInwardPreview(nextDepth)) {
-                inwardTravelDepth = nextDepth
+    private val cameraInput = CameraInputController(
+        camera = camera,
+        scene = scene,
+        meshSelection = meshSelectionState,
+        onPairedScaleDrag = { inwardDeltaPixels ->
+            post {
+                // The Scale-axis drag directly controls paired inward travel.
+                // There is deliberately no center/200% clamp: the user decides when to stop.
+                val nextDepth = (inwardTravelDepth + inwardDeltaPixels * 0.005f).coerceAtLeast(0f)
+                // The user controls the full travel range. Face Delete is never
+                // gated by a calculated boundary distance or an over-travel warning.
+                if (nextDepth.isFinite() && updateInwardPreview(nextDepth)) {
+                    inwardTravelDepth = nextDepth
+                }
             }
+        },
+        onObjectTransformCommitted = { objectId, transform ->
+            recordAnimationTransform(objectId, transform)
         }
-    }
+    )
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
     private lateinit var transformMenu: LinearLayout
@@ -229,10 +239,17 @@ class FullscreenEditor(
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
         addView(shapeLibrary, shapeLibraryParams())
-        transformInspector = TransformInspector(context, scene) {
-            // Keep the camera fixed and avoid rebuilding Scene Tree rows for every typed digit.
-            transformInspector.refresh()
-        }.apply { visibility = View.GONE }
+        transformInspector = TransformInspector(
+            context,
+            scene,
+            onTransformChanged = {
+                // Keep the camera fixed and avoid rebuilding Scene Tree rows for every typed digit.
+                transformInspector.refresh()
+            },
+            onTransformCommitted = {
+                scene.selectedObject()?.let { recordAnimationTransform(it.id, it.transform) }
+            }
+        ).apply { visibility = View.GONE }
         addView(transformInspector, transformInspectorParams())
         sceneTree = SceneTree(
             context = context,
@@ -418,7 +435,8 @@ class FullscreenEditor(
                 } else {
                     null
                 }
-            }
+            },
+            onRecordToggle = { enabled -> animationRecorder.setRecording(enabled) }
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
@@ -2134,6 +2152,21 @@ class FullscreenEditor(
     // Compact Gizmo Control touch targets; the other editor toolbars retain their own sizing.
     private fun toolParams() = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
         bottomMargin = dp(2)
+    }
+
+    private fun recordAnimationTransform(objectId: String, transform: com.crafts3d.ph.scene.Transform3D) {
+        if (!animationRecorder.isRecording) return
+        val target = if (::animationPanel.isInitialized) animationPanel.activeRecordingTarget() else null
+        if (target == null) {
+            animationRecorder.setRecording(false)
+            return
+        }
+        val (stateId, frame) = target
+        val range = animationEngine.frameRange(stateId) ?: AnimationFrameRange(frame, frame)
+        animationEngine.ensureState(stateId, range)
+        if (animationRecorder.record(stateId, frame, objectId, transform)) {
+            glView.requestRender()
+        }
     }
 
     private fun roundedBackground(color: Int, radiusDp: Int) = GradientDrawable().apply {

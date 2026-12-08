@@ -28,7 +28,7 @@ class TransformInspectorTest {
             assertEquals(true, scene.addObject(shape))
             assertEquals(true, scene.selectObject(shape.id))
 
-            val inspector = TransformInspector(context, scene) {}
+            val inspector = TransformInspector(context, scene, onTransformChanged = {})
             val root = FrameLayout(context)
             root.addView(inspector, FrameLayout.LayoutParams(700, 500))
 
