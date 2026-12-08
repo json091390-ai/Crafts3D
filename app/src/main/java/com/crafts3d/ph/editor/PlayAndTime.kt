@@ -5,7 +5,10 @@ import android.view.Gravity
 import android.widget.LinearLayout
 
 /** Playback controls reserve a fixed left width; the timeline uses only the remaining space. */
-class PlayAndTime(context: Context) : LinearLayout(context) {
+class PlayAndTime(
+    context: Context,
+    onPlaybackAction: (PlaybackAction) -> Unit = {}
+) : LinearLayout(context) {
     val timelinePanel = TimelinePanel(context)
 
     init {
@@ -16,7 +19,7 @@ class PlayAndTime(context: Context) : LinearLayout(context) {
         clipToPadding = false
 
         addView(
-            PlaybackControls(context),
+            PlaybackControls(context, onPlaybackAction),
             LayoutParams(dp(PlaybackControls.TOTAL_WIDTH_DP), LayoutParams.MATCH_PARENT)
         )
         addView(
