@@ -208,15 +208,16 @@ object SceneProjectCodec {
                     val objectId = trackJson.getString("objectId")
                     if (objectId.isBlank() || tracks.any { it.objectId == objectId }) return null
                     val keyframesJson = trackJson.getJSONArray("keyframes")
+                    if (keyframesJson.length() > com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_KEYFRAMES - totalKeyframes) return null
                     val keyframes = ArrayList<TransformKeyframe>(keyframesJson.length())
+                    val seenFrames = mutableSetOf<Int>()
                     for (keyframeIndex in 0 until keyframesJson.length()) {
                         val keyframeJson = keyframesJson.getJSONObject(keyframeIndex)
                         val frame = keyframeJson.getInt("frame")
-                        if (frame !in range.start..range.end || keyframes.any { it.frame == frame }) return null
+                        if (frame !in range.start..range.end || !seenFrames.add(frame)) return null
                         val transform = readTransform(keyframeJson.getJSONObject("transform")) ?: return null
                         keyframes += TransformKeyframe(frame, transform)
                         totalKeyframes++
-                        if (totalKeyframes > com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_KEYFRAMES) return null
                     }
                     tracks += TransformAnimationTrack(objectId, keyframes.sortedBy { it.frame })
                 }
