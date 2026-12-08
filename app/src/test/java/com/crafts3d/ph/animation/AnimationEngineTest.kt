@@ -274,6 +274,17 @@ class AnimationEngineTest {
     }
 
     @Test
+    fun interpolationStatusDistinguishesDefaultFromExplicitlyAppliedSettings() {
+        val engine = AnimationEngine()
+        engine.ensureState("A", AnimationFrameRange(0, 10))
+        engine.addKeyframe("A", "cube", 0, Transform3D())
+
+        assertEquals(false, engine.hasExplicitInterpolation("A", "cube", 0))
+        assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.LINEAR)))
+        assertEquals(true, engine.hasExplicitInterpolation("A", "cube", 0))
+    }
+
+    @Test
     fun interpolationProgressIsIndependentOfKeyframeRangeForEveryPreset() {
         val modes = listOf(
             InterpolationMode.LINEAR,
