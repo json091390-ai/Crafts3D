@@ -6,7 +6,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import com.crafts3d.ph.R
 
-/** Compact left-side controls row with 44dp vector icon targets. */
+/** Six playback actions with 35dp touch targets and compact horizontal spacing. */
 class PlaybackControls(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
@@ -23,8 +23,16 @@ class PlaybackControls(context: Context) : LinearLayout(context) {
             R.drawable.ic_anim_fast_forward to "Fast Forward",
             R.drawable.ic_anim_skip_forward to "Skip Forward"
         )
-        actions.forEach { (iconRes, description) ->
-            addView(AnimationActionButton(context, iconRes, description, 44))
+        actions.forEachIndexed { index, (iconRes, description) ->
+            addView(
+                AnimationActionButton(context, iconRes, description, 35),
+                LayoutParams(dp(35), dp(35)).apply {
+                    if (index != actions.lastIndex) marginEnd = dp(1)
+                }
+            )
         }
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt().coerceAtLeast(1)
 }
