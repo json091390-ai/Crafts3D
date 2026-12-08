@@ -488,7 +488,7 @@ class FullscreenEditor(
         pathMotionPanel = PathMotionPanel(
             context = context,
             initialData = pathMotionStore.snapshot(),
-            targetsProvider = { pathMotionTargets(scene.allObjects()) },
+            targetsProvider = { scene.allObjects().filter { it.type != SceneObjectType.GROUP && it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID } },
             onProjectChanged = { data ->
                 val saved = updatePathMotionProject(data)
                 if (saved) {
