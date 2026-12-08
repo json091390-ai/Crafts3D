@@ -287,15 +287,17 @@ class AnimationEngine {
     fun removeTracksForMissingObjects(liveObjectIds: Set<String>): Boolean {
         var changed = false
         states.values.forEach { state ->
+            val hasStaleHistory = (state.undo.asSequence() + state.redo.asSequence())
+                .any { snapshot -> snapshot.tracks.any { it.objectId !in liveObjectIds } }
             val removed = state.tracks.keys.filter { it !in liveObjectIds }.toSet()
-            if (removed.isNotEmpty()) {
+            if (removed.isNotEmpty() || hasStaleHistory) {
                 removed.forEach(state.tracks::remove)
                 changed = true
                 fun pruneHistory(history: MutableList<AnimationStateSnapshot>) {
                     for (index in history.indices) {
                         val snapshot = history[index]
                         history[index] = snapshot.copy(
-                            tracks = snapshot.tracks.filterNot { it.objectId in removed }
+                            tracks = snapshot.tracks.filter { it.objectId in liveObjectIds }
                         )
                     }
                 }
