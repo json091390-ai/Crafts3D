@@ -7,6 +7,7 @@ import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 
@@ -234,7 +235,17 @@ class AnimationPanel(
                 Toast.makeText(context, "Sequence playback selected: States play in order.", Toast.LENGTH_SHORT).show()
             }
         )
-        addView(animationTools, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+        val toolsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            clipChildren = false
+            clipToPadding = false
+            addView(animationTools, HorizontalScrollView.LayoutParams(
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT,
+                HorizontalScrollView.LayoutParams.MATCH_PARENT
+            ))
+        }
+        addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
 
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL
