@@ -6,21 +6,42 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import kotlin.math.floor
 
 /**
- * Per-State 60dp frame ruler. Its width is controlled by the owning State
- * letter's hold-and-drag gesture in TimelinePanel.
+ * Per-State frame ruler. Its width is controlled by the owning State letter.
+ * Keyframes and current-frame progress are stored independently for each State.
  */
 class KeyframeTimeline(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val frameSpacing = 28f * density
     private var startFrame = 0
     private var endFrame = 0
-    private var scrollOffset = 0f
+    private var currentFrame = 0
     private var resizedWidth: Int? = null
+    private val keyframes = linkedSetOf<Int>()
+    private var selectedKeyframe: Int? = null
+    var onActivated: (() -> Unit)? = null
+
+    private val frameLayer = FrameLayout(context)
     private val ruler = FrameRuler(context)
+    private val progressIndicator = TimelineProgressIndicator(
+        context,
+        frameSpacing,
+        onFrameChanged = { frame ->
+            currentFrame = frame
+            onActivated?.invoke()
+            refreshVisuals()
+        },
+        onKeyframeSelected = { frame ->
+            currentFrame = frame
+            selectedKeyframe = frame
+            onActivated?.invoke()
+            refreshVisuals()
+        }
+    )
 
     init {
         orientation = HORIZONTAL
@@ -32,9 +53,17 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         }
         clipChildren = true
         clipToPadding = true
-        contentDescription = "Keyframe frame ruler. Resize by holding and dragging its State letter."
+        contentDescription = "Keyframe frame ruler. Drag the horizontal progress line to change frame; tap a pink diamond to select its keyframe."
 
-        addView(ruler, LayoutParams(dp(28), LayoutParams.MATCH_PARENT))
+        frameLayer.addView(
+            ruler,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+        frameLayer.addView(
+            progressIndicator,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+        addView(frameLayer, LayoutParams(dp(28), LayoutParams.MATCH_PARENT))
         updateExpansion()
     }
 
@@ -42,25 +71,48 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
 
     fun getEndFrame(): Int = endFrame
 
+    fun getCurrentFrame(): Int = currentFrame
+
+    fun getSelectedKeyframe(): Int? = selectedKeyframe
+
     fun setStartFrame(value: Int) {
         startFrame = value.coerceAtLeast(0)
         if (endFrame < startFrame) endFrame = startFrame
-        scrollOffset = 0f
+        currentFrame = currentFrame.coerceIn(startFrame, endFrame)
+        keyframes.retainAll { it in startFrame..endFrame }
+        if (selectedKeyframe !in keyframes) selectedKeyframe = null
         resizedWidth = null
         updateExpansion()
     }
 
     fun setEndFrame(value: Int) {
         endFrame = value.coerceAtLeast(startFrame)
-        scrollOffset = scrollOffset.coerceIn(
-            0f,
-            (endFrame - startFrame).coerceAtLeast(0) * frameSpacing
-        )
+        currentFrame = currentFrame.coerceIn(startFrame, endFrame)
+        keyframes.retainAll { it in startFrame..endFrame }
+        if (selectedKeyframe !in keyframes) selectedKeyframe = null
         resizedWidth = null
         updateExpansion()
     }
 
     fun refreshRange() = updateExpansion()
+
+    /** Adds a keyframe at the currently selected frame; returns false for a duplicate. */
+    fun addKeyframe(): Boolean {
+        currentFrame = currentFrame.coerceIn(startFrame, endFrame)
+        val added = keyframes.add(currentFrame)
+        selectedKeyframe = currentFrame
+        refreshVisuals()
+        return added
+    }
+
+    /** Removes only the currently selected keyframe. */
+    fun deleteSelectedKeyframe(): Boolean {
+        val frame = selectedKeyframe ?: return false
+        val removed = keyframes.remove(frame)
+        selectedKeyframe = null
+        refreshVisuals()
+        return removed
+    }
 
     /** Called only by the corresponding State letter's hold-and-drag gesture. */
     fun resizeByFromState(deltaPx: Int) {
@@ -78,18 +130,25 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
     private fun updateExpansion() {
         val totalWidth = (resizedWidth ?: naturalWidth()).coerceAtLeast(dp(48))
         val rulerWidth = (totalWidth - dp(8)).coerceAtLeast(dp(20))
-        ruler.layoutParams = ruler.layoutParams?.apply { width = rulerWidth }
+        frameLayer.layoutParams = frameLayer.layoutParams?.apply { width = rulerWidth }
             ?: LayoutParams(rulerWidth, LayoutParams.MATCH_PARENT)
         layoutParams = layoutParams?.apply {
             width = totalWidth
             height = dp(60)
         } ?: LayoutParams(totalWidth, dp(60))
-        scrollOffset = scrollOffset.coerceIn(
-            0f,
-            (endFrame - startFrame).coerceAtLeast(0) * frameSpacing
+        refreshVisuals()
+        requestLayout()
+    }
+
+    private fun refreshVisuals() {
+        progressIndicator.updateTimeline(
+            startFrame = startFrame,
+            endFrame = endFrame,
+            currentFrame = currentFrame,
+            keyframes = keyframes,
+            selectedKeyframe = selectedKeyframe
         )
         ruler.invalidate()
-        requestLayout()
     }
 
     private inner class FrameRuler(context: Context) : View(context) {
@@ -112,9 +171,8 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
             val tickTop = dp(5).toFloat()
             val labelY = height - dp(7).toFloat()
             canvas.drawLine(0f, tickTop, width.toFloat(), tickTop, guidePaint)
-            val first = startFrame + floor(scrollOffset / frameSpacing).toInt()
-            val fractional = scrollOffset % frameSpacing
-            var x = frameSpacing / 2f - fractional
+            val first = startFrame
+            var x = frameSpacing / 2f
             var frame = first
             while (x <= width && frame <= endFrame) {
                 if (x >= 0f) {
