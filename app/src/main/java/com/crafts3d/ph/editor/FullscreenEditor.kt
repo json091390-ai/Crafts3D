@@ -45,6 +45,8 @@ import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.animation.AnimationRecorder
 import com.crafts3d.ph.animation.InterpolationSettings
+import com.crafts3d.ph.animation.PathMotionProjectData
+import com.crafts3d.ph.animation.PathMotionProjectStore
 import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
@@ -66,6 +68,7 @@ class FullscreenEditor(
     private val camera = Camera3D()
     private val scene = SceneManager()
     private val animationEngine = AnimationEngine()
+    private val pathMotionStore = PathMotionProjectStore()
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
@@ -511,6 +514,22 @@ class FullscreenEditor(
 
     /** Ask the Activity to launch Android's SAF open-document picker. */
     fun requestLoadProject() = onLoadRequested()
+
+    /** Current project Path Motion data, exposed for the upcoming editor controls. */
+    fun pathMotionProjectSnapshot(): PathMotionProjectData = pathMotionStore.snapshot()
+
+    /** Replace Path Motion data only when every attachment targets an existing FPV camera. */
+    fun updatePathMotionProject(data: PathMotionProjectData): Boolean =
+        pathMotionStore.restore(data, fpvCameraIds(scene.allObjects()))
+
+    private fun fpvCameraIds(objects: List<SceneObject>): Set<String> =
+        objects.asSequence()
+            .filter {
+                it.type == SceneObjectType.CAMERA &&
+                    it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
+            }
+            .map { it.id }
+            .toSet()
 
     /** A Camera Object owns its FPV; opening it never activates or replaces MainViewport's camera rig. */
     private fun enterCameraFpv(id: String) {
@@ -1222,8 +1241,9 @@ class FullscreenEditor(
             activeStateId = timeline?.stateId,
             activeFrame = timeline?.currentFrame
         )
+        val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData)
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData)
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -1259,17 +1279,25 @@ class FullscreenEditor(
                 val previousObjects = scene.allObjects()
                 val previousActiveCameraId = scene.activeCameraId()
                 val previousAnimation = animationEngine.snapshots()
+                val previousPathMotion = pathMotionStore.snapshot()
+                val previousFpvCameraIds = fpvCameraIds(previousObjects)
+                val incomingFpvCameraIds = document?.let { fpvCameraIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
                     animationEngine.canRestoreSnapshots(document.animation.states)
-                val sceneReplaced = animationPayloadValid &&
+                val pathMotionPayloadValid = document != null &&
+                    pathMotionStore.canRestore(document.pathMotion, incomingFpvCameraIds)
+                val sceneReplaced = animationPayloadValid && pathMotionPayloadValid &&
                     scene.replaceScene(document!!.identity, document.objects, document.activeCameraId)
                 val animationRestored = sceneReplaced &&
                     animationEngine.restoreSnapshots(document!!.animation.states)
-                val restored = sceneReplaced && animationRestored
-                if (sceneReplaced && !animationRestored) {
-                    // Roll back both data owners if the second commit unexpectedly fails.
+                val pathMotionRestored = sceneReplaced && animationRestored &&
+                    pathMotionStore.restore(document!!.pathMotion, incomingFpvCameraIds)
+                val restored = sceneReplaced && animationRestored && pathMotionRestored
+                if (sceneReplaced && !restored) {
+                    // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
+                    pathMotionStore.restore(previousPathMotion, previousFpvCameraIds)
                 }
                 if (restored) {
                     scene.ensureDefaultCamera()
