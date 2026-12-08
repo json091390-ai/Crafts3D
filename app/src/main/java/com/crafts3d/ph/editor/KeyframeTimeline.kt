@@ -78,6 +78,15 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
 
     fun getSelectedKeyframe(): Int? = selectedKeyframe
 
+    /** Sets the playhead from playback controls or timeline scrubbing. */
+    fun setCurrentFrame(value: Int) {
+        currentFrame = value.coerceIn(startFrame, endFrame)
+        if (selectedKeyframe != currentFrame) selectedKeyframe = null
+        refreshVisuals()
+        onActivated?.invoke()
+        onFrameChanged?.invoke(stateId, currentFrame)
+    }
+
     fun setStartFrame(value: Int) {
         startFrame = value.coerceAtLeast(0)
         if (endFrame < startFrame) endFrame = startFrame
