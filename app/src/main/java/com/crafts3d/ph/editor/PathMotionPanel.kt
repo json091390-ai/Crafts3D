@@ -27,11 +27,14 @@ class PathMotionPanel(
     private val targetsProvider: () -> List<SceneObject>,
     private val onProjectChanged: (PathMotionProjectData) -> Boolean,
     private val contentHeightDp: Int = 150,
-    private val onClose: () -> Unit = {}
+    private val onClose: () -> Unit = {},
+    private val onViewportModeChanged: (enabled: Boolean, drawing: Boolean) -> Unit = { _, _ -> }
 ) : LinearLayout(context) {
     private var project = initialData
     private var selectedPathId: String? = project.paths.firstOrNull()?.id
     private var selectedTargetId: String? = null
+    private var viewportEditEnabled = false
+    private var viewportDrawing = false
     private val content = LinearLayout(context)
     private val scroll = ScrollView(context)
 
@@ -52,7 +55,12 @@ class PathMotionPanel(
                 textSize = 12f
                 setTextColor(0xFFFFFFFF.toInt())
             }, LayoutParams(0, dp(28), 1f))
-            addView(smallButton("×") { onClose() }, LayoutParams(dp(38), dp(32)))
+            addView(smallButton("×") {
+                viewportEditEnabled = false
+                viewportDrawing = false
+                onViewportModeChanged(false, false)
+                onClose()
+            }, LayoutParams(dp(38), dp(32)))
         }
         addView(header, LayoutParams(-1, dp(30)))
         content.orientation = VERTICAL
@@ -76,6 +84,30 @@ class PathMotionPanel(
         createRow.addView(smallButton("＋ New Path") { createPath() }, LayoutParams(0, dp(36), 1f))
         createRow.addView(smallButton("＋ Add Point") { addPoint() }, LayoutParams(0, dp(36), 1f))
         content.addView(createRow, LayoutParams(-1, dp(38)))
+        val viewportRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        viewportRow.addView(smallButton(if (viewportDrawing) "● Draw Floor" else "Draw Floor") {
+            viewportEditEnabled = true
+            viewportDrawing = true
+            onViewportModeChanged(true, true)
+            refresh()
+        }, LayoutParams(0, dp(34), 1f))
+        viewportRow.addView(smallButton(if (viewportEditEnabled && !viewportDrawing) "● Edit Points" else "Edit Points") {
+            viewportEditEnabled = true
+            viewportDrawing = false
+            onViewportModeChanged(true, false)
+            refresh()
+        }, LayoutParams(0, dp(34), 1f))
+        viewportRow.addView(smallButton("Done") {
+            viewportEditEnabled = false
+            viewportDrawing = false
+            onViewportModeChanged(false, false)
+            refresh()
+        }, LayoutParams(0, dp(34), 1f))
+        content.addView(viewportRow, LayoutParams(-1, dp(36)))
+        label(if (viewportEditEnabled) {
+            if (viewportDrawing) "Drag on the floor to draw or extend the selected path."
+            else "Drag yellow anchors or orange Bezier handles in the viewport."
+        } else "Viewport editing is off.")
 
         project.paths.forEach { path ->
             content.addView(TextView(context).apply {
