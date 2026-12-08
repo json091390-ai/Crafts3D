@@ -101,6 +101,10 @@ class AnimationEngine {
             outOfRange.forEach(track::remove)
         }
         state.tracks.entries.removeAll { it.value.isEmpty() }
+        state.interpolation.forEach { (objectId, values) ->
+            values.keys.filter { it !in frameRange.start..frameRange.end }.forEach(values::remove)
+        }
+        state.interpolation.entries.removeAll { it.value.isEmpty() }
         return true
     }
 
@@ -175,6 +179,8 @@ class AnimationEngine {
         val existing = track[frame] ?: return null
         pushUndo(stateId, state)
         val removed = track.remove(frame) ?: return null
+        state.interpolation[objectId]?.remove(frame)
+        if (state.interpolation[objectId]?.isEmpty() == true) state.interpolation.remove(objectId)
         if (track.isEmpty()) state.tracks.remove(objectId)
         return removed
     }
@@ -187,13 +193,18 @@ class AnimationEngine {
         pushUndo(stateId, state)
         state.tracks.values.forEach { it.remove(frame) }
         state.tracks.entries.removeAll { it.value.isEmpty() }
+        state.interpolation.values.forEach { it.remove(frame) }
+        state.interpolation.entries.removeAll { it.value.isEmpty() }
         return true
     }
 
     @Synchronized
     fun keyframes(stateId: String, objectId: String): List<TransformKeyframe> {
         val track = states[stateId]?.tracks?.get(objectId) ?: return emptyList()
-        return track.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+        val state = states[stateId] ?: return emptyList()
+        return track.map { (frame, transform) ->
+            TransformKeyframe(frame, transform, state.interpolation[objectId]?.get(frame) ?: InterpolationSettings())
+        }
     }
 
     @Synchronized
@@ -291,7 +302,9 @@ class AnimationEngine {
             state.tracks.map { (objectId, values) ->
                 TransformAnimationTrack(
                     objectId,
-                    values.map { (frame, transform) -> TransformKeyframe(frame, transform) }
+                    values.map { (frame, transform) ->
+                        TransformKeyframe(frame, transform, state.interpolation[objectId]?.get(frame) ?: InterpolationSettings())
+                    }
                 )
             }
         )
@@ -341,7 +354,10 @@ class AnimationEngine {
                 .any { snapshot -> snapshot.tracks.any { it.objectId !in liveObjectIds } }
             val removed = state.tracks.keys.filter { it !in liveObjectIds }.toSet()
             if (removed.isNotEmpty() || hasStaleHistory) {
-                removed.forEach(state.tracks::remove)
+                removed.forEach {
+                    state.tracks.remove(it)
+                    state.interpolation.remove(it)
+                }
                 changed = true
                 fun pruneHistory(history: MutableList<AnimationStateSnapshot>) {
                     for (index in history.indices) {
