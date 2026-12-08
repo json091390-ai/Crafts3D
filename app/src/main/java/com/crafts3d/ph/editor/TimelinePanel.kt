@@ -31,6 +31,7 @@ data class TimelinePlaybackSnapshot(
 class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var stateCount = 0
     private var activeTimeline: KeyframeTimeline? = null
+    private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
     private val stateContainer = LinearLayout(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
@@ -90,6 +91,19 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             setOnClickListener { addStateBadge() }
         }
         stateContainer.addView(addStateButton)
+    }
+
+    /** Applies the authoritative engine snapshot to the matching State timeline. */
+    fun applyAnimationSnapshot(snapshot: com.crafts3d.ph.animation.AnimationStateSnapshot) {
+        val timeline = timelinesByState[snapshot.stateId] ?: return
+        timeline.setStartFrame(snapshot.frameRange.start)
+        timeline.setEndFrame(snapshot.frameRange.end)
+        timeline.replaceKeyframes(snapshot.tracks.flatMap { track -> track.keyframes.map { it.frame } }.distinct())
+        timeline.refreshRange()
+        if (activeTimeline === timeline) {
+            onFrameRangeChanged?.invoke(snapshot.stateId, snapshot.frameRange.start, snapshot.frameRange.end)
+            onFrameChanged?.invoke(snapshot.stateId, timeline.getCurrentFrame())
+        }
     }
 
     /** Opens a numeric editor for the active State's Start or End frame. */
@@ -231,6 +245,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
 
         item.addView(badge)
         item.addView(timeline)
+        timelinesByState[label] = timeline
         installPressDrag(badge, item, timeline)
         val addButton = stateContainer.getChildAt(stateContainer.childCount - 1)
         stateContainer.addView(item, stateContainer.indexOfChild(addButton))
