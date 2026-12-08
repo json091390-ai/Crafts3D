@@ -3,48 +3,41 @@ package com.crafts3d.ph.editor
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatTextView
 import kotlin.math.abs
 
 /**
- * State badges and the fixed-size + State control.
- * Tap a badge to toggle the ruler; hold and drag it to scroll the open ruler.
+ * Horizontally ordered State items. Each State owns its own optional timeline;
+ * + State always follows the last item instead of being pinned to the far edge.
  */
-class TimelinePanel(
-    context: Context,
-    private val onTimelineToggle: (View, View) -> Unit,
-    private val onTimelineDrag: (Float) -> Unit
-) : LinearLayout(context) {
-
+class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var stateCount = 0
     private val stateContainer = LinearLayout(context)
-    private lateinit var addStateButton: AppCompatTextView
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        setBackgroundColor(Color.TRANSPARENT)
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
         clipChildren = false
         clipToPadding = false
+        setBackgroundColor(Color.TRANSPARENT)
 
         stateContainer.apply {
-            orientation = HORIZONTAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
         }
         addView(stateContainer, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
 
-        // This flexible gap gives the full-height ruler room while keeping + State fixed.
-        addView(View(context), LayoutParams(0, 1, 1f))
-
-        addStateButton = AppCompatTextView(context).apply {
+        val addStateButton = AppCompatTextView(context).apply {
             text = "+ State"
             contentDescription = "Add state"
             textSize = 14f
@@ -55,32 +48,64 @@ class TimelinePanel(
             setPadding(dp(10), 0, dp(10), 0)
             background = roundedOutlineBackground()
             minWidth = dp(76)
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, dp(44))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)
+            ).apply { marginStart = dp(4) }
             setOnClickListener { addStateBadge() }
         }
-        addView(addStateButton)
+        stateContainer.addView(addStateButton)
     }
 
     private fun addStateBadge() {
-        val label = stateLabel(stateCount)
-        stateCount += 1
+        val label = stateLabel(stateCount++)
+        val item = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(60)
+            ).apply { marginEnd = dp(4) }
+        }
+
+        val timeline = KeyframeTimeline(context).apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                dp(140), dp(60)
+            ).apply { marginStart = dp(4) }
+        }
+
         val badge = AppCompatTextView(context).apply {
             text = label
-            contentDescription = "State $label. Tap to toggle keyframe timeline; hold and drag to scroll."
+            contentDescription = "State $label. Tap to toggle its keyframe timeline; hold and drag to scroll its frames."
             textSize = 14f
             setTextColor(Color.rgb(215, 224, 238))
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
             background = circleOutlineBackground()
-            layoutParams = LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(8) }
-            setOnClickListener { onTimelineToggle(this, addStateButton) }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            setOnClickListener {
+                timeline.visibility = if (timeline.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                if (timeline.visibility == View.VISIBLE) {
+                    timeline.refreshRange()
+                    item.requestLayout()
+                    post { smoothScrollTo(item.left.coerceAtLeast(0), 0) }
+                } else {
+                    item.requestLayout()
+                }
+            }
         }
-        installPressDrag(badge)
-        stateContainer.addView(badge)
+
+        item.addView(badge)
+        item.addView(timeline)
+        installPressDrag(badge, timeline)
+        val addButton = stateContainer.getChildAt(stateContainer.childCount - 1)
+        stateContainer.addView(item, stateContainer.indexOfChild(addButton))
+        stateContainer.requestLayout()
     }
 
-    private fun installPressDrag(badge: View) {
+    private fun installPressDrag(badge: View, timeline: KeyframeTimeline) {
         var downX = 0f
         var lastX = 0f
         var dragging = false
@@ -95,8 +120,8 @@ class TimelinePanel(
                 MotionEvent.ACTION_MOVE -> {
                     val x = event.rawX
                     if (!dragging && abs(x - downX) > touchSlop) dragging = true
-                    if (dragging) {
-                        onTimelineDrag(x - lastX)
+                    if (dragging && timeline.visibility == View.VISIBLE) {
+                        timeline.dragBy(x - lastX)
                         lastX = x
                     }
                     true
