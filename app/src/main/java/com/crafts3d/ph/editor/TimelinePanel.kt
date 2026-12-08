@@ -18,8 +18,7 @@ import kotlin.math.abs
 
 /**
  * Horizontally ordered State items. Each State owns its own timeline.
- * Every State badge is the hold-and-drag resize control for its timeline.
- * The scroll viewport clips all content at its invisible left boundary.
+ * The panel is a bounded viewport; only its State/timeline content scrolls.
  */
 class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var stateCount = 0
@@ -31,7 +30,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     init {
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
-        // Keep a hard, invisible viewport boundary while content scrolls underneath it.
+        isFillViewport = true
         clipChildren = true
         clipToPadding = true
         setBackgroundColor(Color.TRANSPARENT)
@@ -97,6 +96,44 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             .show()
     }
 
+    /** Adds a keyframe to the active State at its current progress-indicator frame. */
+    fun addKeyframeToActiveTimeline() {
+        val timeline = activeTimeline
+        if (timeline == null) {
+            Toast.makeText(context, "Add or select a State first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (timeline.visibility != View.VISIBLE) {
+            timeline.visibility = View.VISIBLE
+            timeline.refreshRange()
+            timeline.parent?.requestLayout()
+            requestLayout()
+        }
+        val frame = timeline.getCurrentFrame()
+        if (timeline.addKeyframe()) {
+            Toast.makeText(context, "Keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Frame " + frame + " already has a keyframe.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Deletes only the keyframe diamond selected in the active State. */
+    fun deleteSelectedKeyframe() {
+        val timeline = activeTimeline
+        if (timeline == null) {
+            Toast.makeText(context, "Select a State first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selectedFrame = timeline.getSelectedKeyframe()
+        if (selectedFrame == null) {
+            Toast.makeText(context, "Tap a pink diamond keyframe first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (timeline.deleteSelectedKeyframe()) {
+            Toast.makeText(context, "Keyframe deleted from frame " + selectedFrame, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun addStateBadge() {
         val label = stateLabel(stateCount++)
         val item = LinearLayout(context).apply {
@@ -114,11 +151,12 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(60)
             ).apply { marginStart = dp(4) }
+            onActivated = { activeTimeline = this }
         }
 
         val badge = AppCompatTextView(context).apply {
             text = label
-            contentDescription = "State $label. Tap to toggle its keyframe timeline; hold and drag horizontally to resize that timeline."
+            contentDescription = "State " + label + ". Tap to toggle its keyframe timeline; hold and drag horizontally to resize that timeline."
             textSize = 14f
             setTextColor(Color.rgb(215, 224, 238))
             gravity = Gravity.CENTER

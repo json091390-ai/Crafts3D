@@ -8,6 +8,13 @@ import com.crafts3d.ph.R
 
 /** Six playback actions with 35dp touch targets, 20dp icons and 2dp gaps. */
 class PlaybackControls(context: Context) : LinearLayout(context) {
+    companion object {
+        const val BUTTON_SIZE_DP = 35
+        const val BUTTON_GAP_DP = 2
+        const val BUTTON_COUNT = 6
+        const val TOTAL_WIDTH_DP = BUTTON_COUNT * BUTTON_SIZE_DP + (BUTTON_COUNT - 1) * BUTTON_GAP_DP
+    }
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -25,9 +32,9 @@ class PlaybackControls(context: Context) : LinearLayout(context) {
         )
         actions.forEachIndexed { index, (iconRes, description) ->
             addView(
-                AnimationActionButton(context, iconRes, description, 35),
-                LayoutParams(dp(35), dp(35)).apply {
-                    if (index != actions.lastIndex) marginEnd = dp(2)
+                AnimationActionButton(context, iconRes, description, BUTTON_SIZE_DP),
+                LayoutParams(dp(BUTTON_SIZE_DP), dp(BUTTON_SIZE_DP)).apply {
+                    if (index != actions.lastIndex) marginEnd = dp(BUTTON_GAP_DP)
                 }
             )
         }
