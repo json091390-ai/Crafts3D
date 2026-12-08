@@ -20,27 +20,46 @@ import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.Vector3
 
-/** Floating Path Motion definition and FPV-camera assignment editor. Playback is a later phase. */
+/** Compact floating Path Motion editor. Its scroll content is attached once and rebuilt safely. */
 class PathMotionPanel(
     context: Context,
     initialData: PathMotionProjectData,
-    private val camerasProvider: () -> List<SceneObject>,
+    private val targetsProvider: () -> List<SceneObject>,
     private val onProjectChanged: (PathMotionProjectData) -> Boolean,
-    private val contentHeightDp: Int = 340
+    private val contentHeightDp: Int = 150,
+    private val onClose: () -> Unit = {}
 ) : LinearLayout(context) {
     private var project = initialData
     private var selectedPathId: String? = project.paths.firstOrNull()?.id
-    private var selectedCameraId: String? = null
+    private var selectedTargetId: String? = null
     private val content = LinearLayout(context)
+    private val scroll = ScrollView(context)
 
     private val selectedPath: BezierMotionPath?
         get() = project.paths.firstOrNull { it.id == selectedPathId }
 
     init {
         orientation = VERTICAL
-        setPadding(dp(10), dp(8), dp(10), dp(8))
+        setPadding(dp(9), dp(6), dp(9), dp(7))
         background = roundedBackground()
-        elevation = dp(12).toFloat()
+        elevation = dp(14).toFloat()
+        clipToPadding = false
+        val header = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(context).apply {
+                text = "PATH MOTION"
+                textSize = 12f
+                setTextColor(0xFFFFFFFF.toInt())
+            }, LayoutParams(0, dp(28), 1f))
+            addView(smallButton("×") { onClose() }, LayoutParams(dp(38), dp(32)))
+        }
+        addView(header, LayoutParams(-1, dp(30)))
+        content.orientation = VERTICAL
+        scroll.isFillViewport = false
+        scroll.isVerticalScrollBarEnabled = true
+        scroll.addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
+        addView(scroll, LayoutParams(-1, dp(contentHeightDp)))
         refresh()
     }
 
@@ -50,33 +69,23 @@ class PathMotionPanel(
         refresh()
     }
 
+    /** Rebuild only the child rows; never re-parent the content view into another ScrollView. */
     fun refresh() {
-        removeAllViews()
-        addView(TextView(context).apply {
-            text = "PATH MOTION"
-            textSize = 13f
-            setTextColor(0xFFFFFFFF.toInt())
-            gravity = Gravity.CENTER_VERTICAL
-        }, LayoutParams(-1, dp(28)))
-        content.orientation = VERTICAL
         content.removeAllViews()
-        val scroll = ScrollView(context).apply { addView(content) }
-        addView(scroll, LayoutParams(-1, dp(contentHeightDp)))
-
         val createRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        createRow.addView(smallButton("＋ New Path") { createPath() }, LayoutParams(0, dp(38), 1f))
-        createRow.addView(smallButton("＋ Add Point") { addPoint() }, LayoutParams(0, dp(38), 1f))
-        content.addView(createRow, LayoutParams(-1, dp(40)))
+        createRow.addView(smallButton("＋ New Path") { createPath() }, LayoutParams(0, dp(36), 1f))
+        createRow.addView(smallButton("＋ Add Point") { addPoint() }, LayoutParams(0, dp(36), 1f))
+        content.addView(createRow, LayoutParams(-1, dp(38)))
 
         project.paths.forEach { path ->
             content.addView(TextView(context).apply {
-                text = (if (path.id == selectedPathId) "● " else "○ ") + path.name + " (" + path.points.size + " points)"
-                textSize = 11f
+                text = (if (path.id == selectedPathId) "● " else "○ ") + path.name + " (" + path.points.size + " pts)"
+                textSize = 10f
                 setTextColor(if (path.id == selectedPathId) 0xFF75C7FF.toInt() else 0xFFE6EAF0.toInt())
-                setPadding(dp(6), dp(7), dp(4), dp(7))
+                setPadding(dp(6), dp(5), dp(4), dp(5))
                 isClickable = true
                 setOnClickListener { selectedPathId = path.id; refresh() }
-            }, LayoutParams(-1, dp(32)))
+            }, LayoutParams(-1, dp(28)))
         }
 
         divider()
@@ -86,55 +95,56 @@ class PathMotionPanel(
             label("Create or select a path to edit.")
         } else {
             val pathActions = LinearLayout(context).apply { orientation = HORIZONTAL }
-            pathActions.addView(smallButton("Rename") { renamePath(path) }, LayoutParams(0, dp(36), 1f))
-            pathActions.addView(smallButton("Delete") { deletePath(path) }, LayoutParams(0, dp(36), 1f))
-            content.addView(pathActions, LayoutParams(-1, dp(38)))
+            pathActions.addView(smallButton("Rename") { renamePath(path) }, LayoutParams(0, dp(34), 1f))
+            pathActions.addView(smallButton("Delete") { deletePath(path) }, LayoutParams(0, dp(34), 1f))
+            content.addView(pathActions, LayoutParams(-1, dp(36)))
             path.points.forEachIndexed { index, point ->
                 val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 row.addView(TextView(context).apply {
-                    text = "Point " + (index + 1) + ": " + fmt(point.position.x) + ", " + fmt(point.position.y) + ", " + fmt(point.position.z)
-                    textSize = 10f
+                    text = "P" + (index + 1) + ": " + fmt(point.position.x) + ", " + fmt(point.position.y) + ", " + fmt(point.position.z)
+                    textSize = 9f
                     setTextColor(0xFFE6EAF0.toInt())
-                }, LayoutParams(0, dp(34), 1f))
+                }, LayoutParams(0, dp(32), 1f))
                 row.addView(smallButton("Edit") { editPoint(path, index) })
                 row.addView(smallButton("×") { removePoint(path, index) })
-                content.addView(row, LayoutParams(-1, dp(36)))
+                content.addView(row, LayoutParams(-1, dp(34)))
             }
         }
 
         divider()
-        label("FPV Camera Assignment")
-        val cameras = camerasProvider().filter {
-            it.type == SceneObjectType.CAMERA &&
-                it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
-        }
-        if (cameras.isEmpty()) label("Add a Camera object to the 3D Scene first.")
-        cameras.forEach { camera ->
-            val assignment = project.attachments.firstOrNull { it.cameraId == camera.id }
+        label("Scene Target Assignment")
+        val targets = targetsProvider().filter { isSupportedTarget(it) }
+        if (targets.isEmpty()) label("Add a Shape, Object, Character, or FPV Camera to the Scene.")
+        targets.forEach { target ->
+            val assignment = project.attachments.firstOrNull { it.targetId == target.id }
             content.addView(TextView(context).apply {
-                text = (if (camera.id == selectedCameraId) "● " else "○ ") + camera.name +
-                    if (assignment == null) " • Unassigned" else " • " + (project.paths.firstOrNull { it.id == assignment.pathId }?.name ?: "Missing Path")
-                textSize = 10f
-                setTextColor(if (camera.id == selectedCameraId) 0xFF75C7FF.toInt() else 0xFFFFFFFF.toInt())
-                setPadding(dp(5), dp(6), dp(4), dp(6))
+                text = (if (target.id == selectedTargetId) "● " else "○ ") + target.name +
+                    " • " + target.type.name + if (assignment == null) " • Unassigned" else " • " +
+                    (project.paths.firstOrNull { it.id == assignment.pathId }?.name ?: "Missing Path")
+                textSize = 9f
+                setTextColor(if (target.id == selectedTargetId) 0xFF75C7FF.toInt() else 0xFFFFFFFF.toInt())
+                setPadding(dp(5), dp(5), dp(4), dp(5))
                 isClickable = true
-                setOnClickListener { selectedCameraId = camera.id; refresh() }
-            }, LayoutParams(-1, dp(30)))
+                setOnClickListener { selectedTargetId = target.id; refresh() }
+            }, LayoutParams(-1, dp(28)))
         }
-        if (cameras.isNotEmpty()) {
+        if (targets.isNotEmpty()) {
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
-            actions.addView(smallButton("Assign Path") { assignPath() }, LayoutParams(0, dp(38), 1f))
-            actions.addView(smallButton("Settings") { editSettings() }, LayoutParams(0, dp(38), 1f))
-            actions.addView(smallButton("Detach") { detachCamera() }, LayoutParams(0, dp(38), 1f))
-            content.addView(actions, LayoutParams(-1, dp(40)))
+            actions.addView(smallButton("Assign") { assignPath() }, LayoutParams(0, dp(34), 1f))
+            actions.addView(smallButton("Settings") { editSettings() }, LayoutParams(0, dp(34), 1f))
+            actions.addView(smallButton("Detach") { detachTarget() }, LayoutParams(0, dp(34), 1f))
+            content.addView(actions, LayoutParams(-1, dp(36)))
         }
-        label("Each FPV Camera keeps its own path and settings. Internal Perspective View is excluded.")
+        label("Objects and Characters move by root transform; FPV cameras also follow Look Ahead. Internal Perspective View is excluded.")
     }
 
+    private fun isSupportedTarget(item: SceneObject): Boolean =
+        item.type != SceneObjectType.GROUP &&
+            item.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
+
     private fun createPath() {
-        val number = project.paths.size + 1
         val path = BezierMotionPath(
-            name = "Path " + number.toString().padStart(2, '0'),
+            name = "Path " + (project.paths.size + 1).toString().padStart(2, '0'),
             points = listOf(
                 BezierPathPoint(Vector3(0f, 0f, 0f)),
                 BezierPathPoint(Vector3(0f, 0f, -5f))
@@ -167,7 +177,7 @@ class PathMotionPanel(
 
     private fun deletePath(path: BezierMotionPath) {
         AlertDialog.Builder(context).setTitle("Delete " + path.name + "?")
-            .setMessage("Camera assignments using this path will also be removed.")
+            .setMessage("Assignments using this path will also be removed.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Delete") { _, _ ->
                 val next = project.copy(
@@ -189,8 +199,7 @@ class PathMotionPanel(
         val inputs = values.map { value ->
             EditText(context).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                setText(value.toString())
-                setSingleLine(true)
+                setText(value.toString()); setSingleLine(true)
             }
         }
         val form = LinearLayout(context).apply {
@@ -215,23 +224,27 @@ class PathMotionPanel(
 
     private fun assignPath() {
         val path = selectedPath ?: return toast("Select a path first.")
-        val cameraId = selectedCameraId ?: return toast("Select an FPV Camera first.")
-        val old = project.attachments.firstOrNull { it.cameraId == cameraId }
-        val attachment = old?.copy(pathId = path.id) ?: PathMotionAttachment(cameraId, path.id)
-        commit(project.copy(attachments = project.attachments.filterNot { it.cameraId == cameraId } + attachment), path.id)
+        val targetId = selectedTargetId ?: return toast("Select a Scene target first.")
+        val old = project.attachments.firstOrNull { it.targetId == targetId }
+        val attachment = old?.copy(pathId = path.id) ?: PathMotionAttachment(targetId, path.id)
+        commit(project.copy(attachments = project.attachments.filterNot { it.targetId == targetId } + attachment), path.id)
     }
 
-    private fun detachCamera() {
-        val id = selectedCameraId ?: return toast("Select an FPV Camera first.")
-        if (project.attachments.none { it.cameraId == id }) return toast("This camera has no path assignment.")
-        commit(project.copy(attachments = project.attachments.filterNot { it.cameraId == id }), selectedPathId)
+    private fun detachTarget() {
+        val id = selectedTargetId ?: return toast("Select a Scene target first.")
+        if (project.attachments.none { it.targetId == id }) return toast("This target has no path assignment.")
+        commit(project.copy(attachments = project.attachments.filterNot { it.targetId == id }), selectedPathId)
     }
 
     private fun editSettings() {
-        val id = selectedCameraId ?: return toast("Select an FPV Camera first.")
-        val item = project.attachments.firstOrNull { it.cameraId == id } ?: return toast("Assign a path first.")
-        val labels = listOf("Start Frame", "End Frame", "Speed", "Look Ahead Distance")
-        val values = listOf(item.startFrame.toString(), item.endFrame.toString(), item.speed.toString(), item.lookAheadDistance.toString())
+        val id = selectedTargetId ?: return toast("Select a Scene target first.")
+        val item = project.attachments.firstOrNull { it.targetId == id } ?: return toast("Assign a path first.")
+        val target = targetsProvider().firstOrNull { it.id == id }
+        val isCamera = target?.type == SceneObjectType.CAMERA
+        val labels = mutableListOf("Start Frame", "End Frame", "Speed")
+        if (isCamera) labels += "Look Ahead Distance"
+        val values = mutableListOf(item.startFrame.toString(), item.endFrame.toString(), item.speed.toString())
+        if (isCamera) values += item.lookAheadDistance.toString()
         val inputs = values.map { value ->
             EditText(context).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -240,7 +253,7 @@ class PathMotionPanel(
         }
         val loop = CheckBox(context).apply { text = "Loop"; isChecked = item.loop }
         val reverse = CheckBox(context).apply { text = "Reverse"; isChecked = item.reverse }
-        val look = CheckBox(context).apply { text = "Look Ahead"; isChecked = item.lookAhead }
+        val look = CheckBox(context).apply { text = "Look Ahead (Camera)"; isChecked = item.lookAhead; visibility = if (isCamera) View.VISIBLE else View.GONE }
         val form = LinearLayout(context).apply {
             orientation = VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4))
             inputs.forEachIndexed { i, input ->
@@ -249,17 +262,17 @@ class PathMotionPanel(
             }
             addView(loop); addView(reverse); addView(look)
         }
-        AlertDialog.Builder(context).setTitle("Camera Path Settings").setView(form)
+        AlertDialog.Builder(context).setTitle("Path Motion Settings").setView(form)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
                 val start = inputs[0].text.toString().toIntOrNull()
                 val end = inputs[1].text.toString().toIntOrNull()
                 val speed = inputs[2].text.toString().toFloatOrNull()
-                val distance = inputs[3].text.toString().toFloatOrNull()
+                val distance = if (isCamera) inputs[3].text.toString().toFloatOrNull() else item.lookAheadDistance
                 if (start == null || end == null || speed == null || distance == null) return@setPositiveButton toast("Enter valid numeric values.")
                 val updated = item.copy(startFrame = start, endFrame = end, speed = speed, lookAheadDistance = distance, loop = loop.isChecked, reverse = reverse.isChecked, lookAhead = look.isChecked)
                 if (!updated.isValid()) return@setPositiveButton toast("Invalid settings: end frame must be later; speed range is 0.01–100.")
-                commit(project.copy(attachments = project.attachments.map { if (it.cameraId == id) updated else it }), selectedPathId)
+                commit(project.copy(attachments = project.attachments.map { if (it.targetId == id) updated else it }), selectedPathId)
             }.show()
     }
 
@@ -268,7 +281,7 @@ class PathMotionPanel(
     }
 
     private fun commit(next: PathMotionProjectData, nextPathId: String?) {
-        if (!onProjectChanged(next)) return toast("Could not save changes. Check path and camera assignments.")
+        if (!onProjectChanged(next)) return toast("Could not save changes. Check path and Scene target assignments.")
         project = next
         selectedPathId = nextPathId
         refresh()
@@ -276,20 +289,20 @@ class PathMotionPanel(
 
     private fun divider() {
         content.addView(View(context).apply { setBackgroundColor(0x665B6B82) }, LayoutParams(-1, dp(1)).apply {
-            topMargin = dp(5); bottomMargin = dp(5)
+            topMargin = dp(4); bottomMargin = dp(4)
         })
     }
 
     private fun label(value: String) {
         content.addView(TextView(context).apply {
-            text = value; textSize = 10f; setTextColor(0xFFCBD5E1.toInt())
-            setPadding(dp(3), dp(4), dp(3), dp(4))
+            text = value; textSize = 9f; setTextColor(0xFFCBD5E1.toInt())
+            setPadding(dp(3), dp(3), dp(3), dp(3))
         }, LayoutParams(-1, LayoutParams.WRAP_CONTENT))
     }
 
     private fun smallButton(textValue: String, action: () -> Unit): Button =
         Button(context).apply {
-            text = textValue; textSize = 9f; isAllCaps = false; minHeight = dp(34)
+            text = textValue; textSize = 9f; isAllCaps = false; minHeight = dp(30)
             setPadding(dp(3), 0, dp(3), 0); setOnClickListener { action() }
         }
 

@@ -229,7 +229,7 @@ class FullscreenEditor(
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                if (animationPanel.visibility != View.VISIBLE) animationPanel.hidePathMotionPanel()
+                if (animationPanel.visibility != View.VISIBLE && ::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
@@ -455,7 +455,8 @@ class FullscreenEditor(
                 }
             },
             onRecordToggle = { enabled -> animationRecorder.setRecording(enabled) },
-            onInterpolationClick = { showInterpolationPanel() }
+            onInterpolationClick = { showInterpolationPanel() },
+            onPathMotionClick = { togglePathMotionPanel() }
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
@@ -487,12 +488,7 @@ class FullscreenEditor(
         pathMotionPanel = PathMotionPanel(
             context = context,
             initialData = pathMotionStore.snapshot(),
-            camerasProvider = {
-                scene.allObjects().filter {
-                    it.type == SceneObjectType.CAMERA &&
-                        it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
-                }
-            },
+            targetsProvider = { scene.allObjects().filter { it.type != SceneObjectType.GROUP && it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID } },
             onProjectChanged = { data ->
                 val saved = updatePathMotionProject(data)
                 if (saved) {
@@ -504,9 +500,14 @@ class FullscreenEditor(
                 }
                 saved
             },
-            contentHeightDp = 160
+            contentHeightDp = 150,
+            onClose = { pathMotionPanel.visibility = View.GONE }
         ).apply { visibility = View.GONE }
-        animationPanel.attachPathMotionPanel(pathMotionPanel)
+        val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        addView(pathMotionPanel, LayoutParams(dp(minOf(300, (screenWidthDp - 24).coerceAtLeast(180))), LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(58), dp(12), 0)
+        })
         refreshSelectionState()
     }
 
@@ -552,25 +553,26 @@ class FullscreenEditor(
     /** Current project Path Motion data, exposed for the upcoming editor controls. */
     fun pathMotionProjectSnapshot(): PathMotionProjectData = pathMotionStore.snapshot()
 
-    /** Replace Path Motion data only when every attachment targets an existing FPV camera. */
+    /** Replace Path Motion data only when every attachment targets an existing transformable scene object. */
     fun updatePathMotionProject(data: PathMotionProjectData): Boolean =
-        pathMotionStore.restore(data, fpvCameraIds(scene.allObjects()))
+        pathMotionStore.restore(data, pathMotionTargetIds(scene.allObjects()))
 
-    private fun fpvCameraIds(objects: List<SceneObject>): Set<String> =
+    private fun pathMotionTargetIds(objects: List<SceneObject>): Set<String> =
         objects.asSequence()
-            .filter {
-                it.type == SceneObjectType.CAMERA &&
-                    it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
-            }
+            .filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID) }
             .map { it.id }
             .toSet()
 
-    /** Remove assignments to deleted FPV Camera scene objects without touching the internal viewport camera. */
     private fun prunePathMotionAttachments() {
         val current = pathMotionStore.snapshot()
-        val validIds = fpvCameraIds(scene.allObjects())
-        val cleaned = current.copy(attachments = current.attachments.filter { it.cameraId in validIds })
+        val validIds = pathMotionTargetIds(scene.allObjects())
+        val cleaned = current.copy(attachments = current.attachments.filter { it.targetId in validIds })
         if (cleaned != current) pathMotionStore.restore(cleaned, validIds)
+    }
+
+    private fun togglePathMotionPanel() {
+        pathMotionPanel.visibility = if (pathMotionPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        if (pathMotionPanel.visibility == View.VISIBLE) pathMotionPanel.bringToFront()
     }
 
     /** A Camera Object owns its FPV; opening it never activates or replaces MainViewport's camera rig. */
@@ -1322,24 +1324,24 @@ class FullscreenEditor(
                 val previousActiveCameraId = scene.activeCameraId()
                 val previousAnimation = animationEngine.snapshots()
                 val previousPathMotion = pathMotionStore.snapshot()
-                val previousFpvCameraIds = fpvCameraIds(previousObjects)
-                val incomingFpvCameraIds = document?.let { fpvCameraIds(it.objects) }.orEmpty()
+                val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
+                val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
                     animationEngine.canRestoreSnapshots(document.animation.states)
                 val pathMotionPayloadValid = document != null &&
-                    pathMotionStore.canRestore(document.pathMotion, incomingFpvCameraIds)
+                    pathMotionStore.canRestore(document.pathMotion, incomingPathMotionTargetIds)
                 val sceneReplaced = animationPayloadValid && pathMotionPayloadValid &&
                     scene.replaceScene(document!!.identity, document.objects, document.activeCameraId)
                 val animationRestored = sceneReplaced &&
                     animationEngine.restoreSnapshots(document!!.animation.states)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
-                    pathMotionStore.restore(document!!.pathMotion, incomingFpvCameraIds)
+                    pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
                 val restored = sceneReplaced && animationRestored && pathMotionRestored
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
-                    pathMotionStore.restore(previousPathMotion, previousFpvCameraIds)
+                    pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                 }
                 if (restored) {
                     scene.ensureDefaultCamera()
