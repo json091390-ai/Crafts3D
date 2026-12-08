@@ -454,12 +454,14 @@ class FullscreenEditor(
             onSettingsChanged = { settings ->
                 val target = animationPanel.activeInterpolationTarget()
                 val objectId = scene.selectedObject()?.id
-                if (target != null && objectId != null) {
-                    if (animationEngine.setInterpolation(target.first, objectId, target.second, settings)) {
-                        glView.requestRender()
-                    } else {
-                        Toast.makeText(context, "Select a keyframe for the selected object first.", Toast.LENGTH_SHORT).show()
-                    }
+                if (target != null && objectId != null &&
+                    animationEngine.setInterpolation(target.first, objectId, target.second, settings)
+                ) {
+                    glView.requestRender()
+                    true
+                } else {
+                    Toast.makeText(context, "Select a keyframe for the selected object first.", Toast.LENGTH_SHORT).show()
+                    false
                 }
             },
             onClose = { interpolationPanel.visibility = View.GONE }
@@ -483,7 +485,8 @@ class FullscreenEditor(
             Toast.makeText(context, "Select an existing keyframe for this object first.", Toast.LENGTH_SHORT).show()
             return
         }
-        interpolationPanel.setInterpolation(current)
+        val isApplied = animationEngine.hasExplicitInterpolation(target.first, objectId, target.second)
+        interpolationPanel.setInterpolation(current, isApplied)
         interpolationPanel.visibility = View.VISIBLE
         interpolationPanel.bringToFront()
     }
