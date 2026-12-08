@@ -145,14 +145,14 @@ class Renderer3D(
                     Triple(point.incomingHandle, true, kotlin.math.sqrt(point.incomingHandle.x * point.incomingHandle.x + point.incomingHandle.y * point.incomingHandle.y + point.incomingHandle.z * point.incomingHandle.z)),
                     Triple(point.outgoingHandle, false, kotlin.math.sqrt(point.outgoingHandle.x * point.outgoingHandle.x + point.outgoingHandle.y * point.outgoingHandle.y + point.outgoingHandle.z * point.outgoingHandle.z))
                 )
-                handles.forEach { (offset, incoming, length) ->
-                    if (length < 0.0001f) return@forEach
+                handles.forEach handleLoop@{ (offset, incoming, length) ->
+                    if (length < 0.0001f) return@handleLoop
                     val world = com.crafts3d.ph.scene.Vector3(
                         point.position.x + offset.x,
                         point.position.y + offset.y,
                         point.position.z + offset.z
                     )
-                    val projected = projectPathPoint(world) ?: return@forEach
+                    val projected = projectPathPoint(world) ?: return@handleLoop
                     val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
                     if (distance < bestDistance) {
                         bestDistance = distance
