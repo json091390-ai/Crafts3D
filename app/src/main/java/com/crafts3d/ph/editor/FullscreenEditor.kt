@@ -1366,6 +1366,9 @@ class FullscreenEditor(
                             document.animation.activeFrame
                         )
                     }
+                    if (::pathMotionPanel.isInitialized) {
+                        pathMotionPanel.setProjectData(pathMotionStore.snapshot())
+                    }
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
