@@ -264,13 +264,73 @@ class AnimationEngineTest {
         engine.addKeyframe("A", "cube", 10, Transform3D(position = Vector3(10f, 0f, 0f)))
 
         assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.EASE_IN)))
-        assertEquals(2.5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+        assertEquals(3.153568f, engine.evaluate("A", "cube", 5)!!.position.x, 0.001f)
 
         assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.EASE_OUT)))
-        assertEquals(7.5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+        assertEquals(6.846432f, engine.evaluate("A", "cube", 5)!!.position.x, 0.001f)
 
         assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(InterpolationMode.LINEAR)))
         assertEquals(5f, engine.evaluate("A", "cube", 5)!!.position.x, 0.0001f)
+    }
+
+    @Test
+    fun interpolationProgressIsIndependentOfKeyframeRangeForEveryPreset() {
+        val modes = listOf(
+            InterpolationMode.LINEAR,
+            InterpolationMode.EASE_IN,
+            InterpolationMode.EASE_OUT,
+            InterpolationMode.EASE_IN_OUT
+        )
+        val sampleFramesShort = listOf(2, 5, 8)
+        val sampleFramesLong = listOf(24, 60, 96)
+
+        modes.forEach { mode ->
+            fun evaluateAt(endFrame: Int, sampleFrames: List<Int>): List<Float> {
+                val engine = AnimationEngine()
+                engine.ensureState("A", AnimationFrameRange(0, endFrame))
+                engine.addKeyframe("A", "cube", 0, Transform3D(position = Vector3(0f, 0f, 0f)))
+                engine.addKeyframe("A", "cube", endFrame, Transform3D(position = Vector3(100f, 0f, 0f)))
+                assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(mode)))
+                return sampleFrames.map { frame -> engine.evaluate("A", "cube", frame)!!.position.x }
+            }
+
+            val shortProgress = evaluateAt(10, sampleFramesShort)
+            val longProgress = evaluateAt(120, sampleFramesLong)
+            shortProgress.zip(longProgress).forEach { (shortValue, longValue) ->
+                assertEquals("Mode $mode must preserve normalized curve progress", shortValue, longValue, 0.0001f)
+            }
+        }
+    }
+
+    @Test
+    fun presetModesUseTheSameBezierCurveShapeAsTheGraphPresets() {
+        val presets = listOf(
+            InterpolationMode.LINEAR to InterpolationCurve(0.33f, 0.33f, 0.67f, 0.67f),
+            InterpolationMode.EASE_IN to InterpolationCurve(0.42f, 0f, 1f, 1f),
+            InterpolationMode.EASE_OUT to InterpolationCurve(0f, 0f, 0.58f, 1f),
+            InterpolationMode.EASE_IN_OUT to InterpolationCurve(0.42f, 0f, 0.58f, 1f)
+        )
+        presets.forEach { (mode, curve) ->
+            val engine = AnimationEngine()
+            engine.ensureState("A", AnimationFrameRange(0, 100))
+            engine.addKeyframe("A", "cube", 0, Transform3D())
+            engine.addKeyframe("A", "cube", 100, Transform3D(position = Vector3(100f, 0f, 0f)))
+            assertTrue(engine.setInterpolation("A", "cube", 0, InterpolationSettings(mode)))
+            val actual = engine.evaluate("A", "cube", 37)!!.position.x
+
+            fun bezier(t: Float, p1: Float, p2: Float): Float {
+                val u = 1f - t
+                return 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t
+            }
+            var low = 0f
+            var high = 1f
+            repeat(18) {
+                val mid = (low + high) * 0.5f
+                if (bezier(mid, curve.x1, curve.x2) < 0.37f) low = mid else high = mid
+            }
+            val expected = bezier((low + high) * 0.5f, curve.y1, curve.y2) * 100f
+            assertEquals("Mode $mode must match its displayed Bezier preset", expected, actual, 0.0001f)
+        }
     }
 
     @Test

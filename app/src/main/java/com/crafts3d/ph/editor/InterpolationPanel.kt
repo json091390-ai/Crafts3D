@@ -34,7 +34,7 @@ class InterpolationPanel(
 
     init {
         orientation = VERTICAL
-        setPadding(dp(9), dp(7), dp(9), dp(9))
+        setPadding(dp(7), dp(5), dp(7), dp(6))
         background = GradientDrawable().apply {
             setColor(Color.rgb(28, 38, 54))
             cornerRadius = dp(10).toFloat()
@@ -45,16 +45,16 @@ class InterpolationPanel(
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(3), dp(2), 0, dp(5))
+            setPadding(dp(2), 0, 0, dp(2))
             isClickable = true
             isFocusable = true
         }
         val title = TextView(context).apply {
-            text = "Interpolation Graph"
-            textSize = 13f
+            text = "Interpolation"
+            textSize = 12f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LayoutParams(0, dp(30), 1f)
+            layoutParams = LayoutParams(0, dp(25), 1f)
         }
         val minimize = smallButton("–") {
             minimized = !minimized
@@ -64,34 +64,31 @@ class InterpolationPanel(
         header.addView(title)
         header.addView(minimize)
         header.addView(close)
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(27)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        // Row 1: interpolation presets. Row 2: full-width editable graph.
+        body.orientation = VERTICAL
+        body.gravity = Gravity.CENTER_HORIZONTAL
         val modes = LinearLayout(context).apply {
             orientation = HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
         }
         listOf(
-            "Linear" to InterpolationMode.LINEAR,
-            "In" to InterpolationMode.EASE_IN,
-            "Out" to InterpolationMode.EASE_OUT,
-            "In-Out" to InterpolationMode.EASE_IN_OUT
-        ).forEach { (label, mode) ->
+            Triple("Linear", InterpolationMode.LINEAR, 54),
+            Triple("In", InterpolationMode.EASE_IN, 38),
+            Triple("Out", InterpolationMode.EASE_OUT, 42),
+            Triple("In-Out", InterpolationMode.EASE_IN_OUT, 54)
+        ).forEach { (label, mode, buttonWidth) ->
             modes.addView(smallButton(label) {
                 update(settings.copy(mode = mode, curve = presetCurve(mode)))
-            }, LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(3) })
+            }, LayoutParams(dp(buttonWidth), dp(28)).apply { marginEnd = dp(3) })
         }
-        body.addView(modes)
+        body.addView(modes, LayoutParams(LayoutParams.MATCH_PARENT, dp(31)))
         graph.onCurveChanged = { curve -> update(settings.copy(mode = InterpolationMode.CUSTOM, curve = curve)) }
-        body.addView(graph, LayoutParams(LayoutParams.MATCH_PARENT, dp(126)).apply {
-            topMargin = dp(7)
-        })
-        body.addView(TextView(context).apply {
-            text = "Drag either control point to shape the motion curve."
-            textSize = 10f
-            setTextColor(Color.rgb(177, 192, 211))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, 0)
+        // A taller graph keeps the floating editor useful without stretching across the viewport.
+        body.addView(graph, LayoutParams(LayoutParams.MATCH_PARENT, dp(132)).apply {
+            topMargin = dp(3)
         })
         header.setOnTouchListener(DragHandleTouchListener())
     }
@@ -171,7 +168,7 @@ private class InterpolationGraphView(context: Context) : View(context) {
         color = Color.rgb(75, 91, 111); strokeWidth = 1f; style = Paint.Style.STROKE
     }
     private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(67, 181, 255); strokeWidth = 3f; style = Paint.Style.STROKE
+        color = Color.rgb(67, 181, 255); strokeWidth = 2.5f; style = Paint.Style.STROKE
     }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE; style = Paint.Style.FILL
@@ -208,8 +205,8 @@ private class InterpolationGraphView(context: Context) : View(context) {
             cubicTo(x1, y1, x2, y2, right, top)
         }
         canvas.drawPath(path, curvePaint)
-        canvas.drawCircle(x1, y1, 6f, handlePaint)
-        canvas.drawCircle(x2, y2, 6f, handlePaint)
+        canvas.drawCircle(x1, y1, 4f, handlePaint)
+        canvas.drawCircle(x2, y2, 4f, handlePaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

@@ -424,13 +424,16 @@ class AnimationEngine {
 
     private fun applyEasing(amount: Float, settings: InterpolationSettings): Float {
         val t = amount.coerceIn(0f, 1f)
-        return when (settings.mode) {
-            InterpolationMode.LINEAR -> t
-            InterpolationMode.EASE_IN -> t * t
-            InterpolationMode.EASE_OUT -> 1f - (1f - t) * (1f - t)
-            InterpolationMode.EASE_IN_OUT -> if (t < 0.5f) 2f * t * t else 1f - ((-2f * t + 2f).let { it * it }) / 2f
-            InterpolationMode.CUSTOM -> cubicBezierYForX(t, settings.curve)
+        // Use the exact same cubic-Bezier presets rendered by InterpolationPanel.
+        // This keeps the graph and evaluated motion in sync for every mode.
+        val curve = when (settings.mode) {
+            InterpolationMode.LINEAR -> InterpolationCurve(0.33f, 0.33f, 0.67f, 0.67f)
+            InterpolationMode.EASE_IN -> InterpolationCurve(0.42f, 0f, 1f, 1f)
+            InterpolationMode.EASE_OUT -> InterpolationCurve(0f, 0f, 0.58f, 1f)
+            InterpolationMode.EASE_IN_OUT -> InterpolationCurve(0.42f, 0f, 0.58f, 1f)
+            InterpolationMode.CUSTOM -> settings.curve
         }
+        return cubicBezierYForX(t, curve)
     }
 
     private fun cubicBezierYForX(x: Float, curve: InterpolationCurve): Float {

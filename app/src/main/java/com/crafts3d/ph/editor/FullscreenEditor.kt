@@ -466,7 +466,7 @@ class FullscreenEditor(
         ).apply { visibility = View.GONE }
         addView(interpolationPanel, LayoutParams(dp(252), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.END
-            setMargins(0, dp(58), dp(10), 0)
+            setMargins(0, dp(58), dp(12), 0)
         })
         refreshSelectionState()
     }
