@@ -10,10 +10,7 @@ import android.widget.EditText
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 
-/**
- * Animation System dock: 30dp tools row plus 60dp playback/state row.
- * Total dock height is 90dp.
- */
+/** Animation System dock: 30dp tools row plus 60dp playback/state row. */
 class AnimationPanel(
     context: Context,
     onAddKeyframe: (String, Int, Int, Int) -> Boolean = { _, _, _, _ -> true },
@@ -25,8 +22,10 @@ class AnimationPanel(
     onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null }
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
+    private lateinit var animationTools: AnimationTools
     private val playbackHandler = Handler(Looper.getMainLooper())
     private var isPlaying = false
+    private var loopEnabled = false
     private var playingStateId: String? = null
     private val playbackFrameDelayMs = 33L
 
@@ -38,11 +37,14 @@ class AnimationPanel(
                 stopPlayback()
                 return
             }
-            if (timeline.currentFrame >= timeline.endFrame) {
+            val nextFrame = PlaybackFrameStepper.nextFrame(
+                timeline.currentFrame, timeline.startFrame, timeline.endFrame, loopEnabled
+            )
+            if (nextFrame == null) {
                 stopPlayback()
                 return
             }
-            playbackTimelinePanel.setActiveFrame(timeline.currentFrame + 1, timeline.stateId)
+            playbackTimelinePanel.setActiveFrame(nextFrame, timeline.stateId)
             if (isPlaying) playbackHandler.postDelayed(this, playbackFrameDelayMs)
         }
     }
@@ -77,17 +79,11 @@ class AnimationPanel(
             }
             PlaybackAction.STEP_BACK -> {
                 stopPlayback()
-                playbackTimelinePanel.setActiveFrame(
-                    (timeline.currentFrame - 1).coerceAtLeast(timeline.startFrame),
-                    timeline.stateId
-                )
+                playbackTimelinePanel.setActiveFrame((timeline.currentFrame - 1).coerceAtLeast(timeline.startFrame), timeline.stateId)
             }
             PlaybackAction.STEP_FORWARD -> {
                 stopPlayback()
-                playbackTimelinePanel.setActiveFrame(
-                    (timeline.currentFrame + 1).coerceAtMost(timeline.endFrame),
-                    timeline.stateId
-                )
+                playbackTimelinePanel.setActiveFrame((timeline.currentFrame + 1).coerceAtMost(timeline.endFrame), timeline.stateId)
             }
             PlaybackAction.GO_TO_END -> {
                 stopPlayback()
@@ -100,100 +96,89 @@ class AnimationPanel(
         stopPlayback()
         super.onDetachedFromWindow()
     }
+
     init {
         gravity = Gravity.TOP
         clipChildren = false
         clipToPadding = false
-
         val playAndTime = PlayAndTime(context, ::handlePlaybackAction)
         playbackTimelinePanel = playAndTime.timelinePanel
         playbackTimelinePanel.onAddKeyframeRequested = onAddKeyframe
         playbackTimelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
         playbackTimelinePanel.onFrameChanged = onFrameChanged
         playbackTimelinePanel.onFrameRangeChanged = onFrameRangeChanged
-        val toolsRow = HBoxContainer(context).apply {
-            gravity = Gravity.CENTER
-            clipChildren = false
-            clipToPadding = false
-            addView(
-                AnimationTools(
-                    context,
-                    onUndoClick = {
-                        val stateId = playAndTime.timelinePanel.activeTimelineSnapshot()?.stateId
-                        val restored = stateId?.let(onUndoRequested)
-                        if (restored != null) {
-                            playAndTime.timelinePanel.applyAnimationSnapshot(restored)
-                            Toast.makeText(context, "Undo applied", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Nothing to undo in this State.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onRedoClick = {
-                        val stateId = playAndTime.timelinePanel.activeTimelineSnapshot()?.stateId
-                        val restored = stateId?.let(onRedoRequested)
-                        if (restored != null) {
-                            playAndTime.timelinePanel.applyAnimationSnapshot(restored)
-                            Toast.makeText(context, "Redo applied", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Nothing to redo in this State.", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
-                    onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) },
-                    onCopyClick = {
-                        val timeline = playAndTime.timelinePanel.activeTimelineSnapshot()
-                        val sourceFrame = playAndTime.timelinePanel.activeSelectedKeyframe()
-                        if (timeline == null || sourceFrame == null) {
-                            Toast.makeText(context, "Tap a keyframe diamond to select it first.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            val input = EditText(context).apply {
-                                inputType = InputType.TYPE_CLASS_NUMBER
-                                setSingleLine(true)
-                                setText((sourceFrame + 1).coerceAtMost(timeline.endFrame).toString())
-                                selectAll()
-                            }
-                            AlertDialog.Builder(context)
-                                .setTitle("Copy Keyframe")
-                                .setMessage("Copy keyframes from frame $sourceFrame to:")
-                                .setView(input)
-                                .setNegativeButton("Cancel", null)
-                                .setPositiveButton("Copy") { _, _ ->
-                                    val targetFrame = input.text.toString().toIntOrNull()
-                                    if (targetFrame == null) {
-                                        Toast.makeText(context, "Enter a valid target frame.", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        val copied = onCopyRequested(timeline.stateId, sourceFrame, targetFrame)
-                                        if (copied != null) {
-                                            playAndTime.timelinePanel.applyAnimationSnapshot(copied)
-                                            Toast.makeText(context, "Keyframe copied to frame $targetFrame.", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            Toast.makeText(context, "Copy failed. Check the frame range and make sure the target has no existing keyframe.", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
+
+        animationTools = AnimationTools(
+            context,
+            onUndoClick = {
+                val stateId = playAndTime.timelinePanel.activeTimelineSnapshot()?.stateId
+                val restored = stateId?.let(onUndoRequested)
+                if (restored != null) {
+                    playAndTime.timelinePanel.applyAnimationSnapshot(restored)
+                    Toast.makeText(context, "Undo applied", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(context, "Nothing to undo in this State.", Toast.LENGTH_SHORT).show()
+            },
+            onRedoClick = {
+                val stateId = playAndTime.timelinePanel.activeTimelineSnapshot()?.stateId
+                val restored = stateId?.let(onRedoRequested)
+                if (restored != null) {
+                    playAndTime.timelinePanel.applyAnimationSnapshot(restored)
+                    Toast.makeText(context, "Redo applied", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(context, "Nothing to redo in this State.", Toast.LENGTH_SHORT).show()
+            },
+            onStartClick = { playAndTime.timelinePanel.promptFrameEdit(true) },
+            onEndClick = { playAndTime.timelinePanel.promptFrameEdit(false) },
+            onCopyClick = {
+                val timeline = playAndTime.timelinePanel.activeTimelineSnapshot()
+                val sourceFrame = playAndTime.timelinePanel.activeSelectedKeyframe()
+                if (timeline == null || sourceFrame == null) {
+                    Toast.makeText(context, "Tap a keyframe diamond to select it first.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val input = EditText(context).apply {
+                        inputType = InputType.TYPE_CLASS_NUMBER
+                        setSingleLine(true)
+                        setText((sourceFrame + 1).coerceAtMost(timeline.endFrame).toString())
+                        selectAll()
+                    }
+                    AlertDialog.Builder(context)
+                        .setTitle("Copy Keyframe")
+                        .setMessage("Copy keyframes from frame $sourceFrame to:")
+                        .setView(input)
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Copy") { _, _ ->
+                            val targetFrame = input.text.toString().toIntOrNull()
+                            if (targetFrame == null) {
+                                Toast.makeText(context, "Enter a valid target frame.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val copied = onCopyRequested(timeline.stateId, sourceFrame, targetFrame)
+                                if (copied != null) {
+                                    playAndTime.timelinePanel.applyAnimationSnapshot(copied)
+                                    Toast.makeText(context, "Keyframe copied to frame $targetFrame.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Copy failed. Check the frame range and make sure the target has no existing keyframe.", Toast.LENGTH_LONG).show()
                                 }
-                                .show()
-                        }
-                    },
-                    onDeleteClick = { playAndTime.timelinePanel.deleteSelectedKeyframe() },
-                    onAddKeyframeClick = { playAndTime.timelinePanel.addKeyframeToActiveTimeline() }
-                ),
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(30))
-            )
-        }
-        addView(toolsRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
+                            }
+                        }.show()
+                }
+            },
+            onDeleteClick = { playAndTime.timelinePanel.deleteSelectedKeyframe() },
+            onAddKeyframeClick = { playAndTime.timelinePanel.addKeyframeToActiveTimeline() },
+            onLoopClick = {
+                loopEnabled = !loopEnabled
+                animationTools.setLoopEnabled(loopEnabled)
+                Toast.makeText(context, if (loopEnabled) "Loop playback enabled." else "Loop playback disabled.", Toast.LENGTH_SHORT).show()
+            }
+        )
+        addView(animationTools, LayoutParams(LayoutParams.MATCH_PARENT, dp(30)))
 
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
-            addView(
-                playAndTime,
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(60))
-            )
+            addView(playAndTime, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
         }
         addView(playAndTimeRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(60)))
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
