@@ -74,6 +74,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         if (target != null) {
             val frame = activeFrame ?: target.getStartFrame()
             target.setCurrentFrame(frame.coerceIn(target.getStartFrame(), target.getEndFrame()))
+            onFrameChanged?.invoke(target.stateId, target.getCurrentFrame())
         }
         stateContainer.requestLayout()
     }
@@ -258,7 +259,10 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(60)
             ).apply { marginStart = dp(4) }
-            onActivated = { activeTimeline = this }
+            onActivated = {
+                activeTimeline = this
+                onFrameChanged?.invoke(stateId, getCurrentFrame())
+            }
         }
 
         val badge = AppCompatTextView(context).apply {
@@ -273,6 +277,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
             setOnClickListener {
                 activeTimeline = timeline
+                onFrameChanged?.invoke(timeline.stateId, timeline.getCurrentFrame())
                 timeline.visibility = if (timeline.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 if (timeline.visibility == View.VISIBLE) {
                     timeline.refreshRange()
