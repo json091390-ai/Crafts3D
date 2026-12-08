@@ -1324,18 +1324,18 @@ class FullscreenEditor(
                 val previousActiveCameraId = scene.activeCameraId()
                 val previousAnimation = animationEngine.snapshots()
                 val previousPathMotion = pathMotionStore.snapshot()
-                val previousFpvCameraIds = fpvCameraIds(previousObjects)
-                val incomingFpvCameraIds = document?.let { fpvCameraIds(it.objects) }.orEmpty()
+                val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
+                val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
                     animationEngine.canRestoreSnapshots(document.animation.states)
                 val pathMotionPayloadValid = document != null &&
-                    pathMotionStore.canRestore(document.pathMotion, incomingFpvCameraIds)
+                    pathMotionStore.canRestore(document.pathMotion, incomingPathMotionTargetIds)
                 val sceneReplaced = animationPayloadValid && pathMotionPayloadValid &&
                     scene.replaceScene(document!!.identity, document.objects, document.activeCameraId)
                 val animationRestored = sceneReplaced &&
                     animationEngine.restoreSnapshots(document!!.animation.states)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
-                    pathMotionStore.restore(document!!.pathMotion, incomingFpvCameraIds)
+                    pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
                 val restored = sceneReplaced && animationRestored && pathMotionRestored
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
