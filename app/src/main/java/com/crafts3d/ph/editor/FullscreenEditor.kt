@@ -40,6 +40,8 @@ import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
+import com.crafts3d.ph.animation.AnimationEngine
+import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
@@ -60,6 +62,7 @@ class FullscreenEditor(
 ) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
+    private val animationEngine = AnimationEngine()
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
     private val glView = GLSurfaceView(context)
@@ -375,7 +378,38 @@ class FullscreenEditor(
             setMargins(0, dp(10), dp(10), 0)
         })
         // Transparent 90dp Animation System dock; opened from the top-right toolbar toggle.
-        animationPanel = AnimationPanel(context).apply { visibility = View.GONE }
+        animationPanel = AnimationPanel(
+            context = context,
+            onAddKeyframe = { stateId, frame, start, end ->
+                val selected = scene.selectedObject()
+                if (selected == null || selected.locked) {
+                    false
+                } else {
+                    val range = AnimationFrameRange(start, end)
+                    animationEngine.ensureState(stateId, range)
+                    animationEngine.setFrameRange(stateId, range)
+                    animationEngine.addKeyframe(stateId, selected.id, frame, selected.transform)
+                }
+            },
+            onDeleteKeyframe = { stateId, frame ->
+                val snapshot = animationEngine.snapshot(stateId)
+                val tracks = snapshot?.tracks.orEmpty()
+                tracks.fold(false) { removed, track ->
+                    (animationEngine.deleteKeyframe(stateId, track.objectId, frame) != null) || removed
+                }
+            },
+            onFrameChanged = { stateId, frame ->
+                val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
+                var changed = false
+                tracks.forEach { track ->
+                    val evaluated = animationEngine.evaluate(stateId, track.objectId, frame)
+                    if (evaluated != null && scene.updateTransform(track.objectId, evaluated)) {
+                        changed = true
+                    }
+                }
+                if (changed) glView.requestRender()
+            }
+        ).apply { visibility = View.GONE }
         addView(
             animationPanel,
             LayoutParams(LayoutParams.MATCH_PARENT, dp(90)).apply {
