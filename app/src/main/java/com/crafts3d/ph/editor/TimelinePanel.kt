@@ -13,6 +13,7 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.Toast
+import com.crafts3d.ph.animation.AnimationStateSnapshot
 import androidx.appcompat.widget.AppCompatTextView
 import kotlin.math.abs
 
@@ -51,6 +52,30 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             timeline.getStartFrame(),
             timeline.getEndFrame()
         )
+    }
+
+    /** Rebuilds the visible State rows from the animation data loaded with a project. */
+    fun restoreStates(
+        snapshots: List<AnimationStateSnapshot>,
+        activeStateId: String?,
+        activeFrame: Int?
+    ) {
+        if (stateContainer.childCount > 1) {
+            stateContainer.removeViews(0, stateContainer.childCount - 1)
+        }
+        timelinesByState.clear()
+        activeTimeline = null
+        stateCount = 0
+        snapshots.forEach { addStateBadge(it) }
+
+        val targetId = activeStateId ?: snapshots.firstOrNull()?.stateId
+        val target = targetId?.let { timelinesByState[it] }
+        activeTimeline = target
+        if (target != null) {
+            val frame = activeFrame ?: target.getStartFrame()
+            target.setCurrentFrame(frame.coerceIn(target.getStartFrame(), target.getEndFrame()))
+        }
+        stateContainer.requestLayout()
     }
 
     /** Changes the active playhead and routes the frame through the normal scene-update callback. */
@@ -201,8 +226,9 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         }
     }
 
-    private fun addStateBadge() {
-        val label = stateLabel(stateCount++)
+    private fun addStateBadge(restoredState: AnimationStateSnapshot? = null) {
+        val label = restoredState?.stateId ?: stateLabel(stateCount)
+        stateCount++
         val item = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -215,6 +241,11 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
 
         val timeline = KeyframeTimeline(context).apply {
             stateId = label
+            restoredState?.let { snapshot ->
+                setStartFrame(snapshot.frameRange.start)
+                setEndFrame(snapshot.frameRange.end)
+                replaceKeyframes(snapshot.tracks.flatMap { track -> track.keyframes.map { it.frame } })
+            }
             onFrameChanged = { state, frame -> this@TimelinePanel.onFrameChanged?.invoke(state, frame) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
