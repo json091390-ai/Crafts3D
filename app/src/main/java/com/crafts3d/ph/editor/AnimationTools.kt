@@ -4,10 +4,10 @@ import android.content.Context
 import android.view.Gravity
 import com.crafts3d.ph.R
 
-/** Top HBox row: transparent, full width, with 44dp vector icon targets. */
+/** Top row: centered horizontally with 44dp vector icon touch targets. */
 class AnimationTools(context: Context) : HBoxContainer(context) {
     init {
-        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        gravity = Gravity.CENTER
 
         val actions = listOf(
             R.drawable.ic_anim_undo to "Undo",
