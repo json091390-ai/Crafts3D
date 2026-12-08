@@ -47,6 +47,7 @@ import com.crafts3d.ph.animation.AnimationRecorder
 import com.crafts3d.ph.animation.InterpolationSettings
 import com.crafts3d.ph.animation.PathMotionProjectData
 import com.crafts3d.ph.animation.PathMotionProjectStore
+import com.crafts3d.ph.animation.PathMotionRuntime
 import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
@@ -69,6 +70,7 @@ class FullscreenEditor(
     private val scene = SceneManager()
     private val animationEngine = AnimationEngine()
     private val pathMotionStore = PathMotionProjectStore()
+    private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
     private val renderer = Renderer3D(camera, scene, meshSelectionState)
@@ -455,6 +457,9 @@ class FullscreenEditor(
                         changed = true
                     }
                 }
+                // Path Motion is evaluated from the same playhead after regular object tracks,
+                // so attached FPV cameras follow their own paths on every scrub/playback frame.
+                if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
                 if (changed) glView.requestRender()
             },
             onFrameRangeChanged = { stateId, start, end ->
@@ -512,7 +517,13 @@ class FullscreenEditor(
             },
             onProjectChanged = { data ->
                 val saved = updatePathMotionProject(data)
-                if (saved) glView.requestRender()
+                if (saved) {
+                    val frame = if (::animationPanel.isInitialized) {
+                        animationPanel.activeTimelineSnapshot()?.currentFrame ?: 0
+                    } else 0
+                    pathMotionRuntime.applyFrame(frame)
+                    glView.requestRender()
+                }
                 saved
             }
         ).apply { visibility = View.GONE }
