@@ -20,7 +20,7 @@ class AnimationPanel(
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
     onRedoRequested: (String) -> AnimationStateSnapshot? = { null },
     onCopyRequested: (String, Int, Int) -> AnimationStateSnapshot? = { _, _, _ -> null },
-    onRecordToggle: (Boolean) -> Unit = {}
+    private val onRecordToggle: (Boolean) -> Unit = {}
 ) : VBoxContainer(context) {
     private lateinit var playbackTimelinePanel: TimelinePanel
     private lateinit var animationTools: AnimationTools
@@ -66,6 +66,9 @@ class AnimationPanel(
         activeFrame: Int?
     ) {
         stopPlayback()
+        recordEnabled = false
+        animationTools.setRecordEnabled(false)
+        onRecordToggle(false)
         playbackTimelinePanel.restoreStates(snapshots, activeStateId, activeFrame)
     }
 
