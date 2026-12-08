@@ -24,11 +24,15 @@ import kotlin.math.hypot
  */
 class InterpolationPanel(
     context: Context,
-    private val onSettingsChanged: (InterpolationSettings) -> Unit,
+    private val onSettingsChanged: (InterpolationSettings) -> Boolean,
     private val onClose: () -> Unit
 ) : LinearLayout(context) {
     private val graph = InterpolationGraphView(context)
+    private val beforePreview = CurvePreviewView(context)
+    private val afterPreview = CurvePreviewView(context)
+    private val statusLabel = TextView(context)
     private var settings = InterpolationSettings()
+    private var baselineCurve = InterpolationCurve()
     private var minimized = false
     private val body = LinearLayout(context)
 
@@ -85,6 +89,35 @@ class InterpolationPanel(
             }, LayoutParams(dp(buttonWidth), dp(28)).apply { marginEnd = dp(3) })
         }
         body.addView(modes, LayoutParams(LayoutParams.MATCH_PARENT, dp(31)))
+        statusLabel.apply {
+            textSize = 9f
+            setPadding(dp(2), dp(2), dp(2), dp(1))
+            setTextColor(Color.rgb(177, 192, 211))
+        }
+        body.addView(statusLabel, LayoutParams(LayoutParams.MATCH_PARENT, dp(18)))
+
+        val previewRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        fun previewColumn(label: String, preview: CurvePreviewView): LinearLayout =
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+                addView(TextView(context).apply {
+                    text = label
+                    textSize = 8f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(177, 192, 211))
+                }, LayoutParams(LayoutParams.MATCH_PARENT, dp(13)))
+                addView(preview, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
+            }
+        previewRow.addView(previewColumn("BEFORE", beforePreview),
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) })
+        previewRow.addView(previewColumn("AFTER", afterPreview),
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(5) })
+        body.addView(previewRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(49)))
+
         graph.onCurveChanged = { curve -> update(settings.copy(mode = InterpolationMode.CUSTOM, curve = curve)) }
         // A taller graph keeps the floating editor useful without stretching across the viewport.
         body.addView(graph, LayoutParams(LayoutParams.MATCH_PARENT, dp(132)).apply {
@@ -93,15 +126,35 @@ class InterpolationPanel(
         header.setOnTouchListener(DragHandleTouchListener())
     }
 
-    fun setInterpolation(value: InterpolationSettings) {
+    fun setInterpolation(value: InterpolationSettings, isApplied: Boolean) {
         settings = value
-        graph.setCurve(if (value.mode == InterpolationMode.CUSTOM) value.curve else presetCurve(value.mode))
+        baselineCurve = if (value.mode == InterpolationMode.CUSTOM) value.curve else presetCurve(value.mode)
+        graph.setCurve(baselineCurve)
+        beforePreview.setCurve(baselineCurve)
+        afterPreview.setCurve(baselineCurve)
+        renderStatus(isApplied)
     }
 
     private fun update(value: InterpolationSettings) {
         settings = value
-        graph.setCurve(if (value.mode == InterpolationMode.CUSTOM) value.curve else presetCurve(value.mode))
-        onSettingsChanged(value)
+        val activeCurve = if (value.mode == InterpolationMode.CUSTOM) value.curve else presetCurve(value.mode)
+        graph.setCurve(activeCurve)
+        afterPreview.setCurve(activeCurve)
+        renderStatus(onSettingsChanged(value))
+    }
+
+    private fun renderStatus(isApplied: Boolean) {
+        val modeLabel = when (settings.mode) {
+            InterpolationMode.LINEAR -> "LINEAR"
+            InterpolationMode.EASE_IN -> "EASE IN"
+            InterpolationMode.EASE_OUT -> "EASE OUT"
+            InterpolationMode.EASE_IN_OUT -> "EASE IN-OUT"
+            InterpolationMode.CUSTOM -> "CUSTOM"
+        }
+        statusLabel.text = if (isApplied) "● APPLIED  ·  $modeLabel" else "○ NOT APPLIED  ·  $modeLabel"
+        statusLabel.setTextColor(
+            if (isApplied) Color.rgb(91, 220, 155) else Color.rgb(255, 190, 105)
+        )
     }
 
     private fun presetCurve(mode: InterpolationMode): InterpolationCurve = when (mode) {
@@ -160,6 +213,46 @@ class InterpolationPanel(
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}
+
+/** Compact read-only curve preview used to compare the saved and edited shapes. */
+private class CurvePreviewView(context: Context) : View(context) {
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(75, 91, 111)
+        strokeWidth = 1f
+        style = Paint.Style.STROKE
+    }
+    private val curvePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(67, 181, 255)
+        strokeWidth = 2f
+        style = Paint.Style.STROKE
+    }
+    private var curve = InterpolationCurve()
+
+    fun setCurve(value: InterpolationCurve) {
+        curve = value
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val left = 4f
+        val top = 3f
+        val right = width - 4f
+        val bottom = height - 3f
+        val w = (right - left).coerceAtLeast(1f)
+        val h = (bottom - top).coerceAtLeast(1f)
+        canvas.drawLine(left, bottom, right, top, gridPaint)
+        val path = Path().apply {
+            moveTo(left, bottom)
+            cubicTo(
+                left + curve.x1 * w, bottom - curve.y1 * h,
+                left + curve.x2 * w, bottom - curve.y2 * h,
+                right, top
+            )
+        }
+        canvas.drawPath(path, curvePaint)
+    }
 }
 
 /** Small editable cubic-Bezier graph with two draggable handles. */

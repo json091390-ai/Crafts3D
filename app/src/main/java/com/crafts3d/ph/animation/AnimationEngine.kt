@@ -249,6 +249,14 @@ class AnimationEngine {
         return state.interpolation[objectId]?.get(frame) ?: InterpolationSettings()
     }
 
+    /** True only when the selected keyframe has an explicitly stored interpolation choice. */
+    @Synchronized
+    fun hasExplicitInterpolation(stateId: String, objectId: String, frame: Int): Boolean {
+        val state = states[stateId] ?: return false
+        if (state.tracks[objectId]?.containsKey(frame) != true) return false
+        return state.interpolation[objectId]?.containsKey(frame) == true
+    }
+
     @Synchronized
     fun snapshot(stateId: String): AnimationStateSnapshot? {
         val state = states[stateId] ?: return null
