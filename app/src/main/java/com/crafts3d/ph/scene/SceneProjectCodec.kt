@@ -7,6 +7,9 @@ import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 import com.crafts3d.ph.animation.TransformAnimationTrack
 import com.crafts3d.ph.animation.TransformKeyframe
+import com.crafts3d.ph.animation.InterpolationMode
+import com.crafts3d.ph.animation.InterpolationCurve
+import com.crafts3d.ph.animation.InterpolationSettings
 
 /** Versioned, deterministic JSON representation of a complete Crafts3D scene. */
 data class SceneProjectDocument(
@@ -168,7 +171,13 @@ object SceneProjectCodec {
                     require(isValidAnimationTransform(keyframe.transform))
                     frames.put(JSONObject()
                         .put("frame", keyframe.frame)
-                        .put("transform", transformJson(keyframe.transform)))
+                        .put("transform", transformJson(keyframe.transform))
+                        .put("interpolation", JSONObject()
+                            .put("mode", keyframe.interpolation.mode.name)
+                            .put("x1", keyframe.interpolation.curve.x1.toDouble())
+                            .put("y1", keyframe.interpolation.curve.y1.toDouble())
+                            .put("x2", keyframe.interpolation.curve.x2.toDouble())
+                            .put("y2", keyframe.interpolation.curve.y2.toDouble())))
                     totalKeyframes++
                     require(totalKeyframes <= com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_KEYFRAMES)
                 }
@@ -216,7 +225,23 @@ object SceneProjectCodec {
                         val frame = keyframeJson.getInt("frame")
                         if (frame !in range.start..range.end || !seenFrames.add(frame)) return null
                         val transform = readTransform(keyframeJson.getJSONObject("transform")) ?: return null
-                        keyframes += TransformKeyframe(frame, transform)
+                        val interpolationJson = keyframeJson.optJSONObject("interpolation")
+                        val interpolation = if (interpolationJson == null) {
+                            InterpolationSettings()
+                        } else {
+                            val mode = try {
+                                InterpolationMode.valueOf(interpolationJson.optString("mode", "LINEAR"))
+                            } catch (_: IllegalArgumentException) { return null }
+                            val curve = InterpolationCurve(
+                                interpolationJson.optDouble("x1", 0.25).toFloat(),
+                                interpolationJson.optDouble("y1", 0.10).toFloat(),
+                                interpolationJson.optDouble("x2", 0.25).toFloat(),
+                                interpolationJson.optDouble("y2", 1.0).toFloat()
+                            )
+                            if (!curve.isValid()) return null
+                            InterpolationSettings(mode, curve)
+                        }
+                        keyframes += TransformKeyframe(frame, transform, interpolation)
                         totalKeyframes++
                     }
                     tracks += TransformAnimationTrack(objectId, keyframes.sortedBy { it.frame })
