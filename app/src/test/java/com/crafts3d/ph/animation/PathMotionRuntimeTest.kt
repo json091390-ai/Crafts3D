@@ -154,6 +154,66 @@ class PathMotionRuntimeTest {
         assertEquals(before, scene.worldTransform(internalCamera.id))
     }
 
+    @Test
+    fun selfOwnedPathUsesStableBindTransformAcrossPlaybackAndScrubbing() {
+        val scene = SceneManager()
+        val target = SceneObject(
+            name = "Path Owner and Target",
+            type = SceneObjectType.SHAPE,
+            transform = com.crafts3d.ph.scene.Transform3D(position = Vector3(100f, 0f, 0f))
+        )
+        assertTrue(scene.addObject(target))
+        val localPath = path("self-owned", 10f).copy(parentObjectId = target.id)
+        val attachment = PathMotionAttachment(
+            cameraId = target.id,
+            pathId = localPath.id,
+            startFrame = 0,
+            endFrame = 10
+        )
+        val runtime = PathMotionRuntime(
+            scene,
+            PathMotionProjectStore(PathMotionProjectData(listOf(localPath), listOf(attachment)))
+        )
+
+        assertEquals(1, runtime.applyFrame(5))
+        assertEquals(105f, scene.worldTransform(target.id)!!.position.x, 0.001f)
+
+        assertEquals(1, runtime.applyFrame(8))
+        assertEquals(108f, scene.worldTransform(target.id)!!.position.x, 0.001f)
+
+        // Scrubbing backward must evaluate against the same bind transform,
+        // not against the target's last animated position.
+        assertEquals(1, runtime.applyFrame(5))
+        assertEquals(105f, scene.worldTransform(target.id)!!.position.x, 0.001f)
+    }
+
+    @Test
+    fun characterGroundContactOffsetAdjustsVerticalPathPosition() {
+        val scene = SceneManager()
+        val character = SceneObject(name = "Grounded Character", type = SceneObjectType.CHARACTER)
+        assertTrue(scene.addObject(character))
+        val motionPath = path("ground-contact").copy(
+            points = listOf(
+                BezierPathPoint(Vector3(0f, 2f, 0f)),
+                BezierPathPoint(Vector3(0f, 2f, -10f))
+            )
+        )
+        val attachment = PathMotionAttachment(
+            cameraId = character.id,
+            pathId = motionPath.id,
+            startFrame = 0,
+            endFrame = 10,
+            groundContactOffset = -1.25f
+        )
+        val runtime = PathMotionRuntime(
+            scene,
+            PathMotionProjectStore(PathMotionProjectData(listOf(motionPath), listOf(attachment)))
+        )
+
+        assertEquals(1, runtime.applyFrame(5))
+        assertEquals(0.75f, scene.worldTransform(character.id)!!.position.y, 0.001f)
+    }
+
     private fun distance(a: Vector3, b: Vector3): Float {
         val x = a.x - b.x
         val y = a.y - b.y

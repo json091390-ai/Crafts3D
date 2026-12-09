@@ -5,6 +5,9 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.crafts3d.ph.animation.BezierMotionPath
+import com.crafts3d.ph.animation.toWorldSpace
+import com.crafts3d.ph.input.AxisHit
+import com.crafts3d.ph.input.GizmoAxisPicker
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -30,6 +33,7 @@ class Renderer3D(
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
     @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
+    @Volatile private var pathGizmoTarget: Pair<String, Int>? = null
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -47,6 +51,19 @@ class Renderer3D(
     private val smoothMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
     private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
+    private data class CachedPathGeometry(
+        val source: BezierMotionPath,
+        val curvePositions: FloatBuffer?,
+        val curveColors: FloatBuffer?,
+        val curveVertexCount: Int,
+        val handlePositions: FloatBuffer?,
+        val handleColors: FloatBuffer?,
+        val handleVertexCount: Int,
+        val markerPositions: FloatBuffer?,
+        val markerColors: FloatBuffer?,
+        val markerVertexCount: Int
+    )
+    private val pathGeometryCache = mutableMapOf<String, CachedPathGeometry>()
     private lateinit var gizmoPositions: FloatBuffer
     private lateinit var gizmoColors: FloatBuffer
     private lateinit var rotatePositions: FloatBuffer
@@ -122,8 +139,8 @@ class Renderer3D(
     /** Picks a visible Bezier anchor; the smaller radius leaves most of each path stroke available for curve dragging. */
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
         var best: PathAnchorHit? = null
-        var bestDistance = 22f
-        pathMotionPaths.forEach { path ->
+        var bestDistance = 32f
+        worldPathMotionPaths().forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val projected = projectPathPoint(point.position) ?: return@forEachIndexed
                 val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
@@ -139,8 +156,8 @@ class Renderer3D(
     /** Picks visible incoming/outgoing Bezier handles for direct viewport dragging. */
     fun pickPathHandle(screenX: Float, screenY: Float): PathHandleHit? {
         var best: PathHandleHit? = null
-        var bestDistance = 34f
-        pathMotionPaths.forEach { path ->
+        var bestDistance = 44f
+        worldPathMotionPaths().forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val handles = listOf(
                     Triple(point.incomingHandle, true, kotlin.math.sqrt(point.incomingHandle.x * point.incomingHandle.x + point.incomingHandle.y * point.incomingHandle.y + point.incomingHandle.z * point.incomingHandle.z)),
@@ -168,9 +185,9 @@ class Renderer3D(
     /** Picks any touchable point along a rendered Bezier segment, returning its segment and parameter. */
     fun pickPathCurve(screenX: Float, screenY: Float): PathCurveHit? {
         var best: PathCurveHit? = null
-        var bestDistance = 26f
+        var bestDistance = 30f
         val steps = 48
-        pathMotionPaths.forEach { path ->
+        worldPathMotionPaths().forEach { path ->
             for (segment in 0 until path.points.lastIndex) {
                 val a = path.points[segment]
                 val b = path.points[segment + 1]
@@ -229,7 +246,59 @@ class Renderer3D(
     }
 
     fun setPathMotionPaths(paths: List<BezierMotionPath>) {
+        // Keep canonical owner-local data. Resolve world transforms per frame so
+        // moving/rotating/scaling an owner moves its path immediately.
         pathMotionPaths = paths.toList()
+    }
+
+    private fun worldPathMotionPaths(): List<BezierMotionPath> =
+        pathMotionPaths.mapNotNull { it.toWorldSpace(scene) }
+
+    fun setPathGizmoTarget(pathId: String?, pointIndex: Int = -1) {
+        pathGizmoTarget = if (pathId == null || pointIndex < 0) null else pathId to pointIndex
+    }
+
+    fun pathPointToWorld(path: BezierMotionPath, pointIndex: Int): com.crafts3d.ph.scene.Vector3? {
+        val local = path.points.getOrNull(pointIndex)?.position ?: return null
+        val worldPath = path.toWorldSpace(scene) ?: return null
+        return worldPath.points.getOrNull(pointIndex)?.position ?: local.takeIf { path.parentObjectId == null }
+    }
+
+    fun pickPathGizmoAxis(screenX: Float, screenY: Float, pathId: String, pointIndex: Int): AxisHit? {
+        val path = pathMotionPaths.firstOrNull { it.id == pathId } ?: return null
+        val center = pathPointToWorld(path, pointIndex) ?: return null
+        val frame = interactionFrame
+        val width = frame[2].coerceAtLeast(1)
+        val height = frame[3].coerceAtLeast(1)
+        val screenTop = viewportHeight - (frame[1] + height)
+        if (screenX < frame[0] || screenX > frame[0] + width || screenY < screenTop || screenY > screenTop + height) return null
+        return GizmoAxisPicker.hitTest(
+            camera, center.x, center.y, center.z,
+            screenX - frame[0], screenY - screenTop, width, height,
+            rotationMode = false, scaleMode = false, gizmoScaleOverride = 0.8f,
+            globalAxis = true
+        )?.takeIf { it.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && it.axis != null }
+    }
+
+    fun worldPointToPathSpace(path: BezierMotionPath, worldPoint: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3? {
+        val ownerId = path.parentObjectId ?: return worldPoint
+        val world = scene.worldMatrix(ownerId) ?: return null
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return null
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(worldPoint.x, worldPoint.y, worldPoint.z, 1f), 0)
+        if (kotlin.math.abs(out[3]) < 0.000001f) return null
+        return com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+    }
+
+    fun worldVectorToPathSpace(path: BezierMotionPath, worldVector: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3? {
+        val ownerId = path.parentObjectId ?: return worldVector
+        val world = scene.worldMatrix(ownerId) ?: return null
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return null
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(worldVector.x, worldVector.y, worldVector.z, 0f), 0)
+        return com.crafts3d.ph.scene.Vector3(out[0], out[1], out[2])
     }
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
@@ -505,6 +574,7 @@ class Renderer3D(
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
         drawPathMotionPaths()
+        drawPathEndpointGizmo()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -515,114 +585,164 @@ class Renderer3D(
         }
     }
 
-    /** Draw editable Bezier motion paths in world space above the scene geometry. */
-    private fun drawPathMotionPaths() {
-        val paths = pathMotionPaths
-        if (paths.isEmpty()) return
-
+    private fun drawPathEndpointGizmo() {
+        val target = pathGizmoTarget ?: return
+        val path = pathMotionPaths.firstOrNull { it.id == target.first } ?: return
+        val center = pathPointToWorld(path, target.second) ?: return
         Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, center.x, center.y, center.z)
+        Matrix.scaleM(model, 0, 0.8f, 0.8f, 0.8f)
         setMvp(model)
-        // Draw as a viewport overlay so the floor grid and scene depth cannot hide it.
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
 
-        paths.forEach { path ->
-            if (!path.isValid()) return@forEach
+    /** Build path-local geometry once; owner transforms are applied separately at draw time. */
+    private fun buildPathGeometry(path: BezierMotionPath): CachedPathGeometry {
+        val curvePositions = ArrayList<Float>()
+        val curveColors = ArrayList<Float>()
+        val handlePositions = ArrayList<Float>()
+        val handleColors = ArrayList<Float>()
+        val markerPositions = ArrayList<Float>()
+        val markerColors = ArrayList<Float>()
 
-            val curvePositions = ArrayList<Float>()
-            val curveColors = ArrayList<Float>()
-            val handlePositions = ArrayList<Float>()
-            val handleColors = ArrayList<Float>()
-            val markerPositions = ArrayList<Float>()
-            val markerColors = ArrayList<Float>()
-
-            for (segment in 0 until path.points.lastIndex) {
-                val a = path.points[segment]
-                val b = path.points[segment + 1]
-                val p0 = a.position
-                val p1 = com.crafts3d.ph.scene.Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
-                val p3 = b.position
-                val p2 = com.crafts3d.ph.scene.Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
-                fun pointAt(t: Float): com.crafts3d.ph.scene.Vector3 {
-                    val u = 1f - t
-                    val uu = u * u
-                    val tt = t * t
-                    return com.crafts3d.ph.scene.Vector3(
-                        p0.x * uu * u + 3f * p1.x * uu * t + 3f * p2.x * u * tt + p3.x * tt * t,
-                        p0.y * uu * u + 3f * p1.y * uu * t + 3f * p2.y * u * tt + p3.y * tt * t,
-                        p0.z * uu * u + 3f * p1.z * uu * t + 3f * p2.z * u * tt + p3.z * tt * t
-                    )
-                }
-                var previous = pointAt(0f)
-                for (step in 1..48) {
-                    val current = pointAt(step / 48f)
-                    addTubeSegment(
-                        curvePositions, curveColors,
-                        previous.x, previous.y, previous.z, current.x, current.y, current.z,
-                        0.045f, 0.20f, 0.82f, 1f
-                    )
-                    previous = current
-                }
-            }
-
-            fun addFloorCircle(
-                center: com.crafts3d.ph.scene.Vector3,
-                radius: Float,
-                tubeRadius: Float,
-                red: Float,
-                green: Float,
-                blue: Float
-            ) {
-                val segments = 32
-                for (i in 0 until segments) {
-                    val a = i * 2.0 * Math.PI / segments
-                    val b = (i + 1) * 2.0 * Math.PI / segments
-                    addTubeSegment(
-                        markerPositions, markerColors,
-                        center.x + kotlin.math.cos(a).toFloat() * radius, center.y + 0.012f, center.z + kotlin.math.sin(a).toFloat() * radius,
-                        center.x + kotlin.math.cos(b).toFloat() * radius, center.y + 0.012f, center.z + kotlin.math.sin(b).toFloat() * radius,
-                        tubeRadius, red, green, blue
-                    )
-                }
-            }
-
-            path.points.forEachIndexed { index, point ->
-                val anchor = point.position
-                val incoming = point.incomingHandle
-                val outgoing = point.outgoingHandle
-                val incomingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + incoming.x, anchor.y + incoming.y, anchor.z + incoming.z)
-                val outgoingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + outgoing.x, anchor.y + outgoing.y, anchor.z + outgoing.z)
-                if (incoming.x != 0f || incoming.y != 0f || incoming.z != 0f) {
-                    addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
-                        incomingPoint.x, incomingPoint.y + 0.01f, incomingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
-                    addFloorCircle(incomingPoint, 0.105f, 0.018f, 0.95f, 0.62f, 0.20f)
-                }
-                if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
-                    addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
-                        outgoingPoint.x, outgoingPoint.y + 0.01f, outgoingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
-                    addFloorCircle(outgoingPoint, 0.105f, 0.018f, 0.95f, 0.62f, 0.20f)
-                }
-                val isEndpoint = index == path.points.lastIndex
-                addFloorCircle(
-                    anchor,
-                    if (isEndpoint) 0.19f else 0.15f,
-                    0.025f,
-                    if (isEndpoint) 0.18f else 1f,
-                    if (isEndpoint) 1f else 0.82f,
-                    if (isEndpoint) 0.42f else 0.22f
+        for (segment in 0 until path.points.lastIndex) {
+            val a = path.points[segment]
+            val b = path.points[segment + 1]
+            val p0 = a.position
+            val p1 = com.crafts3d.ph.scene.Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
+            val p3 = b.position
+            val p2 = com.crafts3d.ph.scene.Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
+            fun pointAt(t: Float): com.crafts3d.ph.scene.Vector3 {
+                val u = 1f - t
+                val uu = u * u
+                val tt = t * t
+                return com.crafts3d.ph.scene.Vector3(
+                    p0.x * uu * u + 3f * p1.x * uu * t + 3f * p2.x * u * tt + p3.x * tt * t,
+                    p0.y * uu * u + 3f * p1.y * uu * t + 3f * p2.y * u * tt + p3.y * tt * t,
+                    p0.z * uu * u + 3f * p1.z * uu * t + 3f * p2.z * u * tt + p3.z * tt * t
                 )
             }
-
-            if (curvePositions.isNotEmpty()) {
-                drawGeometry(floatBuffer(curvePositions.toFloatArray()), floatBuffer(curveColors.toFloatArray()), curvePositions.size / 3, GLES30.GL_TRIANGLES)
-            }
-            if (handlePositions.isNotEmpty()) {
-                drawGeometry(floatBuffer(handlePositions.toFloatArray()), floatBuffer(handleColors.toFloatArray()), handlePositions.size / 3, GLES30.GL_TRIANGLES)
-            }
-            if (markerPositions.isNotEmpty()) {
-                drawGeometry(floatBuffer(markerPositions.toFloatArray()), floatBuffer(markerColors.toFloatArray()), markerPositions.size / 3, GLES30.GL_TRIANGLES)
+            var previous = pointAt(0f)
+            for (step in 1..48) {
+                val current = pointAt(step / 48f)
+                addTubeSegment(
+                    curvePositions, curveColors,
+                    previous.x, previous.y, previous.z, current.x, current.y, current.z,
+                    0.05f, 0.20f, 0.82f, 1f
+                )
+                previous = current
             }
         }
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+
+        fun addSphere(
+            center: com.crafts3d.ph.scene.Vector3,
+            radius: Float,
+            red: Float,
+            green: Float,
+            blue: Float
+        ) {
+            val latitudeSegments = 10
+            val longitudeSegments = 16
+            fun vertex(latitude: Int, longitude: Int): com.crafts3d.ph.scene.Vector3 {
+                val theta = Math.PI * latitude / latitudeSegments
+                val phi = 2.0 * Math.PI * longitude / longitudeSegments
+                val ring = kotlin.math.sin(theta).toFloat() * radius
+                return com.crafts3d.ph.scene.Vector3(
+                    center.x + kotlin.math.cos(phi).toFloat() * ring,
+                    center.y + kotlin.math.cos(theta).toFloat() * radius,
+                    center.z + kotlin.math.sin(phi).toFloat() * ring
+                )
+            }
+            for (lat in 0 until latitudeSegments) {
+                for (lon in 0 until longitudeSegments) {
+                    val a = vertex(lat, lon)
+                    val b = vertex(lat, lon + 1)
+                    val c = vertex(lat + 1, lon + 1)
+                    val d = vertex(lat + 1, lon)
+                    addTriangle(markerPositions, markerColors, a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z, red, green, blue)
+                    addTriangle(markerPositions, markerColors, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z, red, green, blue)
+                }
+            }
+        }
+
+        path.points.forEachIndexed { index, point ->
+            val anchor = point.position
+            val incoming = point.incomingHandle
+            val outgoing = point.outgoingHandle
+            val incomingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + incoming.x, anchor.y + incoming.y, anchor.z + incoming.z)
+            val outgoingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + outgoing.x, anchor.y + outgoing.y, anchor.z + outgoing.z)
+            if (incoming.x != 0f || incoming.y != 0f || incoming.z != 0f) {
+                addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
+                    incomingPoint.x, incomingPoint.y + 0.01f, incomingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
+                addSphere(incomingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
+            }
+            if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
+                addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
+                    outgoingPoint.x, outgoingPoint.y + 0.01f, outgoingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
+                addSphere(outgoingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
+            }
+            val isStart = index == 0
+            val isEnd = index == path.points.lastIndex
+            addSphere(
+                anchor,
+                if (isStart || isEnd) 0.16f else 0.13f,
+                if (isStart) 0.18f else 1f,
+                if (isStart) 1f else if (isEnd) 0.22f else 0.82f,
+                if (isStart) 0.42f else if (isEnd) 0.18f else 0.22f
+            )
+        }
+
+        return CachedPathGeometry(
+            source = path,
+            curvePositions = curvePositions.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            curveColors = curveColors.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            curveVertexCount = curvePositions.size / 3,
+            handlePositions = handlePositions.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            handleColors = handleColors.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            handleVertexCount = handlePositions.size / 3,
+            markerPositions = markerPositions.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            markerColors = markerColors.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            markerVertexCount = markerPositions.size / 3
+        )
+    }
+
+    /** Draw cached Bezier geometry with live owner transforms and normal scene depth testing. */
+    private fun drawPathMotionPaths() {
+        val paths = pathMotionPaths
+        if (paths.isEmpty()) {
+            pathGeometryCache.clear()
+            return
+        }
+
+        pathGeometryCache.keys.retainAll(paths.mapTo(hashSetOf()) { it.id })
+        paths.forEach { path ->
+            if (!path.isValid()) return@forEach
+            val geometry = pathGeometryCache[path.id]?.takeIf { it.source == path }
+                ?: buildPathGeometry(path).also { pathGeometryCache[path.id] = it }
+
+            Matrix.setIdentityM(model, 0)
+            val ownerId = path.parentObjectId
+            if (ownerId != null) {
+                val ownerWorld = scene.worldMatrix(ownerId) ?: return@forEach
+                System.arraycopy(ownerWorld, 0, model, 0, 16)
+            }
+            setMvp(model)
+
+            geometry.curvePositions?.let { positions ->
+                val colors = geometry.curveColors ?: return@let
+                drawGeometry(positions, colors, geometry.curveVertexCount, GLES30.GL_TRIANGLES)
+            }
+            geometry.handlePositions?.let { positions ->
+                val colors = geometry.handleColors ?: return@let
+                drawGeometry(positions, colors, geometry.handleVertexCount, GLES30.GL_TRIANGLES)
+            }
+            geometry.markerPositions?.let { positions ->
+                val colors = geometry.markerColors ?: return@let
+                drawGeometry(positions, colors, geometry.markerVertexCount, GLES30.GL_TRIANGLES)
+            }
+        }
     }
 
     /** Draw a 16:9 or 9:16 guide over the full landscape display without rotating the app. */

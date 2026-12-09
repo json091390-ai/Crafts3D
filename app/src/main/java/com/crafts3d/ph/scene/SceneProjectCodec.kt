@@ -25,7 +25,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 8
+    const val CURRENT_SCHEMA_VERSION = 9
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -283,11 +283,11 @@ object SceneProjectCodec {
             path.points.forEach { point ->
                 points.put(JSONObject().put("position", vectorJson(point.position)).put("incomingHandle", vectorJson(point.incomingHandle)).put("outgoingHandle", vectorJson(point.outgoingHandle)))
             }
-            paths.put(JSONObject().put("id", path.id).put("name", path.name).put("points", points))
+            paths.put(JSONObject().put("id", path.id).put("name", path.name).put("points", points).put("parentObjectId", path.parentObjectId))
         }
         val attachments = JSONArray()
         data.attachments.forEach { a ->
-            attachments.put(JSONObject().put("targetId", a.targetId).put("cameraId", a.targetId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)))
+            attachments.put(JSONObject().put("targetId", a.targetId).put("cameraId", a.targetId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)).put("groundContactOffset", a.groundContactOffset.toDouble()))
         }
         return JSONObject().put("paths", paths).put("attachments", attachments)
     }
@@ -307,14 +307,15 @@ object SceneProjectCodec {
                     val point = pointsJson.getJSONObject(j)
                     points += BezierPathPoint(readVector(point.getJSONObject("position")), readVector(point.getJSONObject("incomingHandle")), readVector(point.getJSONObject("outgoingHandle")))
                 }
-                val path = BezierMotionPath(item.getString("id"), item.getString("name"), points)
+                val parentObjectId = item.optString("parentObjectId").takeIf { it.isNotBlank() }
+                val path = BezierMotionPath(item.getString("id"), item.getString("name"), points, parentObjectId)
                 if (!path.isValid() || paths.any { it.id == path.id }) return null
                 paths += path
             }
             val attachments = ArrayList<PathMotionAttachment>(attachmentsJson.length())
             for (i in 0 until attachmentsJson.length()) {
                 val item = attachmentsJson.getJSONObject(i)
-                val attachment = PathMotionAttachment(item.optString("targetId", item.optString("cameraId")), item.getString("pathId"), item.getInt("startFrame"), item.getInt("endFrame"), item.getDouble("speed").toFloat(), item.getBoolean("loop"), item.getBoolean("reverse"), item.getBoolean("lookAhead"), item.getDouble("lookAheadDistance").toFloat(), readVector(item.getJSONObject("rotationOffset")))
+                val attachment = PathMotionAttachment(item.optString("targetId", item.optString("cameraId")), item.getString("pathId"), item.getInt("startFrame"), item.getInt("endFrame"), item.getDouble("speed").toFloat(), item.getBoolean("loop"), item.getBoolean("reverse"), item.getBoolean("lookAhead"), item.getDouble("lookAheadDistance").toFloat(), readVector(item.getJSONObject("rotationOffset")), item.optDouble("groundContactOffset", 0.0).toFloat())
                 if (!attachment.isValid() || attachments.any { it.targetId == attachment.targetId }) return null
                 attachments += attachment
             }

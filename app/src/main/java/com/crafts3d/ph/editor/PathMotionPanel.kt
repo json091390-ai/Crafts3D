@@ -57,10 +57,9 @@ class PathMotionPanel(
                 textSize = 12f
                 setTextColor(0xFFFFFFFF.toInt())
             }, LayoutParams(0, dp(28), 1f))
+            // Hiding the panel must not stop viewport drawing/editing.
+            // Panel visibility and the active viewport tool are independent states.
             addView(smallButton("×") {
-                viewportEditEnabled = false
-                viewportDrawing = false
-                onViewportModeChanged(false, false)
                 onClose()
             }, LayoutParams(dp(38), dp(32)))
         }
@@ -294,10 +293,13 @@ class PathMotionPanel(
         val item = project.attachments.firstOrNull { it.targetId == id } ?: return toast("Assign a path first.")
         val target = targetsProvider().firstOrNull { it.id == id }
         val isCamera = target?.type == SceneObjectType.CAMERA
+        val isCharacter = target?.type == SceneObjectType.CHARACTER
         val labels = mutableListOf("Start Frame", "End Frame", "Speed")
         if (isCamera) labels += "Look Ahead Distance"
+        if (isCharacter) labels += "Ground Contact Offset (Y)"
         val values = mutableListOf(item.startFrame.toString(), item.endFrame.toString(), item.speed.toString())
         if (isCamera) values += item.lookAheadDistance.toString()
+        if (isCharacter) values += item.groundContactOffset.toString()
         val inputs = values.map { value ->
             EditText(context).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -322,8 +324,10 @@ class PathMotionPanel(
                 val end = inputs[1].text.toString().toIntOrNull()
                 val speed = inputs[2].text.toString().toFloatOrNull()
                 val distance = if (isCamera) inputs[3].text.toString().toFloatOrNull() else item.lookAheadDistance
-                if (start == null || end == null || speed == null || distance == null) return@setPositiveButton toast("Enter valid numeric values.")
-                val updated = item.copy(startFrame = start, endFrame = end, speed = speed, lookAheadDistance = distance, loop = loop.isChecked, reverse = reverse.isChecked, lookAhead = look.isChecked)
+                val groundOffsetIndex = if (isCamera) 4 else 3
+                val groundOffset = if (isCharacter) inputs[groundOffsetIndex].text.toString().toFloatOrNull() else item.groundContactOffset
+                if (start == null || end == null || speed == null || distance == null || groundOffset == null) return@setPositiveButton toast("Enter valid numeric values.")
+                val updated = item.copy(startFrame = start, endFrame = end, speed = speed, lookAheadDistance = distance, groundContactOffset = groundOffset, loop = loop.isChecked, reverse = reverse.isChecked, lookAhead = look.isChecked)
                 if (!updated.isValid()) return@setPositiveButton toast("Invalid settings: end frame must be later; speed range is 0.01–100.")
                 commit(project.copy(attachments = project.attachments.map { if (it.targetId == id) updated else it }), selectedPathId)
             }.show()

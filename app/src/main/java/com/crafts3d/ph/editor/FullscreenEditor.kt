@@ -189,7 +189,13 @@ class FullscreenEditor(
         pathViewportEditor = PathMotionViewportEditor(
             renderer = renderer,
             readProject = { pathMotionStore.snapshot() },
-            writeProject = { data -> updatePathMotionProject(data) }
+            writeProject = { data -> updatePathMotionProject(data) },
+            selectedOwnerId = {
+                scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.GROUP &&
+                        !(it.type == SceneObjectType.CAMERA && it.id == com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID)
+                }?.id
+            }
         )
         renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
         glView.apply {
@@ -508,6 +514,8 @@ class FullscreenEditor(
             onProjectChanged = { data ->
                 val saved = updatePathMotionProject(data)
                 if (saved) {
+                    // Path edits may change the owner's bind pose; recapture it before evaluation.
+                    pathMotionRuntime.resetOwnerReferenceTransforms()
                     val frame = if (::animationPanel.isInitialized) {
                         animationPanel.activeTimelineSnapshot()?.currentFrame ?: 0
                     } else 0
@@ -518,8 +526,8 @@ class FullscreenEditor(
             },
             contentHeightDp = 150,
             onClose = {
-                pathViewportEditor.setEnabled(false)
-                pathViewportEditor.setDrawing(false)
+                // Closing the floating panel only hides its UI. Draw/Edit mode
+                // remains active in the viewport until Done explicitly exits it.
                 pathMotionPanel.visibility = View.GONE
             },
             onViewportModeChanged = { enabled, drawing ->
