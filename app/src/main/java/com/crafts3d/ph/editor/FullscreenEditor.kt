@@ -55,6 +55,7 @@ import com.crafts3d.ph.input.LightInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.LightManager
 import com.crafts3d.ph.scene.LightType
+import com.crafts3d.ph.scene.LightPreset
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.SceneProjectCodec
@@ -1324,6 +1325,43 @@ class FullscreenEditor(
                     contentDescription = "Edit selected light transform"
                     setOnClickListener { showLightTransformDialog(selected) }
                 }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+
+                val matchingPresets = com.crafts3d.ph.scene.LightPreset.values()
+                    .filter { it.lightType == selected.type }
+                content.addView(TextView(context).apply {
+                    text = "Presets"
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(7), 0, dp(3))
+                })
+                val presetRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                matchingPresets.forEach { preset ->
+                    presetRow.addView(TextView(context).apply {
+                        text = preset.displayName
+                        textSize = 9f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        setPadding(dp(7), 0, dp(7), 0)
+                        background = roundedBackground(Color.rgb(55, 82, 112), 6)
+                        contentDescription = "Apply ${preset.displayName} light preset"
+                        setOnClickListener {
+                            val updated = preset.applyTo(selected)
+                            if (updated != null && lightManager.updateLight(updated)) {
+                                glView.requestRender()
+                                refreshLightsPanel()
+                                Toast.makeText(context, "${preset.displayName} preset applied", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Could not apply light preset", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                        marginEnd = dp(5)
+                    })
+                }
+                content.addView(presetRow, LinearLayout.LayoutParams(-1, dp(34)))
 
                 fun propertySlider(
                     label: String,
