@@ -77,7 +77,7 @@ class FullscreenEditor(
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
-
+    private val lightManager = LightManager()
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(
@@ -110,7 +110,6 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var lightsPanel: ScrollView
-    private val lightManager = LightManager()
     private var lightsPanelExpanded = false
     private var lightObjectsSectionExpanded = true
     private var lightPropertiesSectionExpanded = false
