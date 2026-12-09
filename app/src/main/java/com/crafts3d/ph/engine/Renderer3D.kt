@@ -782,8 +782,10 @@ class Renderer3D(
             val pitch = Math.toRadians(light.transform.rotation.x.toDouble())
             val yaw = Math.toRadians(light.transform.rotation.y.toDouble())
             val direction = when (light.type) {
-                com.crafts3d.ph.scene.LightType.DIRECTIONAL ->
-                    floatArrayOf(sin(yaw).toFloat() * cos(pitch).toFloat(), -cos(pitch).toFloat(), sin(pitch).toFloat())
+                com.crafts3d.ph.scene.LightType.DIRECTIONAL -> {
+                    val ray = com.crafts3d.ph.scene.LightDirectionMath.directionalRayDirection(light.transform.rotation)
+                    floatArrayOf(ray.x, ray.y, ray.z)
+                }
                 com.crafts3d.ph.scene.LightType.SPOT ->
                     floatArrayOf(-sin(yaw).toFloat() * cos(pitch).toFloat(), sin(pitch).toFloat(), -cos(yaw).toFloat() * cos(pitch).toFloat())
                 com.crafts3d.ph.scene.LightType.POINT -> floatArrayOf(0f, -1f, 0f)
