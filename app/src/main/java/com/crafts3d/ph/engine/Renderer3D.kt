@@ -33,7 +33,9 @@ class Renderer3D(
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
     @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
-    @Volatile private var pathGizmoTarget: Pair<String, Int>? = null
+    data class PathGizmoTarget(val pathId: String, val pointIndex: Int, val control: PathControlKind)
+    enum class PathControlKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE }
+    @Volatile private var pathGizmoTarget: PathGizmoTarget? = null
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -254,8 +256,8 @@ class Renderer3D(
     private fun worldPathMotionPaths(): List<BezierMotionPath> =
         pathMotionPaths.mapNotNull { it.toWorldSpace(scene) }
 
-    fun setPathGizmoTarget(pathId: String?, pointIndex: Int = -1) {
-        pathGizmoTarget = if (pathId == null || pointIndex < 0) null else pathId to pointIndex
+    fun setPathGizmoTarget(pathId: String?, pointIndex: Int = -1, control: PathControlKind = PathControlKind.ANCHOR) {
+        pathGizmoTarget = if (pathId == null || pointIndex < 0) null else PathGizmoTarget(pathId, pointIndex, control)
     }
 
     fun pathPointToWorld(path: BezierMotionPath, pointIndex: Int): com.crafts3d.ph.scene.Vector3? {
@@ -264,9 +266,20 @@ class Renderer3D(
         return worldPath.points.getOrNull(pointIndex)?.position ?: local.takeIf { path.parentObjectId == null }
     }
 
-    fun pickPathGizmoAxis(screenX: Float, screenY: Float, pathId: String, pointIndex: Int): AxisHit? {
+    fun pathControlPointToWorld(path: BezierMotionPath, pointIndex: Int, control: PathControlKind): com.crafts3d.ph.scene.Vector3? {
+        val world = path.toWorldSpace(scene) ?: return null
+        val point = world.points.getOrNull(pointIndex) ?: return null
+        val offset = when (control) {
+            PathControlKind.ANCHOR -> return point.position
+            PathControlKind.INCOMING_HANDLE -> point.incomingHandle
+            PathControlKind.OUTGOING_HANDLE -> point.outgoingHandle
+        }
+        return com.crafts3d.ph.scene.Vector3(point.position.x + offset.x, point.position.y + offset.y, point.position.z + offset.z)
+    }
+
+    fun pickPathGizmoAxis(screenX: Float, screenY: Float, pathId: String, pointIndex: Int, control: PathControlKind = PathControlKind.ANCHOR): AxisHit? {
         val path = pathMotionPaths.firstOrNull { it.id == pathId } ?: return null
-        val center = pathPointToWorld(path, pointIndex) ?: return null
+        val center = pathControlPointToWorld(path, pointIndex, control) ?: return null
         val frame = interactionFrame
         val width = frame[2].coerceAtLeast(1)
         val height = frame[3].coerceAtLeast(1)
@@ -587,8 +600,8 @@ class Renderer3D(
 
     private fun drawPathEndpointGizmo() {
         val target = pathGizmoTarget ?: return
-        val path = pathMotionPaths.firstOrNull { it.id == target.first } ?: return
-        val center = pathPointToWorld(path, target.second) ?: return
+        val path = pathMotionPaths.firstOrNull { it.id == target.pathId } ?: return
+        val center = pathControlPointToWorld(path, target.pointIndex, target.control) ?: return
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, center.x, center.y, center.z)
         Matrix.scaleM(model, 0, 0.8f, 0.8f, 0.8f)
