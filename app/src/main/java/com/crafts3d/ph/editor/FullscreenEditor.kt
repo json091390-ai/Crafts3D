@@ -239,6 +239,7 @@ class FullscreenEditor(
                         pathMotionPanel.setProjectData(pathMotionStore.snapshot())
                     }
                     refreshSelectionState()
+                    if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
                     if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
                 }
                 normalHandled
