@@ -1800,7 +1800,7 @@ class Renderer3D(
     }
 
     companion object {
-        private const val MAX_RENDER_LIGHTS = 4
+        const val MAX_RENDER_LIGHTS = 4
         private const val VERTEX_SHADER = """#version 300 es
             in vec3 aPosition;
             in vec3 aColor;
