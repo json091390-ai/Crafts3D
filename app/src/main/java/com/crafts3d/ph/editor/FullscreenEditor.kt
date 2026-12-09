@@ -518,8 +518,8 @@ class FullscreenEditor(
             },
             contentHeightDp = 150,
             onClose = {
-                pathViewportEditor.setEnabled(false)
-                pathViewportEditor.setDrawing(false)
+                // Closing the floating panel only hides its UI. Draw/Edit mode
+                // remains active in the viewport until Done explicitly exits it.
                 pathMotionPanel.visibility = View.GONE
             },
             onViewportModeChanged = { enabled, drawing ->
