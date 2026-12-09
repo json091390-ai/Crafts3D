@@ -281,6 +281,25 @@ class Renderer3D(
     private fun worldPathMotionPaths(): List<BezierMotionPath> =
         pathMotionPaths.mapNotNull { it.toWorldSpace(scene) }
 
+    /**
+     * Converts an owner-local path to stable Grid Floor world coordinates.
+     * Path centerline is lifted by the existing stroke radius; X/Z are preserved
+     * in world space, while the path no longer inherits later owner transforms.
+     */
+    fun pathOnGridFloor(path: BezierMotionPath, floorY: Float): BezierMotionPath? {
+        val world = path.toWorldSpace(scene) ?: return null
+        return world.copy(
+            parentObjectId = null,
+            points = world.points.map { point ->
+                point.copy(
+                    position = com.crafts3d.ph.scene.Vector3(point.position.x, floorY, point.position.z),
+                    incomingHandle = com.crafts3d.ph.scene.Vector3(point.incomingHandle.x, 0f, point.incomingHandle.z),
+                    outgoingHandle = com.crafts3d.ph.scene.Vector3(point.outgoingHandle.x, 0f, point.outgoingHandle.z)
+                )
+            }
+        )
+    }
+
     fun setPathGizmoTarget(pathId: String?, pointIndex: Int = -1, control: PathControlKind = PathControlKind.ANCHOR) {
         pathGizmoTarget = if (pathId == null || pointIndex < 0) null else PathGizmoTarget(pathId, pointIndex, control)
     }
