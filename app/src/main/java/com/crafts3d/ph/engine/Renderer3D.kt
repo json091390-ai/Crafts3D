@@ -349,7 +349,8 @@ class Renderer3D(
         screenY: Float,
         lightId: String,
         rotationMode: Boolean,
-        scaleMode: Boolean
+        scaleMode: Boolean,
+        globalAxis: Boolean = true
     ): AxisHit? {
         val light = lightManager.allLights().firstOrNull { it.id == lightId } ?: return null
         return pickGizmoAxisAtPosition(
@@ -383,7 +384,7 @@ class Renderer3D(
             camera, center.x, center.y, center.z,
             screenX - frame[0], screenY - screenTop, width, height,
             rotationMode = rotationMode, scaleMode = scaleMode, gizmoScaleOverride = 0.8f,
-            globalAxis = true
+            objectRotation = light.transform.rotation, globalAxis = globalAxis
         )?.takeIf { it.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && it.axis != null }
     }
 
