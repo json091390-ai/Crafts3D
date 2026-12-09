@@ -349,7 +349,8 @@ class Renderer3D(
         var bestId: String? = null
         var bestDistance = 28f
         lights.forEach { light ->
-            val projected = projectPathPoint(light.transform.position) ?: return@forEach
+            val worldTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
+            val projected = projectPathPoint(worldTransform.position) ?: return@forEach
             val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
             if (distance < bestDistance) {
                 bestDistance = distance
@@ -370,10 +371,11 @@ class Renderer3D(
         preferredRotationAxis: com.crafts3d.ph.input.GizmoAxis? = null
     ): AxisHit? {
         val light = lightManager.allLights().firstOrNull { it.id == lightId } ?: return null
+        val worldTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
         return pickGizmoAxisAtPosition(
-            screenX, screenY, light.transform.position,
+            screenX, screenY, worldTransform.position,
             rotationMode = rotationMode, scaleMode = scaleMode,
-            globalAxis = globalAxis, objectRotation = light.transform.rotation,
+            globalAxis = globalAxis, objectRotation = worldTransform.rotation,
             gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
             includeOtherHandles = true,
             preferredRotationAxis = preferredRotationAxis
@@ -775,19 +777,20 @@ class Renderer3D(
             colors[offset4 + 1] = android.graphics.Color.green(color) / 255f
             colors[offset4 + 2] = android.graphics.Color.blue(color) / 255f
             colors[offset4 + 3] = light.properties.intensity.coerceIn(0f, 100f)
-            positions[offset4] = light.transform.position.x
-            positions[offset4 + 1] = light.transform.position.y
-            positions[offset4 + 2] = light.transform.position.z
+            val worldTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
+            positions[offset4] = worldTransform.position.x
+            positions[offset4 + 1] = worldTransform.position.y
+            positions[offset4 + 2] = worldTransform.position.z
             positions[offset4 + 3] = light.properties.range
             val pitch = Math.toRadians(light.transform.rotation.x.toDouble())
             val yaw = Math.toRadians(light.transform.rotation.y.toDouble())
             val direction = when (light.type) {
                 com.crafts3d.ph.scene.LightType.DIRECTIONAL -> {
-                    val ray = com.crafts3d.ph.scene.LightDirectionMath.directionalRayDirection(light.transform.rotation)
+                    val ray = com.crafts3d.ph.scene.LightDirectionMath.directionalRayDirection(worldTransform.rotation)
                     floatArrayOf(ray.x, ray.y, ray.z)
                 }
                 com.crafts3d.ph.scene.LightType.SPOT -> {
-                    val forward = com.crafts3d.ph.scene.LightDirectionMath.spotForwardDirection(light.transform.rotation)
+                    val forward = com.crafts3d.ph.scene.LightDirectionMath.spotForwardDirection(worldTransform.rotation)
                     floatArrayOf(forward.x, forward.y, forward.z)
                 }
                 com.crafts3d.ph.scene.LightType.POINT -> floatArrayOf(0f, -1f, 0f)
@@ -838,7 +841,7 @@ class Renderer3D(
 
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         lights.forEach { light ->
-            val position = light.transform.position
+            val position = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects()).position
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, position.x, position.y, position.z)
             Matrix.scaleM(model, 0, markerScale, markerScale, markerScale)
