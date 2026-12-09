@@ -1772,6 +1772,7 @@ class FullscreenEditor(
         transformMenu.addView(iconButton("↖", "Select tool") {
             renderer.setTransformMode(TransformMode.SELECT)
             cameraInput.setTransformMode(TransformMode.SELECT)
+            lightInput.setTransformMode(TransformMode.SELECT)
         }, toolParams())
         transformMenu.addView(iconButton("⊕", "Global axis") {
             setAxisMode(true)
