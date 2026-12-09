@@ -176,6 +176,7 @@ internal class PathMotionViewportEditor(
             DragKind.OUTGOING_HANDLE -> old.copy(outgoingHandle = Vector3(
                 position.x - old.position.x, position.y - old.position.y, position.z - old.position.z
             ))
+            DragKind.CURVE -> old
             null -> return
         }
         val finalPoints = if (dragKind == DragKind.DRAW_ENDPOINT) smoothHandles(points) else points
