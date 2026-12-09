@@ -41,6 +41,8 @@ internal class PathMotionViewportEditor(
         enabled = value
         captured = false
         dragKind = null
+        activeGizmoAxis = null
+        if (!value) renderer.setPathGizmoTarget(null)
     }
 
     fun isEnabled(): Boolean = enabled
@@ -237,7 +239,7 @@ internal class PathMotionViewportEditor(
             DragKind.OUTGOING_HANDLE -> old.copy(outgoingHandle = Vector3(
                 localPosition.x - old.position.x, localPosition.y - old.position.y, localPosition.z - old.position.z
             ))
-            DragKind.CURVE -> old
+            DragKind.CURVE, DragKind.GIZMO_AXIS -> old
             null -> return
         }
         val finalPoints = if (dragKind == DragKind.DRAW_ENDPOINT) smoothHandles(points) else points
