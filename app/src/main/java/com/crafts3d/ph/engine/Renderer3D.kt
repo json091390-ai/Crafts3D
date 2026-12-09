@@ -5,6 +5,7 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.crafts3d.ph.animation.BezierMotionPath
+import com.crafts3d.ph.animation.toWorldSpace
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -229,7 +230,28 @@ class Renderer3D(
     }
 
     fun setPathMotionPaths(paths: List<BezierMotionPath>) {
-        pathMotionPaths = paths.toList()
+        pathMotionPaths = paths.mapNotNull { it.toWorldSpace(scene) }
+    }
+
+    fun worldPointToPathSpace(path: BezierMotionPath, worldPoint: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3? {
+        val ownerId = path.parentObjectId ?: return worldPoint
+        val world = scene.worldMatrix(ownerId) ?: return null
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return null
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(worldPoint.x, worldPoint.y, worldPoint.z, 1f), 0)
+        if (kotlin.math.abs(out[3]) < 0.000001f) return null
+        return com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+    }
+
+    fun worldVectorToPathSpace(path: BezierMotionPath, worldVector: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3? {
+        val ownerId = path.parentObjectId ?: return worldVector
+        val world = scene.worldMatrix(ownerId) ?: return null
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return null
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(worldVector.x, worldVector.y, worldVector.z, 0f), 0)
+        return com.crafts3d.ph.scene.Vector3(out[0], out[1], out[2])
     }
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
