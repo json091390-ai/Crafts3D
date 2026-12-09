@@ -41,7 +41,7 @@ class SceneProjectCodecPathMotionTest {
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(data, decoded!!.pathMotion)
-        assertEquals(9, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
         assertEquals(2, decoded.pathMotion.paths.size)
         assertEquals(2, decoded.pathMotion.attachments.size)
     }
