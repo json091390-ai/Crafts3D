@@ -40,6 +40,7 @@ class Renderer3D(
     @Volatile private var pathPreviewMarkerPosition: com.crafts3d.ph.scene.Vector3? = null
     private lateinit var previewDiamondPositions: FloatBuffer
     private lateinit var previewDiamondColors: FloatBuffer
+    private val lightMarkerColors = mutableMapOf<com.crafts3d.ph.scene.LightType, FloatBuffer>()
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -517,6 +518,7 @@ class Renderer3D(
         }
         buildGizmo()
         buildPreviewDiamond()
+        buildLightMarkerColors()
         buildSelectionOutline()
         buildCameraBranding()
     }
@@ -653,6 +655,7 @@ class Renderer3D(
         drawPathMotionPaths()
         drawPathPreviewMarker()
         drawPathEndpointGizmo()
+        drawLightGizmos()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -714,6 +717,66 @@ class Renderer3D(
         GLES30.glUniform4fv(lightPositionRangeLocation, MAX_RENDER_LIGHTS, positions, 0)
         GLES30.glUniform4fv(lightDirectionTypeLocation, MAX_RENDER_LIGHTS, directions, 0)
         GLES30.glUniform2fv(lightConeLocation, MAX_RENDER_LIGHTS, cones, 0)
+    }
+
+    /**
+     * Draw editor-only light markers in world space. These are deliberately separate
+     * from scene meshes: lights remain lightweight scene data and never cast a
+     * selectable mesh shadow or alter the renderer's bounded shader-light snapshot.
+     */
+    private fun buildLightMarkerColors() {
+        val vertexCount = previewDiamondPositions.limit() / 3
+        val palettes = mapOf(
+            com.crafts3d.ph.scene.LightType.DIRECTIONAL to floatArrayOf(1.0f, 0.76f, 0.24f),
+            com.crafts3d.ph.scene.LightType.POINT to floatArrayOf(0.20f, 0.78f, 1.0f),
+            com.crafts3d.ph.scene.LightType.SPOT to floatArrayOf(0.78f, 0.48f, 1.0f)
+        )
+        palettes.forEach { (type, rgb) ->
+            val colors = FloatArray(vertexCount * 3) { index -> rgb[index % 3] }
+            lightMarkerColors[type] = floatBuffer(colors)
+        }
+    }
+
+    private fun drawLightGizmos() {
+        val lights = lightManager.allLights()
+        if (lights.isEmpty()) return
+        val cameraDistance = camera.snapshot().distance.coerceAtLeast(1f)
+        val markerScale = (cameraDistance * 0.018f).coerceIn(0.12f, 0.42f)
+        val selectedId = lightManager.selectedLightId()
+
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        lights.forEach { light ->
+            val position = light.transform.position
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, position.x, position.y, position.z)
+            Matrix.scaleM(model, 0, markerScale, markerScale, markerScale)
+            setMvp(model)
+            val colors = lightMarkerColors[light.type] ?: previewDiamondColors
+            drawGeometry(
+                previewDiamondPositions,
+                colors,
+                previewDiamondPositions.limit() / 3,
+                GLES30.GL_TRIANGLES
+            )
+
+            // The selected light gets the same XYZ transform handles as scene objects.
+            // SELECT mode intentionally defaults to MOVE, matching the existing editor.
+            if (light.id == selectedId) {
+                val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+                val handleScale = (cameraDistance * 0.055f).coerceIn(0.55f, 2.2f)
+                Matrix.setIdentityM(model, 0)
+                Matrix.translateM(model, 0, position.x, position.y, position.z)
+                Matrix.scaleM(model, 0, handleScale, handleScale, handleScale)
+                setMvp(model)
+                when (displayMode) {
+                    TransformMode.MOVE -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+                    TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
+                    TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_TRIANGLES)
+                    TransformMode.SELECT -> Unit
+                }
+            }
+        }
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private fun drawPathPreviewMarker() {
