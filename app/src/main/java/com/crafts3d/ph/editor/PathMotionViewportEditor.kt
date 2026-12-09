@@ -34,6 +34,7 @@ internal class PathMotionViewportEditor(
     private var curveBaseOutgoing: Vector3? = null
     private var curveBaseIncoming: Vector3? = null
     private var activeGizmoAxis: AxisHit? = null
+    private var activeControl = Renderer3D.PathControlKind.ANCHOR
     private var lastTouchX = 0f
     private var lastTouchY = 0f
 
@@ -59,8 +60,8 @@ internal class PathMotionViewportEditor(
                 val gizmoTarget = activePathId?.let { pathId ->
                     val path = readProject().paths.firstOrNull { it.id == pathId }
                     val index = activePointIndex
-                    if (path != null && index in path.points.indices && (index == 0 || index == path.points.lastIndex)) {
-                        renderer.pickPathGizmoAxis(event.x, event.y, pathId, index)
+                    if (path != null && index in path.points.indices) {
+                        renderer.pickPathGizmoAxis(event.x, event.y, pathId, index, activeControl)
                     } else null
                 }
                 if (gizmoTarget != null) {
@@ -82,7 +83,8 @@ internal class PathMotionViewportEditor(
                 if (handle != null) {
                     activePathId = handle.pathId
                     activePointIndex = handle.pointIndex
-                    renderer.setPathGizmoTarget(null)
+                    activeControl = if (handle.incoming) Renderer3D.PathControlKind.INCOMING_HANDLE else Renderer3D.PathControlKind.OUTGOING_HANDLE
+                    renderer.setPathGizmoTarget(handle.pathId, handle.pointIndex, activeControl)
                     dragKind = if (handle.incoming) DragKind.INCOMING_HANDLE else DragKind.OUTGOING_HANDLE
                     captured = true
                     return true
@@ -91,10 +93,8 @@ internal class PathMotionViewportEditor(
                 if (anchor != null) {
                     activePathId = anchor.pathId
                     activePointIndex = anchor.pointIndex
-                    val selectedPath = readProject().paths.firstOrNull { it.id == anchor.pathId }
-                    if (selectedPath != null && (anchor.pointIndex == 0 || anchor.pointIndex == selectedPath.points.lastIndex)) {
-                        renderer.setPathGizmoTarget(anchor.pathId, anchor.pointIndex)
-                    } else renderer.setPathGizmoTarget(null)
+                    activeControl = Renderer3D.PathControlKind.ANCHOR
+                    renderer.setPathGizmoTarget(anchor.pathId, anchor.pointIndex, activeControl)
                     dragKind = DragKind.ANCHOR
                     captured = true
                     return true
@@ -156,7 +156,7 @@ internal class PathMotionViewportEditor(
         val data = readProject()
         val path = data.paths.firstOrNull { it.id == pathId } ?: return
         if (activePointIndex !in path.points.indices) return
-        val worldPosition = renderer.pathPointToWorld(path, activePointIndex) ?: return
+        val worldPosition = renderer.pathControlPointToWorld(path, activePointIndex, activeControl) ?: return
         val amount = (dx * axis.screenUnitX + dy * axis.screenUnitY) * axis.worldUnitsPerPixel
         val movedWorld = Vector3(
             worldPosition.x + axis.worldAxisX * amount,
@@ -165,7 +165,16 @@ internal class PathMotionViewportEditor(
         )
         val localPosition = renderer.worldPointToPathSpace(path, movedWorld) ?: return
         val points = path.points.toMutableList()
-        points[activePointIndex] = points[activePointIndex].copy(position = localPosition)
+        val selectedPoint = points[activePointIndex]
+        points[activePointIndex] = when (activeControl) {
+            Renderer3D.PathControlKind.ANCHOR -> selectedPoint.copy(position = localPosition)
+            Renderer3D.PathControlKind.INCOMING_HANDLE -> selectedPoint.copy(incomingHandle = Vector3(
+                localPosition.x - selectedPoint.position.x, localPosition.y - selectedPoint.position.y, localPosition.z - selectedPoint.position.z
+            ))
+            Renderer3D.PathControlKind.OUTGOING_HANDLE -> selectedPoint.copy(outgoingHandle = Vector3(
+                localPosition.x - selectedPoint.position.x, localPosition.y - selectedPoint.position.y, localPosition.z - selectedPoint.position.z
+            ))
+        }
         writeProject(data.copy(paths = data.paths.map { if (it.id == pathId) path.copy(points = points) else it }))
     }
 
