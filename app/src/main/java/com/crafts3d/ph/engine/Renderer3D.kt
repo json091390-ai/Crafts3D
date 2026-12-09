@@ -786,8 +786,10 @@ class Renderer3D(
                     val ray = com.crafts3d.ph.scene.LightDirectionMath.directionalRayDirection(light.transform.rotation)
                     floatArrayOf(ray.x, ray.y, ray.z)
                 }
-                com.crafts3d.ph.scene.LightType.SPOT ->
-                    floatArrayOf(-sin(yaw).toFloat() * cos(pitch).toFloat(), sin(pitch).toFloat(), -cos(yaw).toFloat() * cos(pitch).toFloat())
+                com.crafts3d.ph.scene.LightType.SPOT -> {
+                    val forward = com.crafts3d.ph.scene.LightDirectionMath.spotForwardDirection(light.transform.rotation)
+                    floatArrayOf(forward.x, forward.y, forward.z)
+                }
                 com.crafts3d.ph.scene.LightType.POINT -> floatArrayOf(0f, -1f, 0f)
             }
             val length = sqrt(direction.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.0001f)
