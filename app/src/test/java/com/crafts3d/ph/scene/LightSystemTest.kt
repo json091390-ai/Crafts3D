@@ -143,4 +143,31 @@ class LightSystemTest {
         assertEquals(1f, length, 0.0001f)
     }
 
+
+    @Test
+    fun spotlightForwardDirectionUsesYawThenPitchConvention() {
+        val forward = LightDirectionMath.spotForwardDirection(Vector3())
+        assertEquals(0f, forward.x, 0.0001f)
+        assertEquals(0f, forward.y, 0.0001f)
+        assertEquals(-1f, forward.z, 0.0001f)
+
+        val pitched = LightDirectionMath.spotForwardDirection(Vector3(x = 90f))
+        assertEquals(0f, pitched.x, 0.0001f)
+        assertEquals(1f, pitched.y, 0.0001f)
+        assertEquals(0f, pitched.z, 0.0001f)
+
+        val yawed = LightDirectionMath.spotForwardDirection(Vector3(y = 90f))
+        assertEquals(-1f, yawed.x, 0.0001f)
+        assertEquals(0f, yawed.y, 0.0001f)
+        assertEquals(0f, yawed.z, 0.0001f)
+    }
+
+    @Test
+    fun spotlightForwardDirectionRemainsUnitLength() {
+        val direction = LightDirectionMath.spotForwardDirection(Vector3(x = -27f, y = 141f))
+        val length = kotlin.math.sqrt(
+            direction.x * direction.x + direction.y * direction.y + direction.z * direction.z
+        )
+        assertEquals(1f, length, 0.0001f)
+    }
 }
