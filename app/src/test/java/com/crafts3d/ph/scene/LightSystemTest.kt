@@ -116,4 +116,31 @@ class LightSystemTest {
         }
     }
 
+    @Test
+    fun directionalLightRotationUsesDownwardDefaultAndYawThenPitchConvention() {
+        val downward = LightDirectionMath.directionalRayDirection(Vector3())
+        assertEquals(0f, downward.x, 0.0001f)
+        assertEquals(-1f, downward.y, 0.0001f)
+        assertEquals(0f, downward.z, 0.0001f)
+
+        val pitchQuarterTurn = LightDirectionMath.directionalRayDirection(Vector3(x = 90f))
+        assertEquals(0f, pitchQuarterTurn.x, 0.0001f)
+        assertEquals(0f, pitchQuarterTurn.y, 0.0001f)
+        assertEquals(-1f, pitchQuarterTurn.z, 0.0001f)
+
+        val yawQuarterTurn = LightDirectionMath.directionalRayDirection(Vector3(x = 90f, y = 90f))
+        assertEquals(-1f, yawQuarterTurn.x, 0.0001f)
+        assertEquals(0f, yawQuarterTurn.y, 0.0001f)
+        assertEquals(0f, yawQuarterTurn.z, 0.0001f)
+    }
+
+    @Test
+    fun directionalLightRayDirectionRemainsUnitLength() {
+        val direction = LightDirectionMath.directionalRayDirection(Vector3(x = 37f, y = 123f))
+        val length = kotlin.math.sqrt(
+            direction.x * direction.x + direction.y * direction.y + direction.z * direction.z
+        )
+        assertEquals(1f, length, 0.0001f)
+    }
+
 }
