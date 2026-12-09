@@ -173,6 +173,7 @@ class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun selectedLight(): SceneLight? = registry.selected()
     fun selectedLightId(): String? = registry.selectedId()
     fun allLights(): List<SceneLight> = registry.snapshot()
+    fun renderableLights(limit: Int): List<SceneLight> = registry.renderableSnapshot(limit)
     fun lightCount(): Int = registry.count()
     fun restoreLights(lights: List<SceneLight>, selectedId: String?): Boolean = registry.replaceAll(lights, selectedId)
 }
