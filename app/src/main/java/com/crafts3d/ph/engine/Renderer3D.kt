@@ -328,16 +328,24 @@ class Renderer3D(
         return com.crafts3d.ph.scene.Vector3(point.position.x + offset.x, point.position.y + offset.y, point.position.z + offset.z)
     }
 
-    /** Select the nearest visible light marker in the current viewport frame. */
+    /** Select the nearest visible light marker, prioritizing the selected light's gizmo handles. */
     fun pickLightAtScreen(screenX: Float, screenY: Float): String? {
+        val lights = lightManager.allLights()
+        val selectedId = lightManager.selectedLightId()
+        val selected = lights.firstOrNull { it.id == selectedId }
+        if (selected != null) {
+            val projected = projectPathPoint(selected.transform.position)
+            if (projected != null && kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY) <= 110f) {
+                return selected.id
+            }
+        }
+
         var bestId: String? = null
         var bestDistance = 28f
-        val selectedId = lightManager.selectedLightId()
-        lightManager.allLights().forEach { light ->
-            val hitRadius = if (light.id == selectedId) 110f else 28f
+        lights.asSequence().filter { it.id != selectedId }.forEach { light ->
             val projected = projectPathPoint(light.transform.position) ?: return@forEach
             val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
-            if (distance < hitRadius && distance < bestDistance.coerceAtLeast(if (light.id == selectedId) 110f else 28f)) {
+            if (distance < bestDistance) {
                 bestDistance = distance
                 bestId = light.id
             }
