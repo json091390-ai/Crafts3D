@@ -124,7 +124,7 @@ class Renderer3D(
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
         var best: PathAnchorHit? = null
         var bestDistance = 32f
-        pathMotionPaths.forEach { path ->
+        worldPathMotionPaths().forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val projected = projectPathPoint(point.position) ?: return@forEachIndexed
                 val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
@@ -230,8 +230,13 @@ class Renderer3D(
     }
 
     fun setPathMotionPaths(paths: List<BezierMotionPath>) {
-        pathMotionPaths = paths.mapNotNull { it.toWorldSpace(scene) }
+        // Keep canonical owner-local data. Resolve world transforms per frame so
+        // moving/rotating/scaling an owner moves its path immediately.
+        pathMotionPaths = paths.toList()
     }
+
+    private fun worldPathMotionPaths(): List<BezierMotionPath> =
+        pathMotionPaths.mapNotNull { it.toWorldSpace(scene) }
 
     fun worldPointToPathSpace(path: BezierMotionPath, worldPoint: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3? {
         val ownerId = path.parentObjectId ?: return worldPoint
@@ -539,7 +544,7 @@ class Renderer3D(
 
     /** Draw editable Bezier motion paths as depth-tested 3D tubes and spherical controls. */
     private fun drawPathMotionPaths() {
-        val paths = pathMotionPaths
+        val paths = worldPathMotionPaths()
         if (paths.isEmpty()) return
 
         Matrix.setIdentityM(model, 0)
