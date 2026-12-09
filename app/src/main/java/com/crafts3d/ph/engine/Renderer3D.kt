@@ -740,10 +740,7 @@ class Renderer3D(
      * the first four enabled lights to stay within conservative mobile GLES limits.
      */
     private fun applySceneLights() {
-        val active = lightManager.allLights().asSequence()
-            .filter { it.enabled && it.properties.isValid() }
-            .take(MAX_RENDER_LIGHTS)
-            .toList()
+        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
         val colors = FloatArray(MAX_RENDER_LIGHTS * 4)
         val positions = FloatArray(MAX_RENDER_LIGHTS * 4)
         val directions = FloatArray(MAX_RENDER_LIGHTS * 4)
