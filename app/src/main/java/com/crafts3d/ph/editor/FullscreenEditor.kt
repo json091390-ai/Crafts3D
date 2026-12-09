@@ -1131,18 +1131,61 @@ class FullscreenEditor(
                     addView(TextView(context).apply {
                         text = light.name
                         textSize = 10f
-                        setTextColor(Color.WHITE)
+                        setTextColor(if (light.enabled) Color.WHITE else Color.GRAY)
                     }, LinearLayout.LayoutParams(0, dp(30), 1f))
-                    addView(TextView(context).apply {
-                        text = "×"
-                        textSize = 17f
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.LTGRAY)
-                        setOnClickListener {
-                            lightManager.removeLight(light.id)
-                            refreshLightsPanel()
+
+                    fun action(glyph: String, description: String, onAction: () -> Unit) {
+                        addView(TextView(context).apply {
+                            text = glyph
+                            contentDescription = description
+                            textSize = 14f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.LTGRAY)
+                            isFocusable = true
+                            isClickable = true
+                            setOnClickListener { onAction() }
+                        }, LinearLayout.LayoutParams(dp(28), dp(30)))
+                    }
+                    action(if (light.enabled) "●" else "○", if (light.enabled) "Disable light" else "Enable light") {
+                        lightManager.updateLight(light.copy(enabled = !light.enabled))
+                        refreshLightsPanel()
+                    }
+                    action("✎", "Rename light") {
+                        val input = EditText(context).apply {
+                            setSingleLine(true)
+                            setText(light.name)
+                            setSelection(text.length)
                         }
-                    }, LinearLayout.LayoutParams(dp(30), dp(30)))
+                        android.app.AlertDialog.Builder(context)
+                            .setTitle("Rename Light")
+                            .setView(input)
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Save") { _, _ ->
+                                val newName = input.text.toString().trim()
+                                if (newName.isNotEmpty()) {
+                                    val duplicateName = lightManager.allLights().any {
+                                        it.id != light.id && it.name.equals(newName, ignoreCase = true)
+                                    }
+                                    if (duplicateName) {
+                                        Toast.makeText(context, "A light with that name already exists.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        lightManager.updateLight(light.copy(name = newName))
+                                    }
+                                }
+                                refreshLightsPanel()
+                            }
+                            .show()
+                    }
+                    action("⧉", "Duplicate light") {
+                        if (lightManager.duplicateLight(light.id) == null) {
+                            Toast.makeText(context, "Light limit reached (256).", Toast.LENGTH_SHORT).show()
+                        }
+                        refreshLightsPanel()
+                    }
+                    action("×", "Delete light") {
+                        lightManager.removeLight(light.id)
+                        refreshLightsPanel()
+                    }
                 }, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(3) })
             }
             if (lightManager.lightCount() == 0) {
