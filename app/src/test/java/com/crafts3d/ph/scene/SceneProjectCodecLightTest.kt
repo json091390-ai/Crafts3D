@@ -1,0 +1,98 @@
+package com.crafts3d.ph.scene
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SceneProjectCodecLightTest {
+    @Test
+    fun roundTripsLightTypesTransformsPropertiesAndSelection() {
+        val identity = ProjectIdentity.create("Lighting Project")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val manager = LightManager()
+        val directional = manager.addLight(LightType.DIRECTIONAL, "Key Light")
+        val point = manager.addLight(LightType.POINT, "Fill Light")
+        val spot = manager.addLight(LightType.SPOT, "Rim Light")
+        assertTrue(manager.updateLight(directional.copy(
+            transform = Transform3D(
+                position = Vector3(1f, 2f, 3f),
+                rotation = Vector3(15f, 25f, 35f)
+            ),
+            properties = LightProperties(
+                color = 0xFFCC8844.toInt(),
+                intensity = 2.5f,
+                range = 24f,
+                innerConeDegrees = 12f,
+                outerConeDegrees = 31f
+            )
+        )))
+        manager.selectLight(point.id)
+
+        val encoded = SceneProjectCodec.encode(
+            identity = identity,
+            objects = listOf(cube),
+            lights = manager.allLights(),
+            selectedLightId = manager.selectedLightId()
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        assertEquals(manager.allLights(), decoded!!.lights)
+        assertEquals(point.id, decoded.selectedLightId)
+        assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(setOf(LightType.DIRECTIONAL, LightType.POINT, LightType.SPOT), decoded.lights.map { it.type }.toSet())
+    }
+
+    @Test
+    fun oldProjectsWithoutLightSectionLoadWithEmptyLightRegistry() {
+        val identity = ProjectIdentity.create("Legacy Project")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val root = JSONObject(SceneProjectCodec.encode(identity, listOf(cube)))
+        root.put("schemaVersion", 9)
+        root.remove("lights")
+        root.remove("selectedLightId")
+
+        val decoded = SceneProjectCodec.decode(root.toString())
+
+        assertNotNull(decoded)
+        assertTrue(decoded!!.lights.isEmpty())
+        assertNull(decoded.selectedLightId)
+    }
+
+    @Test
+    fun rejectsUnknownSelectedLightAndInvalidLightProperties() {
+        val identity = ProjectIdentity.create("Invalid Light Project")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val light = SceneLight(name = "Point 1", type = LightType.POINT)
+        val encoded = SceneProjectCodec.encode(identity, listOf(cube), lights = listOf(light))
+        val badSelection = JSONObject(encoded).put("selectedLightId", "missing")
+        assertNull(SceneProjectCodec.decode(badSelection.toString()))
+
+        val badProperties = JSONObject(encoded)
+        badProperties.getJSONArray("lights").getJSONObject(0)
+            .getJSONObject("properties").put("intensity", Double.NaN)
+        assertNull(SceneProjectCodec.decode(badProperties.toString()))
+    }
+
+    @Test
+    fun registryRestoreIsAtomicAndRestoresSelection() {
+        val manager = LightManager()
+        val existing = manager.addLight(LightType.DIRECTIONAL)
+        val restored = listOf(
+            SceneLight(id = "point-id", name = "Point 1", type = LightType.POINT),
+            SceneLight(id = "spot-id", name = "Spot 1", type = LightType.SPOT)
+        )
+
+        assertTrue(manager.restoreLights(restored, "spot-id"))
+        assertEquals(restored, manager.allLights())
+        assertEquals("spot-id", manager.selectedLightId())
+
+        assertTrue(!manager.restoreLights(listOf(restored.first(), restored.first()), "point-id"))
+        assertEquals(restored, manager.allLights())
+        assertEquals("spot-id", manager.selectedLightId())
+        assertTrue(existing.id != manager.selectedLightId())
+    }
+}
