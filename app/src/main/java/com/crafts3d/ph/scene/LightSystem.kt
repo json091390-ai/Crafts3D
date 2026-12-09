@@ -37,110 +37,67 @@ data class SceneLight(
  * parent safely falls back to the stored transform so legacy scenes stay usable.
  */
 object LightTransformResolver {
-    /** Resolve the light through the complete object hierarchy using the renderer's matrix convention. */
     fun resolve(light: SceneLight, objects: List<SceneObject>): Transform3D {
-        val world = lightWorldMatrix(light, objects) ?: return light.transform
-        return decomposeTrs(world, rejectShear = false) ?: light.transform
-    }
-
-    /**
-     * Re-parent a light without moving it in world space. Returns null when the
-     * target is invalid or the resulting local matrix cannot be represented as TRS.
-     */
-    fun attachPreservingWorld(
-        light: SceneLight,
-        targetObjectId: String,
-        objects: List<SceneObject>
-    ): SceneLight? {
-        val world = lightWorldMatrix(light, objects) ?: return null
         val byId = objects.associateBy { it.id }
-        if (targetObjectId !in byId) return null
-        val parentWorld = objectWorldMatrix(targetObjectId, byId, mutableSetOf()) ?: return null
-        val inverseParent = FloatArray(16)
-        if (!android.opengl.Matrix.invertM(inverseParent, 0, parentWorld, 0)) return null
-        val local = FloatArray(16)
-        android.opengl.Matrix.multiplyMM(local, 0, inverseParent, 0, world, 0)
-        val transform = decomposeTrs(local, rejectShear = true) ?: return null
-        return light.copy(parentObjectId = targetObjectId, transform = transform)
+        val chain = mutableListOf<SceneObject>()
+        val visited = mutableSetOf<String>()
+        var parentId = light.parentObjectId
+        while (parentId != null) {
+            if (!visited.add(parentId)) return light.transform
+            val parent = byId[parentId] ?: return light.transform
+            chain.add(parent)
+            parentId = parent.parentId
+        }
+        var position = light.transform.position
+        var rotation = light.transform.rotation
+        var scale = light.transform.scale
+        for (parent in chain.asReversed()) {
+            val scaled = Vector3(position.x * parent.transform.scale.x, position.y * parent.transform.scale.y, position.z * parent.transform.scale.z)
+            position = add(parent.transform.position, rotate(scaled, parent.transform.rotation))
+            rotation = add(rotation, parent.transform.rotation)
+            scale = Vector3(scale.x * parent.transform.scale.x, scale.y * parent.transform.scale.y, scale.z * parent.transform.scale.z)
+        }
+        return Transform3D(position, rotation, scale)
     }
 
-    /** Detach a light while retaining its resolved world-space transform. */
+    fun attachPreservingWorld(light: SceneLight, targetObjectId: String, objects: List<SceneObject>): SceneLight? {
+        if (objects.none { it.id == targetObjectId }) return null
+        val world = resolve(light, objects)
+        val parent = resolve(SceneLight(name = "Parent Resolver", type = LightType.POINT, parentObjectId = targetObjectId), objects)
+        if (parent.scale.x == 0f || parent.scale.y == 0f || parent.scale.z == 0f) return null
+        val unrotated = inverseRotate(subtract(world.position, parent.position), parent.rotation)
+        val localPosition = Vector3(unrotated.x / parent.scale.x, unrotated.y / parent.scale.y, unrotated.z / parent.scale.z)
+        val localRotation = Vector3(world.rotation.x - parent.rotation.x, world.rotation.y - parent.rotation.y, world.rotation.z - parent.rotation.z)
+        val localScale = Vector3(world.scale.x / parent.scale.x, world.scale.y / parent.scale.y, world.scale.z / parent.scale.z)
+        if (listOf(localPosition.x,localPosition.y,localPosition.z,localRotation.x,localRotation.y,localRotation.z,localScale.x,localScale.y,localScale.z).any { !it.isFinite() } ||
+            localScale.x <= 0f || localScale.y <= 0f || localScale.z <= 0f) return null
+        return light.copy(parentObjectId = targetObjectId, transform = Transform3D(localPosition, localRotation, localScale))
+    }
+
     fun detachPreservingWorld(light: SceneLight, objects: List<SceneObject>): SceneLight =
         light.copy(parentObjectId = null, transform = resolve(light, objects))
 
-    private fun lightWorldMatrix(light: SceneLight, objects: List<SceneObject>): FloatArray? {
-        val byId = objects.associateBy { it.id }
-        val parentId = light.parentObjectId
-        val parentWorld = if (parentId == null) identity() else
-            objectWorldMatrix(parentId, byId, mutableSetOf()) ?: return null
-        val local = transformMatrix(light.transform)
-        return FloatArray(16).also { android.opengl.Matrix.multiplyMM(it, 0, parentWorld, 0, local, 0) }
-            .takeIf { matrix -> matrix.all(Float::isFinite) }
+    private fun add(a: Vector3, b: Vector3) = Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
+    private fun subtract(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
+
+    private fun rotate(v: Vector3, r: Vector3): Vector3 {
+        val x = Math.toRadians(r.x.toDouble()); val y = Math.toRadians(r.y.toDouble()); val z = Math.toRadians(r.z.toDouble())
+        val cx = kotlin.math.cos(x).toFloat(); val sx = kotlin.math.sin(x).toFloat()
+        val cy = kotlin.math.cos(y).toFloat(); val sy = kotlin.math.sin(y).toFloat()
+        val cz = kotlin.math.cos(z).toFloat(); val sz = kotlin.math.sin(z).toFloat()
+        val rx = v.x; val ry = v.y * cx - v.z * sx; val rz = v.y * sx + v.z * cx
+        val yx = rx * cy + rz * sy; val yy = ry; val yz = -rx * sy + rz * cy
+        return Vector3(yx * cz - yy * sz, yx * sz + yy * cz, yz)
     }
 
-    private fun objectWorldMatrix(
-        id: String,
-        objects: Map<String, SceneObject>,
-        visiting: MutableSet<String>
-    ): FloatArray? {
-        if (!visiting.add(id)) return null
-        val item = objects[id] ?: return null
-        val local = transformMatrix(item.transform)
-        val parentId = item.parentId ?: return local
-        val parent = objectWorldMatrix(parentId, objects, visiting) ?: return null
-        return FloatArray(16).also { android.opengl.Matrix.multiplyMM(it, 0, parent, 0, local, 0) }
-            .takeIf { matrix -> matrix.all(Float::isFinite) }
-    }
-
-    private fun identity() = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
-
-    private fun transformMatrix(transform: Transform3D): FloatArray {
-        val matrix = identity()
-        android.opengl.Matrix.translateM(matrix, 0, transform.position.x, transform.position.y, transform.position.z)
-        android.opengl.Matrix.rotateM(matrix, 0, transform.rotation.x, 1f, 0f, 0f)
-        android.opengl.Matrix.rotateM(matrix, 0, transform.rotation.y, 0f, 1f, 0f)
-        android.opengl.Matrix.rotateM(matrix, 0, transform.rotation.z, 0f, 0f, 1f)
-        android.opengl.Matrix.scaleM(matrix, 0, transform.scale.x, transform.scale.y, transform.scale.z)
-        return matrix
-    }
-
-    private fun decomposeTrs(matrix: FloatArray, rejectShear: Boolean): Transform3D? {
-        if (matrix.size < 16 || matrix.any { !it.isFinite() }) return null
-        val sx = kotlin.math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1] + matrix[2] * matrix[2])
-        val sy = kotlin.math.sqrt(matrix[4] * matrix[4] + matrix[5] * matrix[5] + matrix[6] * matrix[6])
-        val sz = kotlin.math.sqrt(matrix[8] * matrix[8] + matrix[9] * matrix[9] + matrix[10] * matrix[10])
-        if (sx < 0.000001f || sy < 0.000001f || sz < 0.000001f) return null
-        val x0 = matrix[0] / sx; val x1 = matrix[1] / sx; val x2 = matrix[2] / sx
-        val y0 = matrix[4] / sy; val y1 = matrix[5] / sy; val y2 = matrix[6] / sy
-        val z0 = matrix[8] / sz; val z1 = matrix[9] / sz; val z2 = matrix[10] / sz
-        val shearXY = x0 * y0 + x1 * y1 + x2 * y2
-        val shearXZ = x0 * z0 + x1 * z1 + x2 * z2
-        val shearYZ = y0 * z0 + y1 * z1 + y2 * z2
-        if (rejectShear && maxOf(kotlin.math.abs(shearXY), kotlin.math.abs(shearXZ), kotlin.math.abs(shearYZ)) > 0.001f) return null
-        val determinant = x0 * (y1 * z2 - y2 * z1) - y0 * (x1 * z2 - x2 * z1) + z0 * (x1 * y2 - x2 * y1)
-        val signedSx = if (determinant < 0f) -sx else sx
-        val r00 = matrix[0] / signedSx
-        val r01 = matrix[4] / sy
-        val r02 = (matrix[8] / sz).coerceIn(-1f, 1f)
-        val r12 = matrix[9] / sz
-        val r22 = matrix[10] / sz
-        val ry = kotlin.math.asin(r02)
-        val cy = kotlin.math.cos(ry)
-        val rx: Float
-        val rz: Float
-        if (kotlin.math.abs(cy) > 0.0001f) {
-            rx = kotlin.math.atan2(-r12, r22)
-            rz = kotlin.math.atan2(-r01, r00)
-        } else {
-            rx = kotlin.math.atan2(matrix[6] / sy, matrix[5] / sy)
-            rz = 0f
-        }
-        val degrees = (180.0 / Math.PI).toFloat()
-        return Transform3D(
-            position = Vector3(matrix[12], matrix[13], matrix[14]),
-            rotation = Vector3(rx * degrees, ry * degrees, rz * degrees),
-            scale = Vector3(signedSx, sy, sz)
-        )
+    private fun inverseRotate(v: Vector3, r: Vector3): Vector3 {
+        val z = Math.toRadians(-r.z.toDouble()); val y = Math.toRadians(-r.y.toDouble()); val x = Math.toRadians(-r.x.toDouble())
+        val cz = kotlin.math.cos(z).toFloat(); val sz = kotlin.math.sin(z).toFloat()
+        val cy = kotlin.math.cos(y).toFloat(); val sy = kotlin.math.sin(y).toFloat()
+        val cx = kotlin.math.cos(x).toFloat(); val sx = kotlin.math.sin(x).toFloat()
+        val rzX = v.x * cz - v.y * sz; val rzY = v.x * sz + v.y * cz; val rzZ = v.z
+        val ryX = rzX * cy - rzZ * sy; val ryY = rzY; val ryZ = rzX * sy + rzZ * cy
+        return Vector3(ryX, ryY * cx - ryZ * sx, ryY * sx + ryZ * cx)
     }
 }
 
