@@ -25,8 +25,54 @@ data class SceneLight(
     val type: LightType,
     val transform: Transform3D = Transform3D(),
     val properties: LightProperties = LightProperties(),
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /** Optional scene-object parent. Transform is stored in parent-local space when set. */
+    val parentObjectId: String? = null
 )
+
+
+/**
+ * Resolves a light's local transform through the scene-object parent chain.
+ * Scene objects and lights use the editor's XYZ Euler convention. A missing
+ * parent safely falls back to the stored transform so legacy scenes stay usable.
+ */
+object LightTransformResolver {
+    fun resolve(light: SceneLight, objects: List<SceneObject>): Transform3D {
+        val byId = objects.associateBy { it.id }
+        val chain = mutableListOf<SceneObject>()
+        val visited = mutableSetOf<String>()
+        var parentId = light.parentObjectId
+        while (parentId != null) {
+            if (!visited.add(parentId)) return light.transform
+            val parent = byId[parentId] ?: return light.transform
+            chain.add(parent)
+            parentId = parent.parentId
+        }
+        var position = light.transform.position
+        var rotation = light.transform.rotation
+        var scale = light.transform.scale
+        // Apply ancestors from the root down to the direct parent.
+        for (parent in chain.asReversed()) {
+            val scaled = Vector3(position.x * parent.transform.scale.x, position.y * parent.transform.scale.y, position.z * parent.transform.scale.z)
+            position = add(parent.transform.position, rotate(scaled, parent.transform.rotation))
+            rotation = Vector3(rotation.x + parent.transform.rotation.x, rotation.y + parent.transform.rotation.y, rotation.z + parent.transform.rotation.z)
+            scale = Vector3(scale.x * parent.transform.scale.x, scale.y * parent.transform.scale.y, scale.z * parent.transform.scale.z)
+        }
+        return Transform3D(position, rotation, scale)
+    }
+
+    private fun add(a: Vector3, b: Vector3) = Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
+
+    private fun rotate(v: Vector3, r: Vector3): Vector3 {
+        val x = Math.toRadians(r.x.toDouble()); val y = Math.toRadians(r.y.toDouble()); val z = Math.toRadians(r.z.toDouble())
+        val cx = kotlin.math.cos(x).toFloat(); val sx = kotlin.math.sin(x).toFloat()
+        val cy = kotlin.math.cos(y).toFloat(); val sy = kotlin.math.sin(y).toFloat()
+        val cz = kotlin.math.cos(z).toFloat(); val sz = kotlin.math.sin(z).toFloat()
+        val rx = v.x; val ry = v.y * cx - v.z * sx; val rz = v.y * sx + v.z * cx
+        val yx = rx * cy + rz * sy; val yy = ry; val yz = -rx * sy + rz * cy
+        return Vector3(yx * cz - yy * sz, yx * sz + yy * cz, yz)
+    }
+}
 
 /**
  * Thread-safe light registry. The renderer consumes immutable snapshots so
