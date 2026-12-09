@@ -655,8 +655,8 @@ class Renderer3D(
         for (i in ring.indices) {
             val a = ring[i]
             val b = ring[(i + 1) % ring.size]
-            addTriangle(p, c, top[0], top[1], top[2], a[0], a[1], a[2], b[0], b[1], b[2], 0.13f, 0.83f, 0.93f)
-            addTriangle(p, c, bottom[0], bottom[1], bottom[2], b[0], b[1], b[2], a[0], a[1], a[2], 0.06f, 0.58f, 0.72f)
+            addTriangle(p, c, top[0], top[1], top[2], b[0], b[1], b[2], a[0], a[1], a[2], 0.13f, 0.83f, 0.93f)
+            addTriangle(p, c, bottom[0], bottom[1], bottom[2], a[0], a[1], a[2], b[0], b[1], b[2], 0.06f, 0.58f, 0.72f)
         }
         previewDiamondPositions = floatBuffer(p.toFloatArray())
         previewDiamondColors = floatBuffer(c.toFloatArray())
