@@ -97,4 +97,38 @@ class SceneProjectCodecLightTest {
         assertEquals("spot-id", manager.selectedLightId())
         assertTrue(existing.id != manager.selectedLightId())
     }
+
+    @Test
+    fun presetAppliedLightPropertiesSurviveProjectSaveAndReload() {
+        val identity = ProjectIdentity.create("Preset Persistence Project")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val manager = LightManager()
+        val directional = manager.addLight(LightType.DIRECTIONAL, "Studio")
+        val point = manager.addLight(LightType.POINT, "Fill")
+        val spot = manager.addLight(LightType.SPOT, "Accent")
+
+        listOf(directional, point, spot).forEach { light ->
+            val preset = LightPreset.values().first { it.lightType == light.type }
+            val updated = preset.applyTo(light)
+            assertNotNull(updated)
+            assertTrue(manager.updateLight(updated!!))
+        }
+        manager.selectLight(spot.id)
+
+        val encoded = SceneProjectCodec.encode(
+            identity = identity,
+            objects = listOf(cube),
+            lights = manager.allLights(),
+            selectedLightId = manager.selectedLightId()
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        assertEquals(manager.allLights(), decoded!!.lights)
+        assertEquals(spot.id, decoded.selectedLightId)
+        LightPreset.values().forEach { preset ->
+            val savedLight = decoded.lights.first { it.type == preset.lightType }
+            assertEquals(preset.properties, savedLight.properties)
+        }
+    }
 }
