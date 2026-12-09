@@ -514,6 +514,8 @@ class FullscreenEditor(
             onProjectChanged = { data ->
                 val saved = updatePathMotionProject(data)
                 if (saved) {
+                    // Path edits may change the owner's bind pose; recapture it before evaluation.
+                    pathMotionRuntime.resetOwnerReferenceTransforms()
                     val frame = if (::animationPanel.isInitialized) {
                         animationPanel.activeTimelineSnapshot()?.currentFrame ?: 0
                     } else 0
