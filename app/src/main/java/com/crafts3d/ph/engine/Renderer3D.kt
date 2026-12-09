@@ -141,7 +141,7 @@ class Renderer3D(
     fun pickPathHandle(screenX: Float, screenY: Float): PathHandleHit? {
         var best: PathHandleHit? = null
         var bestDistance = 44f
-        pathMotionPaths.forEach { path ->
+        worldPathMotionPaths().forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val handles = listOf(
                     Triple(point.incomingHandle, true, kotlin.math.sqrt(point.incomingHandle.x * point.incomingHandle.x + point.incomingHandle.y * point.incomingHandle.y + point.incomingHandle.z * point.incomingHandle.z)),
@@ -171,7 +171,7 @@ class Renderer3D(
         var best: PathCurveHit? = null
         var bestDistance = 30f
         val steps = 48
-        pathMotionPaths.forEach { path ->
+        worldPathMotionPaths().forEach { path ->
             for (segment in 0 until path.points.lastIndex) {
                 val a = path.points[segment]
                 val b = path.points[segment + 1]
