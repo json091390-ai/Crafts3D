@@ -51,6 +51,19 @@ class Renderer3D(
     private val smoothMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
     private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
+    private data class CachedPathGeometry(
+        val source: BezierMotionPath,
+        val curvePositions: FloatBuffer?,
+        val curveColors: FloatBuffer?,
+        val curveVertexCount: Int,
+        val handlePositions: FloatBuffer?,
+        val handleColors: FloatBuffer?,
+        val handleVertexCount: Int,
+        val markerPositions: FloatBuffer?,
+        val markerColors: FloatBuffer?,
+        val markerVertexCount: Int
+    )
+    private val pathGeometryCache = mutableMapOf<String, CachedPathGeometry>()
     private lateinit var gizmoPositions: FloatBuffer
     private lateinit var gizmoColors: FloatBuffer
     private lateinit var rotatePositions: FloatBuffer
@@ -585,122 +598,149 @@ class Renderer3D(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
-    /** Draw editable Bezier motion paths as depth-tested 3D tubes and spherical controls. */
-    private fun drawPathMotionPaths() {
-        val paths = worldPathMotionPaths()
-        if (paths.isEmpty()) return
+    /** Build path-local geometry once; owner transforms are applied separately at draw time. */
+    private fun buildPathGeometry(path: BezierMotionPath): CachedPathGeometry {
+        val curvePositions = ArrayList<Float>()
+        val curveColors = ArrayList<Float>()
+        val handlePositions = ArrayList<Float>()
+        val handleColors = ArrayList<Float>()
+        val markerPositions = ArrayList<Float>()
+        val markerColors = ArrayList<Float>()
 
-        Matrix.setIdentityM(model, 0)
-        setMvp(model)
-        // Keep normal depth testing: paths belong on the actual floor plane, not
-        // in a screen overlay that floats over scene geometry.
-
-        paths.forEach { path ->
-            if (!path.isValid()) return@forEach
-
-            val curvePositions = ArrayList<Float>()
-            val curveColors = ArrayList<Float>()
-            val handlePositions = ArrayList<Float>()
-            val handleColors = ArrayList<Float>()
-            val markerPositions = ArrayList<Float>()
-            val markerColors = ArrayList<Float>()
-
-            for (segment in 0 until path.points.lastIndex) {
-                val a = path.points[segment]
-                val b = path.points[segment + 1]
-                val p0 = a.position
-                val p1 = com.crafts3d.ph.scene.Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
-                val p3 = b.position
-                val p2 = com.crafts3d.ph.scene.Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
-                fun pointAt(t: Float): com.crafts3d.ph.scene.Vector3 {
-                    val u = 1f - t
-                    val uu = u * u
-                    val tt = t * t
-                    return com.crafts3d.ph.scene.Vector3(
-                        p0.x * uu * u + 3f * p1.x * uu * t + 3f * p2.x * u * tt + p3.x * tt * t,
-                        p0.y * uu * u + 3f * p1.y * uu * t + 3f * p2.y * u * tt + p3.y * tt * t,
-                        p0.z * uu * u + 3f * p1.z * uu * t + 3f * p2.z * u * tt + p3.z * tt * t
-                    )
-                }
-                var previous = pointAt(0f)
-                for (step in 1..48) {
-                    val current = pointAt(step / 48f)
-                    addTubeSegment(
-                        curvePositions, curveColors,
-                        previous.x, previous.y, previous.z, current.x, current.y, current.z,
-                        0.05f, 0.20f, 0.82f, 1f
-                    )
-                    previous = current
-                }
-            }
-
-            fun addSphere(
-                center: com.crafts3d.ph.scene.Vector3,
-                radius: Float,
-                red: Float,
-                green: Float,
-                blue: Float
-            ) {
-                val latitudeSegments = 10
-                val longitudeSegments = 16
-                fun vertex(latitude: Int, longitude: Int): com.crafts3d.ph.scene.Vector3 {
-                    val theta = Math.PI * latitude / latitudeSegments
-                    val phi = 2.0 * Math.PI * longitude / longitudeSegments
-                    val ring = kotlin.math.sin(theta).toFloat() * radius
-                    return com.crafts3d.ph.scene.Vector3(
-                        center.x + kotlin.math.cos(phi).toFloat() * ring,
-                        center.y + kotlin.math.cos(theta).toFloat() * radius,
-                        center.z + kotlin.math.sin(phi).toFloat() * ring
-                    )
-                }
-                for (lat in 0 until latitudeSegments) {
-                    for (lon in 0 until longitudeSegments) {
-                        val a = vertex(lat, lon)
-                        val b = vertex(lat, lon + 1)
-                        val c = vertex(lat + 1, lon + 1)
-                        val d = vertex(lat + 1, lon)
-                        // Counter-clockwise winding keeps the outward sphere faces visible.
-                        addTriangle(markerPositions, markerColors, a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z, red, green, blue)
-                        addTriangle(markerPositions, markerColors, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z, red, green, blue)
-                    }
-                }
-            }
-
-            path.points.forEachIndexed { index, point ->
-                val anchor = point.position
-                val incoming = point.incomingHandle
-                val outgoing = point.outgoingHandle
-                val incomingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + incoming.x, anchor.y + incoming.y, anchor.z + incoming.z)
-                val outgoingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + outgoing.x, anchor.y + outgoing.y, anchor.z + outgoing.z)
-                if (incoming.x != 0f || incoming.y != 0f || incoming.z != 0f) {
-                    addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
-                        incomingPoint.x, incomingPoint.y + 0.01f, incomingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
-                    addSphere(incomingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
-                }
-                if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
-                    addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
-                        outgoingPoint.x, outgoingPoint.y + 0.01f, outgoingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
-                    addSphere(outgoingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
-                }
-                val isStart = index == 0
-                val isEnd = index == path.points.lastIndex
-                addSphere(
-                    anchor,
-                    if (isStart || isEnd) 0.16f else 0.13f,
-                    if (isStart) 0.18f else if (isEnd) 1f else 1f,
-                    if (isStart) 1f else if (isEnd) 0.22f else 0.82f,
-                    if (isStart) 0.42f else if (isEnd) 0.18f else 0.22f
+        for (segment in 0 until path.points.lastIndex) {
+            val a = path.points[segment]
+            val b = path.points[segment + 1]
+            val p0 = a.position
+            val p1 = com.crafts3d.ph.scene.Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
+            val p3 = b.position
+            val p2 = com.crafts3d.ph.scene.Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
+            fun pointAt(t: Float): com.crafts3d.ph.scene.Vector3 {
+                val u = 1f - t
+                val uu = u * u
+                val tt = t * t
+                return com.crafts3d.ph.scene.Vector3(
+                    p0.x * uu * u + 3f * p1.x * uu * t + 3f * p2.x * u * tt + p3.x * tt * t,
+                    p0.y * uu * u + 3f * p1.y * uu * t + 3f * p2.y * u * tt + p3.y * tt * t,
+                    p0.z * uu * u + 3f * p1.z * uu * t + 3f * p2.z * u * tt + p3.z * tt * t
                 )
             }
+            var previous = pointAt(0f)
+            for (step in 1..48) {
+                val current = pointAt(step / 48f)
+                addTubeSegment(
+                    curvePositions, curveColors,
+                    previous.x, previous.y, previous.z, current.x, current.y, current.z,
+                    0.05f, 0.20f, 0.82f, 1f
+                )
+                previous = current
+            }
+        }
 
-            if (curvePositions.isNotEmpty()) {
-                drawGeometry(floatBuffer(curvePositions.toFloatArray()), floatBuffer(curveColors.toFloatArray()), curvePositions.size / 3, GLES30.GL_TRIANGLES)
+        fun addSphere(
+            center: com.crafts3d.ph.scene.Vector3,
+            radius: Float,
+            red: Float,
+            green: Float,
+            blue: Float
+        ) {
+            val latitudeSegments = 10
+            val longitudeSegments = 16
+            fun vertex(latitude: Int, longitude: Int): com.crafts3d.ph.scene.Vector3 {
+                val theta = Math.PI * latitude / latitudeSegments
+                val phi = 2.0 * Math.PI * longitude / longitudeSegments
+                val ring = kotlin.math.sin(theta).toFloat() * radius
+                return com.crafts3d.ph.scene.Vector3(
+                    center.x + kotlin.math.cos(phi).toFloat() * ring,
+                    center.y + kotlin.math.cos(theta).toFloat() * radius,
+                    center.z + kotlin.math.sin(phi).toFloat() * ring
+                )
             }
-            if (handlePositions.isNotEmpty()) {
-                drawGeometry(floatBuffer(handlePositions.toFloatArray()), floatBuffer(handleColors.toFloatArray()), handlePositions.size / 3, GLES30.GL_TRIANGLES)
+            for (lat in 0 until latitudeSegments) {
+                for (lon in 0 until longitudeSegments) {
+                    val a = vertex(lat, lon)
+                    val b = vertex(lat, lon + 1)
+                    val c = vertex(lat + 1, lon + 1)
+                    val d = vertex(lat + 1, lon)
+                    addTriangle(markerPositions, markerColors, a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z, red, green, blue)
+                    addTriangle(markerPositions, markerColors, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z, red, green, blue)
+                }
             }
-            if (markerPositions.isNotEmpty()) {
-                drawGeometry(floatBuffer(markerPositions.toFloatArray()), floatBuffer(markerColors.toFloatArray()), markerPositions.size / 3, GLES30.GL_TRIANGLES)
+        }
+
+        path.points.forEachIndexed { index, point ->
+            val anchor = point.position
+            val incoming = point.incomingHandle
+            val outgoing = point.outgoingHandle
+            val incomingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + incoming.x, anchor.y + incoming.y, anchor.z + incoming.z)
+            val outgoingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + outgoing.x, anchor.y + outgoing.y, anchor.z + outgoing.z)
+            if (incoming.x != 0f || incoming.y != 0f || incoming.z != 0f) {
+                addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
+                    incomingPoint.x, incomingPoint.y + 0.01f, incomingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
+                addSphere(incomingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
+            }
+            if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
+                addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
+                    outgoingPoint.x, outgoingPoint.y + 0.01f, outgoingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
+                addSphere(outgoingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
+            }
+            val isStart = index == 0
+            val isEnd = index == path.points.lastIndex
+            addSphere(
+                anchor,
+                if (isStart || isEnd) 0.16f else 0.13f,
+                if (isStart) 0.18f else 1f,
+                if (isStart) 1f else if (isEnd) 0.22f else 0.82f,
+                if (isStart) 0.42f else if (isEnd) 0.18f else 0.22f
+            )
+        }
+
+        return CachedPathGeometry(
+            source = path,
+            curvePositions = curvePositions.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            curveColors = curveColors.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            curveVertexCount = curvePositions.size / 3,
+            handlePositions = handlePositions.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            handleColors = handleColors.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            handleVertexCount = handlePositions.size / 3,
+            markerPositions = markerPositions.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            markerColors = markerColors.takeIf { it.isNotEmpty() }?.let { floatBuffer(it.toFloatArray()) },
+            markerVertexCount = markerPositions.size / 3
+        )
+    }
+
+    /** Draw cached Bezier geometry with live owner transforms and normal scene depth testing. */
+    private fun drawPathMotionPaths() {
+        val paths = pathMotionPaths
+        if (paths.isEmpty()) {
+            pathGeometryCache.clear()
+            return
+        }
+
+        pathGeometryCache.keys.retainAll(paths.mapTo(hashSetOf()) { it.id })
+        paths.forEach { path ->
+            if (!path.isValid()) return@forEach
+            val geometry = pathGeometryCache[path.id]?.takeIf { it.source == path }
+                ?: buildPathGeometry(path).also { pathGeometryCache[path.id] = it }
+
+            Matrix.setIdentityM(model, 0)
+            val ownerId = path.parentObjectId
+            if (ownerId != null) {
+                val ownerWorld = scene.worldMatrix(ownerId) ?: return@forEach
+                System.arraycopy(ownerWorld, 0, model, 0, 16)
+            }
+            setMvp(model)
+
+            geometry.curvePositions?.let { positions ->
+                val colors = geometry.curveColors ?: return@let
+                drawGeometry(positions, colors, geometry.curveVertexCount, GLES30.GL_TRIANGLES)
+            }
+            geometry.handlePositions?.let { positions ->
+                val colors = geometry.handleColors ?: return@let
+                drawGeometry(positions, colors, geometry.handleVertexCount, GLES30.GL_TRIANGLES)
+            }
+            geometry.markerPositions?.let { positions ->
+                val colors = geometry.markerColors ?: return@let
+                drawGeometry(positions, colors, geometry.markerVertexCount, GLES30.GL_TRIANGLES)
             }
         }
     }
