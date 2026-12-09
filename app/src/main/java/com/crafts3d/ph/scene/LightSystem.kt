@@ -54,7 +54,7 @@ object LightTransformResolver {
         for (parent in chain.asReversed()) {
             val scaled = Vector3(position.x * parent.transform.scale.x, position.y * parent.transform.scale.y, position.z * parent.transform.scale.z)
             position = add(parent.transform.position, rotate(scaled, parent.transform.rotation))
-            rotation = add(rotation, parent.transform.rotation)
+            rotation = composeRotation(parent.transform.rotation, rotation)
             scale = Vector3(scale.x * parent.transform.scale.x, scale.y * parent.transform.scale.y, scale.z * parent.transform.scale.z)
         }
         return Transform3D(position, rotation, scale)
@@ -67,7 +67,7 @@ object LightTransformResolver {
         if (parent.scale.x == 0f || parent.scale.y == 0f || parent.scale.z == 0f) return null
         val unrotated = inverseRotate(subtract(world.position, parent.position), parent.rotation)
         val localPosition = Vector3(unrotated.x / parent.scale.x, unrotated.y / parent.scale.y, unrotated.z / parent.scale.z)
-        val localRotation = Vector3(world.rotation.x - parent.rotation.x, world.rotation.y - parent.rotation.y, world.rotation.z - parent.rotation.z)
+        val localRotation = relativeRotation(parent.rotation, world.rotation)
         val localScale = Vector3(world.scale.x / parent.scale.x, world.scale.y / parent.scale.y, world.scale.z / parent.scale.z)
         if (listOf(localPosition.x,localPosition.y,localPosition.z,localRotation.x,localRotation.y,localRotation.z,localScale.x,localScale.y,localScale.z).any { !it.isFinite() } ||
             localScale.x <= 0f || localScale.y <= 0f || localScale.z <= 0f) return null
@@ -76,6 +76,53 @@ object LightTransformResolver {
 
     fun detachPreservingWorld(light: SceneLight, objects: List<SceneObject>): SceneLight =
         light.copy(parentObjectId = null, transform = resolve(light, objects))
+
+    /** Compose XYZ Euler rotations as quaternions (Rz * Ry * Rx), not by adding angles. */
+    private data class Quaternion(val x: Double, val y: Double, val z: Double, val w: Double)
+
+    private fun quaternion(euler: Vector3): Quaternion {
+        val hx = Math.toRadians(euler.x.toDouble()) / 2.0
+        val hy = Math.toRadians(euler.y.toDouble()) / 2.0
+        val hz = Math.toRadians(euler.z.toDouble()) / 2.0
+        val sx = kotlin.math.sin(hx); val cx = kotlin.math.cos(hx)
+        val sy = kotlin.math.sin(hy); val cy = kotlin.math.cos(hy)
+        val sz = kotlin.math.sin(hz); val cz = kotlin.math.cos(hz)
+        return Quaternion(
+            sx * cy * cz - cx * sy * sz,
+            cx * sy * cz + sx * cy * sz,
+            cx * cy * sz - sx * sy * cz,
+            cx * cy * cz + sx * sy * sz
+        )
+    }
+
+    private fun multiply(a: Quaternion, b: Quaternion): Quaternion = Quaternion(
+        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    )
+
+    private fun toEuler(q: Quaternion): Vector3 {
+        val sinX = 2.0 * (q.w * q.x + q.y * q.z)
+        val cosX = 1.0 - 2.0 * (q.x * q.x + q.y * q.y)
+        val sinY = (2.0 * (q.w * q.y - q.z * q.x)).coerceIn(-1.0, 1.0)
+        val sinZ = 2.0 * (q.w * q.z + q.x * q.y)
+        val cosZ = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+        return Vector3(
+            Math.toDegrees(kotlin.math.atan2(sinX, cosX)).toFloat(),
+            Math.toDegrees(kotlin.math.asin(sinY)).toFloat(),
+            Math.toDegrees(kotlin.math.atan2(sinZ, cosZ)).toFloat()
+        )
+    }
+
+    private fun composeRotation(parent: Vector3, local: Vector3): Vector3 =
+        toEuler(multiply(quaternion(parent), quaternion(local)))
+
+    private fun relativeRotation(parent: Vector3, world: Vector3): Vector3 {
+        val p = quaternion(parent)
+        val inverse = Quaternion(-p.x, -p.y, -p.z, p.w)
+        return toEuler(multiply(inverse, quaternion(world)))
+    }
 
     private fun add(a: Vector3, b: Vector3) = Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
     private fun subtract(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
