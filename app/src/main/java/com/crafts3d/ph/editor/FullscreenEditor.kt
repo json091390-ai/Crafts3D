@@ -189,7 +189,13 @@ class FullscreenEditor(
         pathViewportEditor = PathMotionViewportEditor(
             renderer = renderer,
             readProject = { pathMotionStore.snapshot() },
-            writeProject = { data -> updatePathMotionProject(data) }
+            writeProject = { data -> updatePathMotionProject(data) },
+            selectedOwnerId = {
+                scene.selectedObject()?.takeIf {
+                    it.type != SceneObjectType.GROUP &&
+                        !(it.type == SceneObjectType.CAMERA && it.id == com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID)
+                }?.id
+            }
         )
         renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
         glView.apply {
