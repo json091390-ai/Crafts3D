@@ -73,7 +73,7 @@ class SceneProjectCodecLightTest {
 
         val badProperties = JSONObject(encoded)
         badProperties.getJSONArray("lights").getJSONObject(0)
-            .getJSONObject("properties").put("intensity", Double.NaN)
+            .getJSONObject("properties").put("intensity", -1.0)
         assertNull(SceneProjectCodec.decode(badProperties.toString()))
     }
 
