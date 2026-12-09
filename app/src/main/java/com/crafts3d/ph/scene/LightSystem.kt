@@ -69,6 +69,17 @@ class LightRegistry {
         copy
     }
 
+    fun reset(id: String): SceneLight? = synchronized(lock) {
+        val current = lights[id] ?: return@synchronized null
+        val reset = current.copy(
+            transform = Transform3D(),
+            properties = LightProperties(),
+            enabled = true
+        )
+        lights[id] = reset
+        reset
+    }
+
     fun update(light: SceneLight): Boolean = synchronized(lock) {
         if (light.id !in lights || light.id.isBlank() || light.name.isBlank() ||
             !light.properties.isValid() || !isValidTransform(light.transform)
@@ -130,6 +141,7 @@ class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun addLight(type: LightType, name: String? = null): SceneLight = registry.add(type, name)
     fun removeLight(id: String): SceneLight? = registry.remove(id)
     fun duplicateLight(id: String): SceneLight? = registry.duplicate(id)
+    fun resetLight(id: String): SceneLight? = registry.reset(id)
     fun updateLight(light: SceneLight): Boolean = registry.update(light)
     fun selectLight(id: String?): Boolean = registry.select(id)
     fun selectedLight(): SceneLight? = registry.selected()
