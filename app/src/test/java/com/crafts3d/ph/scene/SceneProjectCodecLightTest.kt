@@ -19,7 +19,8 @@ class SceneProjectCodecLightTest {
         assertTrue(manager.updateLight(directional.copy(
             transform = Transform3D(
                 position = Vector3(1f, 2f, 3f),
-                rotation = Vector3(15f, 25f, 35f)
+                rotation = Vector3(15f, 25f, 35f),
+                scale = Vector3(1.5f, 2f, 0.75f)
             ),
             properties = LightProperties(
                 color = 0xFFCC8844.toInt(),
@@ -41,6 +42,7 @@ class SceneProjectCodecLightTest {
 
         assertNotNull(decoded)
         assertEquals(manager.allLights(), decoded!!.lights)
+        assertEquals(Vector3(1.5f, 2f, 0.75f), decoded.lights.first { it.id == directional.id }.transform.scale)
         assertEquals(point.id, decoded.selectedLightId)
         assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
         assertEquals(setOf(LightType.DIRECTIONAL, LightType.POINT, LightType.SPOT), decoded.lights.map { it.type }.toSet())
