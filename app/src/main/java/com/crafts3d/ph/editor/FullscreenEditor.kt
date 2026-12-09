@@ -21,6 +21,7 @@ import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.crafts3d.ph.R
 import com.crafts3d.ph.engine.Camera3D
 import com.crafts3d.ph.engine.CameraOrbitMath
 import com.crafts3d.ph.engine.FaceExtrudeGeometry
