@@ -1175,28 +1175,105 @@ class FullscreenEditor(
                     setTextColor(Color.WHITE)
                     setPadding(dp(4), dp(6), dp(4), 0)
                 })
-                content.addView(LinearLayout(context).apply {
+
+                fun propertySlider(
+                    label: String,
+                    maxValue: Int,
+                    progressValue: Int,
+                    enabled: Boolean = true,
+                    onChange: (Int) -> Unit
+                ) {
+                    content.addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(TextView(context).apply {
+                            text = label
+                            textSize = 10f
+                            setTextColor(if (enabled) Color.LTGRAY else Color.DKGRAY)
+                        }, LinearLayout.LayoutParams(dp(76), dp(30)))
+                        addView(SeekBar(context).apply {
+                            max = maxValue
+                            progress = progressValue.coerceIn(0, maxValue)
+                            isEnabled = enabled
+                            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                                    if (fromUser && enabled) onChange(progress)
+                                }
+                                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                                override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
+                            })
+                        }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    })
+                }
+
+                content.addView(TextView(context).apply {
+                    text = "Color"
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(5), 0, dp(2))
+                })
+                val colorRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(TextView(context).apply {
-                        text = "Intensity"
-                        textSize = 10f
-                        setTextColor(Color.LTGRAY)
-                    }, LinearLayout.LayoutParams(dp(62), dp(32)))
-                    addView(SeekBar(context).apply {
-                        max = 100
-                        progress = (selected.properties.intensity.coerceIn(0f, 10f) * 10f).toInt()
-                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                                if (fromUser) lightManager.updateLight(selected.copy(
-                                    properties = selected.properties.copy(intensity = progress / 10f)
-                                ))
-                            }
-                            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                            override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
-                        })
-                    }, LinearLayout.LayoutParams(0, dp(32), 1f))
-                })
+                }
+                listOf(
+                    Color.WHITE, Color.rgb(255, 224, 170), Color.rgb(255, 90, 70),
+                    Color.rgb(80, 170, 255), Color.rgb(130, 255, 170), Color.rgb(190, 130, 255)
+                ).forEach { color ->
+                    colorRow.addView(TextView(context).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(5).toFloat()
+                            setColor(color)
+                            setStroke(dp(if (selected.properties.color == color) 3 else 1),
+                                if (selected.properties.color == color) Color.WHITE else Color.DKGRAY)
+                        }
+                        setOnClickListener {
+                            lightManager.updateLight(selected.copy(
+                                properties = selected.properties.copy(color = color)
+                            ))
+                            refreshLightsPanel()
+                        }
+                    }, LinearLayout.LayoutParams(dp(27), dp(24)).apply { marginEnd = dp(6) })
+                }
+                content.addView(colorRow, LinearLayout.LayoutParams(-1, dp(30)))
+
+                propertySlider("Intensity", 1000,
+                    (selected.properties.intensity.coerceIn(0f, 100f) * 10f).toInt()
+                ) { value ->
+                    lightManager.updateLight(selected.copy(
+                        properties = selected.properties.copy(intensity = value / 10f)
+                    ))
+                }
+
+                if (selected.type != LightType.DIRECTIONAL) {
+                    propertySlider("Range", 1000,
+                        ((selected.properties.range.coerceIn(0.01f, 100f) / 100f) * 1000f).toInt()
+                    ) { value ->
+                        lightManager.updateLight(selected.copy(
+                            properties = selected.properties.copy(range = (value / 10f).coerceAtLeast(0.01f))
+                        ))
+                    }
+                }
+
+                if (selected.type == LightType.SPOT) {
+                    propertySlider("Inner Cone", 89, selected.properties.innerConeDegrees.toInt()) { value ->
+                        val inner = value.toFloat()
+                        lightManager.updateLight(selected.copy(
+                            properties = selected.properties.copy(
+                                innerConeDegrees = inner,
+                                outerConeDegrees = selected.properties.outerConeDegrees.coerceAtLeast(inner)
+                            )
+                        ))
+                    }
+                    propertySlider("Outer Cone", 89, selected.properties.outerConeDegrees.toInt()) { value ->
+                        lightManager.updateLight(selected.copy(
+                            properties = selected.properties.copy(
+                                outerConeDegrees = value.toFloat().coerceAtLeast(selected.properties.innerConeDegrees)
+                            )
+                        ))
+                    }
+                }
             }
         }
     }
