@@ -6,6 +6,8 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.toWorldSpace
+import com.crafts3d.ph.input.AxisHit
+import com.crafts3d.ph.input.GizmoAxisPicker
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -31,6 +33,7 @@ class Renderer3D(
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
     @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
+    @Volatile private var pathGizmoTarget: Pair<String, Int>? = null
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -237,6 +240,32 @@ class Renderer3D(
 
     private fun worldPathMotionPaths(): List<BezierMotionPath> =
         pathMotionPaths.mapNotNull { it.toWorldSpace(scene) }
+
+    fun setPathGizmoTarget(pathId: String?, pointIndex: Int = -1) {
+        pathGizmoTarget = if (pathId == null || pointIndex < 0) null else pathId to pointIndex
+    }
+
+    fun pathPointToWorld(path: BezierMotionPath, pointIndex: Int): com.crafts3d.ph.scene.Vector3? {
+        val local = path.points.getOrNull(pointIndex)?.position ?: return null
+        val worldPath = path.toWorldSpace(scene) ?: return null
+        return worldPath.points.getOrNull(pointIndex)?.position ?: local.takeIf { path.parentObjectId == null }
+    }
+
+    fun pickPathGizmoAxis(screenX: Float, screenY: Float, pathId: String, pointIndex: Int): AxisHit? {
+        val path = pathMotionPaths.firstOrNull { it.id == pathId } ?: return null
+        val center = pathPointToWorld(path, pointIndex) ?: return null
+        val frame = interactionFrame
+        val width = frame[2].coerceAtLeast(1)
+        val height = frame[3].coerceAtLeast(1)
+        val screenTop = viewportHeight - (frame[1] + height)
+        if (screenX < frame[0] || screenX > frame[0] + width || screenY < screenTop || screenY > screenTop + height) return null
+        return GizmoAxisPicker.hitTest(
+            camera, center.x, center.y, center.z,
+            screenX - frame[0], screenY - screenTop, width, height,
+            rotationMode = false, scaleMode = false, gizmoScaleOverride = 0.8f,
+            globalAxis = true
+        )?.takeIf { it.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && it.axis != null }
+    }
 
     fun worldPointToPathSpace(path: BezierMotionPath, worldPoint: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3? {
         val ownerId = path.parentObjectId ?: return worldPoint
@@ -532,6 +561,7 @@ class Renderer3D(
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
         drawPathMotionPaths()
+        drawPathEndpointGizmo()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -540,6 +570,19 @@ class Renderer3D(
             drawFacePairSelection()
             if (compositionMode != CameraCompositionMode.FULL_LANDSCAPE) drawCompositionFrame()
         }
+    }
+
+    private fun drawPathEndpointGizmo() {
+        val target = pathGizmoTarget ?: return
+        val path = pathMotionPaths.firstOrNull { it.id == target.first } ?: return
+        val center = pathPointToWorld(path, target.second) ?: return
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, center.x, center.y, center.z)
+        Matrix.scaleM(model, 0, 0.8f, 0.8f, 0.8f)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     /** Draw editable Bezier motion paths as depth-tested 3D tubes and spherical controls. */
