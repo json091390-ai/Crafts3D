@@ -107,6 +107,21 @@ class LightRegistry {
     fun selected(): SceneLight? = synchronized(lock) { selectedId?.let(lights::get) }
     fun selectedId(): String? = synchronized(lock) { selectedId }
     fun snapshot(): List<SceneLight> = synchronized(lock) { lights.values.toList() }
+
+    /** Returns enabled valid lights in stable order, prioritizing the selected light. */
+    fun renderableSnapshot(limit: Int): List<SceneLight> = synchronized(lock) {
+        if (limit <= 0) return@synchronized emptyList()
+        val selected = selectedId?.let(lights::get)
+            ?.takeIf { it.enabled && it.properties.isValid() }
+        buildList {
+            if (selected != null) add(selected)
+            lights.values.asSequence()
+                .filter { it.id != selected?.id && it.enabled && it.properties.isValid() }
+                .take(limit - size)
+                .forEach(::add)
+        }
+    }
+
     fun count(): Int = synchronized(lock) { lights.size }
 
     /** Atomically replace the registry from validated project data. */
