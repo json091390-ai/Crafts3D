@@ -36,6 +36,9 @@ class Renderer3D(
     data class PathGizmoTarget(val pathId: String, val pointIndex: Int, val control: PathControlKind)
     enum class PathControlKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE }
     @Volatile private var pathGizmoTarget: PathGizmoTarget? = null
+    @Volatile private var pathPreviewMarkerPosition: com.crafts3d.ph.scene.Vector3? = null
+    private lateinit var previewDiamondPositions: FloatBuffer
+    private lateinit var previewDiamondColors: FloatBuffer
     private var program = 0
     private var positionLocation = 0
     private var colorLocation = 0
@@ -253,6 +256,28 @@ class Renderer3D(
         pathMotionPaths = paths.toList()
     }
 
+    fun setPathPreviewMarker(position: com.crafts3d.ph.scene.Vector3?) {
+        pathPreviewMarkerPosition = position?.takeIf { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
+    }
+
+    fun pathPointAt(path: BezierMotionPath, segmentIndex: Int, parameter: Float): com.crafts3d.ph.scene.Vector3? {
+        val world = path.toWorldSpace(scene) ?: return null
+        if (segmentIndex !in 0 until world.points.lastIndex) return null
+        val a = world.points[segmentIndex]
+        val b = world.points[segmentIndex + 1]
+        val t = parameter.coerceIn(0f, 1f)
+        val u = 1f - t
+        val p0 = a.position
+        val p1 = com.crafts3d.ph.scene.Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
+        val p3 = b.position
+        val p2 = com.crafts3d.ph.scene.Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
+        return com.crafts3d.ph.scene.Vector3(
+            p0.x * u * u * u + 3f * p1.x * u * u * t + 3f * p2.x * u * t * t + p3.x * t * t * t,
+            p0.y * u * u * u + 3f * p1.y * u * u * t + 3f * p2.y * u * t * t + p3.y * t * t * t,
+            p0.z * u * u * u + 3f * p1.z * u * u * t + 3f * p2.z * u * t * t + p3.z * t * t * t
+        )
+    }
+
     private fun worldPathMotionPaths(): List<BezierMotionPath> =
         pathMotionPaths.mapNotNull { it.toWorldSpace(scene) }
 
@@ -280,6 +305,13 @@ class Renderer3D(
     fun pickPathGizmoAxis(screenX: Float, screenY: Float, pathId: String, pointIndex: Int, control: PathControlKind = PathControlKind.ANCHOR): AxisHit? {
         val path = pathMotionPaths.firstOrNull { it.id == pathId } ?: return null
         val center = pathControlPointToWorld(path, pointIndex, control) ?: return null
+        return pickGizmoAxisAtPosition(screenX, screenY, center)
+    }
+
+    fun pickPathGizmoAxisAtPosition(screenX: Float, screenY: Float, center: com.crafts3d.ph.scene.Vector3): AxisHit? =
+        pickGizmoAxisAtPosition(screenX, screenY, center)
+
+    private fun pickGizmoAxisAtPosition(screenX: Float, screenY: Float, center: com.crafts3d.ph.scene.Vector3): AxisHit? {
         val frame = interactionFrame
         val width = frame[2].coerceAtLeast(1)
         val height = frame[3].coerceAtLeast(1)
@@ -454,6 +486,7 @@ class Renderer3D(
             primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)
         }
         buildGizmo()
+        buildPreviewDiamond()
         buildSelectionOutline()
         buildCameraBranding()
     }
@@ -587,6 +620,7 @@ class Renderer3D(
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
         drawPathMotionPaths()
+        drawPathPreviewMarker()
         drawPathEndpointGizmo()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
@@ -598,10 +632,44 @@ class Renderer3D(
         }
     }
 
+    private fun drawPathPreviewMarker() {
+        val center = pathPreviewMarkerPosition ?: return
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, center.x, center.y, center.z)
+        Matrix.scaleM(model, 0, 0.24f, 0.24f, 0.24f)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        drawGeometry(previewDiamondPositions, previewDiamondColors, previewDiamondPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    private fun buildPreviewDiamond() {
+        val p = ArrayList<Float>()
+        val c = ArrayList<Float>()
+        val top = floatArrayOf(0f, 1f, 0f)
+        val bottom = floatArrayOf(0f, -1f, 0f)
+        val ring = arrayOf(
+            floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 0f, 1f),
+            floatArrayOf(-1f, 0f, 0f), floatArrayOf(0f, 0f, -1f)
+        )
+        for (i in ring.indices) {
+            val a = ring[i]
+            val b = ring[(i + 1) % ring.size]
+            addTriangle(p, c, top[0], top[1], top[2], b[0], b[1], b[2], a[0], a[1], a[2], 0.13f, 0.83f, 0.93f)
+            addTriangle(p, c, bottom[0], bottom[1], bottom[2], a[0], a[1], a[2], b[0], b[1], b[2], 0.06f, 0.58f, 0.72f)
+        }
+        previewDiamondPositions = floatBuffer(p.toFloatArray())
+        previewDiamondColors = floatBuffer(c.toFloatArray())
+    }
+
     private fun drawPathEndpointGizmo() {
-        val target = pathGizmoTarget ?: return
-        val path = pathMotionPaths.firstOrNull { it.id == target.pathId } ?: return
-        val center = pathControlPointToWorld(path, target.pointIndex, target.control) ?: return
+        val previewCenter = pathPreviewMarkerPosition
+        val target = pathGizmoTarget
+        val center = previewCenter ?: run {
+            val selected = target ?: return
+            val path = pathMotionPaths.firstOrNull { it.id == selected.pathId } ?: return
+            pathControlPointToWorld(path, selected.pointIndex, selected.control) ?: return
+        }
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, center.x, center.y, center.z)
         Matrix.scaleM(model, 0, 0.8f, 0.8f, 0.8f)
@@ -638,12 +706,16 @@ class Renderer3D(
                 )
             }
             var previous = pointAt(0f)
+            val curved = listOf(a.outgoingHandle, b.incomingHandle).any { handle ->
+                kotlin.math.abs(handle.x) > 0.0001f || kotlin.math.abs(handle.y) > 0.0001f || kotlin.math.abs(handle.z) > 0.0001f
+            }
+            val lineColor = if (curved) floatArrayOf(1f, 0.65f, 0.08f) else floatArrayOf(0.82f, 0.84f, 0.88f)
             for (step in 1..48) {
                 val current = pointAt(step / 48f)
                 addTubeSegment(
                     curvePositions, curveColors,
                     previous.x, previous.y, previous.z, current.x, current.y, current.z,
-                    0.05f, 0.20f, 0.82f, 1f
+                    0.05f, lineColor[0], lineColor[1], lineColor[2]
                 )
                 previous = current
             }

@@ -88,7 +88,7 @@ class PathMotionPanel(
         createRow.addView(smallButton("＋ Add Point") { addPoint() }, LayoutParams(0, dp(36), 1f))
         content.addView(createRow, LayoutParams(-1, dp(38)))
         val viewportRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        viewportRow.addView(smallButton(if (viewportDrawing) "● Draw Floor" else "Draw Floor") {
+        viewportRow.addView(smallButton(if (viewportDrawing) "● Draw" else "Draw") {
             viewportEditEnabled = true
             viewportDrawing = true
             onViewportModeChanged(true, true)
@@ -108,7 +108,7 @@ class PathMotionPanel(
         }, LayoutParams(0, dp(34), 1f))
         content.addView(viewportRow, LayoutParams(-1, dp(36)))
         label(if (viewportEditEnabled) {
-            if (viewportDrawing) "Drag on the floor to draw or extend the selected path."
+            if (viewportDrawing) "Tap a path segment to preview a Bezier point; drag elsewhere to extend the path."
             else "Drag yellow points, the green endpoint to extend, or orange Bezier handles."
         } else "Viewport editing is off.")
 
