@@ -6,6 +6,7 @@ import com.crafts3d.ph.animation.BezierPathPoint
 import com.crafts3d.ph.animation.PathMotionProjectData
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.input.AxisHit
 import java.util.UUID
 import kotlin.math.sqrt
 
@@ -32,6 +33,9 @@ internal class PathMotionViewportEditor(
     private var curveDragStartFloor: Vector3? = null
     private var curveBaseOutgoing: Vector3? = null
     private var curveBaseIncoming: Vector3? = null
+    private var activeGizmoAxis: AxisHit? = null
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
 
     fun setEnabled(value: Boolean) {
         enabled = value
@@ -48,7 +52,23 @@ internal class PathMotionViewportEditor(
         if (!enabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                lastTouchX = event.x
+                lastTouchY = event.y
+                val gizmoTarget = activePathId?.let { pathId ->
+                    val path = readProject().paths.firstOrNull { it.id == pathId }
+                    val index = activePointIndex
+                    if (path != null && index in path.points.indices && (index == 0 || index == path.points.lastIndex)) {
+                        renderer.pickPathGizmoAxis(event.x, event.y, pathId, index)
+                    } else null
+                }
+                if (gizmoTarget != null) {
+                    activeGizmoAxis = gizmoTarget
+                    captured = true
+                    dragKind = DragKind.GIZMO_AXIS
+                    return true
+                }
                 if (drawing) {
+                    renderer.setPathGizmoTarget(null)
                     val floor = renderer.screenToFloor(event.x, event.y) ?: return false
                     beginDrawSegment(floor) ?: return false
                     captured = true
@@ -60,6 +80,7 @@ internal class PathMotionViewportEditor(
                 if (handle != null) {
                     activePathId = handle.pathId
                     activePointIndex = handle.pointIndex
+                    renderer.setPathGizmoTarget(null)
                     dragKind = if (handle.incoming) DragKind.INCOMING_HANDLE else DragKind.OUTGOING_HANDLE
                     captured = true
                     return true
@@ -68,6 +89,10 @@ internal class PathMotionViewportEditor(
                 if (anchor != null) {
                     activePathId = anchor.pathId
                     activePointIndex = anchor.pointIndex
+                    val selectedPath = readProject().paths.firstOrNull { it.id == anchor.pathId }
+                    if (selectedPath != null && (anchor.pointIndex == 0 || anchor.pointIndex == selectedPath.points.lastIndex)) {
+                        renderer.setPathGizmoTarget(anchor.pathId, anchor.pointIndex)
+                    } else renderer.setPathGizmoTarget(null)
                     dragKind = DragKind.ANCHOR
                     captured = true
                     return true
@@ -88,6 +113,15 @@ internal class PathMotionViewportEditor(
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!captured) return false
+                if (dragKind == DragKind.GIZMO_AXIS) {
+                    val axis = activeGizmoAxis ?: return true
+                    val dx = event.x - lastTouchX
+                    val dy = event.y - lastTouchY
+                    updateGizmoDraggedPoint(axis, dx, dy)
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    return true
+                }
                 val floor = renderer.screenToFloor(event.x, event.y) ?: return true
                 if (dragKind == DragKind.CURVE) updateDraggedCurve(floor) else updateDraggedPoint(floor)
                 return true
@@ -96,6 +130,7 @@ internal class PathMotionViewportEditor(
                 if (!captured) return false
                 captured = false
                 dragKind = null
+                activeGizmoAxis = null
                 curveDragStartFloor = null
                 curveBaseOutgoing = null
                 curveBaseIncoming = null
@@ -110,6 +145,26 @@ internal class PathMotionViewportEditor(
         drawing = value
         captured = false
         dragKind = null
+        activeGizmoAxis = null
+        if (value) renderer.setPathGizmoTarget(null)
+    }
+
+    private fun updateGizmoDraggedPoint(axis: AxisHit, dx: Float, dy: Float) {
+        val pathId = activePathId ?: return
+        val data = readProject()
+        val path = data.paths.firstOrNull { it.id == pathId } ?: return
+        if (activePointIndex !in path.points.indices) return
+        val worldPosition = renderer.pathPointToWorld(path, activePointIndex) ?: return
+        val amount = (dx * axis.screenUnitX + dy * axis.screenUnitY) * axis.worldUnitsPerPixel
+        val movedWorld = Vector3(
+            worldPosition.x + axis.worldAxisX * amount,
+            worldPosition.y + axis.worldAxisY * amount,
+            worldPosition.z + axis.worldAxisZ * amount
+        )
+        val localPosition = renderer.worldPointToPathSpace(path, movedWorld) ?: return
+        val points = path.points.toMutableList()
+        points[activePointIndex] = points[activePointIndex].copy(position = localPosition)
+        writeProject(data.copy(paths = data.paths.map { if (it.id == pathId) path.copy(points = points) else it }))
     }
 
     private fun beginDrawSegment(start: Vector3): String? {
