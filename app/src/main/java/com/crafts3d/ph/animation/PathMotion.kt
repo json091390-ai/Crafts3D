@@ -1,5 +1,7 @@
 package com.crafts3d.ph.animation
 
+import android.opengl.Matrix
+import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.Vector3
 import java.util.UUID
 import kotlin.math.sqrt
@@ -19,7 +21,8 @@ data class BezierPathPoint(
 data class BezierMotionPath(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "Path",
-    val points: List<BezierPathPoint>
+    val points: List<BezierPathPoint>,
+    val parentObjectId: String? = null
 ) {
     fun isValid(): Boolean =
         id.isNotBlank() &&
@@ -34,6 +37,26 @@ data class BezierMotionPath(
     companion object {
         const val MAX_PATH_POINTS = 256
     }
+}
+
+fun BezierMotionPath.toWorldSpace(scene: SceneManager): BezierMotionPath? {
+    val ownerId = parentObjectId ?: return this
+    val matrix = scene.worldMatrix(ownerId) ?: return null
+    fun transform(value: Vector3, position: Boolean): Vector3? {
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, matrix, 0, floatArrayOf(value.x, value.y, value.z, if (position) 1f else 0f), 0)
+        if (!position) return Vector3(out[0], out[1], out[2])
+        if (kotlin.math.abs(out[3]) < 0.000001f) return null
+        return Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+    }
+    val worldPoints = points.map { point ->
+        point.copy(
+            position = transform(point.position, true) ?: return null,
+            incomingHandle = transform(point.incomingHandle, false) ?: return null,
+            outgoingHandle = transform(point.outgoingHandle, false) ?: return null
+        )
+    }
+    return copy(points = worldPoints, parentObjectId = null)
 }
 
 /** Per-scene-target binding. The legacy cameraId field now stores any transformable scene target ID. */
