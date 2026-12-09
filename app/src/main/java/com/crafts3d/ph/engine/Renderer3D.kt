@@ -84,6 +84,7 @@ class Renderer3D(
 
     data class PathAnchorHit(val pathId: String, val pointIndex: Int)
     data class PathHandleHit(val pathId: String, val pointIndex: Int, val incoming: Boolean)
+    data class PathCurveHit(val pathId: String, val segmentIndex: Int, val t: Float)
 
     /** Converts a screen touch into a world-space point on the editor floor (Y=0). */
     fun screenToFloor(screenX: Float, screenY: Float): com.crafts3d.ph.scene.Vector3? {
@@ -118,10 +119,10 @@ class Renderer3D(
         )
     }
 
-    /** Picks the nearest visible Bezier anchor using a forgiving 24px touch radius. */
+    /** Picks a visible Bezier anchor; the smaller radius leaves most of each path stroke available for curve dragging. */
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
         var best: PathAnchorHit? = null
-        var bestDistance = 36f
+        var bestDistance = 22f
         pathMotionPaths.forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val projected = projectPathPoint(point.position) ?: return@forEachIndexed
@@ -158,6 +159,54 @@ class Renderer3D(
                         bestDistance = distance
                         best = PathHandleHit(path.id, index, incoming)
                     }
+                }
+            }
+        }
+        return best
+    }
+
+    /** Picks any touchable point along a rendered Bezier segment, returning its segment and parameter. */
+    fun pickPathCurve(screenX: Float, screenY: Float): PathCurveHit? {
+        var best: PathCurveHit? = null
+        var bestDistance = 26f
+        val steps = 48
+        pathMotionPaths.forEach { path ->
+            for (segment in 0 until path.points.lastIndex) {
+                val a = path.points[segment]
+                val b = path.points[segment + 1]
+                val p0 = a.position
+                val p1 = com.crafts3d.ph.scene.Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
+                val p3 = b.position
+                val p2 = com.crafts3d.ph.scene.Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
+                fun pointAt(t: Float): com.crafts3d.ph.scene.Vector3 {
+                    val u = 1f - t
+                    val uu = u * u
+                    val tt = t * t
+                    return com.crafts3d.ph.scene.Vector3(
+                        p0.x * uu * u + 3f * p1.x * uu * t + 3f * p2.x * u * tt + p3.x * tt * t,
+                        p0.y * uu * u + 3f * p1.y * uu * t + 3f * p2.y * u * tt + p3.y * tt * t,
+                        p0.z * uu * u + 3f * p1.z * uu * t + 3f * p2.z * u * tt + p3.z * tt * t
+                    )
+                }
+                var previous = projectPathPoint(pointAt(0f)) ?: continue
+                for (step in 1..steps) {
+                    val t1 = step.toFloat() / steps
+                    val current = projectPathPoint(pointAt(t1)) ?: continue
+                    val dx = current[0] - previous[0]
+                    val dy = current[1] - previous[1]
+                    val lengthSquared = dx * dx + dy * dy
+                    val fraction = if (lengthSquared <= 0.0001f) 0f else (
+                        ((screenX - previous[0]) * dx + (screenY - previous[1]) * dy) / lengthSquared
+                    ).coerceIn(0f, 1f)
+                    val nearestX = previous[0] + dx * fraction
+                    val nearestY = previous[1] + dy * fraction
+                    val distance = kotlin.math.hypot(nearestX - screenX, nearestY - screenY)
+                    if (distance < bestDistance) {
+                        bestDistance = distance
+                        val t0 = (step - 1).toFloat() / steps
+                        best = PathCurveHit(path.id, segment, t0 + (t1 - t0) * fraction)
+                    }
+                    previous = current
                 }
             }
         }
@@ -475,81 +524,102 @@ class Renderer3D(
         setMvp(model)
         // Draw as a viewport overlay so the floor grid and scene depth cannot hide it.
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        GLES30.glLineWidth(5f)
 
         paths.forEach { path ->
             if (!path.isValid()) return@forEach
 
-            val curve = ArrayList<Float>()
+            val curvePositions = ArrayList<Float>()
+            val curveColors = ArrayList<Float>()
+            val handlePositions = ArrayList<Float>()
+            val handleColors = ArrayList<Float>()
+            val markerPositions = ArrayList<Float>()
+            val markerColors = ArrayList<Float>()
+
             for (segment in 0 until path.points.lastIndex) {
                 val a = path.points[segment]
                 val b = path.points[segment + 1]
-                val p0x = a.position.x
-                val p0y = a.position.y
-                val p0z = a.position.z
-                val p1x = p0x + a.outgoingHandle.x
-                val p1y = p0y + a.outgoingHandle.y
-                val p1z = p0z + a.outgoingHandle.z
-                val p3x = b.position.x
-                val p3y = b.position.y
-                val p3z = b.position.z
-                val p2x = p3x + b.incomingHandle.x
-                val p2y = p3y + b.incomingHandle.y
-                val p2z = p3z + b.incomingHandle.z
-                for (step in 0..32) {
-                    if (segment > 0 && step == 0) continue
-                    val t = step / 32f
+                val p0 = a.position
+                val p1 = com.crafts3d.ph.scene.Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
+                val p3 = b.position
+                val p2 = com.crafts3d.ph.scene.Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
+                fun pointAt(t: Float): com.crafts3d.ph.scene.Vector3 {
                     val u = 1f - t
                     val uu = u * u
                     val tt = t * t
-                    curve.add(p0x * uu * u + 3f * p1x * uu * t + 3f * p2x * u * tt + p3x * tt * t)
-                    curve.add(p0y * uu * u + 3f * p1y * uu * t + 3f * p2y * u * tt + p3y * tt * t)
-                    curve.add(p0z * uu * u + 3f * p1z * uu * t + 3f * p2z * u * tt + p3z * tt * t)
+                    return com.crafts3d.ph.scene.Vector3(
+                        p0.x * uu * u + 3f * p1.x * uu * t + 3f * p2.x * u * tt + p3.x * tt * t,
+                        p0.y * uu * u + 3f * p1.y * uu * t + 3f * p2.y * u * tt + p3.y * tt * t,
+                        p0.z * uu * u + 3f * p1.z * uu * t + 3f * p2.z * u * tt + p3.z * tt * t
+                    )
                 }
-            }
-            if (curve.size >= 6) {
-                val curveColors = FloatArray(curve.size) { index ->
-                    when (index % 3) { 0 -> 0.20f; 1 -> 0.82f; else -> 1.0f }
+                var previous = pointAt(0f)
+                for (step in 1..48) {
+                    val current = pointAt(step / 48f)
+                    addTubeSegment(
+                        curvePositions, curveColors,
+                        previous.x, previous.y, previous.z, current.x, current.y, current.z,
+                        0.045f, 0.20f, 0.82f, 1f
+                    )
+                    previous = current
                 }
-                drawGeometry(floatBuffer(curve.toFloatArray()), floatBuffer(curveColors), curve.size / 3, GLES30.GL_LINE_STRIP)
             }
 
-            val handlePositions = ArrayList<Float>()
-            val handleColors = ArrayList<Float>()
-            val anchorPositions = ArrayList<Float>()
-            val anchorColors = ArrayList<Float>()
-            fun addSegment(target: ArrayList<Float>, colors: ArrayList<Float>, x1: Float, y1: Float, z1: Float, x2: Float, y2: Float, z2: Float, r: Float, g: Float, blue: Float) {
-                target.addAll(listOf(x1, y1, z1, x2, y2, z2))
-                repeat(2) { colors.addAll(listOf(r, g, blue)) }
+            fun addFloorCircle(
+                center: com.crafts3d.ph.scene.Vector3,
+                radius: Float,
+                tubeRadius: Float,
+                red: Float,
+                green: Float,
+                blue: Float
+            ) {
+                val segments = 32
+                for (i in 0 until segments) {
+                    val a = i * 2.0 * Math.PI / segments
+                    val b = (i + 1) * 2.0 * Math.PI / segments
+                    addTubeSegment(
+                        markerPositions, markerColors,
+                        center.x + kotlin.math.cos(a).toFloat() * radius, center.y + 0.012f, center.z + kotlin.math.sin(a).toFloat() * radius,
+                        center.x + kotlin.math.cos(b).toFloat() * radius, center.y + 0.012f, center.z + kotlin.math.sin(b).toFloat() * radius,
+                        tubeRadius, red, green, blue
+                    )
+                }
             }
-            path.points.forEach { point ->
-                val px = point.position.x
-                val py = point.position.y
-                val pz = point.position.z
+
+            path.points.forEachIndexed { index, point ->
+                val anchor = point.position
                 val incoming = point.incomingHandle
                 val outgoing = point.outgoingHandle
+                val incomingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + incoming.x, anchor.y + incoming.y, anchor.z + incoming.z)
+                val outgoingPoint = com.crafts3d.ph.scene.Vector3(anchor.x + outgoing.x, anchor.y + outgoing.y, anchor.z + outgoing.z)
                 if (incoming.x != 0f || incoming.y != 0f || incoming.z != 0f) {
-                    addSegment(handlePositions, handleColors, px, py, pz, px + incoming.x, py + incoming.y, pz + incoming.z, 0.95f, 0.62f, 0.20f)
+                    addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
+                        incomingPoint.x, incomingPoint.y + 0.01f, incomingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
+                    addFloorCircle(incomingPoint, 0.105f, 0.018f, 0.95f, 0.62f, 0.20f)
                 }
                 if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
-                    addSegment(handlePositions, handleColors, px, py, pz, px + outgoing.x, py + outgoing.y, pz + outgoing.z, 0.95f, 0.62f, 0.20f)
+                    addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
+                        outgoingPoint.x, outgoingPoint.y + 0.01f, outgoingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
+                    addFloorCircle(outgoingPoint, 0.105f, 0.018f, 0.95f, 0.62f, 0.20f)
                 }
-                val isEndpoint = path.points.lastIndex > 0 && path.points.last() === point
-                val size = if (isEndpoint) 0.24f else 0.18f
-                val red = if (isEndpoint) 0.18f else 1f
-                val green = if (isEndpoint) 1f else 0.82f
-                val blue = if (isEndpoint) 0.42f else 0.22f
-                addSegment(anchorPositions, anchorColors, px - size, py, pz, px + size, py, pz, red, green, blue)
-                addSegment(anchorPositions, anchorColors, px, py - size, pz, px, py + size, pz, red, green, blue)
-                addSegment(anchorPositions, anchorColors, px, py, pz - size, px, py, pz + size, red, green, blue)
+                val isEndpoint = index == path.points.lastIndex
+                addFloorCircle(
+                    anchor,
+                    if (isEndpoint) 0.19f else 0.15f,
+                    0.025f,
+                    if (isEndpoint) 0.18f else 1f,
+                    if (isEndpoint) 1f else 0.82f,
+                    if (isEndpoint) 0.42f else 0.22f
+                )
+            }
+
+            if (curvePositions.isNotEmpty()) {
+                drawGeometry(floatBuffer(curvePositions.toFloatArray()), floatBuffer(curveColors.toFloatArray()), curvePositions.size / 3, GLES30.GL_TRIANGLES)
             }
             if (handlePositions.isNotEmpty()) {
-                drawGeometry(floatBuffer(handlePositions.toFloatArray()), floatBuffer(handleColors.toFloatArray()), handlePositions.size / 3, GLES30.GL_LINES)
+                drawGeometry(floatBuffer(handlePositions.toFloatArray()), floatBuffer(handleColors.toFloatArray()), handlePositions.size / 3, GLES30.GL_TRIANGLES)
             }
-            if (anchorPositions.isNotEmpty()) {
-                GLES30.glLineWidth(6f)
-                drawGeometry(floatBuffer(anchorPositions.toFloatArray()), floatBuffer(anchorColors.toFloatArray()), anchorPositions.size / 3, GLES30.GL_LINES)
-                GLES30.glLineWidth(5f)
+            if (markerPositions.isNotEmpty()) {
+                drawGeometry(floatBuffer(markerPositions.toFloatArray()), floatBuffer(markerColors.toFloatArray()), markerPositions.size / 3, GLES30.GL_TRIANGLES)
             }
         }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
