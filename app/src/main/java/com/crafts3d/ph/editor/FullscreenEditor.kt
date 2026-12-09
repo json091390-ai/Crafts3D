@@ -115,6 +115,8 @@ class FullscreenEditor(
     private var lightsPanelExpanded = false
     private var lightObjectsSectionExpanded = true
     private var lightPropertiesSectionExpanded = false
+    private var lightSearchQuery = ""
+    private var lightSortAlphabetically = false
     private var lightFilterType: LightType? = null
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
@@ -1062,6 +1064,34 @@ class FullscreenEditor(
                 textSize = 12f
                 setTypeface(null, android.graphics.Typeface.BOLD)
             }, LinearLayout.LayoutParams(0, dp(28), 1f))
+            addView(TextView(context).apply {
+                text = "⌕"
+                textSize = 21f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                contentDescription = "Search lights"
+                setOnClickListener {
+                    val input = EditText(context).apply {
+                        setSingleLine(true)
+                        hint = "Enter light name"
+                        setText(lightSearchQuery)
+                        setSelection(text.length)
+                    }
+                    android.app.AlertDialog.Builder(context)
+                        .setTitle("Search Lights")
+                        .setView(input)
+                        .setNeutralButton("Clear") { _, _ ->
+                            lightSearchQuery = ""
+                            refreshLightsPanel()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Search") { _, _ ->
+                            lightSearchQuery = input.text.toString().trim()
+                            refreshLightsPanel()
+                        }
+                        .show()
+                }
+            }, LinearLayout.LayoutParams(dp(34), dp(32)))
             addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Lights Panel").apply {
                 setOnClickListener {
                     lightsPanelExpanded = false
@@ -1119,6 +1149,21 @@ class FullscreenEditor(
             filterButton("Point", LightType.POINT)
             filterButton("Spot", LightType.SPOT)
             content.addView(filterRow, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(4) })
+            content.addView(TextView(context).apply {
+                text = buildString {
+                    append(if (lightSortAlphabetically) "Sort: Name A–Z" else "Sort: Original order")
+                    if (lightSearchQuery.isNotEmpty()) append("  ·  Search: $lightSearchQuery")
+                }
+                textSize = 9f
+                gravity = Gravity.CENTER_VERTICAL
+                setTextColor(Color.LTGRAY)
+                setPadding(dp(4), 0, dp(4), 0)
+                setOnClickListener {
+                    lightSortAlphabetically = !lightSortAlphabetically
+                    refreshLightsPanel()
+                }
+                contentDescription = "Toggle light sorting"
+            }, LinearLayout.LayoutParams(-1, dp(25)))
 
             val addRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1147,9 +1192,11 @@ class FullscreenEditor(
             addLightButton("Spot", LightType.SPOT)
             content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
-            lightManager.allLights()
+            val visibleLights = lightManager.allLights()
                 .filter { lightFilterType == null || it.type == lightFilterType }
-                .forEach { light ->
+                .filter { lightSearchQuery.isEmpty() || it.name.contains(lightSearchQuery, ignoreCase = true) }
+                .let { lights -> if (lightSortAlphabetically) lights.sortedBy { it.name.lowercase() } else lights }
+            visibleLights.forEach { light ->
                 content.addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1233,9 +1280,10 @@ class FullscreenEditor(
                     }
                 }, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(3) })
             }
-            if (lightManager.lightCount() == 0) {
+            if (visibleLights.isEmpty()) {
                 content.addView(TextView(context).apply {
-                    text = "No lights yet. Add a light above."
+                    text = if (lightManager.lightCount() == 0) "No lights yet. Add a light above."
+                        else "No lights match the current search or filter."
                     textSize = 10f
                     setTextColor(Color.LTGRAY)
                     setPadding(dp(4), dp(7), dp(4), dp(7))
