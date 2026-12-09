@@ -9,6 +9,29 @@ import org.junit.Test
 
 class LightSystemTest {
     @Test
+    fun parentedLightFollowsParentTranslationRotationAndScale() {
+        val parent = SceneObject(id = "parent", name = "Parent", type = SceneObjectType.GROUP,
+            transform = Transform3D(position = Vector3(10f, 0f, 0f), rotation = Vector3(0f, 90f, 0f), scale = Vector3(2f, 2f, 2f)))
+        val light = SceneLight(name = "Child", type = LightType.POINT, parentObjectId = parent.id,
+            transform = Transform3D(position = Vector3(0f, 0f, -1f)))
+        val world = LightTransformResolver.resolve(light, listOf(parent))
+        assertEquals(8f, world.position.x, 0.0001f)
+        assertEquals(0f, world.position.y, 0.0001f)
+        assertEquals(0f, world.position.z, 0.0001f)
+        assertEquals(90f, world.rotation.y, 0.0001f)
+        assertEquals(Vector3(2f, 2f, 2f), world.scale)
+    }
+
+    @Test
+    fun standaloneLightKeepsItsWorldTransformAndMissingParentFallsBackSafely() {
+        val transform = Transform3D(position = Vector3(1f, 2f, 3f))
+        val standalone = SceneLight(name = "Standalone", type = LightType.POINT, transform = transform)
+        val orphan = standalone.copy(parentObjectId = "missing")
+        assertEquals(transform, LightTransformResolver.resolve(standalone, emptyList()))
+        assertEquals(transform, LightTransformResolver.resolve(orphan, emptyList()))
+    }
+
+    @Test
     fun addSelectAndRemoveLightsMaintainsStableSelection() {
         val manager = LightManager()
         val directional = manager.addLight(LightType.DIRECTIONAL)
