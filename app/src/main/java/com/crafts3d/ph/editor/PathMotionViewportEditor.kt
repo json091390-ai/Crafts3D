@@ -18,7 +18,7 @@ internal class PathMotionViewportEditor(
     private val readProject: () -> PathMotionProjectData,
     private val writeProject: (PathMotionProjectData) -> Boolean
 ) {
-    private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, DRAW_ENDPOINT }
+    private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, CURVE, DRAW_ENDPOINT }
 
     private var enabled = false
     private var drawing = false
@@ -26,6 +26,11 @@ internal class PathMotionViewportEditor(
     private var dragKind: DragKind? = null
     private var activePathId: String? = null
     private var activePointIndex = -1
+    private var curveSegmentIndex = -1
+    private var curveParameter = 0.5f
+    private var curveDragStartFloor: Vector3? = null
+    private var curveBaseOutgoing: Vector3? = null
+    private var curveBaseIncoming: Vector3? = null
 
     fun setEnabled(value: Boolean) {
         enabled = value
@@ -49,14 +54,7 @@ internal class PathMotionViewportEditor(
                     dragKind = DragKind.DRAW_ENDPOINT
                     return true
                 }
-                val anchor = renderer.pickPathAnchor(event.x, event.y)
-                if (anchor != null) {
-                    activePathId = anchor.pathId
-                    activePointIndex = anchor.pointIndex
-                    dragKind = DragKind.ANCHOR
-                    captured = true
-                    return true
-                }
+                // Handles must win over anchors so nearby control points remain directly selectable.
                 val handle = renderer.pickPathHandle(event.x, event.y)
                 if (handle != null) {
                     activePathId = handle.pathId
@@ -65,18 +63,42 @@ internal class PathMotionViewportEditor(
                     captured = true
                     return true
                 }
-                return false
+                val anchor = renderer.pickPathAnchor(event.x, event.y)
+                if (anchor != null) {
+                    activePathId = anchor.pathId
+                    activePointIndex = anchor.pointIndex
+                    dragKind = DragKind.ANCHOR
+                    captured = true
+                    return true
+                }
+                val curve = renderer.pickPathCurve(event.x, event.y) ?: return false
+                val path = readProject().paths.firstOrNull { it.id == curve.pathId } ?: return false
+                if (curve.segmentIndex !in 0 until path.points.lastIndex) return false
+                val startFloor = renderer.screenToFloor(event.x, event.y) ?: return false
+                activePathId = curve.pathId
+                curveSegmentIndex = curve.segmentIndex
+                curveParameter = curve.t
+                curveDragStartFloor = startFloor
+                curveBaseOutgoing = path.points[curve.segmentIndex].outgoingHandle
+                curveBaseIncoming = path.points[curve.segmentIndex + 1].incomingHandle
+                dragKind = DragKind.CURVE
+                captured = true
+                return true
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!captured) return false
                 val floor = renderer.screenToFloor(event.x, event.y) ?: return true
-                updateDraggedPoint(floor)
+                if (dragKind == DragKind.CURVE) updateDraggedCurve(floor) else updateDraggedPoint(floor)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!captured) return false
                 captured = false
                 dragKind = null
+                curveDragStartFloor = null
+                curveBaseOutgoing = null
+                curveBaseIncoming = null
+                curveSegmentIndex = -1
                 return true
             }
         }
@@ -108,6 +130,35 @@ internal class PathMotionViewportEditor(
         activePathId = nextPath.id
         activePointIndex = nextPath.points.lastIndex
         return nextPath.id
+    }
+
+    /** Dragging anywhere on the curve translates both control points while keeping anchors fixed. */
+    private fun updateDraggedCurve(position: Vector3) {
+        val pathId = activePathId ?: return
+        val start = curveDragStartFloor ?: return
+        val baseOutgoing = curveBaseOutgoing ?: return
+        val baseIncoming = curveBaseIncoming ?: return
+        val data = readProject()
+        val path = data.paths.firstOrNull { it.id == pathId } ?: return
+        val index = curveSegmentIndex
+        if (index !in 0 until path.points.lastIndex) return
+        val deltaX = position.x - start.x
+        val deltaY = position.y - start.y
+        val deltaZ = position.z - start.z
+        // A cubic Bezier's two inner control points contribute 3*t*(1-t) to the
+        // curve point at the selected parameter. Compensate so the curve follows
+        // the user's finger instead of moving only a fraction of the drag.
+        val influence = (3f * curveParameter * (1f - curveParameter)).coerceAtLeast(0.2f)
+        val scale = (1f / influence).coerceAtMost(4f)
+        val offset = Vector3(deltaX * scale, deltaY * scale, deltaZ * scale)
+        val points = path.points.toMutableList()
+        points[index] = points[index].copy(
+            outgoingHandle = Vector3(baseOutgoing.x + offset.x, baseOutgoing.y + offset.y, baseOutgoing.z + offset.z)
+        )
+        points[index + 1] = points[index + 1].copy(
+            incomingHandle = Vector3(baseIncoming.x + offset.x, baseIncoming.y + offset.y, baseIncoming.z + offset.z)
+        )
+        writeProject(data.copy(paths = data.paths.map { if (it.id == pathId) path.copy(points = points) else it }))
     }
 
     private fun updateDraggedPoint(position: Vector3) {
