@@ -23,6 +23,22 @@ class LightSystemTest {
     }
 
     @Test
+    fun nestedParentRotationsComposeAsRotationsNotEulerAddition() {
+        val parent = SceneObject(
+            id = "rotated-parent", name = "Rotated Parent", type = SceneObjectType.GROUP,
+            transform = Transform3D(rotation = Vector3(90f, 0f, 0f))
+        )
+        val light = SceneLight(
+            name = "Rotated Child", type = LightType.SPOT, parentObjectId = parent.id,
+            transform = Transform3D(rotation = Vector3(0f, 90f, 0f))
+        )
+        val world = LightTransformResolver.resolve(light, listOf(parent))
+        assertEquals(90f, world.rotation.x, 0.0001f)
+        assertEquals(0f, world.rotation.y, 0.0001f)
+        assertEquals(90f, world.rotation.z, 0.0001f)
+    }
+
+    @Test
     fun attachAndDetachPreserveWorldPosition() {
         val parent = SceneObject(id = "parent", name = "Parent", type = SceneObjectType.GROUP,
             transform = Transform3D(position = Vector3(5f, 0f, 0f), rotation = Vector3(0f, 90f, 0f),
