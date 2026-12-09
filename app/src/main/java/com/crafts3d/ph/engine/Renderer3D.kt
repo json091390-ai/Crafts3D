@@ -811,6 +811,11 @@ class Renderer3D(
                 val handleScale = (cameraDistance * 0.055f).coerceIn(0.55f, 2.2f)
                 Matrix.setIdentityM(model, 0)
                 Matrix.translateM(model, 0, position.x, position.y, position.z)
+                if (!globalAxis) {
+                    Matrix.rotateM(model, 0, light.transform.rotation.x, 1f, 0f, 0f)
+                    Matrix.rotateM(model, 0, light.transform.rotation.y, 0f, 1f, 0f)
+                    Matrix.rotateM(model, 0, light.transform.rotation.z, 0f, 0f, 1f)
+                }
                 Matrix.scaleM(model, 0, handleScale, handleScale, handleScale)
                 setMvp(model)
                 when (displayMode) {
