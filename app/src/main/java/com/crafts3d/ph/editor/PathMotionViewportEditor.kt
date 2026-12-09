@@ -8,7 +8,6 @@ import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.scene.Vector3
 import com.crafts3d.ph.input.AxisHit
 import java.util.UUID
-import kotlin.math.sqrt
 
 /**
  * Routes viewport gestures to Path Motion while the floating Path Motion panel is in
@@ -361,36 +360,10 @@ internal class PathMotionViewportEditor(
             DragKind.CURVE, DragKind.GIZMO_AXIS, DragKind.PREVIEW_TAP -> old
             null -> return
         }
-        val finalPoints = if (dragKind == DragKind.DRAW_ENDPOINT) smoothHandles(points) else points
-        val updated = path.copy(points = finalPoints)
+        // Draw creates straight segments only. Bezier handles are introduced exclusively
+        // by the explicit Add Bezier confirmation flow.
+        val updated = path.copy(points = points)
         writeProject(data.copy(paths = data.paths.map { if (it.id == pathId) updated else it }))
     }
 
-    /** Give newly drawn floor paths smooth one-third-length Bezier handles. */
-    private fun smoothHandles(points: List<BezierPathPoint>): List<BezierPathPoint> =
-        points.mapIndexed { index, point ->
-            val previous = points.getOrNull(index - 1)?.position
-            val next = points.getOrNull(index + 1)?.position
-            if (previous == null && next == null) return@mapIndexed point
-            val fromPrevious = previous?.let { Vector3(point.position.x - it.x, 0f, point.position.z - it.z) }
-            val toNext = next?.let { Vector3(it.x - point.position.x, 0f, it.z - point.position.z) }
-            val tangentSource = if (fromPrevious != null && toNext != null) {
-                Vector3(toNext.x + fromPrevious.x, 0f, toNext.z + fromPrevious.z)
-            } else fromPrevious ?: toNext!!
-            val magnitude = sqrt(tangentSource.x * tangentSource.x + tangentSource.z * tangentSource.z)
-            if (magnitude < 0.0001f) return@mapIndexed point
-            val tangentX = tangentSource.x / magnitude
-            val tangentZ = tangentSource.z / magnitude
-            val previousLength = fromPrevious?.let { sqrt(it.x * it.x + it.z * it.z) }
-            val nextLength = toNext?.let { sqrt(it.x * it.x + it.z * it.z) }
-            val handleLength = when {
-                previousLength != null && nextLength != null -> minOf(previousLength, nextLength) / 3f
-                previousLength != null -> previousLength / 3f
-                else -> (nextLength ?: 0f) / 3f
-            }
-            point.copy(
-                incomingHandle = if (previous != null) Vector3(-tangentX * handleLength, 0f, -tangentZ * handleLength) else Vector3(),
-                outgoingHandle = if (next != null) Vector3(tangentX * handleLength, 0f, tangentZ * handleLength) else Vector3()
-            )
-        }
 }
