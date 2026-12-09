@@ -1125,6 +1125,21 @@ class FullscreenEditor(
             lightObjectsSectionExpanded = !lightObjectsSectionExpanded
             refreshLightsPanel()
         }
+
+        val lightSnapshot = lightManager.allLights()
+        val enabledRenderableLights = lightSnapshot.count { it.enabled && it.properties.isValid() }
+        val renderedLightCount = enabledRenderableLights.coerceAtMost(Renderer3D.MAX_RENDER_LIGHTS)
+        val overflowLightCount = (enabledRenderableLights - Renderer3D.MAX_RENDER_LIGHTS).coerceAtLeast(0)
+        content.addView(TextView(context).apply {
+            text = buildString {
+                append("Renderer: $renderedLightCount/${Renderer3D.MAX_RENDER_LIGHTS} rendered  ·  Enabled: $enabledRenderableLights")
+                if (overflowLightCount > 0) append("\\n$overflowLightCount enabled light(s) not rendered — first ${Renderer3D.MAX_RENDER_LIGHTS} enabled lights are used.")
+            }
+            textSize = 9f
+            setTextColor(if (overflowLightCount > 0) Color.rgb(255, 190, 105) else Color.LTGRAY)
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = roundedBackground(Color.rgb(27, 37, 51), 5)
+        }, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         if (lightObjectsSectionExpanded) {
             val filterRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
