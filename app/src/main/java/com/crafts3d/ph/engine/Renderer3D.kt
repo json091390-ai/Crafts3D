@@ -328,6 +328,36 @@ class Renderer3D(
         return com.crafts3d.ph.scene.Vector3(point.position.x + offset.x, point.position.y + offset.y, point.position.z + offset.z)
     }
 
+    /** Select the nearest visible light marker in the current viewport frame. */
+    fun pickLightAtScreen(screenX: Float, screenY: Float): String? {
+        var bestId: String? = null
+        var bestDistance = 28f
+        lightManager.allLights().forEach { light ->
+            val projected = projectPathPoint(light.transform.position) ?: return@forEach
+            val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestId = light.id
+            }
+        }
+        return bestId
+    }
+
+    /** Hit-tests the selected light's active transform handles. */
+    fun pickLightGizmoAxis(
+        screenX: Float,
+        screenY: Float,
+        lightId: String,
+        rotationMode: Boolean,
+        scaleMode: Boolean
+    ): AxisHit? {
+        val light = lightManager.allLights().firstOrNull { it.id == lightId } ?: return null
+        return pickGizmoAxisAtPosition(
+            screenX, screenY, light.transform.position,
+            rotationMode = rotationMode, scaleMode = scaleMode
+        )
+    }
+
     fun pickPathGizmoAxis(screenX: Float, screenY: Float, pathId: String, pointIndex: Int, control: PathControlKind = PathControlKind.ANCHOR): AxisHit? {
         val path = pathMotionPaths.firstOrNull { it.id == pathId } ?: return null
         val center = pathControlPointToWorld(path, pointIndex, control) ?: return null
@@ -337,7 +367,13 @@ class Renderer3D(
     fun pickPathGizmoAxisAtPosition(screenX: Float, screenY: Float, center: com.crafts3d.ph.scene.Vector3): AxisHit? =
         pickGizmoAxisAtPosition(screenX, screenY, center)
 
-    private fun pickGizmoAxisAtPosition(screenX: Float, screenY: Float, center: com.crafts3d.ph.scene.Vector3): AxisHit? {
+    private fun pickGizmoAxisAtPosition(
+        screenX: Float,
+        screenY: Float,
+        center: com.crafts3d.ph.scene.Vector3,
+        rotationMode: Boolean = false,
+        scaleMode: Boolean = false
+    ): AxisHit? {
         val frame = interactionFrame
         val width = frame[2].coerceAtLeast(1)
         val height = frame[3].coerceAtLeast(1)
@@ -346,7 +382,7 @@ class Renderer3D(
         return GizmoAxisPicker.hitTest(
             camera, center.x, center.y, center.z,
             screenX - frame[0], screenY - screenTop, width, height,
-            rotationMode = false, scaleMode = false, gizmoScaleOverride = 0.8f,
+            rotationMode = rotationMode, scaleMode = scaleMode, gizmoScaleOverride = 0.8f,
             globalAxis = true
         )?.takeIf { it.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && it.axis != null }
     }
