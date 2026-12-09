@@ -44,4 +44,46 @@ class LightSystemTest {
         assertFalse(registry.update(light.copy(transform = Transform3D(scale = Vector3(0f, 1f, 1f)))))
         assertTrue(registry.update(light.copy(properties = light.properties.copy(intensity = 2.5f))))
     }
+    @Test
+    fun numericTransformEditsAreStoredAndSurviveLightDuplication() {
+        val manager = LightManager()
+        val light = manager.addLight(LightType.POINT, "Studio Light")
+        val editedTransform = Transform3D(
+            position = Vector3(-1.25f, 2.5f, 0.75f),
+            rotation = Vector3(10f, 45f, -90f),
+            scale = Vector3(1.5f, 2f, 0.5f)
+        )
+
+        assertTrue(manager.updateLight(light.copy(transform = editedTransform)))
+        assertEquals(editedTransform, manager.allLights().single().transform)
+
+        val duplicate = manager.duplicateLight(light.id)
+        assertNotNull(duplicate)
+        assertEquals(editedTransform, duplicate!!.transform)
+        assertEquals("Copy of Studio Light", duplicate.name)
+    }
+
+    @Test
+    fun transformEditorValuesRejectNonFiniteAndNonPositiveScale() {
+        val manager = LightManager()
+        val light = manager.addLight(LightType.SPOT)
+
+        assertFalse(manager.updateLight(light.copy(
+            transform = light.transform.copy(position = Vector3(Float.NaN, 0f, 0f))
+        )))
+        assertFalse(manager.updateLight(light.copy(
+            transform = light.transform.copy(rotation = Vector3(0f, Float.POSITIVE_INFINITY, 0f))
+        )))
+        assertFalse(manager.updateLight(light.copy(
+            transform = light.transform.copy(scale = Vector3(1f, -0.1f, 1f))
+        )))
+        assertTrue(manager.updateLight(light.copy(
+            transform = Transform3D(
+                position = Vector3(1f, 2f, 3f),
+                rotation = Vector3(90f, 180f, 270f),
+                scale = Vector3(0.01f, 1f, 100f)
+            )
+        )))
+    }
+
 }
