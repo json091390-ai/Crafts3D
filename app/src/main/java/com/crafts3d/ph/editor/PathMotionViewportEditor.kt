@@ -152,6 +152,28 @@ internal class PathMotionViewportEditor(
                     return true
                 }
                 if (drawing) {
+                    // In Draw mode, tapping an existing anchor previews a Bezier split
+                    // on the segment immediately before it. This keeps a formerly-yellow
+                    // endpoint editable after a later Draw operation appends more points.
+                    val anchorHit = renderer.pickPathAnchor(event.x, event.y)
+                    val activePath = readProject().paths.firstOrNull { it.id == activePathId }
+                    val anchorSegment = anchorHit
+                        ?.takeIf { it.pathId == activePathId && activePath != null }
+                        ?.let { hit ->
+                            val segment = if (hit.pointIndex > 0) hit.pointIndex - 1 else 0
+                            segment.takeIf { segment in 0 until activePath!!.points.lastIndex }
+                        }
+                    if (anchorHit != null && anchorSegment != null && activePath != null) {
+                        val parameter = 0.5f
+                        val position = renderer.pathPointAt(activePath, anchorSegment, parameter) ?: return false
+                        previewPlacement = PreviewPlacement(activePath.id, anchorSegment, parameter, position)
+                        renderer.setPathGizmoTarget(null)
+                        renderer.setPathPreviewMarker(position)
+                        onPreviewStateChanged(true)
+                        captured = true
+                        dragKind = DragKind.PREVIEW_TAP
+                        return true
+                    }
                     val curveHit = renderer.pickPathCurve(event.x, event.y)
                     if (curveHit != null) {
                         val path = readProject().paths.firstOrNull { it.id == curveHit.pathId } ?: return false
