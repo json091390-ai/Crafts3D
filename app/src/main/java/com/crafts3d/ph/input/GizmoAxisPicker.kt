@@ -30,7 +30,8 @@ object GizmoAxisPicker {
         gizmoScaleOverride: Float? = null,
         objectRotation: Vector3 = Vector3(),
         globalAxis: Boolean = true,
-        viewProjectionOverride: FloatArray? = null
+        viewProjectionOverride: FloatArray? = null,
+        preferredRotationAxis: GizmoAxis? = null
     ): AxisHit? {
         if (width <= 0 || height <= 0) return null
         val vp = viewProjectionOverride?.copyOf() ?: run {
@@ -73,6 +74,7 @@ object GizmoAxisPicker {
             var ringHit: AxisHit? = null
             var bestRingDistance = 17f
             for ((axis, pointAt) in ringPlanes) {
+                if (preferredRotationAxis != null && axis != preferredRotationAxis) continue
                 var previous = pointAt(0.0)
                 val worldPrevious = if (globalAxis) previous else rotateLocal(previous, objectRotation)
                 var previousScreen = project(vp, centerX + worldPrevious[0], centerY + worldPrevious[1], centerZ + worldPrevious[2], width, height)
