@@ -187,6 +187,33 @@ class PathMotionRuntimeTest {
         assertEquals(105f, scene.worldTransform(target.id)!!.position.x, 0.001f)
     }
 
+    @Test
+    fun characterGroundContactOffsetAdjustsVerticalPathPosition() {
+        val scene = SceneManager()
+        val character = SceneObject(name = "Grounded Character", type = SceneObjectType.CHARACTER)
+        assertTrue(scene.addObject(character))
+        val motionPath = path("ground-contact").copy(
+            points = listOf(
+                BezierPathPoint(Vector3(0f, 2f, 0f)),
+                BezierPathPoint(Vector3(0f, 2f, -10f))
+            )
+        )
+        val attachment = PathMotionAttachment(
+            cameraId = character.id,
+            pathId = motionPath.id,
+            startFrame = 0,
+            endFrame = 10,
+            groundContactOffset = -1.25f
+        )
+        val runtime = PathMotionRuntime(
+            scene,
+            PathMotionProjectStore(PathMotionProjectData(listOf(motionPath), listOf(attachment)))
+        )
+
+        assertEquals(1, runtime.applyFrame(5))
+        assertEquals(0.75f, scene.worldTransform(character.id)!!.position.y, 0.001f)
+    }
+
     private fun distance(a: Vector3, b: Vector3): Float {
         val x = a.x - b.x
         val y = a.y - b.y
