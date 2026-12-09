@@ -16,7 +16,8 @@ import kotlin.math.sqrt
 internal class PathMotionViewportEditor(
     private val renderer: Renderer3D,
     private val readProject: () -> PathMotionProjectData,
-    private val writeProject: (PathMotionProjectData) -> Boolean
+    private val writeProject: (PathMotionProjectData) -> Boolean,
+    private val selectedOwnerId: () -> String? = { null }
 ) {
     private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, CURVE, DRAW_ENDPOINT }
 
@@ -114,14 +115,18 @@ internal class PathMotionViewportEditor(
     private fun beginDrawSegment(start: Vector3): String? {
         val current = readProject()
         val path = current.paths.firstOrNull { it.id == activePathId }
+        val parentId = path?.parentObjectId ?: selectedOwnerId()
+        val template = path ?: BezierMotionPath(
+            id = UUID.randomUUID().toString(),
+            name = "Path " + (current.paths.size + 1).toString().padStart(2, '0'),
+            points = listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3())),
+            parentObjectId = parentId
+        )
+        val localStart = renderer.worldPointToPathSpace(template, start) ?: return null
         val nextPath = if (path == null) {
-            BezierMotionPath(
-                id = UUID.randomUUID().toString(),
-                name = "Path " + (current.paths.size + 1).toString().padStart(2, '0'),
-                points = listOf(BezierPathPoint(start), BezierPathPoint(start))
-            )
+            template.copy(points = listOf(BezierPathPoint(localStart), BezierPathPoint(localStart)))
         } else {
-            path.copy(points = path.points + BezierPathPoint(start))
+            path.copy(points = path.points + BezierPathPoint(localStart))
         }
         if (nextPath.points.size > BezierMotionPath.MAX_PATH_POINTS) return null
         val next = if (path == null) current.copy(paths = current.paths + nextPath)
@@ -150,7 +155,7 @@ internal class PathMotionViewportEditor(
         // the user's finger instead of moving only a fraction of the drag.
         val influence = (3f * curveParameter * (1f - curveParameter)).coerceAtLeast(0.2f)
         val scale = (1f / influence).coerceAtMost(4f)
-        val offset = Vector3(deltaX * scale, deltaY * scale, deltaZ * scale)
+        val offset = renderer.worldVectorToPathSpace(path, Vector3(deltaX * scale, deltaY * scale, deltaZ * scale)) ?: return
         val points = path.points.toMutableList()
         points[index] = points[index].copy(
             outgoingHandle = Vector3(baseOutgoing.x + offset.x, baseOutgoing.y + offset.y, baseOutgoing.z + offset.z)
@@ -166,15 +171,16 @@ internal class PathMotionViewportEditor(
         val data = readProject()
         val path = data.paths.firstOrNull { it.id == pathId } ?: return
         if (activePointIndex !in path.points.indices) return
+        val localPosition = renderer.worldPointToPathSpace(path, position) ?: return
         val points = path.points.toMutableList()
         val old = points[activePointIndex]
         points[activePointIndex] = when (dragKind) {
-            DragKind.ANCHOR, DragKind.DRAW_ENDPOINT -> old.copy(position = position)
+            DragKind.ANCHOR, DragKind.DRAW_ENDPOINT -> old.copy(position = localPosition)
             DragKind.INCOMING_HANDLE -> old.copy(incomingHandle = Vector3(
-                position.x - old.position.x, position.y - old.position.y, position.z - old.position.z
+                localPosition.x - old.position.x, localPosition.y - old.position.y, localPosition.z - old.position.z
             ))
             DragKind.OUTGOING_HANDLE -> old.copy(outgoingHandle = Vector3(
-                position.x - old.position.x, position.y - old.position.y, position.z - old.position.z
+                localPosition.x - old.position.x, localPosition.y - old.position.y, localPosition.z - old.position.z
             ))
             DragKind.CURVE -> old
             null -> return
