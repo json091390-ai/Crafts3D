@@ -580,6 +580,7 @@ class Renderer3D(
         lightPositionRangeLocation = GLES30.glGetUniformLocation(program, "uLightPositionRange[0]")
         lightDirectionTypeLocation = GLES30.glGetUniformLocation(program, "uLightDirectionType[0]")
         lightConeLocation = GLES30.glGetUniformLocation(program, "uLightCone[0]")
+        validateShaderInterface()
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
             primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)
@@ -589,6 +590,28 @@ class Renderer3D(
         buildLightMarkerColors()
         buildSelectionOutline()
         buildCameraBranding()
+    }
+
+    /** Fail early with a useful message if the linked GLES program is missing a required input. */
+    private fun validateShaderInterface() {
+        val requiredLocations = listOf(
+            "aPosition" to positionLocation,
+            "aColor" to colorLocation,
+            "aNormal" to normalLocation,
+            "uMvp" to mvpLocation,
+            "uModel" to modelLocation,
+            "uNormalMatrix" to normalMatrixLocation,
+            "uUseLighting" to lightingLocation,
+            "uLightCount" to lightCountLocation,
+            "uLightColorIntensity[0]" to lightColorIntensityLocation,
+            "uLightPositionRange[0]" to lightPositionRangeLocation,
+            "uLightDirectionType[0]" to lightDirectionTypeLocation,
+            "uLightCone[0]" to lightConeLocation
+        )
+        val missing = requiredLocations.filter { it.second < 0 }.map { it.first }
+        check(missing.isEmpty()) {
+            "Crafts3D GLES shader is missing required inputs: ${missing.joinToString()}"
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
