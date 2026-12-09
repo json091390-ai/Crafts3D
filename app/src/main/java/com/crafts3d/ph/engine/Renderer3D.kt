@@ -736,8 +736,8 @@ class Renderer3D(
 
 
     /**
-     * Upload a bounded immutable light snapshot once per frame. The renderer keeps
-     * the first four enabled lights to stay within conservative mobile GLES limits.
+     * Upload a bounded immutable light snapshot once per frame. The selected
+     * enabled light is prioritized, then remaining enabled lights, within mobile GLES limits.
      */
     private fun applySceneLights() {
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
