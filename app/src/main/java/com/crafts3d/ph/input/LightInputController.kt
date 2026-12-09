@@ -72,7 +72,20 @@ class LightInputController(
                 val dx = event.x - lastX
                 val dy = event.y - lastY
                 if (abs(dx) > 2f || abs(dy) > 2f) moved = true
-                if (moved) applyTransformDelta(dx, dy)
+                if (moved) {
+                    if (gestureMode == TransformMode.ROTATE) {
+                        val previousHit = activeAxis
+                        if (previousHit?.type == GizmoHandleType.ROTATION_RING && previousHit.axis != null) {
+                            activeAxis = renderer.pickLightGizmoAxis(
+                                event.x, event.y, selectedLightId ?: return true,
+                                rotationMode = true, scaleMode = false,
+                                globalAxis = globalAxis,
+                                preferredRotationAxis = previousHit.axis
+                            ) ?: previousHit
+                        }
+                    }
+                    applyTransformDelta(dx, dy)
+                }
                 lastX = event.x
                 lastY = event.y
                 return true
