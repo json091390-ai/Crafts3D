@@ -7,7 +7,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LightSystemTest {\n    @Test
+class LightSystemTest {
+    @Test
     fun nestedParentsComposeFromRootToLeaf() {
         val root = SceneObject(id = "root", name = "Root", type = SceneObjectType.GROUP,
             transform = Transform3D(position = Vector3(10f, 0f, 0f)))
