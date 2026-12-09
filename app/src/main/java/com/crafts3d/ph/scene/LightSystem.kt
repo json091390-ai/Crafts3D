@@ -33,6 +33,7 @@ data class SceneLight(
  * editor mutations never expose the registry's internal collection.
  */
 class LightRegistry {
+    companion object { const val MAX_PROJECT_LIGHTS = 256 }
     private val lock = Any()
     private val lights = LinkedHashMap<String, SceneLight>()
     private var selectedId: String? = null
@@ -70,6 +71,24 @@ class LightRegistry {
     fun snapshot(): List<SceneLight> = synchronized(lock) { lights.values.toList() }
     fun count(): Int = synchronized(lock) { lights.size }
 
+    /** Atomically replace the registry from validated project data. */
+    fun replaceAll(restored: List<SceneLight>, restoredSelectedId: String?): Boolean = synchronized(lock) {
+        if (restored.size > MAX_PROJECT_LIGHTS ||
+            restored.any { !isValidLight(it) } ||
+            restored.map { it.id }.distinct().size != restored.size ||
+            restored.map { it.name.trim() }.distinct().size != restored.size ||
+            (restoredSelectedId != null && restored.none { it.id == restoredSelectedId })
+        ) return@synchronized false
+        lights.clear()
+        restored.forEach { light -> lights[light.id] = light.copy(name = light.name.trim()) }
+        selectedId = restoredSelectedId
+        true
+    }
+
+    private fun isValidLight(light: SceneLight): Boolean =
+        light.id.isNotBlank() && light.name.isNotBlank() &&
+            light.properties.isValid() && isValidTransform(light.transform)
+
     private fun nextNameLocked(type: LightType): String {
         val prefix = type.name.lowercase().replaceFirstChar { it.uppercase() }
         val existing = lights.values.map { it.name }.toSet()
@@ -99,4 +118,5 @@ class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun selectedLightId(): String? = registry.selectedId()
     fun allLights(): List<SceneLight> = registry.snapshot()
     fun lightCount(): Int = registry.count()
+    fun restoreLights(lights: List<SceneLight>, selectedId: String?): Boolean = registry.replaceAll(lights, selectedId)
 }
