@@ -20,7 +20,7 @@ internal class PathMotionViewportEditor(
     private val writeProject: (PathMotionProjectData) -> Boolean,
     private val selectedOwnerId: () -> String? = { null }
 ) {
-    private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, CURVE, DRAW_ENDPOINT }
+    private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, CURVE, DRAW_ENDPOINT, GIZMO_AXIS }
 
     private var enabled = false
     private var drawing = false
