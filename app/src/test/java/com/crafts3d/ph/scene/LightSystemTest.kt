@@ -86,4 +86,34 @@ class LightSystemTest {
         )))
     }
 
+    @Test
+    fun presetsApplyOnlyToMatchingLightTypesAndPreserveUserTransform() {
+        val manager = LightManager()
+        val point = manager.addLight(LightType.POINT, "My Fill")
+        val transform = Transform3D(
+            position = Vector3(3f, 2f, 1f),
+            rotation = Vector3(0f, 45f, 0f),
+            scale = Vector3(1.2f, 1f, 0.8f)
+        )
+        val customized = point.copy(transform = transform, enabled = false)
+        val presetLight = LightPreset.SOFT_FILL.applyTo(customized)
+
+        assertNotNull(presetLight)
+        assertEquals(point.id, presetLight!!.id)
+        assertEquals("My Fill", presetLight.name)
+        assertEquals(transform, presetLight.transform)
+        assertFalse(presetLight.enabled)
+        assertEquals(LightPreset.SOFT_FILL.properties, presetLight.properties)
+        assertNull(LightPreset.WARM_SPOT.applyTo(customized))
+    }
+
+    @Test
+    fun everyLightPresetHasValidPropertiesAndExpectedType() {
+        LightPreset.values().forEach { preset ->
+            assertTrue(preset.properties.isValid())
+            assertTrue(preset.displayName.isNotBlank())
+            assertTrue(preset.applyTo(SceneLight(name = "Preset Test", type = preset.lightType)) != null)
+        }
+    }
+
 }
