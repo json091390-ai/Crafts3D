@@ -1373,9 +1373,14 @@ class FullscreenEditor(
                                 .setTitle("Attach Light to Object")
                                 .setItems(labels) { _, which ->
                                     val target = candidates[which]
-                                    if (lightManager.updateLight(selected.copy(parentObjectId = target.id))) {
-                                        Toast.makeText(context, "Attached to ${target.name}. Light transform is now parent-local.", Toast.LENGTH_SHORT).show()
+                                    val attached = com.crafts3d.ph.scene.LightTransformResolver.attachPreservingWorld(
+                                        selected, target.id, scene.allObjects()
+                                    )
+                                    if (attached != null && lightManager.updateLight(attached)) {
+                                        Toast.makeText(context, "Attached to ${target.name} — world position preserved.", Toast.LENGTH_SHORT).show()
                                         refreshLightsPanel()
+                                    } else {
+                                        Toast.makeText(context, "Cannot attach without changing the light's world transform.", Toast.LENGTH_LONG).show()
                                     }
                                 }
                                 .setNegativeButton("Cancel", null)
@@ -1394,8 +1399,8 @@ class FullscreenEditor(
                         isClickable = true
                         isFocusable = true
                         setOnClickListener {
-                            val world = com.crafts3d.ph.scene.LightTransformResolver.resolve(selected, scene.allObjects())
-                            if (lightManager.updateLight(selected.copy(parentObjectId = null, transform = world))) {
+                            val detached = com.crafts3d.ph.scene.LightTransformResolver.detachPreservingWorld(selected, scene.allObjects())
+                            if (lightManager.updateLight(detached)) {
                                 refreshLightsPanel()
                             }
                         }
