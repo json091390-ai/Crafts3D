@@ -27,7 +27,8 @@ enum class TransformMode { SELECT, MOVE, ROTATE, SCALE }
 class Renderer3D(
     private val camera: Camera3D,
     private val scene: SceneManager,
-    private val meshSelection: MeshComponentSelectionState
+    private val meshSelection: MeshComponentSelectionState,
+    private val lightManager: com.crafts3d.ph.scene.LightManager
 ) : GLSurfaceView.Renderer {
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
@@ -47,6 +48,11 @@ class Renderer3D(
     private var modelLocation = 0
     private var normalMatrixLocation = 0
     private var lightingLocation = 0
+    private var lightCountLocation = 0
+    private var lightColorIntensityLocation = 0
+    private var lightPositionRangeLocation = 0
+    private var lightDirectionTypeLocation = 0
+    private var lightConeLocation = 0
     private lateinit var gridPositions: FloatBuffer
     private lateinit var gridColors: FloatBuffer
     private lateinit var cubePositions: FloatBuffer
@@ -500,6 +506,11 @@ class Renderer3D(
         modelLocation = GLES30.glGetUniformLocation(program, "uModel")
         normalMatrixLocation = GLES30.glGetUniformLocation(program, "uNormalMatrix")
         lightingLocation = GLES30.glGetUniformLocation(program, "uUseLighting")
+        lightCountLocation = GLES30.glGetUniformLocation(program, "uLightCount")
+        lightColorIntensityLocation = GLES30.glGetUniformLocation(program, "uLightColorIntensity[0]")
+        lightPositionRangeLocation = GLES30.glGetUniformLocation(program, "uLightPositionRange[0]")
+        lightDirectionTypeLocation = GLES30.glGetUniformLocation(program, "uLightDirectionType[0]")
+        lightConeLocation = GLES30.glGetUniformLocation(program, "uLightCone[0]")
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
             primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)
@@ -626,6 +637,7 @@ class Renderer3D(
         interactionFrame = intArrayOf(frameLeft, frameBottom, frameWidth, frameHeight)
 
         GLES30.glUseProgram(program)
+        applySceneLights()
         Matrix.setIdentityM(model, 0)
         setMvp(model)
         drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
@@ -649,6 +661,59 @@ class Renderer3D(
             drawFacePairSelection()
             if (compositionMode != CameraCompositionMode.FULL_LANDSCAPE) drawCompositionFrame()
         }
+    }
+
+
+    /**
+     * Upload a bounded immutable light snapshot once per frame. The renderer keeps
+     * the first four enabled lights to stay within conservative mobile GLES limits.
+     */
+    private fun applySceneLights() {
+        val active = lightManager.allLights().asSequence()
+            .filter { it.enabled && it.properties.isValid() }
+            .take(MAX_RENDER_LIGHTS)
+            .toList()
+        val colors = FloatArray(MAX_RENDER_LIGHTS * 4)
+        val positions = FloatArray(MAX_RENDER_LIGHTS * 4)
+        val directions = FloatArray(MAX_RENDER_LIGHTS * 4)
+        val cones = FloatArray(MAX_RENDER_LIGHTS * 2)
+        active.forEachIndexed { index, light ->
+            val offset4 = index * 4
+            val color = light.properties.color
+            colors[offset4] = android.graphics.Color.red(color) / 255f
+            colors[offset4 + 1] = android.graphics.Color.green(color) / 255f
+            colors[offset4 + 2] = android.graphics.Color.blue(color) / 255f
+            colors[offset4 + 3] = light.properties.intensity.coerceIn(0f, 100f)
+            positions[offset4] = light.transform.position.x
+            positions[offset4 + 1] = light.transform.position.y
+            positions[offset4 + 2] = light.transform.position.z
+            positions[offset4 + 3] = light.properties.range
+            val pitch = Math.toRadians(light.transform.rotation.x.toDouble())
+            val yaw = Math.toRadians(light.transform.rotation.y.toDouble())
+            val direction = when (light.type) {
+                com.crafts3d.ph.scene.LightType.DIRECTIONAL ->
+                    floatArrayOf(-sin(yaw).toFloat() * cos(pitch).toFloat(), cos(pitch).toFloat(), -sin(pitch).toFloat())
+                com.crafts3d.ph.scene.LightType.SPOT ->
+                    floatArrayOf(-sin(yaw).toFloat() * cos(pitch).toFloat(), sin(pitch).toFloat(), -cos(yaw).toFloat() * cos(pitch).toFloat())
+                com.crafts3d.ph.scene.LightType.POINT -> floatArrayOf(0f, -1f, 0f)
+            }
+            val length = sqrt(direction.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.0001f)
+            directions[offset4] = direction[0] / length
+            directions[offset4 + 1] = direction[1] / length
+            directions[offset4 + 2] = direction[2] / length
+            directions[offset4 + 3] = when (light.type) {
+                com.crafts3d.ph.scene.LightType.DIRECTIONAL -> 0f
+                com.crafts3d.ph.scene.LightType.POINT -> 1f
+                com.crafts3d.ph.scene.LightType.SPOT -> 2f
+            }
+            cones[index * 2] = cos(Math.toRadians(light.properties.innerConeDegrees.toDouble())).toFloat()
+            cones[index * 2 + 1] = cos(Math.toRadians(light.properties.outerConeDegrees.toDouble())).toFloat()
+        }
+        GLES30.glUniform1i(lightCountLocation, active.size)
+        GLES30.glUniform4fv(lightColorIntensityLocation, MAX_RENDER_LIGHTS, colors, 0)
+        GLES30.glUniform4fv(lightPositionRangeLocation, MAX_RENDER_LIGHTS, positions, 0)
+        GLES30.glUniform4fv(lightDirectionTypeLocation, MAX_RENDER_LIGHTS, directions, 0)
+        GLES30.glUniform2fv(lightConeLocation, MAX_RENDER_LIGHTS, cones, 0)
     }
 
     private fun drawPathPreviewMarker() {
@@ -1599,6 +1664,7 @@ class Renderer3D(
     }
 
     companion object {
+        private const val MAX_RENDER_LIGHTS = 4
         private const val VERTEX_SHADER = """#version 300 es
             in vec3 aPosition;
             in vec3 aColor;
@@ -1624,16 +1690,45 @@ class Renderer3D(
             in vec3 vWorldNormal;
             in vec3 vWorldPosition;
             uniform int uUseLighting;
+            uniform int uLightCount;
+            uniform vec4 uLightColorIntensity[4];
+            uniform vec4 uLightPositionRange[4];
+            uniform vec4 uLightDirectionType[4];
+            uniform vec2 uLightCone[4];
             out vec4 fragColor;
             void main() {
                 vec3 baseColor = vColor;
                 if (uUseLighting == 1) {
                     vec3 normal = normalize(vWorldNormal);
-                    vec3 lightDirection = normalize(vec3(-0.45, 0.8, 0.55));
-                    float diffuse = max(dot(normal, lightDirection), 0.0);
-                    float ambient = 0.32;
-                    float lighting = ambient + diffuse * 0.68;
-                    baseColor *= lighting;
+                    float lighting = 0.20;
+                    if (uLightCount == 0) {
+                        vec3 defaultDirection = normalize(vec3(-0.45, 0.8, 0.55));
+                        lighting += max(dot(normal, defaultDirection), 0.0) * 0.80;
+                    } else {
+                        for (int i = 0; i < 4; i++) {
+                            if (i >= uLightCount) break;
+                            vec3 toLight;
+                            float attenuation = 1.0;
+                            float lightType = uLightDirectionType[i].w;
+                            if (lightType < 0.5) {
+                                toLight = normalize(-uLightDirectionType[i].xyz);
+                            } else {
+                                vec3 delta = uLightPositionRange[i].xyz - vWorldPosition;
+                                float distanceToLight = length(delta);
+                                float range = max(uLightPositionRange[i].w, 0.01);
+                                toLight = delta / max(distanceToLight, 0.0001);
+                                float falloff = clamp(1.0 - distanceToLight / range, 0.0, 1.0);
+                                attenuation = falloff * falloff;
+                                if (lightType > 1.5) {
+                                    float coneCos = dot(normalize(-toLight), normalize(uLightDirectionType[i].xyz));
+                                    attenuation *= smoothstep(uLightCone[i].y, uLightCone[i].x, coneCos);
+                                }
+                            }
+                            float diffuse = max(dot(normal, toLight), 0.0);
+                            lighting += diffuse * uLightColorIntensity[i].a * attenuation * 0.35;
+                        }
+                    }
+                    baseColor *= clamp(lighting, 0.0, 3.0);
                 }
                 fragColor = vec4(baseColor, 1.0);
             }
