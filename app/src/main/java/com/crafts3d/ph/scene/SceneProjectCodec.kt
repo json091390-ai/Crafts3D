@@ -162,6 +162,8 @@ object SceneProjectCodec {
                 parentId = byId[parentId]?.parentId
             }
         }
+        val objectIds = restored.map { it.id }.toSet()
+        if (lights.any { it.parentObjectId != null && it.parentObjectId !in objectIds }) return null
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
         val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
         if (!pathMotion.isValid(pathMotionTargetIds)) return null
@@ -183,6 +185,7 @@ object SceneProjectCodec {
                 .put("name", light.name.trim())
                 .put("type", light.type.name)
                 .put("enabled", light.enabled)
+                .put("parentObjectId", light.parentObjectId ?: JSONObject.NULL)
                 .put("transform", transformJson(light.transform))
                 .put("properties", JSONObject()
                     .put("color", light.properties.color)
@@ -213,7 +216,8 @@ object SceneProjectCodec {
                 type = try { LightType.valueOf(item.optString("type")) } catch (_: IllegalArgumentException) { return null },
                 transform = transform,
                 properties = properties,
-                enabled = item.optBoolean("enabled", true)
+                enabled = item.optBoolean("enabled", true),
+                parentObjectId = item.opt("parentObjectId")?.let { if (it === JSONObject.NULL) null else it as String }
             )
             if (!isValidSceneLight(light) || restored.any { it.id == light.id || it.name == light.name }) return null
             restored += light
