@@ -515,15 +515,15 @@ class Renderer3D(
         }
     }
 
-    /** Draw editable Bezier motion paths in world space above the scene geometry. */
+    /** Draw editable Bezier motion paths as depth-tested 3D tubes and spherical controls. */
     private fun drawPathMotionPaths() {
         val paths = pathMotionPaths
         if (paths.isEmpty()) return
 
         Matrix.setIdentityM(model, 0)
         setMvp(model)
-        // Draw as a viewport overlay so the floor grid and scene depth cannot hide it.
-        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        // Keep normal depth testing: paths belong on the actual floor plane, not
+        // in a screen overlay that floats over scene geometry.
 
         paths.forEach { path ->
             if (!path.isValid()) return@forEach
@@ -558,30 +558,41 @@ class Renderer3D(
                     addTubeSegment(
                         curvePositions, curveColors,
                         previous.x, previous.y, previous.z, current.x, current.y, current.z,
-                        0.045f, 0.20f, 0.82f, 1f
+                        0.05f, 0.20f, 0.82f, 1f
                     )
                     previous = current
                 }
             }
 
-            fun addFloorCircle(
+            fun addSphere(
                 center: com.crafts3d.ph.scene.Vector3,
                 radius: Float,
-                tubeRadius: Float,
                 red: Float,
                 green: Float,
                 blue: Float
             ) {
-                val segments = 32
-                for (i in 0 until segments) {
-                    val a = i * 2.0 * Math.PI / segments
-                    val b = (i + 1) * 2.0 * Math.PI / segments
-                    addTubeSegment(
-                        markerPositions, markerColors,
-                        center.x + kotlin.math.cos(a).toFloat() * radius, center.y + 0.012f, center.z + kotlin.math.sin(a).toFloat() * radius,
-                        center.x + kotlin.math.cos(b).toFloat() * radius, center.y + 0.012f, center.z + kotlin.math.sin(b).toFloat() * radius,
-                        tubeRadius, red, green, blue
+                val latitudeSegments = 10
+                val longitudeSegments = 16
+                fun vertex(latitude: Int, longitude: Int): com.crafts3d.ph.scene.Vector3 {
+                    val theta = Math.PI * latitude / latitudeSegments
+                    val phi = 2.0 * Math.PI * longitude / longitudeSegments
+                    val ring = kotlin.math.sin(theta).toFloat() * radius
+                    return com.crafts3d.ph.scene.Vector3(
+                        center.x + kotlin.math.cos(phi).toFloat() * ring,
+                        center.y + kotlin.math.cos(theta).toFloat() * radius,
+                        center.z + kotlin.math.sin(phi).toFloat() * ring
                     )
+                }
+                for (lat in 0 until latitudeSegments) {
+                    for (lon in 0 until longitudeSegments) {
+                        val a = vertex(lat, lon)
+                        val b = vertex(lat, lon + 1)
+                        val c = vertex(lat + 1, lon + 1)
+                        val d = vertex(lat + 1, lon)
+                        // Counter-clockwise winding keeps the outward sphere faces visible.
+                        addTriangle(markerPositions, markerColors, a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z, red, green, blue)
+                        addTriangle(markerPositions, markerColors, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z, red, green, blue)
+                    }
                 }
             }
 
@@ -594,21 +605,21 @@ class Renderer3D(
                 if (incoming.x != 0f || incoming.y != 0f || incoming.z != 0f) {
                     addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
                         incomingPoint.x, incomingPoint.y + 0.01f, incomingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
-                    addFloorCircle(incomingPoint, 0.105f, 0.018f, 0.95f, 0.62f, 0.20f)
+                    addSphere(incomingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
                 }
                 if (outgoing.x != 0f || outgoing.y != 0f || outgoing.z != 0f) {
                     addTubeSegment(handlePositions, handleColors, anchor.x, anchor.y + 0.01f, anchor.z,
                         outgoingPoint.x, outgoingPoint.y + 0.01f, outgoingPoint.z, 0.026f, 0.95f, 0.62f, 0.20f)
-                    addFloorCircle(outgoingPoint, 0.105f, 0.018f, 0.95f, 0.62f, 0.20f)
+                    addSphere(outgoingPoint, 0.075f, 0.95f, 0.62f, 0.20f)
                 }
-                val isEndpoint = index == path.points.lastIndex
-                addFloorCircle(
+                val isStart = index == 0
+                val isEnd = index == path.points.lastIndex
+                addSphere(
                     anchor,
-                    if (isEndpoint) 0.19f else 0.15f,
-                    0.025f,
-                    if (isEndpoint) 0.18f else 1f,
-                    if (isEndpoint) 1f else 0.82f,
-                    if (isEndpoint) 0.42f else 0.22f
+                    if (isStart || isEnd) 0.16f else 0.13f,
+                    if (isStart) 0.18f else if (isEnd) 1f else 1f,
+                    if (isStart) 1f else if (isEnd) 0.22f else 0.82f,
+                    if (isStart) 0.42f else if (isEnd) 0.18f else 0.22f
                 )
             }
 
@@ -622,7 +633,6 @@ class Renderer3D(
                 drawGeometry(floatBuffer(markerPositions.toFloatArray()), floatBuffer(markerColors.toFloatArray()), markerPositions.size / 3, GLES30.GL_TRIANGLES)
             }
         }
-        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     /** Draw a 16:9 or 9:16 guide over the full landscape display without rotating the app. */
