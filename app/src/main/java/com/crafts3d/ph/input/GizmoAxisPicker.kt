@@ -29,22 +29,26 @@ object GizmoAxisPicker {
         scaleMode: Boolean = false,
         gizmoScaleOverride: Float? = null,
         objectRotation: Vector3 = Vector3(),
-        globalAxis: Boolean = true
+        globalAxis: Boolean = true,
+        viewProjectionOverride: FloatArray? = null
     ): AxisHit? {
         if (width <= 0 || height <= 0) return null
-        val s = camera.snapshot()
-        val yaw = Math.toRadians(s.yaw.toDouble())
-        val pitch = Math.toRadians(s.pitch.toDouble())
-        val horizontal = s.distance * cos(pitch).toFloat()
-        val eyeX = s.targetX + horizontal * kotlin.math.sin(yaw).toFloat()
-        val eyeY = s.targetY + s.distance * sin(pitch).toFloat()
-        val eyeZ = s.targetZ + horizontal * cos(yaw).toFloat()
-        val view = FloatArray(16)
-        val projection = FloatArray(16)
-        val vp = FloatArray(16)
-        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, s.targetX, s.targetY, s.targetZ, 0f, 1f, 0f)
-        Matrix.perspectiveM(projection, 0, 45f, width.toFloat() / height, 0.1f, 100f)
-        Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
+        val vp = viewProjectionOverride?.copyOf() ?: run {
+            val s = camera.snapshot()
+            val yaw = Math.toRadians(s.yaw.toDouble())
+            val pitch = Math.toRadians(s.pitch.toDouble())
+            val horizontal = s.distance * cos(pitch).toFloat()
+            val eyeX = s.targetX + horizontal * kotlin.math.sin(yaw).toFloat()
+            val eyeY = s.targetY + s.distance * sin(pitch).toFloat()
+            val eyeZ = s.targetZ + horizontal * cos(yaw).toFloat()
+            val view = FloatArray(16)
+            val projection = FloatArray(16)
+            val matrix = FloatArray(16)
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, s.targetX, s.targetY, s.targetZ, 0f, 1f, 0f)
+            Matrix.perspectiveM(projection, 0, s.fieldOfView, width.toFloat() / height, 0.1f, 100f)
+            Matrix.multiplyMM(matrix, 0, projection, 0, view, 0)
+            matrix
+        }
 
         val gizmoScale = gizmoScaleOverride ?: (s.distance * 0.24f).coerceIn(0.7f, 6f)
         val length = 1.8f * gizmoScale
