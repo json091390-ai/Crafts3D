@@ -17,7 +17,7 @@ enum class GlossyIcon {
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
-    SETTINGS, ANIMATION_PANEL, PAN_HAND
+    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -235,6 +235,21 @@ class GlossyIconView(
                 canvas.drawLine(x,y-u*.42f,x,y-u*.88f,paint)
                 canvas.drawLine(x,y-u*.88f,x-u*.25f,y-u*.62f,paint)
                 canvas.drawLine(x,y-u*.88f,x+u*.25f,y-u*.62f,paint)
+            }
+            GlossyIcon.SUN -> {
+                canvas.drawCircle(x, y, u*.30f, paint)
+                for (i in 0 until 8) {
+                    val angle = Math.toRadians(i * 45.0)
+                    val inner = u*.48f
+                    val outer = u*.82f
+                    canvas.drawLine(
+                        x + kotlin.math.cos(angle).toFloat()*inner,
+                        y + kotlin.math.sin(angle).toFloat()*inner,
+                        x + kotlin.math.cos(angle).toFloat()*outer,
+                        y + kotlin.math.sin(angle).toFloat()*outer,
+                        paint
+                    )
+                }
             }
             GlossyIcon.SETTINGS -> {
                 canvas.drawCircle(x, y, u*.34f, paint)
