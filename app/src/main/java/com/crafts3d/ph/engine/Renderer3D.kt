@@ -692,7 +692,7 @@ class Renderer3D(
             val yaw = Math.toRadians(light.transform.rotation.y.toDouble())
             val direction = when (light.type) {
                 com.crafts3d.ph.scene.LightType.DIRECTIONAL ->
-                    floatArrayOf(-sin(yaw).toFloat() * cos(pitch).toFloat(), cos(pitch).toFloat(), -sin(pitch).toFloat())
+                    floatArrayOf(sin(yaw).toFloat() * cos(pitch).toFloat(), -cos(pitch).toFloat(), sin(pitch).toFloat())
                 com.crafts3d.ph.scene.LightType.SPOT ->
                     floatArrayOf(-sin(yaw).toFloat() * cos(pitch).toFloat(), sin(pitch).toFloat(), -cos(yaw).toFloat() * cos(pitch).toFloat())
                 com.crafts3d.ph.scene.LightType.POINT -> floatArrayOf(0f, -1f, 0f)
@@ -1700,10 +1700,10 @@ class Renderer3D(
                 vec3 baseColor = vColor;
                 if (uUseLighting == 1) {
                     vec3 normal = normalize(vWorldNormal);
-                    float lighting = 0.20;
+                    vec3 illumination = vec3(0.20);
                     if (uLightCount == 0) {
                         vec3 defaultDirection = normalize(vec3(-0.45, 0.8, 0.55));
-                        lighting += max(dot(normal, defaultDirection), 0.0) * 0.80;
+                        illumination += vec3(max(dot(normal, defaultDirection), 0.0) * 0.80);
                     } else {
                         for (int i = 0; i < 4; i++) {
                             if (i >= uLightCount) break;
@@ -1725,10 +1725,10 @@ class Renderer3D(
                                 }
                             }
                             float diffuse = max(dot(normal, toLight), 0.0);
-                            lighting += diffuse * uLightColorIntensity[i].a * attenuation * 0.35;
+                            illumination += uLightColorIntensity[i].rgb * diffuse * uLightColorIntensity[i].a * attenuation * 0.35;
                         }
                     }
-                    baseColor *= clamp(lighting, 0.0, 3.0);
+                    baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
                 }
                 fragColor = vec4(baseColor, 1.0);
             }
