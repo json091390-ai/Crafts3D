@@ -332,10 +332,12 @@ class Renderer3D(
     fun pickLightAtScreen(screenX: Float, screenY: Float): String? {
         var bestId: String? = null
         var bestDistance = 28f
+        val selectedId = lightManager.selectedLightId()
         lightManager.allLights().forEach { light ->
+            val hitRadius = if (light.id == selectedId) 110f else 28f
             val projected = projectPathPoint(light.transform.position) ?: return@forEach
             val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
-            if (distance < bestDistance) {
+            if (distance < hitRadius && distance < bestDistance.coerceAtLeast(if (light.id == selectedId) 110f else 28f)) {
                 bestDistance = distance
                 bestId = light.id
             }
