@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -110,6 +111,7 @@ class FullscreenEditor(
     private lateinit var interpolationPanel: InterpolationPanel
     private lateinit var pathMotionPanel: PathMotionPanel
     private lateinit var pathViewportEditor: PathMotionViewportEditor
+    private lateinit var bezierActionToolbar: LinearLayout
     private var cameraListExpanded = false
     private var cameraSettingsExpanded = false
     private var selectedComposition = CameraCompositionMode.FULL_LANDSCAPE
@@ -195,6 +197,14 @@ class FullscreenEditor(
                     it.type != SceneObjectType.GROUP &&
                         !(it.type == SceneObjectType.CAMERA && it.id == com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID)
                 }?.id
+            },
+            onPreviewStateChanged = { visible ->
+                post {
+                    if (::bezierActionToolbar.isInitialized) {
+                        bezierActionToolbar.visibility = if (visible) View.VISIBLE else View.GONE
+                        if (visible) bezierActionToolbar.bringToFront()
+                    }
+                }
             }
         )
         renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
@@ -541,6 +551,54 @@ class FullscreenEditor(
         addView(pathMotionPanel, LayoutParams(dp(minOf(300, (screenWidthDp - 24).coerceAtLeast(180))), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(58), dp(12), 0)
+        })
+        bezierActionToolbar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(225, 12, 18, 30))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), 0x665B6B82)
+            }
+            elevation = dp(14).toFloat()
+            addView(ImageButton(context).apply {
+                contentDescription = "Add Bezier"
+                setImageResource(R.drawable.ic_bezier_confirm)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.rgb(22, 163, 74))
+                }
+                setOnClickListener {
+                    if (pathViewportEditor.confirmPreview()) {
+                        pathMotionPanel.setProjectData(pathMotionStore.snapshot())
+                        glView.requestRender()
+                    } else {
+                        Toast.makeText(context, "Could not add the Bezier point.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(4) })
+            addView(ImageButton(context).apply {
+                contentDescription = "Cancel Bezier placement"
+                setImageResource(R.drawable.ic_bezier_cancel)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.rgb(71, 85, 105))
+                }
+                setOnClickListener {
+                    pathViewportEditor.cancelPreview()
+                    glView.requestRender()
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            visibility = View.GONE
+        }
+        addView(bezierActionToolbar, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setMargins(0, dp(62), 0, 0)
         })
         refreshSelectionState()
     }
