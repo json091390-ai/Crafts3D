@@ -287,7 +287,7 @@ object SceneProjectCodec {
         }
         val attachments = JSONArray()
         data.attachments.forEach { a ->
-            attachments.put(JSONObject().put("targetId", a.targetId).put("cameraId", a.targetId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)))
+            attachments.put(JSONObject().put("targetId", a.targetId).put("cameraId", a.targetId).put("pathId", a.pathId).put("startFrame", a.startFrame).put("endFrame", a.endFrame).put("speed", a.speed.toDouble()).put("loop", a.loop).put("reverse", a.reverse).put("lookAhead", a.lookAhead).put("lookAheadDistance", a.lookAheadDistance.toDouble()).put("rotationOffset", vectorJson(a.rotationOffset)).put("groundContactOffset", a.groundContactOffset.toDouble()))
         }
         return JSONObject().put("paths", paths).put("attachments", attachments)
     }
@@ -315,7 +315,7 @@ object SceneProjectCodec {
             val attachments = ArrayList<PathMotionAttachment>(attachmentsJson.length())
             for (i in 0 until attachmentsJson.length()) {
                 val item = attachmentsJson.getJSONObject(i)
-                val attachment = PathMotionAttachment(item.optString("targetId", item.optString("cameraId")), item.getString("pathId"), item.getInt("startFrame"), item.getInt("endFrame"), item.getDouble("speed").toFloat(), item.getBoolean("loop"), item.getBoolean("reverse"), item.getBoolean("lookAhead"), item.getDouble("lookAheadDistance").toFloat(), readVector(item.getJSONObject("rotationOffset")))
+                val attachment = PathMotionAttachment(item.optString("targetId", item.optString("cameraId")), item.getString("pathId"), item.getInt("startFrame"), item.getInt("endFrame"), item.getDouble("speed").toFloat(), item.getBoolean("loop"), item.getBoolean("reverse"), item.getBoolean("lookAhead"), item.getDouble("lookAheadDistance").toFloat(), readVector(item.getJSONObject("rotationOffset")), item.optDouble("groundContactOffset", 0.0).toFloat())
                 if (!attachment.isValid() || attachments.any { it.targetId == attachment.targetId }) return null
                 attachments += attachment
             }
