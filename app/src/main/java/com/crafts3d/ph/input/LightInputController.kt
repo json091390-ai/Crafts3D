@@ -115,11 +115,12 @@ class LightInputController(
                     val yaw = Math.toRadians(state.yaw.toDouble())
                     val rightX = cos(yaw).toFloat()
                     val rightZ = -sin(yaw).toFloat()
-                    Vector3(
-                        p.x + dx * amount * rightX,
-                        p.y - dy * amount,
-                        p.z + dx * amount * rightZ
-                    )
+                    val delta = if (globalAxis) {
+                        Vector3(dx * amount, -dy * amount, 0f)
+                    } else {
+                        Vector3(dx * amount * rightX, -dy * amount, dx * amount * rightZ)
+                    }
+                    Vector3(p.x + delta.x, p.y + delta.y, p.z + delta.z)
                 } else return
                 lightManager.updateLight(light.copy(transform = light.transform.copy(position = next)))
             }
