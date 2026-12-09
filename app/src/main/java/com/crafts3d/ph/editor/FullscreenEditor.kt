@@ -1133,7 +1133,7 @@ class FullscreenEditor(
         content.addView(TextView(context).apply {
             text = buildString {
                 append("Renderer: $renderedLightCount/${Renderer3D.MAX_RENDER_LIGHTS} rendered  ·  Enabled: $enabledRenderableLights")
-                if (overflowLightCount > 0) append("\\n$overflowLightCount enabled light(s) not rendered — first ${Renderer3D.MAX_RENDER_LIGHTS} enabled lights are used.")
+                if (overflowLightCount > 0) append("\\n$overflowLightCount enabled light(s) not rendered — the selected enabled light is prioritized, then other enabled lights are used.")
             }
             textSize = 9f
             setTextColor(if (overflowLightCount > 0) Color.rgb(255, 190, 105) else Color.LTGRAY)
