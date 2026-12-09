@@ -52,7 +52,7 @@ object LightTransformResolver {
         var rotation = light.transform.rotation
         var scale = light.transform.scale
         // Apply ancestors from the root down to the direct parent.
-        for (parent in chain.asReversed()) {
+        for (parent in chain) {
             val scaled = Vector3(position.x * parent.transform.scale.x, position.y * parent.transform.scale.y, position.z * parent.transform.scale.z)
             position = add(parent.transform.position, rotate(scaled, parent.transform.rotation))
             rotation = Vector3(rotation.x + parent.transform.rotation.x, rotation.y + parent.transform.rotation.y, rotation.z + parent.transform.rotation.z)
