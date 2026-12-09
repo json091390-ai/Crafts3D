@@ -161,14 +161,6 @@ class LightInputController(
         }
     }
 
-    /** Converts drag motion along a projected rotation-ring tangent into degrees. */
-    private fun rotationDragDegrees(
-        dx: Float,
-        dy: Float,
-        tangentX: Float,
-        tangentY: Float
-    ): Float = (dx * tangentX + dy * tangentY) * 0.8f
-
     private fun resetGesture() {
         active = false
         moved = false
