@@ -39,6 +39,16 @@ class LightRegistry {
     private var selectedId: String? = null
 
     fun add(type: LightType, name: String? = null): SceneLight = synchronized(lock) {
+        check(lights.size < MAX_PROJECT_LIGHTS) { "Project light limit reached ($MAX_PROJECT_LIGHTS)" }
+        val label = name?.trim()?.takeIf { it.isNotEmpty() } ?: nextNameLocked(type)
+        val light = SceneLight(name = label, type = type)
+        lights[light.id] = light
+        selectedId = light.id
+        light
+    }
+
+    fun tryAdd(type: LightType, name: String? = null): SceneLight? = synchronized(lock) {
+        if (lights.size >= MAX_PROJECT_LIGHTS) return@synchronized null
         val label = name?.trim()?.takeIf { it.isNotEmpty() } ?: nextNameLocked(type)
         val light = SceneLight(name = label, type = type)
         lights[light.id] = light
@@ -139,6 +149,7 @@ class LightRegistry {
 /** Public façade used by editor tools; keeps UI code independent of storage details. */
 class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun addLight(type: LightType, name: String? = null): SceneLight = registry.add(type, name)
+    fun tryAddLight(type: LightType, name: String? = null): SceneLight? = registry.tryAdd(type, name)
     fun removeLight(id: String): SceneLight? = registry.remove(id)
     fun duplicateLight(id: String): SceneLight? = registry.duplicate(id)
     fun resetLight(id: String): SceneLight? = registry.reset(id)
