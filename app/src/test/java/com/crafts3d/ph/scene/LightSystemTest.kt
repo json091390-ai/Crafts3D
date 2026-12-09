@@ -7,7 +7,39 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LightSystemTest {
+class LightSystemTest {\n    @Test
+    fun nestedParentsComposeFromRootToLeaf() {
+        val root = SceneObject(id = "root", name = "Root", type = SceneObjectType.GROUP,
+            transform = Transform3D(position = Vector3(10f, 0f, 0f)))
+        val child = SceneObject(id = "child", name = "Child", type = SceneObjectType.GROUP,
+            parentId = root.id, transform = Transform3D(position = Vector3(0f, 0f, -2f)))
+        val light = SceneLight(name = "Nested", type = LightType.POINT, parentObjectId = child.id,
+            transform = Transform3D(position = Vector3(0f, 0f, -1f)))
+        val world = LightTransformResolver.resolve(light, listOf(root, child))
+        assertEquals(10f, world.position.x, 0.0001f)
+        assertEquals(0f, world.position.y, 0.0001f)
+        assertEquals(-3f, world.position.z, 0.0001f)
+    }
+
+    @Test
+    fun attachAndDetachPreserveWorldPosition() {
+        val parent = SceneObject(id = "parent", name = "Parent", type = SceneObjectType.GROUP,
+            transform = Transform3D(position = Vector3(5f, 0f, 0f), rotation = Vector3(0f, 90f, 0f),
+                scale = Vector3(2f, 2f, 2f)))
+        val original = SceneLight(name = "Attach Test", type = LightType.POINT,
+            transform = Transform3D(position = Vector3(1f, 2f, 3f)))
+        val attached = LightTransformResolver.attachPreservingWorld(original, parent.id, listOf(parent))
+        assertNotNull(attached)
+        val attachedWorld = LightTransformResolver.resolve(attached!!, listOf(parent))
+        assertEquals(1f, attachedWorld.position.x, 0.0001f)
+        assertEquals(2f, attachedWorld.position.y, 0.0001f)
+        assertEquals(3f, attachedWorld.position.z, 0.0001f)
+        val detached = LightTransformResolver.detachPreservingWorld(attached, listOf(parent))
+        assertNull(detached.parentObjectId)
+        assertEquals(attachedWorld.position, detached.transform.position)
+    }
+
+
     @Test
     fun parentedLightFollowsParentTranslationRotationAndScale() {
         val parent = SceneObject(id = "parent", name = "Parent", type = SceneObjectType.GROUP,
