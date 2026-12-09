@@ -29,7 +29,8 @@ class PathMotionRuntime(
             val targetObject = scene.getObject(attachment.targetId) ?: return@forEach
             if (targetObject.type == SceneObjectType.GROUP) return@forEach
             val path = pathsById[attachment.pathId] ?: return@forEach
-            val sample = PathMotionEvaluator.evaluate(path, attachment, frame) ?: return@forEach
+            val worldPath = path.toWorldSpace(scene) ?: return@forEach
+            val sample = PathMotionEvaluator.evaluate(worldPath, attachment, frame) ?: return@forEach
             if (!scene.updateWorldPosition(targetObject.id, sample.position)) return@forEach
 
             if (targetObject.type == SceneObjectType.CAMERA) {
