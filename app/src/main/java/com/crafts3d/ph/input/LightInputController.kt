@@ -6,7 +6,6 @@ import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.LightManager
 import com.crafts3d.ph.scene.LightType
-import com.crafts3d.ph.scene.Transform3D
 import com.crafts3d.ph.scene.Vector3
 import kotlin.math.abs
 import kotlin.math.cos
@@ -29,7 +28,6 @@ class LightInputController(
     private var lastX = 0f
     private var lastY = 0f
     private var selectedLightId: String? = null
-    private var startTransform: Transform3D? = null
     private var activeAxis: AxisHit? = null
     private var gestureMode = TransformMode.SELECT
 
@@ -49,7 +47,6 @@ class LightInputController(
                 if (!lightManager.selectLight(hitId)) return false
 
                 selectedLightId = hitId
-                startTransform = light.transform
                 lastX = event.x
                 lastY = event.y
                 moved = false
@@ -58,7 +55,8 @@ class LightInputController(
                 activeAxis = renderer.pickLightGizmoAxis(
                     event.x, event.y, hitId,
                     rotationMode = gestureMode == TransformMode.ROTATE,
-                    scaleMode = gestureMode == TransformMode.SCALE
+                    scaleMode = gestureMode == TransformMode.SCALE,
+                    globalAxis = globalAxis
                 )
                 return true
             }
@@ -73,7 +71,7 @@ class LightInputController(
                 }
                 val dx = event.x - lastX
                 val dy = event.y - lastY
-                if (abs(event.x - (lastX - dx)) > 2f || abs(event.y - (lastY - dy)) > 2f) moved = true
+                if (abs(dx) > 2f || abs(dy) > 2f) moved = true
                 if (moved) applyTransformDelta(dx, dy)
                 lastX = event.x
                 lastY = event.y
@@ -155,7 +153,6 @@ class LightInputController(
         active = false
         moved = false
         selectedLightId = null
-        startTransform = null
         activeAxis = null
         gestureMode = transformMode
     }
