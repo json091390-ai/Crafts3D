@@ -122,7 +122,7 @@ class Renderer3D(
     /** Picks a visible Bezier anchor; the smaller radius leaves most of each path stroke available for curve dragging. */
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
         var best: PathAnchorHit? = null
-        var bestDistance = 22f
+        var bestDistance = 32f
         pathMotionPaths.forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val projected = projectPathPoint(point.position) ?: return@forEachIndexed
@@ -139,7 +139,7 @@ class Renderer3D(
     /** Picks visible incoming/outgoing Bezier handles for direct viewport dragging. */
     fun pickPathHandle(screenX: Float, screenY: Float): PathHandleHit? {
         var best: PathHandleHit? = null
-        var bestDistance = 34f
+        var bestDistance = 44f
         pathMotionPaths.forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val handles = listOf(
@@ -168,7 +168,7 @@ class Renderer3D(
     /** Picks any touchable point along a rendered Bezier segment, returning its segment and parameter. */
     fun pickPathCurve(screenX: Float, screenY: Float): PathCurveHit? {
         var best: PathCurveHit? = null
-        var bestDistance = 26f
+        var bestDistance = 30f
         val steps = 48
         pathMotionPaths.forEach { path ->
             for (segment in 0 until path.points.lastIndex) {
