@@ -328,21 +328,27 @@ class Renderer3D(
         return com.crafts3d.ph.scene.Vector3(point.position.x + offset.x, point.position.y + offset.y, point.position.z + offset.z)
     }
 
-    /** Select the nearest visible light marker, prioritizing the selected light's gizmo handles. */
+    /** Pick actual selected gizmo handles first, then the compact visible light markers. */
     fun pickLightAtScreen(screenX: Float, screenY: Float): String? {
         val lights = lightManager.allLights()
         val selectedId = lightManager.selectedLightId()
         val selected = lights.firstOrNull { it.id == selectedId }
         if (selected != null) {
-            val projected = projectPathPoint(selected.transform.position)
-            if (projected != null && kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY) <= 110f) {
-                return selected.id
-            }
+            val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+            val handle = pickLightGizmoAxis(
+                screenX, screenY, selected.id,
+                rotationMode = displayMode == TransformMode.ROTATE,
+                scaleMode = displayMode == TransformMode.SCALE,
+                globalAxis = globalAxis
+            )
+            if (handle != null) return selected.id
         }
 
+        // Do not reserve a broad 110px halo around the selected light: that stole
+        // ordinary orbit/pan gestures and made nearby objects difficult to touch.
         var bestId: String? = null
         var bestDistance = 28f
-        lights.asSequence().filter { it.id != selectedId }.forEach { light ->
+        lights.forEach { light ->
             val projected = projectPathPoint(light.transform.position) ?: return@forEach
             val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
             if (distance < bestDistance) {
