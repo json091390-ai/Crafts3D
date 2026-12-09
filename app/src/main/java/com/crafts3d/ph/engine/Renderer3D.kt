@@ -367,6 +367,7 @@ class Renderer3D(
             screenX, screenY, light.transform.position,
             rotationMode = rotationMode, scaleMode = scaleMode,
             globalAxis = globalAxis, objectRotation = light.transform.rotation,
+            gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
             includeOtherHandles = true
         )
     }
@@ -388,6 +389,7 @@ class Renderer3D(
         scaleMode: Boolean = false,
         globalAxis: Boolean = true,
         objectRotation: com.crafts3d.ph.scene.Vector3 = com.crafts3d.ph.scene.Vector3(),
+        gizmoScaleOverride: Float = 0.8f,
         includeOtherHandles: Boolean = false
     ): AxisHit? {
         val frame = interactionFrame
@@ -399,7 +401,7 @@ class Renderer3D(
             camera, center.x, center.y, center.z,
             screenX - frame[0], screenY - screenTop, width, height,
             rotationMode = rotationMode, scaleMode = scaleMode,
-            gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
+            gizmoScaleOverride = gizmoScaleOverride,
             objectRotation = objectRotation, globalAxis = globalAxis
         )?.let { hit ->
             if (includeOtherHandles || (hit.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && hit.axis != null)) hit else null
