@@ -1312,6 +1312,19 @@ class FullscreenEditor(
                     setPadding(dp(4), dp(6), dp(4), 0)
                 })
 
+                content.addView(TextView(context).apply {
+                    text = "Edit Transform  ·  Position / Rotation / Scale"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Edit selected light transform"
+                    setOnClickListener { showLightTransformDialog(selected) }
+                }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+
                 fun propertySlider(
                     label: String,
                     maxValue: Int,
@@ -1412,6 +1425,98 @@ class FullscreenEditor(
                 }
             }
         }
+    }
+
+    private fun showLightTransformDialog(light: com.crafts3d.ph.scene.SceneLight) {
+        val original = light.transform
+        val fields = linkedMapOf<String, EditText>()
+        val form = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+        }
+
+        fun addVectorSection(title: String, values: com.crafts3d.ph.scene.Vector3, prefix: String) {
+            form.addView(TextView(context).apply {
+                text = title
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(7), 0, dp(3))
+            })
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            listOf("X" to values.x, "Y" to values.y, "Z" to values.z).forEach { (axis, value) ->
+                val key = "$prefix$axis"
+                val input = EditText(context).apply {
+                    setSingleLine(true)
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                        android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
+                        android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    setText(value.toString())
+                    hint = axis
+                    contentDescription = "$title $axis"
+                }
+                fields[key] = input
+                row.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(context).apply {
+                        text = axis
+                        textSize = 9f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.LTGRAY)
+                    })
+                    addView(input, LinearLayout.LayoutParams(-1, dp(42)))
+                }, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+                    if (axis != "Z") marginEnd = dp(7)
+                })
+            }
+            form.addView(row)
+        }
+
+        addVectorSection("Position", original.position, "p")
+        addVectorSection("Rotation (degrees)", original.rotation, "r")
+        addVectorSection("Scale (positive values)", original.scale, "s")
+
+        val dialog = android.app.AlertDialog.Builder(context)
+            .setTitle("Light Transform · ${light.name}")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                fun read(key: String): Float? = fields[key]?.text?.toString()?.trim()
+                    ?.toFloatOrNull()?.takeIf { it.isFinite() }
+                val values = listOf("pX", "pY", "pZ", "rX", "rY", "rZ", "sX", "sY", "sZ")
+                    .map { read(it) }
+                if (values.any { it == null }) {
+                    Toast.makeText(context, "Enter a valid number in every field.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val v = values.filterNotNull()
+                if (v[6] <= 0f || v[7] <= 0f || v[8] <= 0f) {
+                    Toast.makeText(context, "Scale values must be greater than zero.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val nextTransform = original.copy(
+                    position = com.crafts3d.ph.scene.Vector3(v[0], v[1], v[2]),
+                    rotation = com.crafts3d.ph.scene.Vector3(v[3], v[4], v[5]),
+                    scale = com.crafts3d.ph.scene.Vector3(v[6], v[7], v[8])
+                )
+                if (!lightManager.updateLight(light.copy(transform = nextTransform))) {
+                    Toast.makeText(context, "Could not apply light transform.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                glView.requestRender()
+                refreshLightsPanel()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun lightsPanelParams() = LayoutParams(dp(248), dp(280)).apply {
