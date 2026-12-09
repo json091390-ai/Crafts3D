@@ -54,7 +54,8 @@ class PathMotionRuntime(
             } else null
             val worldPath = path.toWorldSpace(scene, ownerReference) ?: return@forEach
             val sample = PathMotionEvaluator.evaluate(worldPath, attachment, frame) ?: return@forEach
-            if (!scene.updateWorldPosition(targetObject.id, sample.position)) return@forEach
+            val correctedPosition = sample.position + Vector3(0f, attachment.groundContactOffset, 0f)
+            if (!scene.updateWorldPosition(targetObject.id, correctedPosition)) return@forEach
 
             if (targetObject.type == SceneObjectType.CAMERA) {
                 val perspective = targetObject.cameraPerspective ?: return@forEach
