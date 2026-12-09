@@ -45,6 +45,12 @@ internal class PathMotionViewportEditor(
     private var lastTouchX = 0f
     private var lastTouchY = 0f
 
+    private companion object {
+        // The existing 0.05f Pathline tube radius is unchanged; its center sits
+        // one radius above the Y=0 Grid Floor so the stroke rests on the floor.
+        const val PATH_FLOOR_Y = 0.05f
+    }
+
     fun setEnabled(value: Boolean) {
         enabled = value
         captured = false
@@ -278,8 +284,8 @@ internal class PathMotionViewportEditor(
             preview.worldPosition.z + axis.worldAxisZ * amount
         )
         if (!moved.x.isFinite() || !moved.y.isFinite() || !moved.z.isFinite()) return
-        preview.worldPosition = moved
-        renderer.setPathPreviewMarker(moved)
+        preview.worldPosition = Vector3(moved.x, PATH_FLOOR_Y, moved.z)
+        renderer.setPathPreviewMarker(preview.worldPosition)
     }
 
     private fun updateGizmoDraggedPoint(axis: AxisHit, dx: Float, dy: Float) {
@@ -298,12 +304,12 @@ internal class PathMotionViewportEditor(
         val points = path.points.toMutableList()
         val selectedPoint = points[activePointIndex]
         points[activePointIndex] = when (activeControl) {
-            Renderer3D.PathControlKind.ANCHOR -> selectedPoint.copy(position = localPosition)
+            Renderer3D.PathControlKind.ANCHOR -> selectedPoint.copy(position = Vector3(localPosition.x, PATH_FLOOR_Y, localPosition.z))
             Renderer3D.PathControlKind.INCOMING_HANDLE -> selectedPoint.copy(incomingHandle = Vector3(
-                localPosition.x - selectedPoint.position.x, localPosition.y - selectedPoint.position.y, localPosition.z - selectedPoint.position.z
+                localPosition.x - selectedPoint.position.x, 0f, localPosition.z - selectedPoint.position.z
             ))
             Renderer3D.PathControlKind.OUTGOING_HANDLE -> selectedPoint.copy(outgoingHandle = Vector3(
-                localPosition.x - selectedPoint.position.x, localPosition.y - selectedPoint.position.y, localPosition.z - selectedPoint.position.z
+                localPosition.x - selectedPoint.position.x, 0f, localPosition.z - selectedPoint.position.z
             ))
         }
         writeProject(data.copy(paths = data.paths.map { if (it.id == pathId) path.copy(points = points) else it }))
@@ -311,23 +317,25 @@ internal class PathMotionViewportEditor(
 
     private fun beginDrawSegment(start: Vector3): String? {
         val current = readProject()
-        val path = current.paths.firstOrNull { it.id == activePathId }
-        val parentId = path?.parentObjectId ?: selectedOwnerId()
+        val storedPath = current.paths.firstOrNull { it.id == activePathId }
+        // Detach an existing owner-local path once, preserving its current world X/Z
+        // coordinates while keeping the path on the editor Grid Floor.
+        val path = storedPath?.let { renderer.pathOnGridFloor(it, PATH_FLOOR_Y) } ?: if (storedPath == null) null else return null
+        val floorStart = Vector3(start.x, PATH_FLOOR_Y, start.z)
         val template = path ?: BezierMotionPath(
             id = UUID.randomUUID().toString(),
             name = "Path " + (current.paths.size + 1).toString().padStart(2, '0'),
-            points = listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3())),
-            parentObjectId = parentId
+            points = listOf(BezierPathPoint(floorStart), BezierPathPoint(floorStart)),
+            parentObjectId = null
         )
-        val localStart = renderer.worldPointToPathSpace(template, start) ?: return null
         val nextPath = if (path == null) {
-            template.copy(points = listOf(BezierPathPoint(localStart), BezierPathPoint(localStart)))
+            template.copy(points = listOf(BezierPathPoint(floorStart), BezierPathPoint(floorStart)), parentObjectId = null)
         } else {
-            path.copy(points = path.points + BezierPathPoint(localStart))
+            path.copy(points = path.points + BezierPathPoint(floorStart), parentObjectId = null)
         }
         if (nextPath.points.size > BezierMotionPath.MAX_PATH_POINTS) return null
-        val next = if (path == null) current.copy(paths = current.paths + nextPath)
-            else current.copy(paths = current.paths.map { if (it.id == path.id) nextPath else it })
+        val next = if (storedPath == null) current.copy(paths = current.paths + nextPath)
+            else current.copy(paths = current.paths.map { if (it.id == storedPath.id) nextPath else it })
         if (!writeProject(next)) return null
         activePathId = nextPath.id
         activePointIndex = nextPath.points.lastIndex
@@ -372,12 +380,12 @@ internal class PathMotionViewportEditor(
         val points = path.points.toMutableList()
         val old = points[activePointIndex]
         points[activePointIndex] = when (dragKind) {
-            DragKind.ANCHOR, DragKind.DRAW_ENDPOINT -> old.copy(position = localPosition)
+            DragKind.ANCHOR, DragKind.DRAW_ENDPOINT -> old.copy(position = Vector3(localPosition.x, PATH_FLOOR_Y, localPosition.z))
             DragKind.INCOMING_HANDLE -> old.copy(incomingHandle = Vector3(
-                localPosition.x - old.position.x, localPosition.y - old.position.y, localPosition.z - old.position.z
+                localPosition.x - old.position.x, 0f, localPosition.z - old.position.z
             ))
             DragKind.OUTGOING_HANDLE -> old.copy(outgoingHandle = Vector3(
-                localPosition.x - old.position.x, localPosition.y - old.position.y, localPosition.z - old.position.z
+                localPosition.x - old.position.x, 0f, localPosition.z - old.position.z
             ))
             DragKind.CURVE, DragKind.GIZMO_AXIS, DragKind.PREVIEW_TAP -> old
             null -> return
