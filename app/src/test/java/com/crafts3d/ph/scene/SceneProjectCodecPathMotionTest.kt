@@ -28,8 +28,8 @@ class SceneProjectCodecPathMotionTest {
         val identity = ProjectIdentity.create("Path Motion Persistence")
         val cameraA = camera(identity, "FPV Camera 01")
         val cameraB = camera(identity, "FPV Camera 02")
-        val pathA = path("path-a", "Path A", 0f)
-        val pathB = path("path-b", "Path B", 10f)
+        val pathA = path("path-a", "Path A", 0f).copy(parentObjectId = cameraA.id)
+        val pathB = path("path-b", "Path B", 10f).copy(parentObjectId = cameraB.id)
         val data = PathMotionProjectData(
             paths = listOf(pathA, pathB),
             attachments = listOf(
@@ -41,7 +41,7 @@ class SceneProjectCodecPathMotionTest {
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(data, decoded!!.pathMotion)
-        assertEquals(8, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(9, JSONObject(encoded).getInt("schemaVersion"))
         assertEquals(2, decoded.pathMotion.paths.size)
         assertEquals(2, decoded.pathMotion.attachments.size)
     }
