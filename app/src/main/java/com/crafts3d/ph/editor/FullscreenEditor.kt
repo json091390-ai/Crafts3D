@@ -51,6 +51,7 @@ import com.crafts3d.ph.animation.PathMotionProjectData
 import com.crafts3d.ph.animation.PathMotionProjectStore
 import com.crafts3d.ph.animation.PathMotionRuntime
 import com.crafts3d.ph.input.CameraInputController
+import com.crafts3d.ph.input.LightInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.LightManager
 import com.crafts3d.ph.scene.LightType
@@ -79,6 +80,7 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
+    private val lightInput = LightInputController(camera, lightManager, renderer)
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(
         camera = camera,
@@ -228,7 +230,7 @@ class FullscreenEditor(
                 handleCameraFpvTouch(event)
             } else {
                 val pathHandled = pathViewportEditor.onTouch(event)
-                val normalHandled = if (pathHandled) true else cameraInput.onTouchEvent(event)
+                val normalHandled = if (pathHandled) true else if (lightInput.onTouchEvent(event)) true else cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     // Keep Scene List, viewport selection and the visible Gizmo on the
                     // same authoritative SceneManager selection after every completed touch.
@@ -1798,6 +1800,7 @@ class FullscreenEditor(
         globalAxis = global
         renderer.setGlobalAxis(global)
         cameraInput.setGlobalAxis(global)
+        lightInput.setGlobalAxis(global)
     }
 
     private fun activateTransformMode(mode: TransformMode) {
@@ -1809,6 +1812,7 @@ class FullscreenEditor(
         }
         renderer.setTransformMode(mode)
         cameraInput.setTransformMode(mode)
+        lightInput.setTransformMode(mode)
         refreshSelectionState()
     }
 
