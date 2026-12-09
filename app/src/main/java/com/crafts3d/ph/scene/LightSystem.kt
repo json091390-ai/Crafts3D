@@ -52,6 +52,23 @@ class LightRegistry {
         removed
     }
 
+    fun duplicate(id: String): SceneLight? = synchronized(lock) {
+        if (lights.size >= MAX_PROJECT_LIGHTS) return@synchronized null
+        val source = lights[id] ?: return@synchronized null
+        val baseName = "Copy of ${source.name}"
+        val existing = lights.values.map { it.name }.toSet()
+        var name = baseName
+        var suffix = 2
+        while (name in existing) {
+            name = "$baseName ($suffix)"
+            suffix++
+        }
+        val copy = source.copy(id = UUID.randomUUID().toString(), name = name)
+        lights[copy.id] = copy
+        selectedId = copy.id
+        copy
+    }
+
     fun update(light: SceneLight): Boolean = synchronized(lock) {
         if (light.id !in lights || light.id.isBlank() || light.name.isBlank() ||
             !light.properties.isValid() || !isValidTransform(light.transform)
@@ -112,6 +129,7 @@ class LightRegistry {
 class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun addLight(type: LightType, name: String? = null): SceneLight = registry.add(type, name)
     fun removeLight(id: String): SceneLight? = registry.remove(id)
+    fun duplicateLight(id: String): SceneLight? = registry.duplicate(id)
     fun updateLight(light: SceneLight): Boolean = registry.update(light)
     fun selectLight(id: String?): Boolean = registry.select(id)
     fun selectedLight(): SceneLight? = registry.selected()
