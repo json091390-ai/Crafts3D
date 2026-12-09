@@ -1341,6 +1341,68 @@ class FullscreenEditor(
                     setOnClickListener { showLightTransformDialog(selected) }
                 }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
 
+                val parentObject = selected.parentObjectId?.let { id -> scene.getObject(id) }
+                content.addView(TextView(context).apply {
+                    text = if (parentObject == null) "Parent: None (World Space)" else "Parent: ${parentObject.name}"
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(8), dp(4), dp(2))
+                })
+                val parentingRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                parentingRow.addView(TextView(context).apply {
+                    text = if (selected.parentObjectId == null) "Attach to Object" else "Change Parent"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        val candidates = scene.allObjects().filter {
+                            it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
+                        }
+                        if (candidates.isEmpty()) {
+                            Toast.makeText(context, "Add a scene object first.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val labels = candidates.map { "${it.name} · ${it.type.name.lowercase()}" }.toTypedArray()
+                            android.app.AlertDialog.Builder(context)
+                                .setTitle("Attach Light to Object")
+                                .setItems(labels) { _, which ->
+                                    val target = candidates[which]
+                                    if (lightManager.updateLight(selected.copy(parentObjectId = target.id))) {
+                                        Toast.makeText(context, "Attached to ${target.name}. Light transform is now parent-local.", Toast.LENGTH_SHORT).show()
+                                        refreshLightsPanel()
+                                    }
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        }
+                    }
+                }, LinearLayout.LayoutParams(0, dp(34), 1f))
+                if (selected.parentObjectId != null) {
+                    parentingRow.addView(TextView(context).apply {
+                        text = "Detach"
+                        textSize = 10f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        background = roundedBackground(Color.rgb(91, 65, 48), 6)
+                        setPadding(dp(8), dp(7), dp(8), dp(7))
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            val world = com.crafts3d.ph.scene.LightTransformResolver.resolve(selected, scene.allObjects())
+                            if (lightManager.updateLight(selected.copy(parentObjectId = null, transform = world))) {
+                                refreshLightsPanel()
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(dp(82), dp(34)).apply { leftMargin = dp(6) })
+                }
+                content.addView(parentingRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+
                 val matchingPresets = com.crafts3d.ph.scene.LightPreset.values()
                     .filter { it.lightType == selected.type }
                 content.addView(TextView(context).apply {
