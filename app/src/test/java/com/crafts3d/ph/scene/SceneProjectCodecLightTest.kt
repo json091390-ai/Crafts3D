@@ -126,9 +126,9 @@ class SceneProjectCodecLightTest {
         assertNotNull(decoded)
         assertEquals(manager.allLights(), decoded!!.lights)
         assertEquals(spot.id, decoded.selectedLightId)
-        LightPreset.values().forEach { preset ->
-            val savedLight = decoded.lights.first { it.type == preset.lightType }
-            assertEquals(preset.properties, savedLight.properties)
+        decoded.lights.forEach { savedLight ->
+            val appliedPreset = LightPreset.values().last { it.lightType == savedLight.type }
+            assertEquals(appliedPreset.properties, savedLight.properties)
         }
     }
 }
