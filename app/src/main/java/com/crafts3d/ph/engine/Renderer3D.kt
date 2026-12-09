@@ -119,10 +119,10 @@ class Renderer3D(
         )
     }
 
-    /** Picks the nearest visible Bezier anchor using a forgiving 24px touch radius. */
+    /** Picks a visible Bezier anchor; the smaller radius leaves most of each path stroke available for curve dragging. */
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
         var best: PathAnchorHit? = null
-        var bestDistance = 36f
+        var bestDistance = 22f
         pathMotionPaths.forEach { path ->
             path.points.forEachIndexed { index, point ->
                 val projected = projectPathPoint(point.position) ?: return@forEachIndexed
