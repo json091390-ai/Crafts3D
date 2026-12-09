@@ -25,7 +25,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 8
+    const val CURRENT_SCHEMA_VERSION = 9
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -283,7 +283,7 @@ object SceneProjectCodec {
             path.points.forEach { point ->
                 points.put(JSONObject().put("position", vectorJson(point.position)).put("incomingHandle", vectorJson(point.incomingHandle)).put("outgoingHandle", vectorJson(point.outgoingHandle)))
             }
-            paths.put(JSONObject().put("id", path.id).put("name", path.name).put("points", points))
+            paths.put(JSONObject().put("id", path.id).put("name", path.name).put("points", points).put("parentObjectId", path.parentObjectId))
         }
         val attachments = JSONArray()
         data.attachments.forEach { a ->
@@ -307,7 +307,8 @@ object SceneProjectCodec {
                     val point = pointsJson.getJSONObject(j)
                     points += BezierPathPoint(readVector(point.getJSONObject("position")), readVector(point.getJSONObject("incomingHandle")), readVector(point.getJSONObject("outgoingHandle")))
                 }
-                val path = BezierMotionPath(item.getString("id"), item.getString("name"), points)
+                val parentObjectId = item.optString("parentObjectId").takeIf { it.isNotBlank() }
+                val path = BezierMotionPath(item.getString("id"), item.getString("name"), points, parentObjectId)
                 if (!path.isValid() || paths.any { it.id == path.id }) return null
                 paths += path
             }
