@@ -1581,7 +1581,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData)
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId())
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -1618,6 +1618,8 @@ class FullscreenEditor(
                 val previousActiveCameraId = scene.activeCameraId()
                 val previousAnimation = animationEngine.snapshots()
                 val previousPathMotion = pathMotionStore.snapshot()
+                val previousLights = lightManager.allLights()
+                val previousSelectedLightId = lightManager.selectedLightId()
                 val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
                 val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
@@ -1630,12 +1632,15 @@ class FullscreenEditor(
                     animationEngine.restoreSnapshots(document!!.animation.states)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
                     pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
-                val restored = sceneReplaced && animationRestored && pathMotionRestored
+                val lightsRestored = sceneReplaced &&
+                    lightManager.restoreLights(document!!.lights, document.selectedLightId)
+                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
+                    lightManager.restoreLights(previousLights, previousSelectedLightId)
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
@@ -1655,6 +1660,7 @@ class FullscreenEditor(
                     if (::pathMotionPanel.isInitialized) {
                         pathMotionPanel.setProjectData(pathMotionStore.snapshot())
                     }
+                    refreshLightsPanel()
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
