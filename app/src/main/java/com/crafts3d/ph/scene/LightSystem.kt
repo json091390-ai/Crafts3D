@@ -96,7 +96,8 @@ object LightTransformResolver {
         val cy = kotlin.math.cos(y).toFloat(); val sy = kotlin.math.sin(y).toFloat()
         val cx = kotlin.math.cos(x).toFloat(); val sx = kotlin.math.sin(x).toFloat()
         val rzX = v.x * cz - v.y * sz; val rzY = v.x * sz + v.y * cz; val rzZ = v.z
-        val ryX = rzX * cy - rzZ * sy; val ryY = rzY; val ryZ = rzX * sy + rzZ * cy
+        // Apply inverse Y rotation (the inverse of the resolver's Ry convention).
+        val ryX = rzX * cy + rzZ * sy; val ryY = rzY; val ryZ = -rzX * sy + rzZ * cy
         return Vector3(ryX, ryY * cx - ryZ * sx, ryY * sx + ryZ * cx)
     }
 }
