@@ -408,7 +408,8 @@ class Renderer3D(
             screenX - frame[0], screenY - screenTop, width, height,
             rotationMode = rotationMode, scaleMode = scaleMode,
             gizmoScaleOverride = gizmoScaleOverride,
-            objectRotation = objectRotation, globalAxis = globalAxis
+            objectRotation = objectRotation, globalAxis = globalAxis,
+            viewProjectionOverride = interactionViewProjection
         )?.let { hit ->
             if (includeOtherHandles || (hit.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && hit.axis != null)) hit else null
         }
