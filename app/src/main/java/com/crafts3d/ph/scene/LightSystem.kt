@@ -29,8 +29,8 @@ data class SceneLight(
 )
 
 /**
- * Thread-safe light registry. Rendering remains deliberately separate so the
- * renderer can consume immutable snapshots in a later integration phase.
+ * Thread-safe light registry. The renderer consumes immutable snapshots so
+ * editor mutations never expose the registry's internal collection.
  */
 class LightRegistry {
     private val lock = Any()
