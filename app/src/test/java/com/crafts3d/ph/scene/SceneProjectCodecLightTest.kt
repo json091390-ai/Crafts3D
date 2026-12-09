@@ -49,6 +49,27 @@ class SceneProjectCodecLightTest {
     }
 
     @Test
+    fun parentObjectIdSurvivesSaveAndLoad() {
+        val identity = ProjectIdentity.create("Parented Light")
+        val parent = SceneObject(id = "parent", name = "Rig", type = SceneObjectType.GROUP, projectId = identity.id)
+        val manager = LightManager()
+        val light = manager.addLight(LightType.SPOT, "Attached")
+        assertTrue(manager.updateLight(light.copy(parentObjectId = parent.id)))
+        val encoded = SceneProjectCodec.encode(identity, listOf(parent), lights = manager.allLights())
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(parent.id, decoded!!.lights.single().parentObjectId)
+    }
+
+    @Test
+    fun rejectsLightWithUnknownParentObject() {
+        val identity = ProjectIdentity.create("Invalid Parent")
+        val light = SceneLight(name = "Attached", type = LightType.POINT, parentObjectId = "missing")
+        val encoded = SceneProjectCodec.encode(identity, emptyList(), lights = listOf(light))
+        assertNull(SceneProjectCodec.decode(encoded))
+    }
+
+    @Test
     fun oldProjectsWithoutLightSectionLoadWithEmptyLightRegistry() {
         val identity = ProjectIdentity.create("Legacy Project")
         val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
