@@ -64,7 +64,7 @@ class SceneProjectCodecAnimationTest {
         assertEquals(animation, decoded!!.animation)
         assertEquals(identity, decoded.identity)
         assertEquals(cube.id, decoded.objects.single().id)
-        assertEquals(8, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
     }
 
     @Test
