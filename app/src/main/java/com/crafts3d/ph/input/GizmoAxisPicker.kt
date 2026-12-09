@@ -50,7 +50,8 @@ object GizmoAxisPicker {
             matrix
         }
 
-        val gizmoScale = gizmoScaleOverride ?: (s.distance * 0.24f).coerceIn(0.7f, 6f)
+        val defaultDistance = camera.snapshot().distance
+        val gizmoScale = gizmoScaleOverride ?: (defaultDistance * 0.24f).coerceIn(0.7f, 6f)
         val length = 1.8f * gizmoScale
         val origin = project(vp, centerX, centerY, centerZ, width, height) ?: return null
 
