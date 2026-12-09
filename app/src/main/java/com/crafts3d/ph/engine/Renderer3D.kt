@@ -191,10 +191,7 @@ class Renderer3D(
                 var previous = projectPathPoint(pointAt(0f)) ?: continue
                 for (step in 1..steps) {
                     val t1 = step.toFloat() / steps
-                    val current = projectPathPoint(pointAt(t1)) ?: run {
-                        previous = projectPathPoint(pointAt(t1)) ?: previous
-                        continue
-                    }
+                    val current = projectPathPoint(pointAt(t1)) ?: continue
                     val dx = current[0] - previous[0]
                     val dy = current[1] - previous[1]
                     val lengthSquared = dx * dx + dy * dy
