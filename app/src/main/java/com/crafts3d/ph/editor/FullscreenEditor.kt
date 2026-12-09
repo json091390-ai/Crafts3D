@@ -115,6 +115,7 @@ class FullscreenEditor(
     private var lightsPanelExpanded = false
     private var lightObjectsSectionExpanded = true
     private var lightPropertiesSectionExpanded = false
+    private var lightFilterType: LightType? = null
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
@@ -1089,11 +1090,36 @@ class FullscreenEditor(
             }, LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
         }
 
-        section("Light Objects (${lightManager.lightCount()})", lightObjectsSectionExpanded) {
+        section("Light Objects (${lightManager.lightCount()}/${com.crafts3d.ph.scene.LightRegistry.MAX_PROJECT_LIGHTS})", lightObjectsSectionExpanded) {
             lightObjectsSectionExpanded = !lightObjectsSectionExpanded
             refreshLightsPanel()
         }
         if (lightObjectsSectionExpanded) {
+            val filterRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            fun filterButton(label: String, type: LightType?) {
+                filterRow.addView(TextView(context).apply {
+                    text = label
+                    textSize = 9f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(
+                        if (lightFilterType == type) Color.rgb(55, 105, 145) else Color.rgb(35, 47, 62), 5
+                    )
+                    setOnClickListener {
+                        lightFilterType = type
+                        refreshLightsPanel()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(28), 1f).apply { marginEnd = dp(4) })
+            }
+            filterButton("All", null)
+            filterButton("Directional", LightType.DIRECTIONAL)
+            filterButton("Point", LightType.POINT)
+            filterButton("Spot", LightType.SPOT)
+            content.addView(filterRow, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(4) })
+
             val addRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1106,7 +1132,12 @@ class FullscreenEditor(
                     setTextColor(Color.WHITE)
                     background = roundedBackground(Color.rgb(42, 91, 132), 6)
                     setOnClickListener {
-                        lightManager.addLight(type)
+                        val added = lightManager.tryAddLight(type)
+                        if (added == null) {
+                            Toast.makeText(context, "Maximum of 256 lights reached", Toast.LENGTH_SHORT).show()
+                        } else {
+                            glView.requestRender()
+                        }
                         refreshLightsPanel()
                     }
                 }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
@@ -1116,7 +1147,9 @@ class FullscreenEditor(
             addLightButton("Spot", LightType.SPOT)
             content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
-            lightManager.allLights().forEach { light ->
+            lightManager.allLights()
+                .filter { lightFilterType == null || it.type == lightFilterType }
+                .forEach { light ->
                 content.addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
