@@ -78,7 +78,18 @@ class LightInputController(
                 return true
             }
 
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (active) {
+                    // Hand the gesture to CameraInputController so a pinch that starts
+                    // on a light marker/gizmo still zooms and pans the viewport.
+                    // CameraInputController initializes its multi-touch baseline from
+                    // this POINTER_DOWN event; it then owns the rest of this gesture.
+                    resetGesture()
+                    return false
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
                 if (active) {
                     moved = true
                     return true
