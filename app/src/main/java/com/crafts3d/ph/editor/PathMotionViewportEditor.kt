@@ -18,9 +18,16 @@ internal class PathMotionViewportEditor(
     private val renderer: Renderer3D,
     private val readProject: () -> PathMotionProjectData,
     private val writeProject: (PathMotionProjectData) -> Boolean,
-    private val selectedOwnerId: () -> String? = { null }
+    private val selectedOwnerId: () -> String? = { null },
+    private val onPreviewStateChanged: (Boolean) -> Unit = {}
 ) {
-    private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, CURVE, DRAW_ENDPOINT, GIZMO_AXIS }
+    private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, CURVE, DRAW_ENDPOINT, GIZMO_AXIS, PREVIEW_TAP }
+    private data class PreviewPlacement(
+        val pathId: String,
+        val segmentIndex: Int,
+        val parameter: Float,
+        var worldPosition: Vector3
+    )
 
     private var enabled = false
     private var drawing = false
@@ -35,6 +42,7 @@ internal class PathMotionViewportEditor(
     private var curveBaseIncoming: Vector3? = null
     private var activeGizmoAxis: AxisHit? = null
     private var activeControl = Renderer3D.PathControlKind.ANCHOR
+    private var previewPlacement: PreviewPlacement? = null
     private var lastTouchX = 0f
     private var lastTouchY = 0f
 
@@ -43,12 +51,73 @@ internal class PathMotionViewportEditor(
         captured = false
         dragKind = null
         activeGizmoAxis = null
-        if (!value) renderer.setPathGizmoTarget(null)
+        if (!value) {
+            cancelPreview()
+            renderer.setPathGizmoTarget(null)
+        }
     }
 
     fun isEnabled(): Boolean = enabled
     fun setActivePathId(id: String?) {
+        if (activePathId != id) cancelPreview()
         activePathId = id
+    }
+
+    fun hasPreviewMarker(): Boolean = previewPlacement != null
+
+    fun cancelPreview() {
+        if (previewPlacement == null) return
+        previewPlacement = null
+        renderer.setPathPreviewMarker(null)
+        renderer.setPathGizmoTarget(null)
+        onPreviewStateChanged(false)
+    }
+
+    fun confirmPreview(): Boolean {
+        val preview = previewPlacement ?: return false
+        val data = readProject()
+        val path = data.paths.firstOrNull { it.id == preview.pathId } ?: return false
+        val index = preview.segmentIndex
+        if (index !in 0 until path.points.lastIndex || path.points.size >= BezierMotionPath.MAX_PATH_POINTS) return false
+
+        val a = path.points[index]
+        val b = path.points[index + 1]
+        val p0 = a.position
+        val p1 = Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
+        val p3 = b.position
+        val p2 = Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
+        val t = preview.parameter.coerceIn(0.001f, 0.999f)
+        fun mix(from: Vector3, to: Vector3): Vector3 = Vector3(
+            from.x + (to.x - from.x) * t,
+            from.y + (to.y - from.y) * t,
+            from.z + (to.z - from.z) * t
+        )
+        val q0 = mix(p0, p1)
+        val q1 = mix(p1, p2)
+        val q2 = mix(p2, p3)
+        val r0 = mix(q0, q1)
+        val r1 = mix(q1, q2)
+        val splitPoint = mix(r0, r1)
+        val movedLocalPosition = renderer.worldPointToPathSpace(path, preview.worldPosition) ?: return false
+        val inserted = BezierPathPoint(
+            position = movedLocalPosition,
+            incomingHandle = Vector3(r0.x - splitPoint.x, r0.y - splitPoint.y, r0.z - splitPoint.z),
+            outgoingHandle = Vector3(r1.x - splitPoint.x, r1.y - splitPoint.y, r1.z - splitPoint.z)
+        )
+        val points = path.points.toMutableList()
+        points[index] = a.copy(outgoingHandle = Vector3(q0.x - p0.x, q0.y - p0.y, q0.z - p0.z))
+        points[index + 1] = b.copy(incomingHandle = Vector3(q2.x - p3.x, q2.y - p3.y, q2.z - p3.z))
+        points.add(index + 1, inserted)
+        if (!writeProject(data.copy(paths = data.paths.map { if (it.id == path.id) path.copy(points = points) else it }))) return false
+
+        previewPlacement = null
+        renderer.setPathPreviewMarker(null)
+        activePathId = path.id
+        activePointIndex = index + 1
+        activeControl = Renderer3D.PathControlKind.ANCHOR
+        renderer.setPathGizmoTarget(path.id, activePointIndex, activeControl)
+        onPreviewStateChanged(false)
+        return true
     }
 
     fun onTouch(event: MotionEvent): Boolean {
@@ -57,6 +126,19 @@ internal class PathMotionViewportEditor(
             MotionEvent.ACTION_DOWN -> {
                 lastTouchX = event.x
                 lastTouchY = event.y
+                val preview = previewPlacement
+                if (preview != null) {
+                    val previewAxis = renderer.pickPathGizmoAxisAtPosition(event.x, event.y, preview.worldPosition)
+                    if (previewAxis != null) {
+                        activeGizmoAxis = previewAxis
+                        captured = true
+                        dragKind = DragKind.GIZMO_AXIS
+                    } else {
+                        captured = true
+                        dragKind = DragKind.PREVIEW_TAP
+                    }
+                    return true
+                }
                 val gizmoTarget = activePathId?.let { pathId ->
                     val path = readProject().paths.firstOrNull { it.id == pathId }
                     val index = activePointIndex
@@ -71,6 +153,18 @@ internal class PathMotionViewportEditor(
                     return true
                 }
                 if (drawing) {
+                    val curveHit = renderer.pickPathCurve(event.x, event.y)
+                    if (curveHit != null) {
+                        val path = readProject().paths.firstOrNull { it.id == curveHit.pathId } ?: return false
+                        val position = renderer.pathPointAt(path, curveHit.segmentIndex, curveHit.t) ?: return false
+                        previewPlacement = PreviewPlacement(curveHit.pathId, curveHit.segmentIndex, curveHit.t, position)
+                        renderer.setPathGizmoTarget(null)
+                        renderer.setPathPreviewMarker(position)
+                        onPreviewStateChanged(true)
+                        captured = true
+                        dragKind = DragKind.PREVIEW_TAP
+                        return true
+                    }
                     renderer.setPathGizmoTarget(null)
                     val floor = renderer.screenToFloor(event.x, event.y) ?: return false
                     beginDrawSegment(floor) ?: return false
@@ -119,11 +213,13 @@ internal class PathMotionViewportEditor(
                     val axis = activeGizmoAxis ?: return true
                     val dx = event.x - lastTouchX
                     val dy = event.y - lastTouchY
-                    updateGizmoDraggedPoint(axis, dx, dy)
+                    if (previewPlacement != null) updatePreviewGizmoDraggedPoint(axis, dx, dy)
+                    else updateGizmoDraggedPoint(axis, dx, dy)
                     lastTouchX = event.x
                     lastTouchY = event.y
                     return true
                 }
+                if (dragKind == DragKind.PREVIEW_TAP) return true
                 val floor = renderer.screenToFloor(event.x, event.y) ?: return true
                 if (dragKind == DragKind.CURVE) updateDraggedCurve(floor) else updateDraggedPoint(floor)
                 return true
@@ -144,11 +240,25 @@ internal class PathMotionViewportEditor(
     }
 
     fun setDrawing(value: Boolean) {
+        if (!value) cancelPreview()
         drawing = value
         captured = false
         dragKind = null
         activeGizmoAxis = null
         if (value) renderer.setPathGizmoTarget(null)
+    }
+
+    private fun updatePreviewGizmoDraggedPoint(axis: AxisHit, dx: Float, dy: Float) {
+        val preview = previewPlacement ?: return
+        val amount = (dx * axis.screenUnitX + dy * axis.screenUnitY) * axis.worldUnitsPerPixel
+        val moved = Vector3(
+            preview.worldPosition.x + axis.worldAxisX * amount,
+            preview.worldPosition.y + axis.worldAxisY * amount,
+            preview.worldPosition.z + axis.worldAxisZ * amount
+        )
+        if (!moved.x.isFinite() || !moved.y.isFinite() || !moved.z.isFinite()) return
+        preview.worldPosition = moved
+        renderer.setPathPreviewMarker(moved)
     }
 
     private fun updateGizmoDraggedPoint(axis: AxisHit, dx: Float, dy: Float) {
@@ -248,7 +358,7 @@ internal class PathMotionViewportEditor(
             DragKind.OUTGOING_HANDLE -> old.copy(outgoingHandle = Vector3(
                 localPosition.x - old.position.x, localPosition.y - old.position.y, localPosition.z - old.position.z
             ))
-            DragKind.CURVE, DragKind.GIZMO_AXIS -> old
+            DragKind.CURVE, DragKind.GIZMO_AXIS, DragKind.PREVIEW_TAP -> old
             null -> return
         }
         val finalPoints = if (dragKind == DragKind.DRAW_ENDPOINT) smoothHandles(points) else points
