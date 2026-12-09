@@ -131,4 +131,30 @@ class SceneProjectCodecLightTest {
             assertEquals(appliedPreset.properties, savedLight.properties)
         }
     }
+    @Test
+    fun rendererSnapshotPrioritizesSelectedLightAndPreservesRemainingOrder() {
+        val manager = LightManager()
+        val lights = (1..5).map { manager.addLight(LightType.POINT, "Point $it") }
+        manager.selectLight(lights.last().id)
+
+        val rendered = manager.renderableLights(4)
+
+        assertEquals(
+            listOf(lights.last().id, lights[0].id, lights[1].id, lights[2].id),
+            rendered.map { it.id }
+        )
+    }
+
+    @Test
+    fun rendererSnapshotFallsBackToFirstEnabledLightsWhenSelectionIsDisabled() {
+        val manager = LightManager()
+        val lights = (1..5).map { manager.addLight(LightType.POINT, "Point $it") }
+        assertTrue(manager.updateLight(lights.last().copy(enabled = false)))
+        manager.selectLight(lights.last().id)
+
+        val rendered = manager.renderableLights(4)
+
+        assertEquals(lights.take(4).map { it.id }, rendered.map { it.id })
+    }
+
 }
