@@ -73,7 +73,9 @@ data class PathMotionAttachment(
     val reverse: Boolean = false,
     val lookAhead: Boolean = true,
     val lookAheadDistance: Float = 1f,
-    val rotationOffset: Vector3 = Vector3()
+    val rotationOffset: Vector3 = Vector3(),
+    /** World-space vertical correction for foot/ground contact; zero preserves legacy motion. */
+    val groundContactOffset: Float = 0f
 ) {
     /** Generic target ID; cameraId is retained for schema/source compatibility with existing projects. */
     val targetId: String get() = cameraId
@@ -84,7 +86,8 @@ data class PathMotionAttachment(
             endFrame > startFrame &&
             speed.isFinite() && speed in MIN_SPEED..MAX_SPEED &&
             lookAheadDistance.isFinite() && lookAheadDistance in 0f..MAX_LOOK_AHEAD &&
-            rotationOffset.isFiniteVector()
+            rotationOffset.isFiniteVector() &&
+            groundContactOffset.isFinite() && groundContactOffset in -100_000f..100_000f
 
     companion object {
         const val MIN_SPEED = 0.01f
