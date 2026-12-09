@@ -16,7 +16,19 @@ class PathMotionRuntime(
     private val scene: SceneManager,
     private val store: PathMotionProjectStore
 ) {
-    /** Evaluate every independent camera attachment at the requested timeline frame. */
+    // Self-owned paths need a bind transform captured before the target is animated.
+    // Otherwise each frame transforms the local path by the target's previous frame pose,
+    // feeding the animation result back into its own path coordinates.
+    private data class OwnerReference(val ownerId: String, val worldMatrix: FloatArray)
+    private val ownerReferenceMatrices = mutableMapOf<String, OwnerReference>()
+
+    /** Clear cached bind transforms after the path is edited or its project data changes. */
+    @Synchronized
+    fun resetOwnerReferenceTransforms() {
+        ownerReferenceMatrices.clear()
+    }
+
+    /** Evaluate every independent attachment at the requested timeline frame. */
     @Synchronized
     fun applyFrame(frame: Int): Int {
         val project = store.snapshot()
@@ -29,7 +41,18 @@ class PathMotionRuntime(
             val targetObject = scene.getObject(attachment.targetId) ?: return@forEach
             if (targetObject.type == SceneObjectType.GROUP) return@forEach
             val path = pathsById[attachment.pathId] ?: return@forEach
-            val worldPath = path.toWorldSpace(scene) ?: return@forEach
+            val ownerId = path.parentObjectId
+            val ownerReference = if (ownerId != null && ownerId == attachment.targetId) {
+                val cached = ownerReferenceMatrices[path.id]
+                if (cached != null && cached.ownerId == ownerId) {
+                    cached.worldMatrix
+                } else {
+                    val captured = scene.worldMatrix(ownerId) ?: return@forEach
+                    ownerReferenceMatrices[path.id] = OwnerReference(ownerId, captured.copyOf())
+                    captured
+                }
+            } else null
+            val worldPath = path.toWorldSpace(scene, ownerReference) ?: return@forEach
             val sample = PathMotionEvaluator.evaluate(worldPath, attachment, frame) ?: return@forEach
             if (!scene.updateWorldPosition(targetObject.id, sample.position)) return@forEach
 
