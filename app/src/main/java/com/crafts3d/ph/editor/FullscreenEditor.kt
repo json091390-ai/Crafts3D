@@ -52,6 +52,8 @@ import com.crafts3d.ph.animation.PathMotionProjectStore
 import com.crafts3d.ph.animation.PathMotionRuntime
 import com.crafts3d.ph.input.CameraInputController
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.LightManager
+import com.crafts3d.ph.scene.LightType
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.SceneProjectCodec
@@ -106,6 +108,11 @@ class FullscreenEditor(
     private lateinit var sceneTree: SceneTree
     private lateinit var transformInspector: TransformInspector
     private lateinit var cameraListPanel: LinearLayout
+    private lateinit var lightsPanel: ScrollView
+    private val lightManager = LightManager()
+    private var lightsPanelExpanded = false
+    private var lightObjectsSectionExpanded = true
+    private var lightPropertiesSectionExpanded = false
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
@@ -273,6 +280,8 @@ class FullscreenEditor(
             isFillViewport = true
         }
         addView(cameraSettingsScroll, cameraSettingsPanelParams())
+        lightsPanel = buildLightsPanel().apply { visibility = View.GONE }
+        addView(lightsPanel, lightsPanelParams())
         projectMenu = buildProjectMenuPanel().apply { visibility = View.GONE }
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
@@ -1006,6 +1015,192 @@ class FullscreenEditor(
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        addView(GlossyIconView(context, GlossyIcon.SUN, "Lights Panel").apply {
+            setOnClickListener {
+                lightsPanelExpanded = !lightsPanelExpanded
+                lightsPanel.visibility = if (lightsPanelExpanded) View.VISIBLE else View.GONE
+                if (lightsPanelExpanded) {
+                    cameraListExpanded = false
+                    cameraListPanel.visibility = View.GONE
+                    cameraSettingsExpanded = false
+                    cameraSettingsScroll.visibility = View.GONE
+                    projectMenu.visibility = View.GONE
+                    shapeLibrary.visibility = View.GONE
+                    sceneTree.visibility = View.GONE
+                    transformInspector.visibility = View.GONE
+                    refreshLightsPanel()
+                }
+            }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+    }
+
+    private fun buildLightsPanel(): ScrollView = ScrollView(context).apply {
+        isFillViewport = true
+        isVerticalScrollBarEnabled = false
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = roundedBackground(Color.argb(242, 17, 24, 38), 12)
+        })
+        refreshLightsPanel()
+    }
+
+    private fun refreshLightsPanel() {
+        if (!::lightsPanel.isInitialized) return
+        val content = lightsPanel.getChildAt(0) as? LinearLayout ?: return
+        content.removeAllViews()
+        val heading = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(context).apply {
+                text = "LIGHTS"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, dp(28), 1f))
+            addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Lights Panel").apply {
+                setOnClickListener {
+                    lightsPanelExpanded = false
+                    lightsPanel.visibility = View.GONE
+                }
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
+        }
+        content.addView(heading)
+
+        fun section(title: String, expanded: Boolean, onToggle: () -> Unit) {
+            content.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(5), 0, dp(5), 0)
+                background = roundedBackground(Color.rgb(34, 47, 64), 6)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onToggle() }
+                addView(TextView(context).apply {
+                    text = title
+                    textSize = 11f
+                    setTextColor(Color.WHITE)
+                }, LinearLayout.LayoutParams(0, dp(32), 1f))
+                addView(GlossyIconView(context, if (expanded) GlossyIcon.CHEVRON_DOWN else GlossyIcon.COLLAPSE, title),
+                    LinearLayout.LayoutParams(dp(28), dp(28)))
+            }, LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
+        }
+
+        section("Light Objects (${lightManager.lightCount()})", lightObjectsSectionExpanded) {
+            lightObjectsSectionExpanded = !lightObjectsSectionExpanded
+            refreshLightsPanel()
+        }
+        if (lightObjectsSectionExpanded) {
+            val addRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            fun addLightButton(label: String, type: LightType) {
+                addRow.addView(TextView(context).apply {
+                    text = "+ $label"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
+                    setOnClickListener {
+                        lightManager.addLight(type)
+                        refreshLightsPanel()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
+            }
+            addLightButton("Directional", LightType.DIRECTIONAL)
+            addLightButton("Point", LightType.POINT)
+            addLightButton("Spot", LightType.SPOT)
+            content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+
+            lightManager.allLights().forEach { light ->
+                content.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), 0, dp(2), 0)
+                    background = roundedBackground(
+                        if (light.id == lightManager.selectedLightId()) Color.rgb(43, 72, 101) else Color.rgb(27, 37, 51), 5
+                    )
+                    setOnClickListener {
+                        lightManager.selectLight(light.id)
+                        refreshLightsPanel()
+                    }
+                    addView(TextView(context).apply {
+                        text = light.name
+                        textSize = 10f
+                        setTextColor(Color.WHITE)
+                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    addView(TextView(context).apply {
+                        text = "×"
+                        textSize = 17f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.LTGRAY)
+                        setOnClickListener {
+                            lightManager.removeLight(light.id)
+                            refreshLightsPanel()
+                        }
+                    }, LinearLayout.LayoutParams(dp(30), dp(30)))
+                }, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(3) })
+            }
+            if (lightManager.lightCount() == 0) {
+                content.addView(TextView(context).apply {
+                    text = "No lights yet. Add a light above."
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(7), dp(4), dp(7))
+                })
+            }
+        }
+
+        section("Light Properties", lightPropertiesSectionExpanded) {
+            lightPropertiesSectionExpanded = !lightPropertiesSectionExpanded
+            refreshLightsPanel()
+        }
+        if (lightPropertiesSectionExpanded) {
+            val selected = lightManager.selectedLight()
+            if (selected == null) {
+                content.addView(TextView(context).apply {
+                    text = "Select a light to view its properties."
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                })
+            } else {
+                content.addView(TextView(context).apply {
+                    text = "${selected.name} · ${selected.type.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                    textSize = 10f
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(4), dp(6), dp(4), 0)
+                })
+                content.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(TextView(context).apply {
+                        text = "Intensity"
+                        textSize = 10f
+                        setTextColor(Color.LTGRAY)
+                    }, LinearLayout.LayoutParams(dp(62), dp(32)))
+                    addView(SeekBar(context).apply {
+                        max = 100
+                        progress = (selected.properties.intensity.coerceIn(0f, 10f) * 10f).toInt()
+                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                                if (fromUser) lightManager.updateLight(selected.copy(
+                                    properties = selected.properties.copy(intensity = progress / 10f)
+                                ))
+                            }
+                            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                            override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
+                        })
+                    }, LinearLayout.LayoutParams(0, dp(32), 1f))
+                })
+            }
+        }
+    }
+
+    private fun lightsPanelParams() = LayoutParams(dp(248), dp(280)).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(104), dp(12), 0)
     }
 
     private fun buildCameraListPanel(): LinearLayout = LinearLayout(context).apply {

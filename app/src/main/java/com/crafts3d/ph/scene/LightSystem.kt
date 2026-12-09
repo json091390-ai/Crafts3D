@@ -1,0 +1,102 @@
+package com.crafts3d.ph.scene
+
+import java.util.UUID
+
+/** Editable light data owned by the scene's LightManager. */
+enum class LightType { DIRECTIONAL, POINT, SPOT }
+
+data class LightProperties(
+    val color: Int = 0xFFFFFFFF.toInt(),
+    val intensity: Float = 1f,
+    val range: Float = 10f,
+    val innerConeDegrees: Float = 20f,
+    val outerConeDegrees: Float = 35f
+) {
+    fun isValid(): Boolean =
+        intensity.isFinite() && intensity in 0f..100f &&
+            range.isFinite() && range in 0.01f..10000f &&
+            innerConeDegrees.isFinite() && innerConeDegrees in 0f..89f &&
+            outerConeDegrees.isFinite() && outerConeDegrees in innerConeDegrees..89.9f
+}
+
+data class SceneLight(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val type: LightType,
+    val transform: Transform3D = Transform3D(),
+    val properties: LightProperties = LightProperties(),
+    val enabled: Boolean = true
+)
+
+/**
+ * Thread-safe light registry. Rendering remains deliberately separate so the
+ * renderer can consume immutable snapshots in a later integration phase.
+ */
+class LightRegistry {
+    private val lock = Any()
+    private val lights = LinkedHashMap<String, SceneLight>()
+    private var selectedId: String? = null
+
+    fun add(type: LightType, name: String? = null): SceneLight = synchronized(lock) {
+        val label = name?.trim()?.takeIf { it.isNotEmpty() } ?: nextNameLocked(type)
+        val light = SceneLight(name = label, type = type)
+        lights[light.id] = light
+        selectedId = light.id
+        light
+    }
+
+    fun remove(id: String): SceneLight? = synchronized(lock) {
+        val removed = lights.remove(id) ?: return@synchronized null
+        if (selectedId == id) selectedId = lights.keys.lastOrNull()
+        removed
+    }
+
+    fun update(light: SceneLight): Boolean = synchronized(lock) {
+        if (light.id !in lights || light.id.isBlank() || light.name.isBlank() ||
+            !light.properties.isValid() || !isValidTransform(light.transform)
+        ) return@synchronized false
+        lights[light.id] = light.copy(name = light.name.trim())
+        true
+    }
+
+    fun select(id: String?): Boolean = synchronized(lock) {
+        if (id != null && id !in lights) return@synchronized false
+        selectedId = id
+        true
+    }
+
+    fun selected(): SceneLight? = synchronized(lock) { selectedId?.let(lights::get) }
+    fun selectedId(): String? = synchronized(lock) { selectedId }
+    fun snapshot(): List<SceneLight> = synchronized(lock) { lights.values.toList() }
+    fun count(): Int = synchronized(lock) { lights.size }
+
+    private fun nextNameLocked(type: LightType): String {
+        val prefix = type.name.lowercase().replaceFirstChar { it.uppercase() }
+        val existing = lights.values.map { it.name }.toSet()
+        var index = 1
+        while ("$prefix $index" in existing) index++
+        return "$prefix $index"
+    }
+
+    private fun isValidTransform(value: Transform3D): Boolean {
+        val values = listOf(
+            value.position.x, value.position.y, value.position.z,
+            value.rotation.x, value.rotation.y, value.rotation.z,
+            value.scale.x, value.scale.y, value.scale.z
+        )
+        return values.all { it.isFinite() } &&
+            value.scale.x > 0f && value.scale.y > 0f && value.scale.z > 0f
+    }
+}
+
+/** Public façade used by editor tools; keeps UI code independent of storage details. */
+class LightManager(private val registry: LightRegistry = LightRegistry()) {
+    fun addLight(type: LightType, name: String? = null): SceneLight = registry.add(type, name)
+    fun removeLight(id: String): SceneLight? = registry.remove(id)
+    fun updateLight(light: SceneLight): Boolean = registry.update(light)
+    fun selectLight(id: String?): Boolean = registry.select(id)
+    fun selectedLight(): SceneLight? = registry.selected()
+    fun selectedLightId(): String? = registry.selectedId()
+    fun allLights(): List<SceneLight> = registry.snapshot()
+    fun lightCount(): Int = registry.count()
+}
