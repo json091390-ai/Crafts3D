@@ -39,9 +39,12 @@ data class BezierMotionPath(
     }
 }
 
-fun BezierMotionPath.toWorldSpace(scene: SceneManager): BezierMotionPath? {
+fun BezierMotionPath.toWorldSpace(
+    scene: SceneManager,
+    ownerWorldMatrixOverride: FloatArray? = null
+): BezierMotionPath? {
     val ownerId = parentObjectId ?: return this
-    val matrix = scene.worldMatrix(ownerId) ?: return null
+    val matrix = ownerWorldMatrixOverride?.copyOf() ?: scene.worldMatrix(ownerId) ?: return null
     fun transform(value: Vector3, position: Boolean): Vector3? {
         val out = FloatArray(4)
         Matrix.multiplyMV(out, 0, matrix, 0, floatArrayOf(value.x, value.y, value.z, if (position) 1f else 0f), 0)
