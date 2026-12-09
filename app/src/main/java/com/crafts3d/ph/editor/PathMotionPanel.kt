@@ -57,10 +57,9 @@ class PathMotionPanel(
                 textSize = 12f
                 setTextColor(0xFFFFFFFF.toInt())
             }, LayoutParams(0, dp(28), 1f))
+            // Hiding the panel must not stop viewport drawing/editing.
+            // Panel visibility and the active viewport tool are independent states.
             addView(smallButton("×") {
-                viewportEditEnabled = false
-                viewportDrawing = false
-                onViewportModeChanged(false, false)
                 onClose()
             }, LayoutParams(dp(38), dp(32)))
         }
