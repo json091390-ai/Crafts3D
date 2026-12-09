@@ -24,4 +24,19 @@ object LightDirectionMath {
             z = -cosYaw * sinPitch
         )
     }
+
+    /**
+     * Converts a spotlight's local -Z forward axis into world space.
+     * Uses the editor's yaw-then-pitch rotation convention.
+     */
+    fun spotForwardDirection(rotation: Vector3): Vector3 {
+        val pitch = Math.toRadians(rotation.x.toDouble())
+        val yaw = Math.toRadians(rotation.y.toDouble())
+        val cosPitch = cos(pitch).toFloat()
+        return Vector3(
+            x = -sin(yaw).toFloat() * cosPitch,
+            y = sin(pitch).toFloat(),
+            z = -cos(yaw).toFloat() * cosPitch
+        )
+    }
 }
