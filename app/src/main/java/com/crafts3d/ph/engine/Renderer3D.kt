@@ -355,7 +355,9 @@ class Renderer3D(
         val light = lightManager.allLights().firstOrNull { it.id == lightId } ?: return null
         return pickGizmoAxisAtPosition(
             screenX, screenY, light.transform.position,
-            rotationMode = rotationMode, scaleMode = scaleMode
+            rotationMode = rotationMode, scaleMode = scaleMode,
+            globalAxis = globalAxis, objectRotation = light.transform.rotation,
+            includeOtherHandles = true
         )
     }
 
@@ -373,7 +375,10 @@ class Renderer3D(
         screenY: Float,
         center: com.crafts3d.ph.scene.Vector3,
         rotationMode: Boolean = false,
-        scaleMode: Boolean = false
+        scaleMode: Boolean = false,
+        globalAxis: Boolean = true,
+        objectRotation: com.crafts3d.ph.scene.Vector3 = com.crafts3d.ph.scene.Vector3(),
+        includeOtherHandles: Boolean = false
     ): AxisHit? {
         val frame = interactionFrame
         val width = frame[2].coerceAtLeast(1)
@@ -383,9 +388,12 @@ class Renderer3D(
         return GizmoAxisPicker.hitTest(
             camera, center.x, center.y, center.z,
             screenX - frame[0], screenY - screenTop, width, height,
-            rotationMode = rotationMode, scaleMode = scaleMode, gizmoScaleOverride = 0.8f,
-            objectRotation = light.transform.rotation, globalAxis = globalAxis
-        )?.takeIf { it.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && it.axis != null }
+            rotationMode = rotationMode, scaleMode = scaleMode,
+            gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
+            objectRotation = objectRotation, globalAxis = globalAxis
+        )?.let { hit ->
+            if (includeOtherHandles || (hit.type == com.crafts3d.ph.input.GizmoHandleType.AXIS && hit.axis != null)) hit else null
+        }
     }
 
     fun worldPointToPathSpace(path: BezierMotionPath, worldPoint: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3? {
