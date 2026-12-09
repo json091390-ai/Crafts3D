@@ -1182,6 +1182,18 @@ class FullscreenEditor(
                         }
                         refreshLightsPanel()
                     }
+                    action("↺", "Reset light") {
+                        android.app.AlertDialog.Builder(context)
+                            .setTitle("Reset Light")
+                            .setMessage("Reset this light's position, rotation, scale, color, intensity and range to defaults?")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Reset") { _, _ ->
+                                lightManager.resetLight(light.id)
+                                glView.requestRender()
+                                refreshLightsPanel()
+                            }
+                            .show()
+                    }
                     action("×", "Delete light") {
                         lightManager.removeLight(light.id)
                         refreshLightsPanel()
