@@ -232,6 +232,24 @@ class SceneManager {
         true
     }
 
+    /**
+     * Applies an animation preview frame as one scene transaction.
+     * Missing/locked objects and invalid transforms are ignored; the shadow
+     * revision advances once only when at least one live transform changes.
+     */
+    fun updateTransforms(transforms: Map<String, Transform3D>): Int = synchronized(lock) {
+        if (transforms.isEmpty()) return@synchronized 0
+        var changed = 0
+        transforms.forEach { (id, transform) ->
+            val current = objects[id] ?: return@forEach
+            if (current.locked || !isValidTransform(transform) || current.transform == transform) return@forEach
+            objects[id] = current.copy(transform = transform)
+            changed++
+        }
+        if (changed > 0) shadowRevisionValue++
+        changed
+    }
+
     fun toggleLock(id: String): Boolean = synchronized(lock) {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
