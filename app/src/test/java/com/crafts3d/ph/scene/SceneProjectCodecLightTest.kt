@@ -49,6 +49,30 @@ class SceneProjectCodecLightTest {
     }
 
     @Test
+    fun lightVisibilityAndLockStateRoundTripAndLegacyFieldsDefaultSafely() {
+        val identity = ProjectIdentity.create("Light Editor State")
+        val hiddenLocked = SceneLight(
+            name = "Hidden Locked Point",
+            type = LightType.POINT,
+            enabled = true,
+            visible = false,
+            locked = true
+        )
+        val encoded = SceneProjectCodec.encode(identity, emptyList(), lights = listOf(hiddenLocked))
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(hiddenLocked, decoded!!.lights.single())
+
+        val legacy = JSONObject(encoded)
+        legacy.getJSONArray("lights").getJSONObject(0).remove("visible")
+        legacy.getJSONArray("lights").getJSONObject(0).remove("locked")
+        val restoredLegacy = SceneProjectCodec.decode(legacy.toString())
+        assertNotNull(restoredLegacy)
+        assertTrue(restoredLegacy!!.lights.single().visible)
+        assertTrue(!restoredLegacy.lights.single().locked)
+    }
+
+    @Test
     fun parentObjectIdSurvivesSaveAndLoad() {
         val identity = ProjectIdentity.create("Parented Light")
         val parent = SceneObject(id = "parent", name = "Rig", type = SceneObjectType.GROUP, projectId = identity.id)
