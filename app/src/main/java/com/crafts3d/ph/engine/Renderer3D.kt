@@ -822,6 +822,8 @@ class Renderer3D(
         interactionViewProjection = viewProjection.copyOf()
         interactionFrame = intArrayOf(frameLeft, frameBottom, frameWidth, frameHeight)
 
+        // Shadow-map quality changes are applied on the GL thread before any depth pass.
+        synchronizeShadowTargetQuality()
         // Render scene geometry from the first enabled directional light before the camera pass.
         renderDirectionalShadowDepthPass(fpvId)
         renderPointShadowDepthPass(fpvId)
@@ -859,6 +861,40 @@ class Renderer3D(
         }
     }
 
+
+    /** Reallocate only the affected depth targets when a per-light quality preset changes. */
+    private fun synchronizeShadowTargetQuality() {
+        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val directionalResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }
+            ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
+        val pointResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT }
+            ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
+        val spotResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT }
+            ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
+
+        if (directionalShadowTarget?.resolution != directionalResolution) {
+            directionalShadowTarget?.destroy()
+            directionalShadowTarget = DirectionalShadowTarget(directionalResolution).also {
+                if (!it.create()) directionalShadowTarget = null
+            }
+            directionalShadowViewProjection = null
+        }
+        if (pointShadowTarget?.resolution != pointResolution) {
+            pointShadowTarget?.destroy()
+            pointShadowTarget = PointShadowTarget(pointResolution).also {
+                if (!it.create()) pointShadowTarget = null
+            }
+            pointShadowLightPosition = null
+            pointShadowFarPlane = 0f
+        }
+        if (spotShadowTarget?.resolution != spotResolution) {
+            spotShadowTarget?.destroy()
+            spotShadowTarget = DirectionalShadowTarget(spotResolution).also {
+                if (!it.create()) spotShadowTarget = null
+            }
+            spotShadowViewProjection = null
+        }
+    }
 
     /**
      * Re-establish a known default-framebuffer state after the off-screen shadow passes.
