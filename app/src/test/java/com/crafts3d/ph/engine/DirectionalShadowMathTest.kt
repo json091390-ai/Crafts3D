@@ -62,6 +62,25 @@ class DirectionalShadowMathTest {
     }
 
     @Test
+    fun mapsConfiguredWorldCenterInsideOpenGlDepthClipRange() {
+        val center = Vector3(3f, -2f, 5f)
+        val matrix = DirectionalShadowMath.viewProjection(
+            DirectionalShadowMath.Settings(
+                center = center,
+                direction = Vector3(-0.3f, -1f, 0.2f),
+                halfExtent = 12f,
+                depthDistance = 40f
+            )
+        )!!
+        val clipZ = matrix[2] * center.x + matrix[6] * center.y +
+            matrix[10] * center.z + matrix[14]
+        val clipW = matrix[3] * center.x + matrix[7] * center.y +
+            matrix[11] * center.z + matrix[15]
+        val ndcZ = clipZ / clipW
+        assertTrue("Shadow-map center must be inside OpenGL's [-1, 1] depth clip range", ndcZ > -1f && ndcZ < 1f)
+    }
+
+    @Test
     fun normalizesEquivalentDirectionalLightVectors() {
         val center = Vector3(3f, -2f, 5f)
         val unit = DirectionalShadowMath.viewProjection(
