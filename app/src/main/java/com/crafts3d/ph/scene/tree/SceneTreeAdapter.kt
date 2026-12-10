@@ -80,6 +80,7 @@ class SceneTreeAdapter(
                     }
                 }
                 setOnLongClickListener { view ->
+                    if (item.isLight) return@setOnLongClickListener false
                     val clip = ClipData.newPlainText("scene-object-id", item.id)
                     val started = view.startDragAndDrop(clip, View.DragShadowBuilder(view), null, 0)
                     if (!started) Toast.makeText(context, "Could not start drag", Toast.LENGTH_SHORT).show()
@@ -101,9 +102,9 @@ class SceneTreeAdapter(
                     "GROUP" -> GlossyIcon.GROUP
                     "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
                     "CAMERA" -> GlossyIcon.CAMERA
-                    "DIRECTIONAL LIGHT" -> GlossyIcon.LIGHTBULB
-                    "POINT LIGHT" -> GlossyIcon.SUN
-                    "SPOT LIGHT" -> GlossyIcon.SPOTLIGHT
+                    "DIRECTIONAL LIGHT" -> GlossyIcon.SUN
+                    "POINT LIGHT" -> GlossyIcon.SHAPE_LIBRARY
+                    "SPOT LIGHT" -> GlossyIcon.MOVE
                     else -> GlossyIcon.TRANSFORM
                 }
                 addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
@@ -169,8 +170,8 @@ class SceneTreeAdapter(
                 if (item.isLight) manager.duplicateLight(item.id) else manager.duplicate(item.id)
             }
             if (item.isLight) {
-                actionIcon(GlossyIcon.ROTATE_CW, "Reset light") {
-                    // Reset remains available from the Light properties panel; the row stays compact.
+                actionIcon(GlossyIcon.CAMERA_RESET, "Reset light") {
+                    manager.resetLight(item.id)
                 }
             }
             if (item.isLight || !manager.isDefaultCamera(item.id)) {
