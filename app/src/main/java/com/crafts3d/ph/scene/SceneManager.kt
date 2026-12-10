@@ -9,6 +9,7 @@ import android.opengl.Matrix
 class SceneManager {
     private val lock = Any()
     private val objects = LinkedHashMap<String, SceneObject>()
+    private val materials = LinkedHashMap<String, PbrMaterial>()
     private var selectedObjectId: String? = null
     private var activeCameraId: String? = null
     private var projectIdentity = ProjectIdentity()
@@ -175,6 +176,109 @@ class SceneManager {
 
     fun selectedObjectId(): String? = synchronized(lock) {
         selectedObjectId
+    }
+
+    /** Immutable snapshots of the project material library. */
+    fun allMaterials(): List<PbrMaterial> = synchronized(lock) { materials.values.toList() }
+
+    fun getMaterial(id: String): PbrMaterial? = synchronized(lock) { materials[id] }
+
+    fun addMaterial(material: PbrMaterial): Boolean = synchronized(lock) {
+        if (!material.isValid() || materials.containsKey(material.id) ||
+            materials.values.any { it.name.equals(material.name.trim(), ignoreCase = true) }) return@synchronized false
+        materials[material.id] = material.copy(name = material.name.trim(), textures = material.textures.toMap())
+        true
+    }
+
+    fun updateMaterial(material: PbrMaterial): Boolean = synchronized(lock) {
+        val current = materials[material.id] ?: return@synchronized false
+        if (!material.isValid() || materials.values.any {
+                it.id != material.id && it.name.equals(material.name.trim(), ignoreCase = true)
+            }) return@synchronized false
+        materials[material.id] = material.copy(name = material.name.trim(), textures = material.textures.toMap())
+        true
+    }
+
+    fun duplicateMaterial(id: String): PbrMaterial? = synchronized(lock) {
+        val source = materials[id] ?: return@synchronized null
+        var suffix = 1
+        var name: String
+        do {
+            name = "${source.name} Copy" + if (suffix == 1) "" else " $suffix"
+            suffix++
+        } while (materials.values.any { it.name.equals(name, ignoreCase = true) })
+        val copy = source.copy(id = java.util.UUID.randomUUID().toString(), name = name, textures = source.textures.toMap())
+        materials[copy.id] = copy
+        copy
+    }
+
+    /** Refuses deletion while any object slot references the material. */
+    fun removeMaterial(id: String): Boolean = synchronized(lock) {
+        if (objects.values.any { id in it.materialSlots }) return@synchronized false
+        materials.remove(id) != null
+    }
+
+    fun addMaterialSlot(objectId: String, materialId: String): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        if (item.locked || materialId !in materials) return@synchronized false
+        objects[objectId] = item.copy(
+            materialSlots = item.materialSlots + materialId,
+            activeMaterialSlotIndex = item.materialSlots.size
+        )
+        true
+    }
+
+    fun assignMaterialToSlot(objectId: String, slotIndex: Int, materialId: String): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        if (item.locked || materialId !in materials || slotIndex !in item.materialSlots.indices) return@synchronized false
+        objects[objectId] = item.copy(materialSlots = item.materialSlots.toMutableList().also { it[slotIndex] = materialId })
+        true
+    }
+
+    fun setActiveMaterialSlot(objectId: String, slotIndex: Int): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        if (item.locked || slotIndex !in item.materialSlots.indices) return@synchronized false
+        objects[objectId] = item.copy(activeMaterialSlotIndex = slotIndex)
+        true
+    }
+
+    fun removeMaterialSlot(objectId: String, slotIndex: Int): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        if (item.locked || slotIndex !in item.materialSlots.indices) return@synchronized false
+        val slots = item.materialSlots.toMutableList().also { it.removeAt(slotIndex) }
+        val assignments = item.faceMaterialAssignments.mapNotNull { (face, slot) ->
+            when {
+                slot == slotIndex -> null
+                slot > slotIndex -> face to (slot - 1)
+                else -> face to slot
+            }
+        }.toMap()
+        val active = when {
+            slots.isEmpty() -> 0
+            item.activeMaterialSlotIndex > slotIndex -> item.activeMaterialSlotIndex - 1
+            item.activeMaterialSlotIndex == slotIndex -> slotIndex.coerceAtMost(slots.lastIndex)
+            else -> item.activeMaterialSlotIndex
+        }
+        objects[objectId] = item.copy(materialSlots = slots, activeMaterialSlotIndex = active, faceMaterialAssignments = assignments)
+        true
+    }
+
+    fun assignMaterialToFaces(objectId: String, faceIndices: Set<Int>, slotIndex: Int): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        val topology = item.meshTopology ?: return@synchronized false
+        if (item.locked || slotIndex !in item.materialSlots.indices || faceIndices.isEmpty() ||
+            faceIndices.any { it !in topology.faces.indices }) return@synchronized false
+        objects[objectId] = item.copy(faceMaterialAssignments = item.faceMaterialAssignments + faceIndices.associateWith { slotIndex })
+        true
+    }
+
+    fun clearFaceMaterialAssignments(objectId: String, faceIndices: Set<Int>? = null): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        if (item.locked) return@synchronized false
+        val assignments = if (faceIndices == null) emptyMap() else item.faceMaterialAssignments - faceIndices
+        if (assignments == item.faceMaterialAssignments) return@synchronized true
+        objects[objectId] = item.copy(faceMaterialAssignments = assignments)
+        true
     }
 
     /** A child is renderable only when it and every ancestor are visible. */
@@ -572,11 +676,17 @@ class SceneManager {
      * Replaces the complete scene only after validating the incoming project and
      * every object reference. A failed validation leaves the current scene intact.
      */
-    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>, restoredActiveCameraId: String? = null): Boolean =
+    fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>, restoredActiveCameraId: String? = null, restoredMaterials: List<PbrMaterial> = emptyList()): Boolean =
         synchronized(lock) {
             shadowRevisionValue++
             if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
             if (restoredObjects.map { it.id }.distinct().size != restoredObjects.size) return@synchronized false
+            if (restoredMaterials.size > 1024 ||
+                restoredMaterials.any { !it.isValid() } ||
+                restoredMaterials.map { it.id }.distinct().size != restoredMaterials.size ||
+                restoredMaterials.map { it.name.trim().lowercase() }.distinct().size != restoredMaterials.size
+            ) return@synchronized false
+            val materialIds = restoredMaterials.map { it.id }.toSet()
             val incoming = restoredObjects.associateBy { it.id }
             if (incoming.size != restoredObjects.size) return@synchronized false
 
@@ -586,6 +696,13 @@ class SceneManager {
                     !isValidTransform(item.transform) ||
                     !isValidMeshPositions(item.meshPositions) ||
                     !isValidMeshTopology(item.meshTopology) ||
+                    item.materialSlots.any { it !in materialIds } ||
+                    (item.materialSlots.isEmpty() && (item.activeMaterialSlotIndex != 0 || item.faceMaterialAssignments.isNotEmpty())) ||
+                    (item.materialSlots.isNotEmpty() && item.activeMaterialSlotIndex !in item.materialSlots.indices) ||
+                    item.faceMaterialAssignments.any { (face, slot) ->
+                        face < 0 || slot !in item.materialSlots.indices ||
+                            (item.meshTopology != null && face !in item.meshTopology.faces.indices)
+                    } ||
                     (item.type == SceneObjectType.CAMERA && item.cameraPerspective?.isValid() != true) ||
                     (item.type != SceneObjectType.CAMERA && item.cameraPerspective != null) ||
                     item.parentId == item.id ||
@@ -605,6 +722,8 @@ class SceneManager {
 
             objects.clear()
             restoredObjects.forEach { objects[it.id] = it }
+            materials.clear()
+            restoredMaterials.forEach { materials[it.id] = it.copy(textures = it.textures.toMap()) }
             projectIdentity = identity.copy(name = identity.name.trim())
             selectedObjectId = null
             activeCameraId = restoredActiveCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
