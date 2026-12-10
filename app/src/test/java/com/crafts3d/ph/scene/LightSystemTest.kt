@@ -407,4 +407,109 @@ class LightSystemTest {
         )
         assertEquals(1f, length, 0.0001f)
     }
+
+    @Test
+    fun smartSelectionKeepsSelectedLightThenPrioritizesGlobalDirectionalLight() {
+        val manager = LightManager()
+        val nearPoint = manager.addLight(LightType.POINT, "Near Point").copy(
+            transform = Transform3D(position = Vector3(0f, 0f, -1f)),
+            properties = LightProperties(intensity = 100f, range = 100f)
+        )
+        val farPoint = manager.addLight(LightType.POINT, "Far Point").copy(
+            transform = Transform3D(position = Vector3(0f, 0f, 80f)),
+            properties = LightProperties(intensity = 1f, range = 2f)
+        )
+        val directional = manager.addLight(LightType.DIRECTIONAL, "Global Sun")
+        val selected = manager.allLights().first { it.name == "Far Point" }
+        assertTrue(manager.updateLight(nearPoint))
+        assertTrue(manager.updateLight(farPoint))
+        assertTrue(manager.selectLight(selected.id))
+
+        val view = LightRenderView(
+            cameraPosition = Vector3(0f, 0f, 8f),
+            cameraForward = Vector3(0f, 0f, -1f),
+            target = Vector3(0f, 0f, 0f)
+        )
+        val result = manager.renderableLights(3, view, emptyList())
+
+        assertEquals(selected.id, result[0].id)
+        assertEquals(directional.id, result[1].id)
+        assertEquals(nearPoint.id, result[2].id)
+        assertEquals(3, manager.allLights().size)
+    }
+
+    @Test
+    fun smartSelectionRanksLocalLightsByCameraTargetInfluenceAndKeepsStableTies() {
+        val manager = LightManager()
+        val far = manager.addLight(LightType.POINT, "Far")
+        val near = manager.addLight(LightType.POINT, "Near")
+        val view = LightRenderView(
+            cameraPosition = Vector3(0f, 0f, 8f),
+            cameraForward = Vector3(0f, 0f, -1f),
+            target = Vector3(0f, 0f, 0f)
+        )
+        assertTrue(manager.updateLight(far.copy(
+            transform = Transform3D(position = Vector3(0f, 0f, 20f)),
+            properties = LightProperties(intensity = 1f, range = 5f)
+        )))
+        assertTrue(manager.updateLight(near.copy(
+            transform = Transform3D(position = Vector3(0f, 0f, -2f)),
+            properties = LightProperties(intensity = 5f, range = 20f)
+        )))
+
+        val result = manager.renderableLights(2, view, emptyList())
+        assertEquals(listOf(near.id, far.id), result.map { it.id })
+    }
+
+    @Test
+    fun smartSelectionUsesResolvedParentWorldPositionAndNeverMutatesStoredLights() {
+        val manager = LightManager()
+        val parent = SceneObject(
+            id = "selection-parent",
+            name = "Selection Parent",
+            type = SceneObjectType.GROUP,
+            transform = Transform3D(position = Vector3(0f, 0f, -2f))
+        )
+        val attached = manager.addLight(LightType.POINT, "Attached")
+        val unattached = manager.addLight(LightType.POINT, "Unattached")
+        assertTrue(manager.updateLight(attached.copy(
+            parentObjectId = parent.id,
+            transform = Transform3D(position = Vector3(0f, 0f, 0f)),
+            properties = LightProperties(intensity = 2f, range = 10f)
+        )))
+        assertTrue(manager.updateLight(unattached.copy(
+            transform = Transform3D(position = Vector3(0f, 0f, 30f)),
+            properties = LightProperties(intensity = 2f, range = 10f)
+        )))
+        val before = manager.allLights()
+        val view = LightRenderView(
+            cameraPosition = Vector3(0f, 0f, 8f),
+            cameraForward = Vector3(0f, 0f, -1f),
+            target = Vector3(0f, 0f, 0f)
+        )
+
+        val result = manager.renderableLights(1, view, listOf(parent))
+
+        assertEquals(attached.id, result.single().id)
+        assertEquals(before, manager.allLights())
+    }
+
+    @Test
+    fun smartSelectionExcludesDisabledLightsButKeepsSelectedLightAtTopWhenEnabled() {
+        val manager = LightManager()
+        val disabled = manager.addLight(LightType.POINT, "Disabled").copy(enabled = false)
+        val selected = manager.addLight(LightType.POINT, "Selected")
+        assertTrue(manager.updateLight(disabled))
+        assertTrue(manager.selectLight(selected.id))
+        val view = LightRenderView(
+            cameraPosition = Vector3(0f, 0f, 8f),
+            cameraForward = Vector3(0f, 0f, -1f),
+            target = Vector3(0f, 0f, 0f)
+        )
+
+        val result = manager.renderableLights(4, view, emptyList())
+
+        assertEquals(listOf(selected.id), result.map { it.id })
+    }
+
 }
