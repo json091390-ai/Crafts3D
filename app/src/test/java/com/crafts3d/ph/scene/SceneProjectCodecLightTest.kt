@@ -62,6 +62,57 @@ class SceneProjectCodecLightTest {
     }
 
     @Test
+    fun nestedLightParentRelationshipAndResolvedWorldTransformSurviveSaveLoad() {
+        val identity = ProjectIdentity.create("Nested Light Persistence")
+        val root = SceneObject(
+            id = "root-rig", name = "Root Rig", type = SceneObjectType.GROUP,
+            projectId = identity.id,
+            transform = Transform3D(
+                position = Vector3(3f, 1f, -2f),
+                rotation = Vector3(0f, 35f, 0f),
+                scale = Vector3(2f, 2f, 2f)
+            )
+        )
+        val child = SceneObject(
+            id = "child-rig", name = "Child Rig", type = SceneObjectType.GROUP,
+            parentId = root.id, projectId = identity.id,
+            transform = Transform3D(
+                position = Vector3(0f, 0f, -1f),
+                rotation = Vector3(20f, 0f, 0f),
+                scale = Vector3(0.5f, 0.5f, 0.5f)
+            )
+        )
+        val light = SceneLight(
+            id = "nested-spot", name = "Nested Spot", type = LightType.SPOT,
+            parentObjectId = child.id,
+            transform = Transform3D(
+                position = Vector3(0.25f, 1f, -0.5f),
+                rotation = Vector3(5f, 15f, 25f)
+            )
+        )
+        val objects = listOf(root, child)
+        val before = LightTransformResolver.resolve(light, objects)
+
+        val encoded = SceneProjectCodec.encode(
+            identity = identity,
+            objects = objects,
+            lights = listOf(light)
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        assertEquals(child.id, decoded!!.lights.single().parentObjectId)
+        val after = LightTransformResolver.resolve(decoded.lights.single(), decoded.objects)
+        assertEquals(before.position.x, after.position.x, 0.0002f)
+        assertEquals(before.position.y, after.position.y, 0.0002f)
+        assertEquals(before.position.z, after.position.z, 0.0002f)
+        assertEquals(before.rotation.x, after.rotation.x, 0.0002f)
+        assertEquals(before.rotation.y, after.rotation.y, 0.0002f)
+        assertEquals(before.rotation.z, after.rotation.z, 0.0002f)
+        assertEquals(before.scale, after.scale)
+    }
+
+    @Test
     fun rejectsLightWithUnknownParentObject() {
         val identity = ProjectIdentity.create("Invalid Parent")
         val light = SceneLight(name = "Attached", type = LightType.POINT, parentObjectId = "missing")
