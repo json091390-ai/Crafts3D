@@ -210,6 +210,25 @@ class AnimationEngine {
     @Synchronized
     fun evaluate(stateId: String, objectId: String, frame: Int): Transform3D? {
         val state = states[stateId] ?: return null
+        return evaluateTrack(state, objectId, frame)
+    }
+
+    /**
+     * Evaluates every track for one preview frame under a single engine lock.
+     * Unlike snapshot()+evaluate() per track, this avoids copying every keyframe
+     * and repeatedly entering the synchronized API on each playback tick.
+     */
+    @Synchronized
+    fun evaluateAll(stateId: String, frame: Int): Map<String, Transform3D> {
+        val state = states[stateId] ?: return emptyMap()
+        val evaluated = LinkedHashMap<String, Transform3D>(state.tracks.size)
+        state.tracks.keys.forEach { objectId ->
+            evaluateTrack(state, objectId, frame)?.let { evaluated[objectId] = it }
+        }
+        return evaluated
+    }
+
+    private fun evaluateTrack(state: MutableState, objectId: String, frame: Int): Transform3D? {
         val track = state.tracks[objectId] ?: return null
         if (track.isEmpty()) return null
 
