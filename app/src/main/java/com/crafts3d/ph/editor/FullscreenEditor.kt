@@ -114,11 +114,7 @@ class FullscreenEditor(
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var lightsPanel: ScrollView
     private var lightsPanelExpanded = false
-    private var lightObjectsSectionExpanded = true
     private var lightPropertiesSectionExpanded = false
-    private var lightSearchQuery = ""
-    private var lightSortAlphabetically = false
-    private var lightFilterType: LightType? = null
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
@@ -1076,34 +1072,6 @@ class FullscreenEditor(
                 textSize = 12f
                 setTypeface(null, android.graphics.Typeface.BOLD)
             }, LinearLayout.LayoutParams(0, dp(28), 1f))
-            addView(TextView(context).apply {
-                text = "⌕"
-                textSize = 21f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                contentDescription = "Search lights"
-                setOnClickListener {
-                    val input = EditText(context).apply {
-                        setSingleLine(true)
-                        hint = "Enter light name"
-                        setText(lightSearchQuery)
-                        setSelection(text.length)
-                    }
-                    android.app.AlertDialog.Builder(context)
-                        .setTitle("Search Lights")
-                        .setView(input)
-                        .setNeutralButton("Clear") { _, _ ->
-                            lightSearchQuery = ""
-                            refreshLightsPanel()
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Search") { _, _ ->
-                            lightSearchQuery = input.text.toString().trim()
-                            refreshLightsPanel()
-                        }
-                        .show()
-                }
-            }, LinearLayout.LayoutParams(dp(34), dp(32)))
             addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Lights Panel").apply {
                 setOnClickListener {
                     lightsPanelExpanded = false
