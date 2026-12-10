@@ -833,14 +833,18 @@ class Renderer3D(
 
         directionalShadowViewProjection = lightMatrix
         val cullFaceWasEnabled = GLES30.glIsEnabled(GLES30.GL_CULL_FACE)
-        target.bindForDepthPass()
+        var depthProgramStarted = false
         try {
+            // Keep target binding inside the guarded section so a bind/clear failure
+            // cannot bypass the GL-state cleanup below.
+            target.bindForDepthPass()
             GLES30.glColorMask(false, false, false, false)
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
             GLES30.glDepthMask(true)
             GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
             GLES30.glPolygonOffset(1.5f, 2f)
-            if (depthProgram.begin(lightMatrix)) {
+            depthProgramStarted = depthProgram.begin(lightMatrix)
+            if (depthProgramStarted) {
                 objects.asSequence().filter { item ->
                     scene.isEffectivelyVisible(item.id) &&
                         item.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
@@ -854,12 +858,18 @@ class Renderer3D(
                         item.primitive == PrimitiveMesh.PLANE
                     ) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
                     if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
-                    depthProgram.draw(mesh.positions, mesh.vertexCount, world, mode)
-                    if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
+                    try {
+                        depthProgram.draw(mesh.positions, mesh.vertexCount, world, mode)
+                    } finally {
+                        // A plane is double-sided; preserve the incoming state for
+                        // subsequent casters rather than unconditionally enabling culling.
+                        if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
+                        else GLES30.glDisable(GLES30.GL_CULL_FACE)
+                    }
                 }
-                depthProgram.end()
             }
         } finally {
+            if (depthProgramStarted) depthProgram.end()
             GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
             if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
             else GLES30.glDisable(GLES30.GL_CULL_FACE)
