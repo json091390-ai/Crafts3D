@@ -83,6 +83,9 @@ class Renderer3D(
     private var frameShadowLightIndex = -1
     /** One camera-ranked snapshot is shared by shadow passes and the main lighting pass. */
     private var frameRenderableLights: List<com.crafts3d.ph.scene.SceneLight> = emptyList()
+    private var frameSceneShadowRevision = 0L
+    private var frameLightShadowRevision = 0L
+    private var frameShadowCacheAllowed = false
     private var positionLocation = 0
     private var colorLocation = 0
     private var mvpLocation = 0
@@ -837,13 +840,23 @@ class Renderer3D(
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, state.targetX, state.targetY, state.targetZ, 0f, 1f, 0f)
         }
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
+        // Capture revisions around both snapshots. If an editor mutation races this
+        // frame, render normally but do not commit a cache entry from a mixed snapshot.
+        val sceneRevisionBefore = scene.shadowRevision()
+        val lightRevisionBefore = lightManager.shadowRevision()
+        val lightSelectionObjects = scene.allObjects()
         frameRenderableLights = lightManager.renderableLights(
             MAX_RENDER_LIGHTS,
             com.crafts3d.ph.scene.LightRenderView(
                 selectionCameraPosition, selectionCameraForward, selectionCameraTarget
             ),
-            scene.allObjects()
+            lightSelectionObjects
         )
+        frameSceneShadowRevision = scene.shadowRevision()
+        frameLightShadowRevision = lightManager.shadowRevision()
+        frameShadowCacheAllowed =
+            sceneRevisionBefore == frameSceneShadowRevision &&
+            lightRevisionBefore == frameLightShadowRevision
         interactionViewProjection = viewProjection.copyOf()
         interactionFrame = intArrayOf(frameLeft, frameBottom, frameWidth, frameHeight)
 
@@ -996,15 +1009,15 @@ class Renderer3D(
 
         directionalShadowViewProjection = lightMatrix
         val shadowSignature = listOf(
-            scene.shadowRevision(),
-            lightManager.shadowRevision(),
+            frameSceneShadowRevision,
+            frameLightShadowRevision,
             target.depthTextureId.toLong(),
             target.resolution.toLong(),
             directional.id.hashCode().toLong(),
             (fpvId?.hashCode() ?: 0).toLong(),
             lightMatrix.contentHashCode().toLong()
         )
-        if (!shadowPerformanceManager.needsRender(ShadowPassKind.DIRECTIONAL, shadowSignature)) return
+        if (frameShadowCacheAllowed && !shadowPerformanceManager.needsRender(ShadowPassKind.DIRECTIONAL, shadowSignature)) return
         // Snapshot every GL state touched by this off-screen pass. The main viewport
         // may be embedded in a non-default framebuffer or use non-default masks.
         val previousFramebuffer = IntArray(1)
@@ -1083,7 +1096,7 @@ class Renderer3D(
                 )
             }
         }
-        if (shadowPassSucceeded) shadowPerformanceManager.markRendered(ShadowPassKind.DIRECTIONAL, shadowSignature)
+        if (shadowPassSucceeded && frameShadowCacheAllowed) shadowPerformanceManager.markRendered(ShadowPassKind.DIRECTIONAL, shadowSignature)
     }
 
     /**
@@ -1144,7 +1157,7 @@ class Renderer3D(
             lightTransform.position.hashCode().toLong(),
             farPlane.toBits().toLong()
         )
-        if (!shadowPerformanceManager.needsRender(ShadowPassKind.POINT, shadowSignature)) return
+        if (frameShadowCacheAllowed && !shadowPerformanceManager.needsRender(ShadowPassKind.POINT, shadowSignature)) return
 
         // An empty scene has no shadow casters. Avoid running six cubemap
         // framebuffer passes during the editor's initial empty-viewport state.
@@ -1233,7 +1246,7 @@ class Renderer3D(
                 previousViewport[2], previousViewport[3]
             )
         }
-        if (shadowPassSucceeded) shadowPerformanceManager.markRendered(ShadowPassKind.POINT, shadowSignature)
+        if (shadowPassSucceeded && frameShadowCacheAllowed) shadowPerformanceManager.markRendered(ShadowPassKind.POINT, shadowSignature)
     }
 
 
@@ -1289,7 +1302,7 @@ class Renderer3D(
             (fpvId?.hashCode() ?: 0).toLong(),
             matrix.contentHashCode().toLong()
         )
-        if (!shadowPerformanceManager.needsRender(ShadowPassKind.SPOT, shadowSignature)) return
+        if (frameShadowCacheAllowed && !shadowPerformanceManager.needsRender(ShadowPassKind.SPOT, shadowSignature)) return
         val objects = scene.allObjects()
         val casters = objects.filter { item ->
             scene.isEffectivelyVisible(item.id) &&
@@ -1367,7 +1380,7 @@ class Renderer3D(
                 GLES30.glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3])
             }
         }
-        if (shadowPassSucceeded) shadowPerformanceManager.markRendered(ShadowPassKind.SPOT, shadowSignature)
+        if (shadowPassSucceeded && frameShadowCacheAllowed) shadowPerformanceManager.markRendered(ShadowPassKind.SPOT, shadowSignature)
     }
 
     /** Uses the exact same geometry sources and caches as the visible scene-object pass. */
