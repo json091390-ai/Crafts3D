@@ -27,7 +27,11 @@ data class SceneLight(
     val properties: LightProperties = LightProperties(),
     val enabled: Boolean = true,
     /** Optional scene-object parent. Transform is stored in parent-local space when set. */
-    val parentObjectId: String? = null
+    val parentObjectId: String? = null,
+    /** Scene Tree visibility affects only the editor marker, never light contribution. */
+    val visible: Boolean = true,
+    /** Locked lights remain renderable but cannot be transformed. */
+    val locked: Boolean = false
 )
 
 
@@ -220,8 +224,22 @@ class LightRegistry {
     }
 
     fun select(id: String?): Boolean = synchronized(lock) {
-        if (id != null && id !in lights) return@synchronized false
+        if (id != null && (lights[id] == null || !lights[id]!!.visible)) return@synchronized false
         selectedId = id
+        true
+    }
+
+    fun toggleVisibility(id: String): Boolean = synchronized(lock) {
+        val current = lights[id] ?: return@synchronized false
+        val updated = current.copy(visible = !current.visible)
+        lights[id] = updated
+        if (!updated.visible && selectedId == id) selectedId = null
+        true
+    }
+
+    fun toggleLock(id: String): Boolean = synchronized(lock) {
+        val current = lights[id] ?: return@synchronized false
+        lights[id] = current.copy(locked = !current.locked)
         true
     }
 
@@ -291,6 +309,8 @@ class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun resetLight(id: String): SceneLight? = registry.reset(id)
     fun updateLight(light: SceneLight): Boolean = registry.update(light)
     fun selectLight(id: String?): Boolean = registry.select(id)
+    fun toggleLightVisibility(id: String): Boolean = registry.toggleVisibility(id)
+    fun toggleLightLock(id: String): Boolean = registry.toggleLock(id)
     fun selectedLight(): SceneLight? = registry.selected()
     fun selectedLightId(): String? = registry.selectedId()
     fun allLights(): List<SceneLight> = registry.snapshot()
