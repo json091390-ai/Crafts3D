@@ -624,6 +624,13 @@ class Renderer3D(
         pointShadowPositionLocation = GLES30.glGetUniformLocation(program, "uPointShadowLightPosition")
         pointShadowFarPlaneLocation = GLES30.glGetUniformLocation(program, "uPointShadowFarPlane")
         validateShaderInterface()
+        // Sampler uniforms default to texture unit 0. The directional shadow uses
+        // sampler2D while the point shadow uses samplerCube, so they must be assigned
+        // distinct units before the first draw (including the unlit editor grid).
+        GLES30.glUseProgram(program)
+        GLES30.glUniform1i(shadowMapLocation, 0)
+        GLES30.glUniform1i(pointShadowMapLocation, 1)
+        GLES30.glUseProgram(0)
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
             primitiveMeshes[primitive] = PrimitiveMeshFactory.create(primitive)
