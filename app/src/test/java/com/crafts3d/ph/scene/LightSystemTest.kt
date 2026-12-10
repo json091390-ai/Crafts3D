@@ -212,6 +212,27 @@ class LightSystemTest {
     }
 
     @Test
+    fun visibilityAndLockAreIndependentFromLightEnableAndHiddenLightsCannotBeSelected() {
+        val manager = LightManager()
+        val light = manager.addLight(LightType.POINT, "Visibility Test")
+        assertTrue(light.enabled)
+
+        assertTrue(manager.toggleLightVisibility(light.id))
+        val hidden = manager.allLights().single()
+        assertFalse(hidden.visible)
+        assertTrue(hidden.enabled)
+        assertFalse(manager.selectLight(light.id))
+        assertNull(manager.selectedLightId())
+
+        assertTrue(manager.toggleLightVisibility(light.id))
+        assertTrue(manager.toggleLightLock(light.id))
+        val locked = manager.allLights().single()
+        assertTrue(locked.visible)
+        assertTrue(locked.locked)
+        assertTrue(locked.enabled)
+    }
+
+    @Test
     fun lightNamesAreUniquePerTypeAndSnapshotsAreImmutableCopies() {
         val registry = LightRegistry()
         val first = registry.add(LightType.SPOT)
