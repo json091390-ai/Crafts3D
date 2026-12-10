@@ -556,6 +556,7 @@ class SceneManager {
      */
     fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>, restoredActiveCameraId: String? = null): Boolean =
         synchronized(lock) {
+            shadowRevisionValue++
             if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
             if (restoredObjects.map { it.id }.distinct().size != restoredObjects.size) return@synchronized false
             val incoming = restoredObjects.associateBy { it.id }
@@ -594,7 +595,6 @@ class SceneManager {
         }
 
     fun clearSelection() = synchronized(lock) {
-        shadowRevisionValue++
         selectedObjectId = null
     }
 }
