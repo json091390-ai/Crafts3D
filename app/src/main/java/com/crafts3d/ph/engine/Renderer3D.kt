@@ -884,24 +884,29 @@ class Renderer3D(
                 }
             }
         } finally {
-            if (depthProgramStarted) depthProgram.end()
-            if (polygonOffsetWasEnabled) GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
-            else GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
-            GLES30.glPolygonOffset(previousPolygonOffset[0], previousPolygonOffset[1])
-            if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
-            else GLES30.glDisable(GLES30.GL_CULL_FACE)
-            if (depthTestWasEnabled) GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-            else GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-            GLES30.glColorMask(
-                previousColorMask[0], previousColorMask[1],
-                previousColorMask[2], previousColorMask[3]
-            )
-            GLES30.glDepthMask(previousDepthMask[0])
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
-            GLES30.glViewport(
-                previousViewport[0], previousViewport[1],
-                previousViewport[2], previousViewport[3]
-            )
+            // A depth-program cleanup failure must never skip restoration of the
+            // caller's framebuffer, viewport, masks, and enable states.
+            try {
+                if (depthProgramStarted) depthProgram.end()
+            } finally {
+                if (polygonOffsetWasEnabled) GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+                else GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+                GLES30.glPolygonOffset(previousPolygonOffset[0], previousPolygonOffset[1])
+                if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
+                else GLES30.glDisable(GLES30.GL_CULL_FACE)
+                if (depthTestWasEnabled) GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                else GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                GLES30.glColorMask(
+                    previousColorMask[0], previousColorMask[1],
+                    previousColorMask[2], previousColorMask[3]
+                )
+                GLES30.glDepthMask(previousDepthMask[0])
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
+                GLES30.glViewport(
+                    previousViewport[0], previousViewport[1],
+                    previousViewport[2], previousViewport[3]
+                )
+            }
         }
     }
 
