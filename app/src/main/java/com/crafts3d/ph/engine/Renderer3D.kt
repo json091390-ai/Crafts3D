@@ -46,6 +46,17 @@ class Renderer3D(
     private var directionalShadowTarget: DirectionalShadowTarget? = null
     private var directionalShadowDepthProgram: DirectionalShadowDepthProgram? = null
     private var directionalShadowViewProjection: FloatArray? = null
+    // One active Point Light uses a radial-depth cubemap (six faces) per frame.
+    private var pointShadowTarget: PointShadowTarget? = null
+    private var pointShadowDepthProgram: PointShadowDepthProgram? = null
+    private var pointShadowLightPosition: FloatArray? = null
+    private var pointShadowFarPlane = 0f
+    private var framePointShadowLightIndex = -1
+    private var pointShadowMapLocation = -1
+    private var pointShadowEnabledLocation = -1
+    private var pointShadowLightIndexLocation = -1
+    private var pointShadowPositionLocation = -1
+    private var pointShadowFarPlaneLocation = -1
     private var shadowMapLocation = -1
     private var shadowMatrixLocation = -1
     private var shadowEnabledLocation = -1
@@ -585,6 +596,12 @@ class Renderer3D(
         directionalShadowDepthProgram = DirectionalShadowDepthProgram().also { depth ->
             if (!depth.create()) directionalShadowDepthProgram = null
         }
+        pointShadowTarget = PointShadowTarget().also { target ->
+            if (!target.create()) pointShadowTarget = null
+        }
+        pointShadowDepthProgram = PointShadowDepthProgram().also { depth ->
+            if (!depth.create()) pointShadowDepthProgram = null
+        }
         positionLocation = GLES30.glGetAttribLocation(program, "aPosition")
         colorLocation = GLES30.glGetAttribLocation(program, "aColor")
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
@@ -601,6 +618,11 @@ class Renderer3D(
         shadowMatrixLocation = GLES30.glGetUniformLocation(program, "uShadowMatrix")
         shadowEnabledLocation = GLES30.glGetUniformLocation(program, "uShadowEnabled")
         shadowLightIndexLocation = GLES30.glGetUniformLocation(program, "uShadowLightIndex")
+        pointShadowMapLocation = GLES30.glGetUniformLocation(program, "uPointShadowMap")
+        pointShadowEnabledLocation = GLES30.glGetUniformLocation(program, "uPointShadowEnabled")
+        pointShadowLightIndexLocation = GLES30.glGetUniformLocation(program, "uPointShadowLightIndex")
+        pointShadowPositionLocation = GLES30.glGetUniformLocation(program, "uPointShadowLightPosition")
+        pointShadowFarPlaneLocation = GLES30.glGetUniformLocation(program, "uPointShadowFarPlane")
         validateShaderInterface()
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
@@ -631,7 +653,12 @@ class Renderer3D(
             "uShadowMap" to shadowMapLocation,
             "uShadowMatrix" to shadowMatrixLocation,
             "uShadowEnabled" to shadowEnabledLocation,
-            "uShadowLightIndex" to shadowLightIndexLocation
+            "uShadowLightIndex" to shadowLightIndexLocation,
+            "uPointShadowMap" to pointShadowMapLocation,
+            "uPointShadowEnabled" to pointShadowEnabledLocation,
+            "uPointShadowLightIndex" to pointShadowLightIndexLocation,
+            "uPointShadowLightPosition" to pointShadowPositionLocation,
+            "uPointShadowFarPlane" to pointShadowFarPlaneLocation
         )
         val missing = requiredLocations.filter { it.second < 0 }.map { it.first }
         check(missing.isEmpty()) {
@@ -756,6 +783,7 @@ class Renderer3D(
 
         // Render scene geometry from the first enabled directional light before the camera pass.
         renderDirectionalShadowDepthPass(fpvId)
+        renderPointShadowDepthPass(fpvId)
         GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
@@ -910,6 +938,130 @@ class Renderer3D(
         }
     }
 
+    /**
+     * Render six radial-depth views around the first enabled Point Light. The
+     * point-light position and range are resolved from the same world transform
+     * and light snapshot used by the material shader.
+     */
+    private fun renderPointShadowDepthPass(fpvId: String?) {
+        val target = pointShadowTarget?.takeIf { it.isReady } ?: run {
+            pointShadowLightPosition = null
+            pointShadowFarPlane = 0f
+            framePointShadowLightIndex = -1
+            return
+        }
+        val depthProgram = pointShadowDepthProgram?.takeIf { it.isReady } ?: run {
+            pointShadowLightPosition = null
+            pointShadowFarPlane = 0f
+            framePointShadowLightIndex = -1
+            return
+        }
+        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val indexedLight = active.withIndex().firstOrNull {
+            it.value.type == com.crafts3d.ph.scene.LightType.POINT
+        } ?: run {
+            pointShadowLightPosition = null
+            pointShadowFarPlane = 0f
+            framePointShadowLightIndex = -1
+            return
+        }
+        val light = indexedLight.value
+        val lightTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
+        val farPlane = light.properties.range.coerceIn(0.1f, 10000f)
+        val lightPosition = floatArrayOf(
+            lightTransform.position.x, lightTransform.position.y, lightTransform.position.z
+        )
+        val matrices = PointShadowMath.viewProjections(
+            PointShadowMath.Settings(
+                position = lightTransform.position,
+                nearPlane = minOf(0.05f, farPlane * 0.01f).coerceAtLeast(0.001f),
+                farPlane = farPlane
+            )
+        ) ?: run {
+            pointShadowLightPosition = null
+            pointShadowFarPlane = 0f
+            framePointShadowLightIndex = -1
+            return
+        }
+        pointShadowLightPosition = lightPosition
+        pointShadowFarPlane = farPlane
+        framePointShadowLightIndex = indexedLight.index
+
+        val objects = scene.allObjects()
+        val previousFramebuffer = IntArray(1)
+        val previousViewport = IntArray(4)
+        val previousColorMask = BooleanArray(4)
+        val previousDepthMask = BooleanArray(1)
+        val previousPolygonOffset = FloatArray(2)
+        val cullFaceWasEnabled = GLES30.glIsEnabled(GLES30.GL_CULL_FACE)
+        val depthTestWasEnabled = GLES30.glIsEnabled(GLES30.GL_DEPTH_TEST)
+        val polygonOffsetWasEnabled = GLES30.glIsEnabled(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, previousFramebuffer, 0)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, previousViewport, 0)
+        GLES30.glGetBooleanv(GLES30.GL_COLOR_WRITEMASK, previousColorMask, 0)
+        GLES30.glGetBooleanv(GLES30.GL_DEPTH_WRITEMASK, previousDepthMask, 0)
+        GLES30.glGetFloatv(GLES30.GL_POLYGON_OFFSET_FACTOR, previousPolygonOffset, 0)
+        GLES30.glGetFloatv(GLES30.GL_POLYGON_OFFSET_UNITS, previousPolygonOffset, 1)
+        try {
+            for (face in 0 until PointShadowTarget.FACE_COUNT) {
+                var depthProgramStarted = false
+                try {
+                    target.bindFaceForDepthPass(face)
+                    GLES30.glColorMask(false, false, false, false)
+                    GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                    GLES30.glDepthMask(true)
+                    GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+                    GLES30.glPolygonOffset(1.5f, 2f)
+                    depthProgramStarted = depthProgram.begin(
+                        matrices[face], lightPosition, farPlane
+                    )
+                    if (depthProgramStarted) {
+                        objects.asSequence().filter { item ->
+                            scene.isEffectivelyVisible(item.id) &&
+                                item.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
+                                item.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA &&
+                                item.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
+                                !(fpvId != null && item.id == fpvId)
+                        }.forEach { item ->
+                            val world = scene.worldMatrix(item.id) ?: return@forEach
+                            val mesh = shadowCasterMesh(item)
+                            val mode = if (item.meshPositions == null &&
+                                item.primitive == PrimitiveMesh.PLANE
+                            ) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
+                            if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
+                            try {
+                                depthProgram.draw(mesh.positions, mesh.vertexCount, world, mode)
+                            } finally {
+                                if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
+                                else GLES30.glDisable(GLES30.GL_CULL_FACE)
+                            }
+                        }
+                    }
+                } finally {
+                    if (depthProgramStarted) depthProgram.end()
+                }
+            }
+        } finally {
+            if (polygonOffsetWasEnabled) GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+            else GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+            GLES30.glPolygonOffset(previousPolygonOffset[0], previousPolygonOffset[1])
+            if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
+            else GLES30.glDisable(GLES30.GL_CULL_FACE)
+            if (depthTestWasEnabled) GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            else GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glColorMask(
+                previousColorMask[0], previousColorMask[1],
+                previousColorMask[2], previousColorMask[3]
+            )
+            GLES30.glDepthMask(previousDepthMask[0])
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
+            GLES30.glViewport(
+                previousViewport[0], previousViewport[1],
+                previousViewport[2], previousViewport[3]
+            )
+        }
+    }
+
     /** Uses the exact same geometry sources and caches as the visible scene-object pass. */
     private fun shadowCasterMesh(item: SceneObject): MeshData =
         if (item.smoothSurface && item.meshTopology != null) {
@@ -940,6 +1092,7 @@ class Renderer3D(
     private fun applySceneLights() {
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
         frameShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }
+        framePointShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.POINT }
         val colors = FloatArray(MAX_RENDER_LIGHTS * 4)
         val positions = FloatArray(MAX_RENDER_LIGHTS * 4)
         val directions = FloatArray(MAX_RENDER_LIGHTS * 4)
@@ -1691,23 +1844,38 @@ class Renderer3D(
         val shadowTexture = directionalShadowTarget?.takeIf { it.isReady }?.depthTextureId ?: 0
         val shadowEnabled = shadowMatrix != null && shadowMatrix.size == 16 &&
             shadowTexture != 0 && frameShadowLightIndex >= 0
+        val pointTexture = pointShadowTarget?.takeIf { it.isReady }?.depthCubemapId ?: 0
+        val pointPosition = pointShadowLightPosition
+        val pointShadowEnabled = pointTexture != 0 && pointPosition?.size == 3 &&
+            pointShadowFarPlane > 0f && framePointShadowLightIndex >= 0
         GLES30.glUniform1i(shadowEnabledLocation, if (shadowEnabled) 1 else 0)
         GLES30.glUniform1i(shadowLightIndexLocation, if (shadowEnabled) frameShadowLightIndex else -1)
+        GLES30.glUniform1i(pointShadowEnabledLocation, if (pointShadowEnabled) 1 else 0)
+        GLES30.glUniform1i(pointShadowLightIndexLocation, if (pointShadowEnabled) framePointShadowLightIndex else -1)
+        GLES30.glUniform3fv(pointShadowPositionLocation, 1, pointPosition ?: floatArrayOf(0f, 0f, 0f), 0)
+        GLES30.glUniform1f(pointShadowFarPlaneLocation, if (pointShadowEnabled) pointShadowFarPlane else 1f)
         GLES30.glUniform1i(shadowMapLocation, 0)
-        // Bind the shadow sampler on texture unit 0 without leaking either the
-        // previous unit-0 texture binding or the caller's active texture unit.
+        GLES30.glUniform1i(pointShadowMapLocation, 1)
+        // Preserve bindings on both texture units, including the caller's active unit.
         val previousActiveTexture = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_ACTIVE_TEXTURE, previousActiveTexture, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         val previousTexture0Binding = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture0Binding, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        val previousTexture1Binding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_CUBE_MAP, previousTexture1Binding, 0)
         try {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             if (shadowEnabled) {
                 GLES30.glUniformMatrix4fv(shadowMatrixLocation, 1, false, shadowMatrix, 0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTexture)
             } else {
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
             }
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, if (pointShadowEnabled) pointTexture else 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glEnableVertexAttribArray(positionLocation)
             GLES30.glEnableVertexAttribArray(colorLocation)
             GLES30.glEnableVertexAttribArray(normalLocation)
@@ -1720,7 +1888,11 @@ class Renderer3D(
             GLES30.glDisableVertexAttribArray(normalLocation)
         } finally {
             GLES30.glUniform1i(shadowEnabledLocation, 0)
+            GLES30.glUniform1i(pointShadowEnabledLocation, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture0Binding[0])
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, previousTexture1Binding[0])
             GLES30.glActiveTexture(previousActiveTexture[0])
             GLES30.glUniform1i(lightingLocation, 0)
         }
@@ -2065,6 +2237,11 @@ class Renderer3D(
             uniform sampler2D uShadowMap;
             uniform int uShadowEnabled;
             uniform int uShadowLightIndex;
+            uniform samplerCube uPointShadowMap;
+            uniform int uPointShadowEnabled;
+            uniform int uPointShadowLightIndex;
+            uniform vec3 uPointShadowLightPosition;
+            uniform float uPointShadowFarPlane;
             out vec4 fragColor;
             float directionalShadow(vec3 normal, vec3 toLight) {
                 if (uShadowEnabled == 0) return 1.0;
@@ -2083,6 +2260,15 @@ class Renderer3D(
                     }
                 }
                 return visibility / 9.0;
+            }
+            float pointShadow(vec3 normal, vec3 toLight) {
+                if (uPointShadowEnabled == 0) return 1.0;
+                vec3 lightToFragment = vWorldPosition - uPointShadowLightPosition;
+                float currentDepth = length(lightToFragment);
+                if (currentDepth >= uPointShadowFarPlane) return 1.0;
+                float closestDepth = texture(uPointShadowMap, lightToFragment).r * uPointShadowFarPlane;
+                float bias = max(0.025 * (1.0 - dot(normal, toLight)), 0.01);
+                return currentDepth - bias <= closestDepth ? 1.0 : 0.18;
             }
             void main() {
                 vec3 baseColor = vColor;
@@ -2113,8 +2299,12 @@ class Renderer3D(
                                 }
                             }
                             float diffuse = max(dot(normal, toLight), 0.0);
-                            float visibility = (i == uShadowLightIndex && lightType < 0.5)
-                                ? directionalShadow(normal, toLight) : 1.0;
+                            float visibility = 1.0;
+                            if (i == uShadowLightIndex && lightType < 0.5) {
+                                visibility = directionalShadow(normal, toLight);
+                            } else if (i == uPointShadowLightIndex && lightType > 0.5 && lightType < 1.5) {
+                                visibility = pointShadow(normal, toLight);
+                            }
                             illumination += uLightColorIntensity[i].rgb * diffuse * uLightColorIntensity[i].a * attenuation * visibility * 0.35;
                         }
                     }
