@@ -39,6 +39,35 @@ class LightSystemTest {
     }
 
     @Test
+    fun worldAxisMovementConvertsIntoParentLocalSpace() {
+        val parent = SceneObject(
+            id = "rotated-scaled-parent",
+            name = "Rotated Scaled Parent",
+            type = SceneObjectType.GROUP,
+            transform = Transform3D(
+                rotation = Vector3(0f, 90f, 0f),
+                scale = Vector3(2f, 2f, 2f)
+            )
+        )
+        val light = SceneLight(
+            name = "Parented Point",
+            type = LightType.POINT,
+            parentObjectId = parent.id
+        )
+
+        val localDelta = LightTransformResolver.worldVectorToParentSpace(
+            light,
+            Vector3(1f, 0f, 0f),
+            listOf(parent)
+        )
+
+        assertNotNull(localDelta)
+        assertEquals(0f, localDelta!!.x, 0.0001f)
+        assertEquals(0f, localDelta.y, 0.0001f)
+        assertEquals(0.5f, localDelta.z, 0.0001f)
+    }
+
+    @Test
     fun attachAndDetachPreserveWorldPosition() {
         val parent = SceneObject(id = "parent", name = "Parent", type = SceneObjectType.GROUP,
             transform = Transform3D(position = Vector3(5f, 0f, 0f), rotation = Vector3(0f, 90f, 0f),
