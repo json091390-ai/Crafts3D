@@ -171,7 +171,12 @@ class SceneTreeAdapter(
             }
             if (item.isLight) {
                 actionIcon(GlossyIcon.CAMERA_RESET, "Reset light") {
-                    manager.resetLight(item.id)
+                    AlertDialog.Builder(context)
+                        .setTitle("Reset Light")
+                        .setMessage("Reset this light's transform and properties to their defaults?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Reset") { _, _ -> manager.resetLight(item.id); onChanged() }
+                        .show()
                 }
             }
             if (item.isLight || !manager.isDefaultCamera(item.id)) {
