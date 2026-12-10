@@ -317,6 +317,8 @@ class FullscreenEditor(
                 enterCameraFpv(id)
             },
             onSceneChanged = {
+                glView.requestRender()
+                if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
                 pruneDeletedObjectEditingState()
                 animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
                 val currentActiveId = scene.activeCameraId()
