@@ -1062,7 +1062,7 @@ class Renderer3D(
         }
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
         val indexedLight = active.withIndex().firstOrNull {
-            it.value.type == com.crafts3d.ph.scene.LightType.POINT
+            it.value.type == com.crafts3d.ph.scene.LightType.POINT && it.value.properties.castShadows
         } ?: run {
             pointShadowLightPosition = null
             pointShadowFarPlane = 0f
@@ -1070,12 +1070,6 @@ class Renderer3D(
             return
         }
         val light = indexedLight.value
-        if (!light.properties.castShadows) {
-            pointShadowLightPosition = null
-            pointShadowFarPlane = 0f
-            framePointShadowLightIndex = -1
-            return
-        }
         val lightTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
         val farPlane = light.properties.range.coerceIn(0.1f, 10000f)
         val lightPosition = floatArrayOf(
@@ -1203,18 +1197,13 @@ class Renderer3D(
         }
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
         val indexed = active.withIndex().firstOrNull {
-            it.value.type == com.crafts3d.ph.scene.LightType.SPOT
+            it.value.type == com.crafts3d.ph.scene.LightType.SPOT && it.value.properties.castShadows
         } ?: run {
             spotShadowViewProjection = null
             frameSpotShadowLightIndex = -1
             return
         }
         val light = indexed.value
-        if (!light.properties.castShadows) {
-            spotShadowViewProjection = null
-            frameSpotShadowLightIndex = -1
-            return
-        }
         val transform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
         val forward = com.crafts3d.ph.scene.LightDirectionMath.spotForwardDirection(transform.rotation)
         val range = light.properties.range.coerceIn(0.1f, 10000f)
