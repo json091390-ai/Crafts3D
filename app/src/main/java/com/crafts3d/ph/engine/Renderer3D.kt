@@ -50,6 +50,7 @@ class Renderer3D(
     private var shadowMatrixLocation = -1
     private var shadowEnabledLocation = -1
     private var shadowLightIndexLocation = -1
+    private var frameShadowLightIndex = -1
     private var positionLocation = 0
     private var colorLocation = 0
     private var mvpLocation = 0
@@ -831,6 +832,7 @@ class Renderer3D(
         }
 
         directionalShadowViewProjection = lightMatrix
+        val cullFaceWasEnabled = GLES30.glIsEnabled(GLES30.GL_CULL_FACE)
         target.bindForDepthPass()
         try {
             GLES30.glColorMask(false, false, false, false)
@@ -859,6 +861,8 @@ class Renderer3D(
             }
         } finally {
             GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+            if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
+            else GLES30.glDisable(GLES30.GL_CULL_FACE)
             GLES30.glColorMask(true, true, true, true)
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
@@ -894,6 +898,7 @@ class Renderer3D(
      */
     private fun applySceneLights() {
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        frameShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }
         val colors = FloatArray(MAX_RENDER_LIGHTS * 4)
         val positions = FloatArray(MAX_RENDER_LIGHTS * 4)
         val directions = FloatArray(MAX_RENDER_LIGHTS * 4)
@@ -1643,14 +1648,10 @@ class Renderer3D(
         GLES30.glUniform1i(lightingLocation, 1)
         val shadowMatrix = directionalShadowViewProjection
         val shadowTexture = directionalShadowTarget?.takeIf { it.isReady }?.depthTextureId ?: 0
-        val activeLights = lightManager.renderableLights(MAX_RENDER_LIGHTS)
-        val shadowLightIndex = activeLights.indexOfFirst {
-            it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL
-        }
         val shadowEnabled = shadowMatrix != null && shadowMatrix.size == 16 &&
-            shadowTexture != 0 && shadowLightIndex >= 0
+            shadowTexture != 0 && frameShadowLightIndex >= 0
         GLES30.glUniform1i(shadowEnabledLocation, if (shadowEnabled) 1 else 0)
-        GLES30.glUniform1i(shadowLightIndexLocation, if (shadowEnabled) shadowLightIndex else -1)
+        GLES30.glUniform1i(shadowLightIndexLocation, if (shadowEnabled) frameShadowLightIndex else -1)
         GLES30.glUniform1i(shadowMapLocation, 0)
         if (shadowEnabled) {
             GLES30.glUniformMatrix4fv(shadowMatrixLocation, 1, false, shadowMatrix, 0)
