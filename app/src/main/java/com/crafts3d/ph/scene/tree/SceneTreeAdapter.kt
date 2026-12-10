@@ -54,7 +54,7 @@ class SceneTreeAdapter(
                 setPadding(0, 0, renderer.dp(1), 0)
                 background = renderer.rowBackground(item.selected)
                 tag = item.id
-                isLongClickable = true
+                isLongClickable = !item.isLight
                 setOnDragListener { target, event ->
                     when (event.action) {
                         DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
@@ -101,6 +101,9 @@ class SceneTreeAdapter(
                     "GROUP" -> GlossyIcon.GROUP
                     "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
                     "CAMERA" -> GlossyIcon.CAMERA
+                    "DIRECTIONAL LIGHT" -> GlossyIcon.LIGHTBULB
+                    "POINT LIGHT" -> GlossyIcon.SUN
+                    "SPOT LIGHT" -> GlossyIcon.SPOTLIGHT
                     else -> GlossyIcon.TRANSFORM
                 }
                 addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
@@ -162,9 +165,16 @@ class SceneTreeAdapter(
                     }
                     .show()
             }
-            actionIcon(GlossyIcon.COPY, "Copy object") { manager.duplicate(item.id) }
-            if (!manager.isDefaultCamera(item.id)) {
-                actionIcon(GlossyIcon.DELETE, "Delete object") { manager.delete(item.id) }
+            actionIcon(GlossyIcon.COPY, if (item.isLight) "Duplicate light" else "Copy object") {
+                if (item.isLight) manager.duplicateLight(item.id) else manager.duplicate(item.id)
+            }
+            if (item.isLight) {
+                actionIcon(GlossyIcon.ROTATE_CW, "Reset light") {
+                    // Reset remains available from the Light properties panel; the row stays compact.
+                }
+            }
+            if (item.isLight || !manager.isDefaultCamera(item.id)) {
+                actionIcon(GlossyIcon.DELETE, if (item.isLight) "Delete light" else "Delete object") { manager.delete(item.id) }
             }
 
             addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)))
