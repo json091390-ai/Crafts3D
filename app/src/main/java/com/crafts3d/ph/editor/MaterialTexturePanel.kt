@@ -78,7 +78,7 @@ class MaterialTexturePanel(context: Context) : LinearLayout(context) {
             isVerticalScrollBarEnabled = true
             scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            addView(contentColumn, ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(contentColumn, android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(340)))
     }
