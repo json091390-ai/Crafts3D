@@ -80,6 +80,8 @@ class Renderer3D(
     private var spotShadowParamsLocation = -1
     private var shadowLightIndexLocation = -1
     private var frameShadowLightIndex = -1
+    /** One camera-ranked snapshot is shared by shadow passes and the main lighting pass. */
+    private var frameRenderableLights: List<com.crafts3d.ph.scene.SceneLight> = emptyList()
     private var positionLocation = 0
     private var colorLocation = 0
     private var mvpLocation = 0
@@ -790,6 +792,10 @@ class Renderer3D(
         frameBottom = (viewportHeight - frameHeight) / 2
         GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
         val state = camera.snapshot()
+        val internalTarget = com.crafts3d.ph.scene.Vector3(state.targetX, state.targetY, state.targetZ)
+        var selectionCameraPosition = CameraOrbitMath.position(internalTarget, state.yaw, state.pitch, state.distance)
+        var selectionCameraTarget = internalTarget
+        var selectionCameraForward = CameraOrbitMath.directionToTarget(selectionCameraPosition, selectionCameraTarget)
         if (fpvId != null) {
             val fpvObject = scene.getObject(fpvId)
             val world = fpvObject?.let { scene.worldTransform(it.id) }
@@ -808,6 +814,9 @@ class Renderer3D(
                 // from decomposed Euler angles, which can wrap at the 90-degree boundary
                 // (for example X=143, Y=87, Z=-180) and point the lens away from the scene.
                 val forward = CameraOrbitMath.directionToTarget(world.position, perspective.target)
+                selectionCameraPosition = world.position
+                selectionCameraTarget = perspective.target
+                selectionCameraForward = forward
                 Matrix.setLookAtM(
                     view, 0,
                     world.position.x, world.position.y, world.position.z,
@@ -826,6 +835,13 @@ class Renderer3D(
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, state.targetX, state.targetY, state.targetZ, 0f, 1f, 0f)
         }
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
+        frameRenderableLights = lightManager.renderableLights(
+            MAX_RENDER_LIGHTS,
+            com.crafts3d.ph.scene.LightRenderView(
+                selectionCameraPosition, selectionCameraForward, selectionCameraTarget
+            ),
+            scene.allObjects()
+        )
         interactionViewProjection = viewProjection.copyOf()
         interactionFrame = intArrayOf(frameLeft, frameBottom, frameWidth, frameHeight)
 
@@ -871,7 +887,7 @@ class Renderer3D(
 
     /** Reallocate only the affected depth targets when a per-light quality preset changes. */
     private fun synchronizeShadowTargetQuality() {
-        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val active = frameRenderableLights
         val directionalResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }
             ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
         val pointResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }
@@ -947,7 +963,7 @@ class Renderer3D(
             return
         }
         val objects = scene.allObjects()
-        val directional = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val directional = frameRenderableLights
             .firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }
             ?: run {
                 directionalShadowViewProjection = null
@@ -1073,7 +1089,7 @@ class Renderer3D(
             framePointShadowLightIndex = -1
             return
         }
-        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val active = frameRenderableLights
         val indexedLight = active.withIndex().firstOrNull {
             it.value.type == com.crafts3d.ph.scene.LightType.POINT && it.value.properties.castShadows
         } ?: run {
@@ -1208,7 +1224,7 @@ class Renderer3D(
             frameSpotShadowLightIndex = -1
             return
         }
-        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val active = frameRenderableLights
         val indexed = active.withIndex().firstOrNull {
             it.value.type == com.crafts3d.ph.scene.LightType.SPOT && it.value.properties.castShadows
         } ?: run {
@@ -1338,7 +1354,7 @@ class Renderer3D(
      * enabled light is prioritized, then remaining enabled lights, within mobile GLES limits.
      */
     private fun applySceneLights() {
-        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val active = frameRenderableLights
         frameShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }
         framePointShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }
         frameSpotShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }
@@ -2220,7 +2236,7 @@ class Renderer3D(
         val spotTexture = spotShadowTarget?.takeIf { it.isReady }?.depthTextureId ?: 0
         val spotShadowEnabled = spotMatrix != null && spotMatrix.size == 16 &&
             spotTexture != 0 && frameSpotShadowLightIndex >= 0
-        val activeShadowLights = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val activeShadowLights = frameRenderableLights
         val directionalParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }?.properties
         val pointParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }?.properties
         val spotParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }?.properties
