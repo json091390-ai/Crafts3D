@@ -8,8 +8,8 @@ class SceneManagerBatchTransformTest {
     @Test
     fun updateTransformsAppliesMultipleObjectsAndAdvancesOneShadowRevision() {
         val scene = SceneManager()
-        val cube = SceneObject(name = "Cube")
-        val sphere = SceneObject(name = "Sphere")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        val sphere = SceneObject(name = "Sphere", type = SceneObjectType.SHAPE)
         assertTrue(scene.addObject(cube))
         assertTrue(scene.addObject(sphere))
         val revisionBefore = scene.shadowRevision()
@@ -27,7 +27,7 @@ class SceneManagerBatchTransformTest {
     @Test
     fun updateTransformsDoesNotAdvanceRevisionWhenNothingChanges() {
         val scene = SceneManager()
-        val cube = SceneObject(name = "Cube")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
         assertTrue(scene.addObject(cube))
         val revisionBefore = scene.shadowRevision()
 
