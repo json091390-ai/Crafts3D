@@ -121,6 +121,20 @@ class DirectionalShadowMathTest {
     }
 
     @Test
+    fun normalizesVeryLargeFiniteDirectionalVectorsWithoutOverflow() {
+        val center = Vector3(3f, -2f, 5f)
+        val reference = DirectionalShadowMath.viewProjection(
+            DirectionalShadowMath.Settings(center, Vector3(0f, -1f, 0f))
+        )!!
+        val large = DirectionalShadowMath.viewProjection(
+            DirectionalShadowMath.Settings(center, Vector3(0f, -1.0e30f, 0f))
+        )!!
+        for (index in 0 until 16) {
+            assertEquals(reference[index], large[index], 0.00001f)
+        }
+    }
+
+    @Test
     fun normalizesEquivalentDirectionalLightVectors() {
         val center = Vector3(3f, -2f, 5f)
         val unit = DirectionalShadowMath.viewProjection(
