@@ -987,7 +987,25 @@ class Renderer3D(
         pointShadowFarPlane = farPlane
         framePointShadowLightIndex = indexedLight.index
 
+        // An empty scene has no shadow casters. Avoid running six cubemap
+        // framebuffer passes during the editor's initial empty-viewport state.
+        // This keeps the first-frame grid render independent from Point Shadow
+        // setup; the pass starts as soon as a visible scene object can cast a shadow.
         val objects = scene.allObjects()
+        val shadowCasters = objects.filter { item ->
+            scene.isEffectivelyVisible(item.id) &&
+                item.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
+                item.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA &&
+                item.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
+                !(fpvId != null && item.id == fpvId)
+        }
+        if (shadowCasters.isEmpty()) {
+            pointShadowLightPosition = null
+            pointShadowFarPlane = 0f
+            framePointShadowLightIndex = -1
+            return
+        }
+
         val previousFramebuffer = IntArray(1)
         val previousViewport = IntArray(4)
         val previousColorMask = BooleanArray(4)
@@ -1016,13 +1034,7 @@ class Renderer3D(
                         matrices[face], lightPosition, farPlane
                     )
                     if (depthProgramStarted) {
-                        objects.asSequence().filter { item ->
-                            scene.isEffectivelyVisible(item.id) &&
-                                item.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
-                                item.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA &&
-                                item.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
-                                !(fpvId != null && item.id == fpvId)
-                        }.forEach { item ->
+                        shadowCasters.forEach { item ->
                             val world = scene.worldMatrix(item.id) ?: return@forEach
                             val mesh = shadowCasterMesh(item)
                             val mode = if (item.meshPositions == null &&
