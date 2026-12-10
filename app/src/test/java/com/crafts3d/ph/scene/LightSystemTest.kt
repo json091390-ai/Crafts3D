@@ -122,6 +122,70 @@ class LightSystemTest {
     }
 
     @Test
+    fun rendererWorldLightDirectionsFollowParentRotationChanges() {
+        val parent = SceneObject(
+            id = "animated-rig", name = "Animated Rig", type = SceneObjectType.GROUP,
+            transform = Transform3D(rotation = Vector3())
+        )
+        val directional = SceneLight(
+            id = "parented-directional", name = "Parented Directional",
+            type = LightType.DIRECTIONAL, parentObjectId = parent.id
+        )
+        val spot = SceneLight(
+            id = "parented-spot", name = "Parented Spot",
+            type = LightType.SPOT, parentObjectId = parent.id
+        )
+
+        // Renderer3D resolves the parented transform before calculating shader directions.
+        val initialTransform = LightTransformResolver.resolve(directional, listOf(parent))
+        val initialDirectional = LightDirectionMath.directionalRayDirection(initialTransform.rotation)
+        val initialSpot = LightDirectionMath.spotForwardDirection(
+            LightTransformResolver.resolve(spot, listOf(parent)).rotation
+        )
+        assertEquals(0f, initialDirectional.x, 0.0001f)
+        assertEquals(-1f, initialDirectional.y, 0.0001f)
+        assertEquals(0f, initialSpot.x, 0.0001f)
+        assertEquals(-1f, initialSpot.z, 0.0001f)
+
+        val movedParent = parent.copy(
+            transform = parent.transform.copy(rotation = Vector3(x = 90f, y = 90f, z = 0f))
+        )
+        val movedDirectionalTransform = LightTransformResolver.resolve(directional, listOf(movedParent))
+        val movedSpotTransform = LightTransformResolver.resolve(spot, listOf(movedParent))
+        val movedDirectional = LightDirectionMath.directionalRayDirection(movedDirectionalTransform.rotation)
+        val movedSpot = LightDirectionMath.spotForwardDirection(movedSpotTransform.rotation)
+
+        assertEquals(-1f, movedDirectional.x, 0.0002f)
+        assertEquals(0f, movedDirectional.y, 0.0002f)
+        assertEquals(0f, movedDirectional.z, 0.0002f)
+        assertEquals(-1f, movedSpot.x, 0.0002f)
+        assertEquals(0f, movedSpot.y, 0.0002f)
+        assertEquals(0f, movedSpot.z, 0.0002f)
+    }
+
+    @Test
+    fun rendererWorldLightPositionUpdatesWhenParentMoves() {
+        val parent = SceneObject(
+            id = "moving-rig", name = "Moving Rig", type = SceneObjectType.GROUP,
+            transform = Transform3D(position = Vector3(1f, 2f, 3f))
+        )
+        val light = SceneLight(
+            name = "Attached Point", type = LightType.POINT,
+            parentObjectId = parent.id,
+            transform = Transform3D(position = Vector3(0f, 1f, 0f))
+        )
+
+        val firstFramePosition = LightTransformResolver.resolve(light, listOf(parent)).position
+        val movedParent = parent.copy(
+            transform = parent.transform.copy(position = Vector3(5f, -1f, 2f))
+        )
+        val nextFramePosition = LightTransformResolver.resolve(light, listOf(movedParent)).position
+
+        assertEquals(Vector3(1f, 3f, 3f), firstFramePosition)
+        assertEquals(Vector3(5f, 0f, 2f), nextFramePosition)
+    }
+
+    @Test
     fun standaloneLightKeepsItsWorldTransformAndMissingParentFallsBackSafely() {
         val transform = Transform3D(position = Vector3(1f, 2f, 3f))
         val standalone = SceneLight(name = "Standalone", type = LightType.POINT, transform = transform)
