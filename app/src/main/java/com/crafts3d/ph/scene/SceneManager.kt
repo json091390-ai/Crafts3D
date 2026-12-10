@@ -210,6 +210,7 @@ class SceneManager {
 
     fun duplicateMaterial(id: String): PbrMaterial? = synchronized(lock) {
         val source = materials[id] ?: return@synchronized null
+        if (materials.size >= 1024) return@synchronized null
         var suffix = 1
         var name: String
         do {
@@ -240,7 +241,8 @@ class SceneManager {
 
     fun assignMaterialToSlot(objectId: String, slotIndex: Int, materialId: String): Boolean = synchronized(lock) {
         val item = objects[objectId] ?: return@synchronized false
-        if (item.locked || materialId !in materials || slotIndex !in item.materialSlots.indices) return@synchronized false
+        if (item.locked || item.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER) ||
+            materialId !in materials || slotIndex !in item.materialSlots.indices) return@synchronized false
         objects[objectId] = item.copy(materialSlots = item.materialSlots.toMutableList().also { it[slotIndex] = materialId })
         true
     }
@@ -255,7 +257,8 @@ class SceneManager {
 
     fun moveMaterialSlot(objectId: String, fromIndex: Int, toIndex: Int): Boolean = synchronized(lock) {
         val item = objects[objectId] ?: return@synchronized false
-        if (item.locked || fromIndex !in item.materialSlots.indices || toIndex !in item.materialSlots.indices) return@synchronized false
+        if (item.locked || item.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER) ||
+            fromIndex !in item.materialSlots.indices || toIndex !in item.materialSlots.indices) return@synchronized false
         if (fromIndex == toIndex) return@synchronized true
         val slots = item.materialSlots.toMutableList()
         val moved = slots.removeAt(fromIndex)
@@ -309,7 +312,7 @@ class SceneManager {
 
     fun clearFaceMaterialAssignments(objectId: String, faceIndices: Set<Int>? = null): Boolean = synchronized(lock) {
         val item = objects[objectId] ?: return@synchronized false
-        if (item.locked) return@synchronized false
+        if (item.locked || item.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER)) return@synchronized false
         val assignments = if (faceIndices == null) emptyMap() else item.faceMaterialAssignments - faceIndices
         if (assignments == item.faceMaterialAssignments) return@synchronized true
         objects[objectId] = item.copy(faceMaterialAssignments = assignments)
