@@ -169,6 +169,7 @@ class FullscreenEditor(
     private lateinit var editingModePanel: HorizontalScrollView
     private lateinit var editingToolsRow: LinearLayout
     private lateinit var editingModeToggle: GlossyIconView
+    private lateinit var mtsPanel: MaterialTexturePanel
     private lateinit var viewportHint: View
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
     private lateinit var cameraFpvToolbar: LinearLayout
@@ -268,9 +269,11 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
             addView(buildCameraPerspectiveToolbar())
-            addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+            addView(editingModeToggle, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
+            addView(iconButton("▧", "Material & Texture System") { toggleMtsPanel() },
+                LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(4) })
             // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
@@ -453,6 +456,12 @@ class FullscreenEditor(
         addView(editingModeDock, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), dp(8), dp(8), 0)
+        })
+        mtsPanel = MaterialTexturePanel(context).apply { visibility = View.GONE }
+        val mtsWidthDp = minOf(310, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 24).coerceAtLeast(180))
+        addView(mtsPanel, LayoutParams(dp(mtsWidthDp), LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(58), dp(10), dp(8))
         })
 
         cameraFpvToolbar = buildCameraFpvToolbar().apply { visibility = View.GONE }
@@ -2417,6 +2426,20 @@ class FullscreenEditor(
 
 
     /** One floating Edit Mode icon opens the complete horizontally scrolling tool strip. */
+    private fun toggleMtsPanel() {
+        val opening = mtsPanel.visibility != View.VISIBLE
+        mtsPanel.visibility = if (opening) View.VISIBLE else View.GONE
+        if (opening) {
+            projectMenu.visibility = View.GONE
+            sceneTree.visibility = View.GONE
+            transformInspector.visibility = View.GONE
+            shapeLibrary.visibility = View.GONE
+            editingModePanel.visibility = View.GONE
+            mtsPanel.bringToFront()
+        }
+        glView.requestRender()
+    }
+
     private fun buildEditingModeToggle() = GlossyIconView(
         context, GlossyIcon.EDIT, "Editing Mode",
         graphicSizeDp = 16f,
