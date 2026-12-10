@@ -68,9 +68,16 @@ object DirectionalShadowMath {
     }
 
     private fun normalize(v: Vector3): Vector3? {
-        val length = sqrt(dot(v, v))
-        if (!length.isFinite() || length < 0.000001f) return null
-        return scale(v, 1f / length)
+        // Scale before measuring length so large finite vectors do not overflow
+        // and very small vectors do not underflow during the squared-length sum.
+        val maxComponent = maxOf(abs(v.x), abs(v.y), abs(v.z))
+        if (!maxComponent.isFinite() || maxComponent < 0.000001f) return null
+        val sx = v.x / maxComponent
+        val sy = v.y / maxComponent
+        val sz = v.z / maxComponent
+        val scaledLength = sqrt(sx * sx + sy * sy + sz * sz)
+        if (!scaledLength.isFinite() || scaledLength <= 0f) return null
+        return Vector3(sx / scaledLength, sy / scaledLength, sz / scaledLength)
     }
 
     private fun dot(a: Vector3, b: Vector3) = a.x * b.x + a.y * b.y + a.z * b.z
