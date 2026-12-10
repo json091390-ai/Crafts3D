@@ -34,7 +34,7 @@ object PointShadowMath {
         val projection = perspective90(settings.nearPlane, settings.farPlane) ?: return null
         return directions.indices.map { index ->
             multiply(projection, lookAt(p, add(p, directions[index]), upVectors[index]))
-        }.takeIf { matrices -> matrices.all { it.size == 16 && it.all(Float::isFinite) } }
+        }.takeIf { matrices -> matrices.all { matrix -> matrix.size == 16 && matrix.all { value -> value.isFinite() } } }
     }
 
     private fun perspective90(near: Float, far: Float): FloatArray? {
