@@ -185,6 +185,8 @@ object SceneProjectCodec {
                 .put("name", light.name.trim())
                 .put("type", light.type.name)
                 .put("enabled", light.enabled)
+                .put("visible", light.visible)
+                .put("locked", light.locked)
                 .put("parentObjectId", light.parentObjectId ?: JSONObject.NULL)
                 .put("transform", transformJson(light.transform))
                 .put("properties", JSONObject()
@@ -217,7 +219,9 @@ object SceneProjectCodec {
                 transform = transform,
                 properties = properties,
                 enabled = item.optBoolean("enabled", true),
-                parentObjectId = item.opt("parentObjectId")?.let { if (it === JSONObject.NULL) null else it as String }
+                parentObjectId = item.opt("parentObjectId")?.let { if (it === JSONObject.NULL) null else it as String },
+                visible = item.optBoolean("visible", true),
+                locked = item.optBoolean("locked", false)
             )
             if (!isValidSceneLight(light) || restored.any { it.id == light.id || it.name == light.name }) return null
             restored += light
