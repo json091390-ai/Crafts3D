@@ -261,6 +261,7 @@ class FullscreenEditor(
         shapeLibrary = ShapeLibrary(context) { item ->
             val added = shapeLibraryManager.addShape(item)
             if (added != null) {
+                lightManager.selectLight(null)
                 val p = added.transform.position
                 camera.setOrbitTarget(p.x, p.y, p.z)
                 refreshSelectionState()
