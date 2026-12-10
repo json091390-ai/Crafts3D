@@ -46,12 +46,14 @@ object SceneProjectCodec {
         require(materials.map { it.name.trim().lowercase() }.distinct().size == materials.size)
         val materialIds = materials.map { it.id }.toSet()
         require(objects.all { item ->
-            item.materialSlots.all { it in materialIds } &&
+            item.materialSlots.size <= 128 &&
+                (item.faceMaterialAssignments.isEmpty() || item.meshTopology != null) &&
+                item.materialSlots.all { it in materialIds } &&
                 (item.materialSlots.isEmpty() && item.activeMaterialSlotIndex == 0 && item.faceMaterialAssignments.isEmpty() ||
                     item.materialSlots.isNotEmpty() && item.activeMaterialSlotIndex in item.materialSlots.indices &&
                     item.faceMaterialAssignments.all { (face, slot) ->
                         face >= 0 && slot in item.materialSlots.indices &&
-                            (item.meshTopology == null || face in item.meshTopology.faces.indices)
+                            item.meshTopology != null && face in item.meshTopology.faces.indices
                     })
         })
         val root = JSONObject()
@@ -205,7 +207,7 @@ object SceneProjectCodec {
                     (item.materialSlots.isNotEmpty() && item.activeMaterialSlotIndex !in item.materialSlots.indices) ||
                     item.faceMaterialAssignments.any { (face, slot) ->
                         face < 0 || slot !in item.materialSlots.indices ||
-                            (item.meshTopology != null && face !in item.meshTopology.faces.indices)
+                            item.meshTopology == null || face !in item.meshTopology.faces.indices
                     }
             }) return null
         val byId = restored.associateBy { it.id }
