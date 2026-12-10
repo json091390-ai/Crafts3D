@@ -58,6 +58,56 @@ class LightSystemTest {
 
 
     @Test
+    fun attachAndDetachPreserveWorldRotationAndScaleThroughNestedParents() {
+        val root = SceneObject(
+            id = "root-transform", name = "Root Transform", type = SceneObjectType.GROUP,
+            transform = Transform3D(
+                position = Vector3(4f, -2f, 3f),
+                rotation = Vector3(25f, 40f, -15f),
+                scale = Vector3(2f, 2f, 2f)
+            )
+        )
+        val child = SceneObject(
+            id = "child-transform", name = "Child Transform", type = SceneObjectType.GROUP,
+            parentId = root.id,
+            transform = Transform3D(
+                position = Vector3(1f, 2f, -1f),
+                rotation = Vector3(-10f, 20f, 35f),
+                scale = Vector3(0.5f, 0.5f, 0.5f)
+            )
+        )
+        val original = SceneLight(
+            name = "Full Transform Attach", type = LightType.SPOT,
+            transform = Transform3D(
+                position = Vector3(-3f, 1.5f, 2f),
+                rotation = Vector3(12f, -32f, 18f),
+                scale = Vector3(1.25f, 0.75f, 1.5f)
+            )
+        )
+        val objects = listOf(root, child)
+        val before = LightTransformResolver.resolve(original, objects)
+        val attached = LightTransformResolver.attachPreservingWorld(original, child.id, objects)
+        assertNotNull(attached)
+        val afterAttach = LightTransformResolver.resolve(attached!!, objects)
+
+        assertEquals(before.position.x, afterAttach.position.x, 0.0002f)
+        assertEquals(before.position.y, afterAttach.position.y, 0.0002f)
+        assertEquals(before.position.z, afterAttach.position.z, 0.0002f)
+        assertEquals(before.rotation.x, afterAttach.rotation.x, 0.0002f)
+        assertEquals(before.rotation.y, afterAttach.rotation.y, 0.0002f)
+        assertEquals(before.rotation.z, afterAttach.rotation.z, 0.0002f)
+        assertEquals(before.scale.x, afterAttach.scale.x, 0.0002f)
+        assertEquals(before.scale.y, afterAttach.scale.y, 0.0002f)
+        assertEquals(before.scale.z, afterAttach.scale.z, 0.0002f)
+
+        val detached = LightTransformResolver.detachPreservingWorld(attached, objects)
+        assertNull(detached.parentObjectId)
+        assertEquals(afterAttach.position, detached.transform.position)
+        assertEquals(afterAttach.rotation, detached.transform.rotation)
+        assertEquals(afterAttach.scale, detached.transform.scale)
+    }
+
+    @Test
     fun parentedLightFollowsParentTranslationRotationAndScale() {
         val parent = SceneObject(id = "parent", name = "Parent", type = SceneObjectType.GROUP,
             transform = Transform3D(position = Vector3(10f, 0f, 0f), rotation = Vector3(0f, 90f, 0f), scale = Vector3(2f, 2f, 2f)))
