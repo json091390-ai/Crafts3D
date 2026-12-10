@@ -339,7 +339,7 @@ class MaterialTexturePanel(
             setPadding(dp(6), dp(8), dp(4), dp(8))
             isClickable = true
             isFocusable = true
-            setOnClickListener(action)
+            setOnClickListener { action() }
         }, LayoutParams(-1, -2))
     }
 
