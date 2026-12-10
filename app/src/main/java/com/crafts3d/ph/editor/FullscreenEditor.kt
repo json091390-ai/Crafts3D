@@ -1122,11 +1122,6 @@ class FullscreenEditor(
             }, LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
         }
 
-        section("Light Objects (${lightManager.lightCount()}/${com.crafts3d.ph.scene.LightRegistry.MAX_PROJECT_LIGHTS})", lightObjectsSectionExpanded) {
-            lightObjectsSectionExpanded = !lightObjectsSectionExpanded
-            refreshLightsPanel()
-        }
-
         val lightSnapshot = lightManager.allLights()
         val enabledRenderableLights = lightSnapshot.count { it.enabled && it.properties.isValid() }
         val renderedLightCount = enabledRenderableLights.coerceAtMost(Renderer3D.MAX_RENDER_LIGHTS)
@@ -1134,179 +1129,48 @@ class FullscreenEditor(
         content.addView(TextView(context).apply {
             text = buildString {
                 append("Renderer: $renderedLightCount/${Renderer3D.MAX_RENDER_LIGHTS} rendered  ·  Enabled: $enabledRenderableLights")
-                if (overflowLightCount > 0) append("\\n$overflowLightCount enabled light(s) not rendered — the selected enabled light is prioritized, then other enabled lights are used.")
+                if (overflowLightCount > 0) append("\\n$overflowLightCount enabled light(s) not rendered — selected enabled light is prioritized.")
             }
             textSize = 9f
             setTextColor(if (overflowLightCount > 0) Color.rgb(255, 190, 105) else Color.LTGRAY)
             setPadding(dp(5), dp(5), dp(5), dp(5))
             background = roundedBackground(Color.rgb(27, 37, 51), 5)
         }, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-        if (lightObjectsSectionExpanded) {
-            val filterRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            fun filterButton(label: String, type: LightType?) {
-                filterRow.addView(TextView(context).apply {
-                    text = label
-                    textSize = 9f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(
-                        if (lightFilterType == type) Color.rgb(55, 105, 145) else Color.rgb(35, 47, 62), 5
-                    )
-                    setOnClickListener {
-                        lightFilterType = type
-                        refreshLightsPanel()
-                    }
-                }, LinearLayout.LayoutParams(0, dp(28), 1f).apply { marginEnd = dp(4) })
-            }
-            filterButton("All", null)
-            filterButton("Directional", LightType.DIRECTIONAL)
-            filterButton("Point", LightType.POINT)
-            filterButton("Spot", LightType.SPOT)
-            content.addView(filterRow, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(4) })
-            content.addView(TextView(context).apply {
-                text = buildString {
-                    append(if (lightSortAlphabetically) "Sort: Name A–Z" else "Sort: Original order")
-                    if (lightSearchQuery.isNotEmpty()) append("  ·  Search: $lightSearchQuery")
-                }
-                textSize = 9f
-                gravity = Gravity.CENTER_VERTICAL
-                setTextColor(Color.LTGRAY)
-                setPadding(dp(4), 0, dp(4), 0)
+
+        content.addView(TextView(context).apply {
+            text = "Add Light"
+            textSize = 10f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(4), dp(7), 0, dp(3))
+        })
+        val addRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun addLightButton(label: String, type: LightType) {
+            addRow.addView(TextView(context).apply {
+                text = "+ $label"
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = roundedBackground(Color.rgb(42, 91, 132), 6)
                 setOnClickListener {
-                    lightSortAlphabetically = !lightSortAlphabetically
+                    val added = lightManager.tryAddLight(type)
+                    if (added == null) {
+                        Toast.makeText(context, "Maximum of 256 lights reached", Toast.LENGTH_SHORT).show()
+                    } else {
+                        scene.clearSelection()
+                        glView.requestRender()
+                        if (::sceneTree.isInitialized) sceneTree.refresh()
+                    }
                     refreshLightsPanel()
                 }
-                contentDescription = "Toggle light sorting"
-            }, LinearLayout.LayoutParams(-1, dp(25)))
-
-            val addRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            fun addLightButton(label: String, type: LightType) {
-                addRow.addView(TextView(context).apply {
-                    text = "+ $label"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
-                    setOnClickListener {
-                        val added = lightManager.tryAddLight(type)
-                        if (added == null) {
-                            Toast.makeText(context, "Maximum of 256 lights reached", Toast.LENGTH_SHORT).show()
-                        } else {
-                            glView.requestRender()
-                        }
-                        refreshLightsPanel()
-                    }
-                }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
-            }
-            addLightButton("Directional", LightType.DIRECTIONAL)
-            addLightButton("Point", LightType.POINT)
-            addLightButton("Spot", LightType.SPOT)
-            content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
-
-            val visibleLights = lightManager.allLights()
-                .filter { lightFilterType == null || it.type == lightFilterType }
-                .filter { lightSearchQuery.isEmpty() || it.name.contains(lightSearchQuery, ignoreCase = true) }
-                .let { lights -> if (lightSortAlphabetically) lights.sortedBy { it.name.lowercase() } else lights }
-            visibleLights.forEach { light ->
-                content.addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), 0, dp(2), 0)
-                    background = roundedBackground(
-                        if (light.id == lightManager.selectedLightId()) Color.rgb(43, 72, 101) else Color.rgb(27, 37, 51), 5
-                    )
-                    setOnClickListener {
-                        lightManager.selectLight(light.id)
-                        refreshLightsPanel()
-                    }
-                    addView(TextView(context).apply {
-                        text = light.name
-                        textSize = 10f
-                        setTextColor(if (light.enabled) Color.WHITE else Color.GRAY)
-                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
-
-                    fun action(glyph: String, description: String, onAction: () -> Unit) {
-                        addView(TextView(context).apply {
-                            text = glyph
-                            contentDescription = description
-                            textSize = 14f
-                            gravity = Gravity.CENTER
-                            setTextColor(Color.LTGRAY)
-                            isFocusable = true
-                            isClickable = true
-                            setOnClickListener { onAction() }
-                        }, LinearLayout.LayoutParams(dp(28), dp(30)))
-                    }
-                    action(if (light.enabled) "●" else "○", if (light.enabled) "Disable light" else "Enable light") {
-                        lightManager.updateLight(light.copy(enabled = !light.enabled))
-                        refreshLightsPanel()
-                    }
-                    action("✎", "Rename light") {
-                        val input = EditText(context).apply {
-                            setSingleLine(true)
-                            setText(light.name)
-                            setSelection(text.length)
-                        }
-                        android.app.AlertDialog.Builder(context)
-                            .setTitle("Rename Light")
-                            .setView(input)
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Save") { _, _ ->
-                                val newName = input.text.toString().trim()
-                                if (newName.isNotEmpty()) {
-                                    val duplicateName = lightManager.allLights().any {
-                                        it.id != light.id && it.name.equals(newName, ignoreCase = true)
-                                    }
-                                    if (duplicateName) {
-                                        Toast.makeText(context, "A light with that name already exists.", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        lightManager.updateLight(light.copy(name = newName))
-                                    }
-                                }
-                                refreshLightsPanel()
-                            }
-                            .show()
-                    }
-                    action("⧉", "Duplicate light") {
-                        if (lightManager.duplicateLight(light.id) == null) {
-                            Toast.makeText(context, "Light limit reached (256).", Toast.LENGTH_SHORT).show()
-                        }
-                        refreshLightsPanel()
-                    }
-                    action("↺", "Reset light") {
-                        android.app.AlertDialog.Builder(context)
-                            .setTitle("Reset Light")
-                            .setMessage("Reset this light's position, rotation, scale, color, intensity and range to defaults?")
-                            .setNegativeButton("Cancel", null)
-                            .setPositiveButton("Reset") { _, _ ->
-                                lightManager.resetLight(light.id)
-                                glView.requestRender()
-                                refreshLightsPanel()
-                            }
-                            .show()
-                    }
-                    action("×", "Delete light") {
-                        lightManager.removeLight(light.id)
-                        refreshLightsPanel()
-                    }
-                }, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(3) })
-            }
-            if (visibleLights.isEmpty()) {
-                content.addView(TextView(context).apply {
-                    text = if (lightManager.lightCount() == 0) "No lights yet. Add a light above."
-                        else "No lights match the current search or filter."
-                    textSize = 10f
-                    setTextColor(Color.LTGRAY)
-                    setPadding(dp(4), dp(7), dp(4), dp(7))
-                })
-            }
+            }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
         }
+        addLightButton("Directional", LightType.DIRECTIONAL)
+        addLightButton("Point", LightType.POINT)
+        addLightButton("Spot", LightType.SPOT)
+        content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
         section("Light Properties", lightPropertiesSectionExpanded) {
             lightPropertiesSectionExpanded = !lightPropertiesSectionExpanded
