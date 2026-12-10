@@ -27,7 +27,11 @@ data class SceneLight(
     val properties: LightProperties = LightProperties(),
     val enabled: Boolean = true,
     /** Optional scene-object parent. Transform is stored in parent-local space when set. */
-    val parentObjectId: String? = null
+    val parentObjectId: String? = null,
+    /** Scene Tree visibility affects only the editor marker, never light contribution. */
+    val visible: Boolean = true,
+    /** Locked lights remain renderable but cannot be transformed. */
+    val locked: Boolean = false
 )
 
 
@@ -58,6 +62,19 @@ object LightTransformResolver {
             scale = Vector3(scale.x * parent.transform.scale.x, scale.y * parent.transform.scale.y, scale.z * parent.transform.scale.z)
         }
         return Transform3D(position, rotation, scale)
+    }
+
+    /** Convert a world-space movement delta into the light's stored parent-local space. */
+    fun worldVectorToParentSpace(light: SceneLight, worldVector: Vector3, objects: List<SceneObject>): Vector3? {
+        val parentId = light.parentObjectId ?: return worldVector
+        val parent = resolve(
+            SceneLight(name = "Parent Resolver", type = LightType.POINT, parentObjectId = parentId),
+            objects
+        )
+        if (parent.scale.x == 0f || parent.scale.y == 0f || parent.scale.z == 0f) return null
+        val local = inverseRotate(worldVector, parent.rotation)
+        return Vector3(local.x / parent.scale.x, local.y / parent.scale.y, local.z / parent.scale.z)
+            .takeIf { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
     }
 
     fun attachPreservingWorld(light: SceneLight, targetObjectId: String, objects: List<SceneObject>): SceneLight? {
@@ -220,8 +237,22 @@ class LightRegistry {
     }
 
     fun select(id: String?): Boolean = synchronized(lock) {
-        if (id != null && id !in lights) return@synchronized false
+        if (id != null && (lights[id] == null || !lights[id]!!.visible)) return@synchronized false
         selectedId = id
+        true
+    }
+
+    fun toggleVisibility(id: String): Boolean = synchronized(lock) {
+        val current = lights[id] ?: return@synchronized false
+        val updated = current.copy(visible = !current.visible)
+        lights[id] = updated
+        if (!updated.visible && selectedId == id) selectedId = null
+        true
+    }
+
+    fun toggleLock(id: String): Boolean = synchronized(lock) {
+        val current = lights[id] ?: return@synchronized false
+        lights[id] = current.copy(locked = !current.locked)
         true
     }
 
@@ -291,6 +322,8 @@ class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun resetLight(id: String): SceneLight? = registry.reset(id)
     fun updateLight(light: SceneLight): Boolean = registry.update(light)
     fun selectLight(id: String?): Boolean = registry.select(id)
+    fun toggleLightVisibility(id: String): Boolean = registry.toggleVisibility(id)
+    fun toggleLightLock(id: String): Boolean = registry.toggleLock(id)
     fun selectedLight(): SceneLight? = registry.selected()
     fun selectedLightId(): String? = registry.selectedId()
     fun allLights(): List<SceneLight> = registry.snapshot()

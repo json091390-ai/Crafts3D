@@ -41,6 +41,7 @@ class Renderer3D(
     private lateinit var previewDiamondPositions: FloatBuffer
     private lateinit var previewDiamondColors: FloatBuffer
     private val lightMarkerColors = mutableMapOf<com.crafts3d.ph.scene.LightType, FloatBuffer>()
+    private val lightMarkerPositions = mutableMapOf<com.crafts3d.ph.scene.LightType, FloatBuffer>()
     private var program = 0
     // Directional shadow resources are recreated with each GL surface context.
     private var directionalShadowTarget: DirectionalShadowTarget? = null
@@ -350,7 +351,7 @@ class Renderer3D(
 
     /** Pick actual selected gizmo handles first, then the compact visible light markers. */
     fun pickLightAtScreen(screenX: Float, screenY: Float): String? {
-        val lights = lightManager.allLights()
+        val lights = lightManager.allLights().filter { it.visible }
         val selectedId = lightManager.selectedLightId()
         val selected = lights.firstOrNull { it.id == selectedId }
         if (selected != null) {
@@ -390,7 +391,7 @@ class Renderer3D(
         globalAxis: Boolean = true,
         preferredRotationAxis: com.crafts3d.ph.input.GizmoAxis? = null
     ): AxisHit? {
-        val light = lightManager.allLights().firstOrNull { it.id == lightId } ?: return null
+        val light = lightManager.allLights().firstOrNull { it.id == lightId && it.visible && !it.locked } ?: return null
         val worldTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
         return pickGizmoAxisAtPosition(
             screenX, screenY, worldTransform.position,
@@ -1192,20 +1193,73 @@ class Renderer3D(
      * selectable mesh shadow or alter the renderer's bounded shader-light snapshot.
      */
     private fun buildLightMarkerColors() {
-        val vertexCount = previewDiamondPositions.limit() / 3
         val palettes = mapOf(
             com.crafts3d.ph.scene.LightType.DIRECTIONAL to floatArrayOf(1.0f, 0.76f, 0.24f),
             com.crafts3d.ph.scene.LightType.POINT to floatArrayOf(0.20f, 0.78f, 1.0f),
             com.crafts3d.ph.scene.LightType.SPOT to floatArrayOf(0.78f, 0.48f, 1.0f)
         )
         palettes.forEach { (type, rgb) ->
-            val colors = FloatArray(vertexCount * 3) { index -> rgb[index % 3] }
-            lightMarkerColors[type] = floatBuffer(colors)
+            val positions = ArrayList<Float>()
+            val colors = ArrayList<Float>()
+            when (type) {
+                com.crafts3d.ph.scene.LightType.POINT -> {
+                    // A triangulated sphere gives Point Lights a clear bulb-like 3D marker.
+                    val latitudes = 8
+                    val longitudes = 12
+                    fun vertex(lat: Int, lon: Int): FloatArray {
+                        val theta = Math.PI * lat / latitudes
+                        val phi = 2.0 * Math.PI * lon / longitudes
+                        return floatArrayOf(
+                            (kotlin.math.sin(theta) * kotlin.math.cos(phi) * 0.62).toFloat(),
+                            (kotlin.math.cos(theta) * 0.62).toFloat(),
+                            (kotlin.math.sin(theta) * kotlin.math.sin(phi) * 0.62).toFloat()
+                        )
+                    }
+                    for (lat in 0 until latitudes) for (lon in 0 until longitudes) {
+                        val a = vertex(lat, lon)
+                        val b = vertex(lat + 1, lon)
+                        val d = vertex(lat, (lon + 1) % longitudes)
+                        val e = vertex(lat + 1, (lon + 1) % longitudes)
+                        addTriangle(positions, colors, a[0],a[1],a[2], b[0],b[1],b[2], d[0],d[1],d[2], rgb[0],rgb[1],rgb[2])
+                        addTriangle(positions, colors, d[0],d[1],d[2], b[0],b[1],b[2], e[0],e[1],e[2], rgb[0],rgb[1],rgb[2])
+                    }
+                }
+                com.crafts3d.ph.scene.LightType.SPOT -> {
+                    // A forward-facing cone communicates the Spot Light's direction (-Z).
+                    val segments = 16
+                    val tipZ = -1.15f
+                    for (i in 0 until segments) {
+                        val a = i * 2.0 * Math.PI / segments
+                        val b = (i + 1) * 2.0 * Math.PI / segments
+                        val ax = (kotlin.math.cos(a) * 0.62).toFloat()
+                        val ay = (kotlin.math.sin(a) * 0.62).toFloat()
+                        val bx = (kotlin.math.cos(b) * 0.62).toFloat()
+                        val by = (kotlin.math.sin(b) * 0.62).toFloat()
+                        addTriangle(positions, colors, 0f,0f,tipZ, ax,ay,0f, bx,by,0f, rgb[0],rgb[1],rgb[2])
+                        addTriangle(positions, colors, 0f,0f,0f, bx,by,0f, ax,ay,0f, rgb[0]*0.72f,rgb[1]*0.72f,rgb[2]*0.72f)
+                    }
+                }
+                com.crafts3d.ph.scene.LightType.DIRECTIONAL -> {
+                    // A small central hub with eight triangular sun rays.
+                    val segments = 8
+                    for (i in 0 until segments) {
+                        val a = i * 2.0 * Math.PI / segments
+                        val b = (i + 1) * 2.0 * Math.PI / segments
+                        val innerA = floatArrayOf((kotlin.math.cos(a) * 0.34).toFloat(), (kotlin.math.sin(a) * 0.34).toFloat(), 0f)
+                        val innerB = floatArrayOf((kotlin.math.cos(b) * 0.34).toFloat(), (kotlin.math.sin(b) * 0.34).toFloat(), 0f)
+                        val outer = floatArrayOf((kotlin.math.cos((a+b)*0.5) * 0.88).toFloat(), (kotlin.math.sin((a+b)*0.5) * 0.88).toFloat(), 0f)
+                        addTriangle(positions, colors, innerA[0],innerA[1],0f, outer[0],outer[1],0f, innerB[0],innerB[1],0f, rgb[0],rgb[1],rgb[2])
+                        addTriangle(positions, colors, 0f,0f,0.22f, innerA[0],innerA[1],0f, innerB[0],innerB[1],0f, rgb[0]*0.8f,rgb[1]*0.8f,rgb[2]*0.8f)
+                    }
+                }
+            }
+            lightMarkerPositions[type] = floatBuffer(positions.toFloatArray())
+            lightMarkerColors[type] = floatBuffer(colors.toFloatArray())
         }
     }
 
     private fun drawLightGizmos() {
-        val lights = lightManager.allLights()
+        val lights = lightManager.allLights().filter { it.visible }
         if (lights.isEmpty()) return
         val cameraDistance = camera.snapshot().distance.coerceAtLeast(1f)
         val markerScale = (cameraDistance * 0.018f).coerceIn(0.12f, 0.42f)
@@ -1213,30 +1267,33 @@ class Renderer3D(
 
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         lights.forEach { light ->
-            val position = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects()).position
+            val worldTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(light, scene.allObjects())
+            val position = worldTransform.position
             Matrix.setIdentityM(model, 0)
             Matrix.translateM(model, 0, position.x, position.y, position.z)
             Matrix.scaleM(model, 0, markerScale, markerScale, markerScale)
             setMvp(model)
-            val colors = lightMarkerColors[light.type] ?: previewDiamondColors
-            drawGeometry(
-                previewDiamondPositions,
-                colors,
-                previewDiamondPositions.limit() / 3,
-                GLES30.GL_TRIANGLES
-            )
+            val markerPositions = lightMarkerPositions[light.type] ?: previewDiamondPositions
+            val markerColors = lightMarkerColors[light.type] ?: previewDiamondColors
+            if (light.type != com.crafts3d.ph.scene.LightType.POINT) {
+                Matrix.rotateM(model, 0, worldTransform.rotation.x, 1f, 0f, 0f)
+                Matrix.rotateM(model, 0, worldTransform.rotation.y, 0f, 1f, 0f)
+                Matrix.rotateM(model, 0, worldTransform.rotation.z, 0f, 0f, 1f)
+                setMvp(model)
+            }
+            drawGeometry(markerPositions, markerColors, markerPositions.limit() / 3, GLES30.GL_TRIANGLES)
 
             // The selected light gets the same XYZ transform handles as scene objects.
             // SELECT mode intentionally defaults to MOVE, matching the existing editor.
-            if (light.id == selectedId) {
+            if (light.id == selectedId && !light.locked) {
                 val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
                 val handleScale = (cameraDistance * 0.055f).coerceIn(0.55f, 2.2f)
                 Matrix.setIdentityM(model, 0)
                 Matrix.translateM(model, 0, position.x, position.y, position.z)
                 if (!globalAxis) {
-                    Matrix.rotateM(model, 0, light.transform.rotation.x, 1f, 0f, 0f)
-                    Matrix.rotateM(model, 0, light.transform.rotation.y, 0f, 1f, 0f)
-                    Matrix.rotateM(model, 0, light.transform.rotation.z, 0f, 0f, 1f)
+                    Matrix.rotateM(model, 0, worldTransform.rotation.x, 1f, 0f, 0f)
+                    Matrix.rotateM(model, 0, worldTransform.rotation.y, 0f, 1f, 0f)
+                    Matrix.rotateM(model, 0, worldTransform.rotation.z, 0f, 0f, 1f)
                 }
                 Matrix.scaleM(model, 0, handleScale, handleScale, handleScale)
                 setMvp(model)

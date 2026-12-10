@@ -10,6 +10,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.LightManager
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -18,9 +19,10 @@ class SceneTree(
     scene: SceneManager,
     private val onSelectionChanged: () -> Unit = {},
     private val onActivateCamera: (String) -> Unit = {},
-    private val onSceneChanged: () -> Unit = {}
+    private val onSceneChanged: () -> Unit = {},
+    lightManager: LightManager? = null
 ) : LinearLayout(context) {
-    private val manager = SceneTreeManager(scene)
+    private val manager = SceneTreeManager(scene, lightManager)
     private val renderer = SceneTreeRenderer(context)
     private val rows = LinearLayout(context)
     private lateinit var scrollContainer: ScrollView

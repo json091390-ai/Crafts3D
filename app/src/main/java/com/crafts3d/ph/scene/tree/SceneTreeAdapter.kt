@@ -54,7 +54,7 @@ class SceneTreeAdapter(
                 setPadding(0, 0, renderer.dp(1), 0)
                 background = renderer.rowBackground(item.selected)
                 tag = item.id
-                isLongClickable = true
+                isLongClickable = !item.isLight
                 setOnDragListener { target, event ->
                     when (event.action) {
                         DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
@@ -80,6 +80,7 @@ class SceneTreeAdapter(
                     }
                 }
                 setOnLongClickListener { view ->
+                    if (item.isLight) return@setOnLongClickListener false
                     val clip = ClipData.newPlainText("scene-object-id", item.id)
                     val started = view.startDragAndDrop(clip, View.DragShadowBuilder(view), null, 0)
                     if (!started) Toast.makeText(context, "Could not start drag", Toast.LENGTH_SHORT).show()
@@ -101,6 +102,9 @@ class SceneTreeAdapter(
                     "GROUP" -> GlossyIcon.GROUP
                     "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
                     "CAMERA" -> GlossyIcon.CAMERA
+                    "DIRECTIONAL LIGHT" -> GlossyIcon.SUN
+                    "POINT LIGHT" -> GlossyIcon.SHAPE_LIBRARY
+                    "SPOT LIGHT" -> GlossyIcon.MOVE
                     else -> GlossyIcon.TRANSFORM
                 }
                 addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
@@ -162,9 +166,21 @@ class SceneTreeAdapter(
                     }
                     .show()
             }
-            actionIcon(GlossyIcon.COPY, "Copy object") { manager.duplicate(item.id) }
-            if (!manager.isDefaultCamera(item.id)) {
-                actionIcon(GlossyIcon.DELETE, "Delete object") { manager.delete(item.id) }
+            actionIcon(GlossyIcon.COPY, if (item.isLight) "Duplicate light" else "Copy object") {
+                if (item.isLight) manager.duplicateLight(item.id) else manager.duplicate(item.id)
+            }
+            if (item.isLight) {
+                actionIcon(GlossyIcon.CAMERA_RESET, "Reset light") {
+                    AlertDialog.Builder(context)
+                        .setTitle("Reset Light")
+                        .setMessage("Reset this light's transform and properties to their defaults?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Reset") { _, _ -> manager.resetLight(item.id); onChanged() }
+                        .show()
+                }
+            }
+            if (item.isLight || !manager.isDefaultCamera(item.id)) {
+                actionIcon(GlossyIcon.DELETE, if (item.isLight) "Delete light" else "Delete object") { manager.delete(item.id) }
             }
 
             addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)))

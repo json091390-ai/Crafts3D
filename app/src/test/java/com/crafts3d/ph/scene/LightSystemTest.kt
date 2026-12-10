@@ -39,6 +39,35 @@ class LightSystemTest {
     }
 
     @Test
+    fun worldAxisMovementConvertsIntoParentLocalSpace() {
+        val parent = SceneObject(
+            id = "rotated-scaled-parent",
+            name = "Rotated Scaled Parent",
+            type = SceneObjectType.GROUP,
+            transform = Transform3D(
+                rotation = Vector3(0f, 90f, 0f),
+                scale = Vector3(2f, 2f, 2f)
+            )
+        )
+        val light = SceneLight(
+            name = "Parented Point",
+            type = LightType.POINT,
+            parentObjectId = parent.id
+        )
+
+        val localDelta = LightTransformResolver.worldVectorToParentSpace(
+            light,
+            Vector3(1f, 0f, 0f),
+            listOf(parent)
+        )
+
+        assertNotNull(localDelta)
+        assertEquals(0f, localDelta!!.x, 0.0001f)
+        assertEquals(0f, localDelta.y, 0.0001f)
+        assertEquals(0.5f, localDelta.z, 0.0001f)
+    }
+
+    @Test
     fun attachAndDetachPreserveWorldPosition() {
         val parent = SceneObject(id = "parent", name = "Parent", type = SceneObjectType.GROUP,
             transform = Transform3D(position = Vector3(5f, 0f, 0f), rotation = Vector3(0f, 90f, 0f),
@@ -209,6 +238,27 @@ class LightSystemTest {
         assertNotNull(manager.removeLight(directional.id))
         assertEquals(point.id, manager.selectedLightId())
         assertNull(manager.removeLight("missing"))
+    }
+
+    @Test
+    fun visibilityAndLockAreIndependentFromLightEnableAndHiddenLightsCannotBeSelected() {
+        val manager = LightManager()
+        val light = manager.addLight(LightType.POINT, "Visibility Test")
+        assertTrue(light.enabled)
+
+        assertTrue(manager.toggleLightVisibility(light.id))
+        val hidden = manager.allLights().single()
+        assertFalse(hidden.visible)
+        assertTrue(hidden.enabled)
+        assertFalse(manager.selectLight(light.id))
+        assertNull(manager.selectedLightId())
+
+        assertTrue(manager.toggleLightVisibility(light.id))
+        assertTrue(manager.toggleLightLock(light.id))
+        val locked = manager.allLights().single()
+        assertTrue(locked.visible)
+        assertTrue(locked.locked)
+        assertTrue(locked.enabled)
     }
 
     @Test

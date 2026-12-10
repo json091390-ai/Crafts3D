@@ -2,8 +2,9 @@ package com.crafts3d.ph.scene.tree
 
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
+import com.crafts3d.ph.scene.LightManager
 
-class SceneTreeManager(private val scene: SceneManager) {
+class SceneTreeManager(private val scene: SceneManager, private val lights: LightManager? = null) {
     private val collapsedIds = mutableSetOf<String>()
     private var searchQuery: String = ""
     fun setSearchQuery(value: String) { searchQuery = value.trim() }
@@ -37,7 +38,7 @@ class SceneTreeManager(private val scene: SceneManager) {
         }
         append(null, 0, emptyList())
 
-        return flat.mapIndexed { index, entry ->
+        val objectItems = flat.mapIndexed { index, entry ->
             val item = entry.first
             val depth = entry.second
             val ancestors = entry.third
@@ -59,6 +60,29 @@ class SceneTreeManager(private val scene: SceneManager) {
                 item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA && item.id == activeCamera
             )
         }
+        val lightItems = lights?.allLights().orEmpty()
+            .filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
+            .map { light ->
+                SceneTreeItem(
+                    id = light.id,
+                    name = light.name,
+                    typeLabel = when (light.type) {
+                        com.crafts3d.ph.scene.LightType.DIRECTIONAL -> "DIRECTIONAL LIGHT"
+                        com.crafts3d.ph.scene.LightType.POINT -> "POINT LIGHT"
+                        com.crafts3d.ph.scene.LightType.SPOT -> "SPOT LIGHT"
+                    },
+                    parentId = null,
+                    visible = light.visible,
+                    locked = light.locked,
+                    selected = light.id == lights?.selectedLightId(),
+                    depth = 0,
+                    hasChildren = false,
+                    ancestorContinues = emptyList(),
+                    isLastSibling = true,
+                    isLight = true
+                )
+            }
+        return objectItems + lightItems
     }
     private fun hasMatchingDescendant(
         id: String,
@@ -74,13 +98,48 @@ class SceneTreeManager(private val scene: SceneManager) {
 
     fun addGroup() = scene.addGroup()
     fun addCube() = scene.addObject(SceneObject(name = "Cube", type = com.crafts3d.ph.scene.SceneObjectType.SHAPE))
-    fun select(id: String) = scene.selectObject(id)
-    fun toggleVisibility(id: String) = scene.toggleVisibility(id)
-    fun toggleLock(id: String) = scene.toggleLock(id)
+    fun select(id: String): Boolean {
+        val light = lights?.allLights()?.firstOrNull { it.id == id }
+        return if (light != null) {
+            scene.clearSelection()
+            lights?.selectLight(id) ?: false
+        } else {
+            lights?.selectLight(null)
+            scene.selectObject(id)
+        }
+    }
+    fun toggleVisibility(id: String): Boolean {
+        val manager = lights
+        return if (manager != null && manager.allLights().any { it.id == id })
+            manager.toggleLightVisibility(id) else scene.toggleVisibility(id)
+    }
+    fun toggleLock(id: String): Boolean {
+        val manager = lights
+        return if (manager != null && manager.allLights().any { it.id == id })
+            manager.toggleLightLock(id) else scene.toggleLock(id)
+    }
     fun canSetParent(id: String, parentId: String?) = scene.canSetParent(id, parentId)
     fun setParent(id: String, parentId: String?) = scene.setParent(id, parentId)
-    fun rename(id: String, name: String) = scene.renameObject(id, name)
+    fun rename(id: String, name: String): Boolean {
+        val light = lights?.allLights()?.firstOrNull { it.id == id }
+        if (light != null) {
+            val manager = lights ?: return false
+            if (name.isBlank() || manager.allLights().any { it.id != id && it.name.equals(name.trim(), true) }) return false
+            return manager.updateLight(light.copy(name = name.trim()))
+        }
+        return scene.renameObject(id, name)
+    }
     fun duplicate(id: String): SceneObject? = scene.duplicateObject(id)
-    fun delete(id: String) = scene.removeSubtree(id)
+    fun duplicateLight(id: String): com.crafts3d.ph.scene.SceneLight? {
+        val duplicate = lights?.duplicateLight(id)
+        if (duplicate != null) scene.clearSelection()
+        return duplicate
+    }
+    fun resetLight(id: String) = lights?.resetLight(id)
+    fun delete(id: String): Boolean {
+        val manager = lights
+        return if (manager != null && manager.allLights().any { it.id == id })
+            manager.removeLight(id) != null else scene.removeSubtree(id)
+    }
     fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
 }
