@@ -782,8 +782,8 @@ class Renderer3D(
             positions[offset4 + 1] = worldTransform.position.y
             positions[offset4 + 2] = worldTransform.position.z
             positions[offset4 + 3] = light.properties.range
-            val pitch = Math.toRadians(light.transform.rotation.x.toDouble())
-            val yaw = Math.toRadians(light.transform.rotation.y.toDouble())
+            // Direction must use the resolved world rotation so parented lights
+            // follow every ancestor's rotation in the rendered frame.
             val direction = when (light.type) {
                 com.crafts3d.ph.scene.LightType.DIRECTIONAL -> {
                     val ray = com.crafts3d.ph.scene.LightDirectionMath.directionalRayDirection(worldTransform.rotation)
