@@ -1061,6 +1061,10 @@ class FullscreenEditor(
 
     private fun refreshLightsPanel() {
         if (!::lightsPanel.isInitialized) return
+        // Rebuilding the panel removes its EditTexts. Defer refresh while a numeric
+        // field owns focus so every typed digit remains in the same live input.
+        val focusedView = lightsPanel.findFocus()
+        if (focusedView is EditText && focusedView.hasFocus()) return
         val content = lightsPanel.getChildAt(0) as? LinearLayout ?: return
         content.removeAllViews()
         val heading = LinearLayout(context).apply {
@@ -1301,7 +1305,9 @@ class FullscreenEditor(
                     val valueInput = EditText(context).apply {
                         setSingleLine(true)
                         setSelectAllOnFocus(true)
+                        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
                         inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                            android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
                             android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
                         textSize = 10f
                         setTextColor(Color.WHITE)
