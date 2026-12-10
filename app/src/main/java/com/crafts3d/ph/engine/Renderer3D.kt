@@ -832,7 +832,22 @@ class Renderer3D(
         }
 
         directionalShadowViewProjection = lightMatrix
+        // Snapshot every GL state touched by this off-screen pass. The main viewport
+        // may be embedded in a non-default framebuffer or use non-default masks.
+        val previousFramebuffer = IntArray(1)
+        val previousViewport = IntArray(4)
+        val previousColorMask = BooleanArray(4)
+        val previousDepthMask = BooleanArray(1)
+        val previousPolygonOffset = FloatArray(2)
         val cullFaceWasEnabled = GLES30.glIsEnabled(GLES30.GL_CULL_FACE)
+        val depthTestWasEnabled = GLES30.glIsEnabled(GLES30.GL_DEPTH_TEST)
+        val polygonOffsetWasEnabled = GLES30.glIsEnabled(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, previousFramebuffer, 0)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, previousViewport, 0)
+        GLES30.glGetBooleanv(GLES30.GL_COLOR_WRITEMASK, previousColorMask, 0)
+        GLES30.glGetBooleanv(GLES30.GL_DEPTH_WRITEMASK, previousDepthMask, 0)
+        GLES30.glGetFloatv(GLES30.GL_POLYGON_OFFSET_FACTOR, previousPolygonOffset, 0)
+        GLES30.glGetFloatv(GLES30.GL_POLYGON_OFFSET_UNITS, previousPolygonOffset, 1)
         var depthProgramStarted = false
         try {
             // Keep target binding inside the guarded section so a bind/clear failure
@@ -870,12 +885,23 @@ class Renderer3D(
             }
         } finally {
             if (depthProgramStarted) depthProgram.end()
-            GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+            if (polygonOffsetWasEnabled) GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+            else GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+            GLES30.glPolygonOffset(previousPolygonOffset[0], previousPolygonOffset[1])
             if (cullFaceWasEnabled) GLES30.glEnable(GLES30.GL_CULL_FACE)
             else GLES30.glDisable(GLES30.GL_CULL_FACE)
-            GLES30.glColorMask(true, true, true, true)
-            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-            GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
+            if (depthTestWasEnabled) GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            else GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+            GLES30.glColorMask(
+                previousColorMask[0], previousColorMask[1],
+                previousColorMask[2], previousColorMask[3]
+            )
+            GLES30.glDepthMask(previousDepthMask[0])
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
+            GLES30.glViewport(
+                previousViewport[0], previousViewport[1],
+                previousViewport[2], previousViewport[3]
+            )
         }
     }
 
