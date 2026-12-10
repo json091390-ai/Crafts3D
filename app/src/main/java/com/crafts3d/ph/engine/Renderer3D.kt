@@ -46,6 +46,10 @@ class Renderer3D(
     private var directionalShadowTarget: DirectionalShadowTarget? = null
     private var directionalShadowDepthProgram: DirectionalShadowDepthProgram? = null
     private var directionalShadowViewProjection: FloatArray? = null
+    private var shadowMapLocation = -1
+    private var shadowMatrixLocation = -1
+    private var shadowEnabledLocation = -1
+    private var shadowLightIndexLocation = -1
     private var positionLocation = 0
     private var colorLocation = 0
     private var mvpLocation = 0
@@ -592,6 +596,10 @@ class Renderer3D(
         lightPositionRangeLocation = GLES30.glGetUniformLocation(program, "uLightPositionRange[0]")
         lightDirectionTypeLocation = GLES30.glGetUniformLocation(program, "uLightDirectionType[0]")
         lightConeLocation = GLES30.glGetUniformLocation(program, "uLightCone[0]")
+        shadowMapLocation = GLES30.glGetUniformLocation(program, "uShadowMap")
+        shadowMatrixLocation = GLES30.glGetUniformLocation(program, "uShadowMatrix")
+        shadowEnabledLocation = GLES30.glGetUniformLocation(program, "uShadowEnabled")
+        shadowLightIndexLocation = GLES30.glGetUniformLocation(program, "uShadowLightIndex")
         validateShaderInterface()
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
@@ -618,7 +626,11 @@ class Renderer3D(
             "uLightColorIntensity[0]" to lightColorIntensityLocation,
             "uLightPositionRange[0]" to lightPositionRangeLocation,
             "uLightDirectionType[0]" to lightDirectionTypeLocation,
-            "uLightCone[0]" to lightConeLocation
+            "uLightCone[0]" to lightConeLocation,
+            "uShadowMap" to shadowMapLocation,
+            "uShadowMatrix" to shadowMatrixLocation,
+            "uShadowEnabled" to shadowEnabledLocation,
+            "uShadowLightIndex" to shadowLightIndexLocation
         )
         val missing = requiredLocations.filter { it.second < 0 }.map { it.first }
         check(missing.isEmpty()) {
@@ -1629,6 +1641,24 @@ class Renderer3D(
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
         GLES30.glUniformMatrix4fv(normalMatrixLocation, 1, false, normalMatrix, 0)
         GLES30.glUniform1i(lightingLocation, 1)
+        val shadowMatrix = directionalShadowViewProjection
+        val shadowTexture = directionalShadowTarget?.takeIf { it.isReady }?.depthTextureId ?: 0
+        val activeLights = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val shadowLightIndex = activeLights.indexOfFirst {
+            it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL
+        }
+        val shadowEnabled = shadowMatrix != null && shadowMatrix.size == 16 &&
+            shadowTexture != 0 && shadowLightIndex >= 0
+        GLES30.glUniform1i(shadowEnabledLocation, if (shadowEnabled) 1 else 0)
+        GLES30.glUniform1i(shadowLightIndexLocation, if (shadowEnabled) shadowLightIndex else -1)
+        GLES30.glUniform1i(shadowMapLocation, 0)
+        if (shadowEnabled) {
+            GLES30.glUniformMatrix4fv(shadowMatrixLocation, 1, false, shadowMatrix, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTexture)
+        } else {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        }
         GLES30.glEnableVertexAttribArray(positionLocation)
         GLES30.glEnableVertexAttribArray(colorLocation)
         GLES30.glEnableVertexAttribArray(normalLocation)
@@ -1639,6 +1669,8 @@ class Renderer3D(
         GLES30.glDisableVertexAttribArray(positionLocation)
         GLES30.glDisableVertexAttribArray(colorLocation)
         GLES30.glDisableVertexAttribArray(normalLocation)
+        GLES30.glUniform1i(shadowEnabledLocation, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glUniform1i(lightingLocation, 0)
     }
 
@@ -1954,6 +1986,8 @@ class Renderer3D(
             out vec3 vColor;
             out vec3 vWorldNormal;
             out vec3 vWorldPosition;
+            uniform mat4 uShadowMatrix;
+            out vec4 vShadowPosition;
             void main() {
                 vec4 worldPosition = uModel * vec4(aPosition, 1.0);
                 gl_Position = uMvp * vec4(aPosition, 1.0);
@@ -1961,20 +1995,43 @@ class Renderer3D(
                 vColor = aColor;
                 vWorldPosition = worldPosition.xyz;
                 vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);
+                vShadowPosition = uShadowMatrix * worldPosition;
             }
         """
         private const val FRAGMENT_SHADER = """#version 300 es
-            precision mediump float;
+            precision highp float;
             in vec3 vColor;
             in vec3 vWorldNormal;
             in vec3 vWorldPosition;
+            in vec4 vShadowPosition;
             uniform int uUseLighting;
             uniform int uLightCount;
             uniform vec4 uLightColorIntensity[4];
             uniform vec4 uLightPositionRange[4];
             uniform vec4 uLightDirectionType[4];
             uniform vec2 uLightCone[4];
+            uniform sampler2D uShadowMap;
+            uniform int uShadowEnabled;
+            uniform int uShadowLightIndex;
             out vec4 fragColor;
+            float directionalShadow(vec3 normal, vec3 toLight) {
+                if (uShadowEnabled == 0) return 1.0;
+                vec3 projected = vShadowPosition.xyz / max(vShadowPosition.w, 0.00001);
+                vec3 shadowCoord = projected * 0.5 + 0.5;
+                if (shadowCoord.x <= 0.0 || shadowCoord.x >= 1.0 ||
+                    shadowCoord.y <= 0.0 || shadowCoord.y >= 1.0 ||
+                    shadowCoord.z <= 0.0 || shadowCoord.z >= 1.0) return 1.0;
+                float bias = max(0.0007 * (1.0 - dot(normal, toLight)), 0.00015);
+                vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+                float visibility = 0.0;
+                for (int x = -1; x <= 1; x++) {
+                    for (int y = -1; y <= 1; y++) {
+                        float closestDepth = texture(uShadowMap, shadowCoord.xy + vec2(x, y) * texel).r;
+                        visibility += (shadowCoord.z - bias <= closestDepth) ? 1.0 : 0.0;
+                    }
+                }
+                return visibility / 9.0;
+            }
             void main() {
                 vec3 baseColor = vColor;
                 if (uUseLighting == 1) {
@@ -2004,7 +2061,9 @@ class Renderer3D(
                                 }
                             }
                             float diffuse = max(dot(normal, toLight), 0.0);
-                            illumination += uLightColorIntensity[i].rgb * diffuse * uLightColorIntensity[i].a * attenuation * 0.35;
+                            float visibility = (i == uShadowLightIndex && lightType < 0.5)
+                                ? directionalShadow(normal, toLight) : 1.0;
+                            illumination += uLightColorIntensity[i].rgb * diffuse * uLightColorIntensity[i].a * attenuation * visibility * 0.35;
                         }
                     }
                     baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
