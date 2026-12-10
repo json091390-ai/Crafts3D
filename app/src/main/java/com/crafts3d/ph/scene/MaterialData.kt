@@ -56,6 +56,6 @@ data class PbrMaterial(
             uvOffsetU.isFinite() && uvOffsetU in -10000f..10000f &&
             uvOffsetV.isFinite() && uvOffsetV in -10000f..10000f &&
             uvRotationDegrees.isFinite() && uvRotationDegrees in -36000f..36000f &&
-            textures.size <= MaterialTextureChannel.entries.size &&
+            textures.size <= MaterialTextureChannel.values().size &&
             textures.all { (_, path) -> path.isNotBlank() && path.length <= 4096 }
 }
