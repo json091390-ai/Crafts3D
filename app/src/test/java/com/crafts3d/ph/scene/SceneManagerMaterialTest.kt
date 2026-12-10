@@ -44,4 +44,38 @@ class SceneManagerMaterialTest {
         assertEquals(0, updated.activeMaterialSlotIndex)
         assertNotNull(manager.duplicateMaterial(materialB.id))
     }
+    @Test
+    fun faceAssignmentsFollowSlotReorderingAndProjectRestore() {
+        val manager = SceneManager()
+        val materialA = PbrMaterial(name = "Face A")
+        val materialB = PbrMaterial(name = "Face B")
+        assertTrue(manager.addMaterial(materialA))
+        assertTrue(manager.addMaterial(materialB))
+        val topology = MeshTopology(
+            vertices = listOf(Vector3(0f,0f,0f), Vector3(1f,0f,0f), Vector3(0f,1f,0f)),
+            edges = listOf(MeshEdge(0,1), MeshEdge(1,2), MeshEdge(2,0)),
+            faces = listOf(MeshFace(listOf(0,1,2)))
+        )
+        val mesh = SceneObject(
+            name = "Editable Mesh",
+            type = SceneObjectType.OBJECT,
+            meshTopology = topology,
+            meshPositions = listOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f)
+        )
+        assertTrue(manager.addObject(mesh))
+        assertTrue(manager.addMaterialSlot(mesh.id, materialA.id))
+        assertTrue(manager.addMaterialSlot(mesh.id, materialB.id))
+        assertTrue(manager.assignMaterialToFaces(mesh.id, setOf(0), 1))
+        assertTrue(manager.moveMaterialSlot(mesh.id, 1, 0))
+        assertEquals(0, manager.getObject(mesh.id)!!.faceMaterialAssignments[0])
+        assertTrue(manager.replaceScene(
+            manager.projectIdentity(),
+            manager.allObjects(),
+            manager.activeCameraId(),
+            manager.allMaterials()
+        ))
+        assertEquals(listOf(materialB.id, materialA.id), manager.getObject(mesh.id)!!.materialSlots)
+        assertEquals(materialA.id, manager.allMaterials().first { it.id == materialA.id }.id)
+    }
+
 }
