@@ -319,6 +319,31 @@ class SceneManager {
         true
     }
 
+    /** Applies the active slot's base color to this object for immediate viewport feedback. */
+    fun applyActiveMaterialToObject(objectId: String): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        val materialId = item.materialSlots.getOrNull(item.activeMaterialSlotIndex)
+            ?: return@synchronized false
+        val material = materials[materialId] ?: return@synchronized false
+        objects[objectId] = item.copy(materialColor = material.baseColor)
+        true
+    }
+
+    /** Refreshes viewport base colors for every object actively using an edited material. */
+    fun refreshMaterialColorForMaterial(materialId: String): Int = synchronized(lock) {
+        val material = materials[materialId] ?: return@synchronized 0
+        var changed = 0
+        objects.replaceAll { _, item ->
+            if (item.materialSlots.getOrNull(item.activeMaterialSlotIndex) == materialId &&
+                item.materialColor != material.baseColor
+            ) {
+                changed++
+                item.copy(materialColor = material.baseColor)
+            } else item
+        }
+        changed
+    }
+
     /** A child is renderable only when it and every ancestor are visible. */
     fun isEffectivelyVisible(id: String): Boolean = synchronized(lock) {
         isEffectivelyVisibleLocked(id)

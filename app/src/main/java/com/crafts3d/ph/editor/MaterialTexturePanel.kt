@@ -3,93 +3,307 @@ package com.crafts3d.ph.editor
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
+import android.app.AlertDialog
+import com.crafts3d.ph.scene.PbrMaterial
+import com.crafts3d.ph.scene.SceneManager
 
 /**
- * Collapsible navigation workspace for the Material & Texture System.
- *
- * This first UI slice deliberately exposes the planned material categories without
- * pretending that material persistence, texture decoding, UV editing or PBR shaders
- * are already connected. Those systems are implemented in subsequent MTS stages.
+ * Functional first MTS slice: project material library, per-object slots and
+ * editable PBR scalar/base-color properties. Texture/UV/face workflows are
+ * intentionally staged separately until their renderer and asset pipelines exist.
  */
-class MaterialTexturePanel(context: Context) : LinearLayout(context) {
-    private val contentScroll: ScrollView
+class MaterialTexturePanel(
+    context: Context,
+    private val scene: SceneManager,
+    private val onChanged: () -> Unit
+) : LinearLayout(context) {
     private val contentColumn: LinearLayout
+    private val contentScroll: ScrollView
     private val collapseLabel: TextView
     private var contentExpanded = true
+    private var selectedMaterialId: String? = null
 
     init {
         orientation = VERTICAL
         setPadding(dp(8), dp(8), dp(8), dp(8))
         background = roundedBackground(Color.argb(238, 12, 18, 30), 14)
         elevation = dp(16).toFloat()
-
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(4), dp(4), dp(4))
         }
-        val title = TextView(context).apply {
+        header.addView(TextView(context).apply {
             text = "MTS  •  Material & Texture"
             setTextColor(Color.WHITE)
             textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            contentDescription = "Material and Texture System"
-        }
-        header.addView(title, LayoutParams(0, dp(36), 1f))
+        }, LayoutParams(0, dp(36), 1f))
         collapseLabel = TextView(context).apply {
             text = "⌃"
             textSize = 20f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            contentDescription = "Collapse Material and Texture sections"
             isClickable = true
             isFocusable = true
             setOnClickListener { setContentExpanded(!contentExpanded) }
         }
         header.addView(collapseLabel, LayoutParams(dp(40), dp(36)))
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
+        addView(header)
         contentColumn = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(2), dp(2), dp(2), dp(4))
         }
-        addSection("Material Library", "Create Material", "Rename Material", "Duplicate Material", "Delete Material")
-        addSection("Material Slots", "Add Slot", "Remove Slot", "Reorder Slots", "Assign Active Material")
-        addSection("Face Assignment", "Select Mesh Faces", "Assign Material to Selected Faces", "Clear Face Assignment")
-        addSection("PBR Properties", "Base Color", "Metallic", "Roughness", "Normal Map", "Ambient Occlusion", "Height", "Emission", "Opacity / Transparency")
-        addSection("Texture Manager", "Import Texture", "Base Color Texture", "Metallic-Roughness Texture", "Normal Texture", "AO / Height / Emission Textures")
-        addSection("UV Mapping", "UV Preview", "Mapping Mode", "Texture Scale / Tiling", "UV Transform")
-
-        val note = TextView(context).apply {
-            text = "MTS workspace UI foundation. Material data, texture import, UV editing and realtime PBR rendering are separate implementation stages."
-            setTextColor(Color.rgb(160, 177, 199))
-            textSize = 10f
-            setPadding(dp(8), dp(10), dp(8), dp(8))
-        }
-        contentColumn.addView(note, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
         contentScroll = ScrollView(context).apply {
-            isFillViewport = false
             isVerticalScrollBarEnabled = true
             scrollBarStyle = View.SCROLLBARS_INSIDE_INSET
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            addView(contentColumn, android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(contentColumn, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
-        addView(contentScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(340)))
+        addView(contentScroll, LayoutParams(-1, dp(420)))
+        refresh()
     }
 
-    private fun addSection(title: String, vararg entries: String) {
+    fun refresh() {
+        contentColumn.removeAllViews()
+        addSection("Material Library") {
+            actionRow("Create Material") { createMaterial() }
+            val materials = scene.allMaterials()
+            if (materials.isEmpty()) addHint("No materials yet. Create one to begin.")
+            materials.forEach { material ->
+                actionRow(
+                    (if (material.id == selectedMaterialId) "●  " else "○  ") + material.name +
+                        "   " + String.format("#%08X", material.baseColor)
+                ) {
+                    selectedMaterialId = material.id
+                    refresh()
+                }
+            }
+            val selected = selectedMaterial()
+            if (selected != null) {
+                actionRow("Rename Selected") { renameMaterial(selected) }
+                actionRow("Duplicate Selected") {
+                    val copy = scene.duplicateMaterial(selected.id)
+                    if (copy != null) selectedMaterialId = copy.id
+                    changed(copy != null, "Could not duplicate material")
+                }
+                actionRow("Delete Selected") {
+                    val ok = scene.removeMaterial(selected.id)
+                    if (ok) selectedMaterialId = scene.allMaterials().firstOrNull()?.id
+                    changed(ok, "Material is in use by an object slot")
+                }
+            }
+        }
+        addSection("Material Slots") {
+            val item = scene.selectedObject()
+            if (item == null || item.type !in setOf(
+                    com.crafts3d.ph.scene.SceneObjectType.SHAPE,
+                    com.crafts3d.ph.scene.SceneObjectType.OBJECT,
+                    com.crafts3d.ph.scene.SceneObjectType.CHARACTER
+                )) {
+                addHint("Select a Shape or Object in the viewport/Scene Tree.")
+            } else {
+                addHint("Target: " + item.name)
+                actionRow("Add Slot") { chooseMaterial { id ->
+                    changed(scene.addMaterialSlot(item.id, id), "Could not add material slot")
+                    scene.applyActiveMaterialToObject(item.id)
+                } }
+                item.materialSlots.forEachIndexed { index, id ->
+                    val material = scene.getMaterial(id)
+                    actionRow(
+                        (if (index == item.activeMaterialSlotIndex) "●  " else "○  ") +
+                            "Slot " + (index + 1) + ": " + (material?.name ?: "Missing material")
+                    ) {
+                        val ok = scene.setActiveMaterialSlot(item.id, index)
+                        if (ok) scene.applyActiveMaterialToObject(item.id)
+                        changed(ok, "Could not activate slot")
+                    }
+                }
+                if (item.materialSlots.isNotEmpty()) {
+                    actionRow("Assign Material to Active Slot") {
+                        chooseMaterial { id ->
+                            val ok = scene.assignMaterialToSlot(item.id, item.activeMaterialSlotIndex, id)
+                            if (ok) scene.applyActiveMaterialToObject(item.id)
+                            changed(ok, "Could not assign material")
+                        }
+                    }
+                    actionRow("Move Active Slot Up") {
+                        val ok = scene.moveMaterialSlot(item.id, item.activeMaterialSlotIndex,
+                            (item.activeMaterialSlotIndex - 1).coerceAtLeast(0))
+                        if (ok) scene.applyActiveMaterialToObject(item.id)
+                        changed(ok, "Could not reorder slot")
+                    }
+                    actionRow("Move Active Slot Down") {
+                        val ok = scene.moveMaterialSlot(item.id, item.activeMaterialSlotIndex,
+                            (item.activeMaterialSlotIndex + 1).coerceAtMost(item.materialSlots.lastIndex))
+                        if (ok) scene.applyActiveMaterialToObject(item.id)
+                        changed(ok, "Could not reorder slot")
+                    }
+                    actionRow("Remove Active Slot") {
+                        val ok = scene.removeMaterialSlot(item.id, item.activeMaterialSlotIndex)
+                        if (ok) scene.applyActiveMaterialToObject(item.id)
+                        changed(ok, "Could not remove slot")
+                    }
+                }
+            }
+        }
+        addSection("PBR Properties") {
+            val material = activeMaterial()
+            if (material == null) {
+                addHint("Select a material in Material Library or activate an object material slot.")
+            } else {
+                addHint("Editing: " + material.name)
+                actionRow("Base Color  •  " + String.format("#%08X", material.baseColor)) {
+                    editColor(material)
+                }
+                propertyRow("Metallic", material.metallic, 0f, 1f) { value ->
+                    updateMaterial(material.copy(metallic = value))
+                }
+                propertyRow("Roughness", material.roughness, 0.04f, 1f) { value ->
+                    updateMaterial(material.copy(roughness = value))
+                }
+                propertyRow("Normal Strength", material.normalStrength, 0f, 4f) { value ->
+                    updateMaterial(material.copy(normalStrength = value))
+                }
+                propertyRow("Ambient Occlusion", material.ambientOcclusionStrength, 0f, 1f) { value ->
+                    updateMaterial(material.copy(ambientOcclusionStrength = value))
+                }
+                propertyRow("Height Scale", material.heightScale, -1f, 1f) { value ->
+                    updateMaterial(material.copy(heightScale = value))
+                }
+                propertyRow("Emission Strength", material.emissionStrength, 0f, 100f) { value ->
+                    updateMaterial(material.copy(emissionStrength = value))
+                }
+                propertyRow("Opacity", material.opacity, 0f, 1f) { value ->
+                    updateMaterial(material.copy(opacity = value))
+                }
+                addHint("Base Color updates the viewport immediately. Other PBR values are stored and saved; full shader response is a later renderer stage.")
+            }
+        }
+        addSection("Face Assignment") {
+            addHint("Face selection and per-face viewport material rendering are scheduled for the next MTS implementation slice.")
+        }
+        addSection("Texture Manager") {
+            addHint("Texture import and project asset copying are not enabled until the texture asset pipeline is implemented.")
+        }
+        addSection("UV Mapping") {
+            addHint("UV coordinates and mapping controls will be enabled with the UV mesh pipeline.")
+        }
+    }
+
+    private fun selectedMaterial(): PbrMaterial? =
+        selectedMaterialId?.let { scene.getMaterial(it) } ?: scene.allMaterials().firstOrNull()
+
+    private fun activeMaterial(): PbrMaterial? {
+        val item = scene.selectedObject()
+        val id = item?.materialSlots?.getOrNull(item.activeMaterialSlotIndex)
+        return id?.let { scene.getMaterial(it) } ?: selectedMaterial()
+    }
+
+    private fun createMaterial() {
+        val input = EditText(context).apply {
+            hint = "Material name"
+            setSingleLine(true)
+            setText("Material " + (scene.allMaterials().size + 1))
+        }
+        AlertDialog.Builder(context).setTitle("Create Material").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                val material = PbrMaterial(name = name)
+                val ok = scene.addMaterial(material)
+                if (ok) selectedMaterialId = material.id
+                changed(ok, "Name is empty or already used")
+            }.show()
+    }
+
+    private fun renameMaterial(material: PbrMaterial) {
+        val input = EditText(context).apply { setSingleLine(true); setText(material.name) }
+        AlertDialog.Builder(context).setTitle("Rename Material").setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                changed(scene.updateMaterial(material.copy(name = input.text.toString().trim())),
+                    "Could not rename material")
+            }.show()
+    }
+
+    private fun chooseMaterial(onChosen: (String) -> Unit) {
+        val materials = scene.allMaterials()
+        if (materials.isEmpty()) {
+            Toast.makeText(context, "Create a material first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(context).setTitle("Choose Material")
+            .setItems(materials.map { it.name }.toTypedArray()) { _, which ->
+                selectedMaterialId = materials[which].id
+                onChosen(materials[which].id)
+            }.show()
+    }
+
+    private fun editColor(material: PbrMaterial) {
+        val input = EditText(context).apply {
+            hint = "#AARRGGBB"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText(String.format("#%08X", material.baseColor))
+        }
+        AlertDialog.Builder(context).setTitle("Base Color").setMessage("Enter #AARRGGBB or #RRGGBB")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply") { _, _ ->
+                val color = runCatching { Color.parseColor(input.text.toString().trim()) }.getOrNull()
+                if (color == null) {
+                    Toast.makeText(context, "Invalid color value", Toast.LENGTH_SHORT).show()
+                } else updateMaterial(material.copy(baseColor = color))
+            }.show()
+    }
+
+    private fun propertyRow(
+        label: String,
+        value: Float,
+        min: Float,
+        max: Float,
+        onApply: (Float) -> Unit
+    ) {
+        actionRow(label + "  •  " + String.format("%.2f", value)) {
+            val bar = SeekBar(context).apply {
+                this.max = 1000
+                progress = (((value - min) / (max - min)) * 1000f).toInt().coerceIn(0, 1000)
+            }
+            AlertDialog.Builder(context).setTitle(label).setView(bar)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Apply") { _, _ ->
+                    onApply(min + (max - min) * (bar.progress / 1000f))
+                }.show()
+        }
+    }
+
+    private fun updateMaterial(material: PbrMaterial) {
+        val ok = scene.updateMaterial(material)
+        if (ok) scene.refreshMaterialColorForMaterial(material.id)
+        changed(ok, "Invalid material values")
+    }
+
+    private fun changed(ok: Boolean, error: String) {
+        if (!ok) Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+        refresh()
+        onChanged()
+    }
+
+    private fun addSection(title: String, build: () -> Unit) {
         val section = LinearLayout(context).apply {
             orientation = VERTICAL
             background = roundedBackground(Color.argb(175, 27, 39, 58), 9)
         }
         val header = TextView(context).apply {
-            text = "▸  $title"
+            text = "▾  " + title
             setTextColor(Color.WHITE)
             textSize = 12f
             setPadding(dp(10), dp(11), dp(8), dp(11))
@@ -98,35 +312,50 @@ class MaterialTexturePanel(context: Context) : LinearLayout(context) {
         }
         val body = LinearLayout(context).apply {
             orientation = VERTICAL
-            visibility = View.GONE
             setPadding(dp(12), 0, dp(8), dp(8))
-        }
-        entries.forEach { entry ->
-            val row = TextView(context).apply {
-                text = "•  $entry"
-                setTextColor(Color.rgb(205, 216, 232))
-                textSize = 11f
-                setPadding(dp(6), dp(7), dp(4), dp(7))
-            }
-            body.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         header.setOnClickListener {
             val opening = body.visibility != View.VISIBLE
             body.visibility = if (opening) View.VISIBLE else View.GONE
             header.text = (if (opening) "▾  " else "▸  ") + title
         }
-        section.addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        section.addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        contentColumn.addView(section, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(6)
-        })
+        section.addView(header)
+        section.addView(body)
+        contentColumn.addView(section, LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        val previous = activeBody
+        activeBody = body
+        build()
+        activeBody = previous
+    }
+
+    private var activeBody: LinearLayout? = null
+
+    private fun actionRow(label: String, action: () -> Unit) {
+        val body = activeBody ?: return
+        body.addView(TextView(context).apply {
+            text = "•  " + label
+            setTextColor(Color.rgb(205, 216, 232))
+            textSize = 11f
+            setPadding(dp(6), dp(8), dp(4), dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }, LayoutParams(-1, -2))
+    }
+
+    private fun addHint(message: String) {
+        (activeBody ?: return).addView(TextView(context).apply {
+            text = message
+            setTextColor(Color.rgb(150, 170, 195))
+            textSize = 10f
+            setPadding(dp(6), dp(6), dp(4), dp(8))
+        }, LayoutParams(-1, -2))
     }
 
     private fun setContentExpanded(expanded: Boolean) {
         contentExpanded = expanded
         contentScroll.visibility = if (expanded) View.VISIBLE else View.GONE
         collapseLabel.text = if (expanded) "⌃" else "⌄"
-        collapseLabel.contentDescription = if (expanded) "Collapse Material and Texture sections" else "Expand Material and Texture sections"
     }
 
     private fun roundedBackground(color: Int, radiusDp: Int): GradientDrawable =

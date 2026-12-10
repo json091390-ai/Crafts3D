@@ -78,4 +78,29 @@ class SceneManagerMaterialTest {
         assertEquals(materialA.id, manager.allMaterials().first { it.id == materialA.id }.id)
     }
 
+    @Test
+    fun activeMaterialBaseColorUpdatesOnlyObjectsUsingThatActiveSlot() {
+        val manager = SceneManager()
+        val red = PbrMaterial(name = "Red", baseColor = 0xFFFF0000.toInt())
+        val blue = PbrMaterial(name = "Blue", baseColor = 0xFF0000FF.toInt())
+        assertTrue(manager.addMaterial(red))
+        assertTrue(manager.addMaterial(blue))
+        val first = SceneObject(name = "First", type = SceneObjectType.SHAPE)
+        val second = SceneObject(name = "Second", type = SceneObjectType.OBJECT)
+        assertTrue(manager.addObject(first))
+        assertTrue(manager.addObject(second))
+        assertTrue(manager.addMaterialSlot(first.id, red.id))
+        assertTrue(manager.addMaterialSlot(second.id, blue.id))
+        assertTrue(manager.applyActiveMaterialToObject(first.id))
+        assertTrue(manager.applyActiveMaterialToObject(second.id))
+        assertEquals(red.baseColor, manager.getObject(first.id)!!.materialColor)
+        assertEquals(blue.baseColor, manager.getObject(second.id)!!.materialColor)
+
+        val edited = red.copy(baseColor = 0xFF22CC44.toInt())
+        assertTrue(manager.updateMaterial(edited))
+        assertEquals(1, manager.refreshMaterialColorForMaterial(red.id))
+        assertEquals(edited.baseColor, manager.getObject(first.id)!!.materialColor)
+        assertEquals(blue.baseColor, manager.getObject(second.id)!!.materialColor)
+    }
+
 }
