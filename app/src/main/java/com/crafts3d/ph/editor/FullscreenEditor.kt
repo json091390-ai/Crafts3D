@@ -51,9 +51,11 @@ import com.crafts3d.ph.animation.PathMotionProjectData
 import com.crafts3d.ph.animation.PathMotionProjectStore
 import com.crafts3d.ph.animation.PathMotionRuntime
 import com.crafts3d.ph.input.CameraInputController
+import com.crafts3d.ph.input.LightInputController
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.LightManager
 import com.crafts3d.ph.scene.LightType
+import com.crafts3d.ph.scene.LightPreset
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.SceneProjectCodec
@@ -77,7 +79,9 @@ class FullscreenEditor(
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
-    private val renderer = Renderer3D(camera, scene, meshSelectionState)
+    private val lightManager = LightManager()
+    private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
+    private val lightInput = LightInputController(camera, lightManager, renderer)
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(
         camera = camera,
@@ -109,10 +113,12 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var lightsPanel: ScrollView
-    private val lightManager = LightManager()
     private var lightsPanelExpanded = false
     private var lightObjectsSectionExpanded = true
     private var lightPropertiesSectionExpanded = false
+    private var lightSearchQuery = ""
+    private var lightSortAlphabetically = false
+    private var lightFilterType: LightType? = null
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
@@ -228,7 +234,7 @@ class FullscreenEditor(
                 handleCameraFpvTouch(event)
             } else {
                 val pathHandled = pathViewportEditor.onTouch(event)
-                val normalHandled = if (pathHandled) true else cameraInput.onTouchEvent(event)
+                val normalHandled = if (pathHandled) true else if (lightInput.onTouchEvent(event)) true else cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     // Keep Scene List, viewport selection and the visible Gizmo on the
                     // same authoritative SceneManager selection after every completed touch.
@@ -237,6 +243,7 @@ class FullscreenEditor(
                         pathMotionPanel.setProjectData(pathMotionStore.snapshot())
                     }
                     refreshSelectionState()
+                    if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
                     if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
                 }
                 normalHandled
@@ -1058,6 +1065,34 @@ class FullscreenEditor(
                 textSize = 12f
                 setTypeface(null, android.graphics.Typeface.BOLD)
             }, LinearLayout.LayoutParams(0, dp(28), 1f))
+            addView(TextView(context).apply {
+                text = "⌕"
+                textSize = 21f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                contentDescription = "Search lights"
+                setOnClickListener {
+                    val input = EditText(context).apply {
+                        setSingleLine(true)
+                        hint = "Enter light name"
+                        setText(lightSearchQuery)
+                        setSelection(text.length)
+                    }
+                    android.app.AlertDialog.Builder(context)
+                        .setTitle("Search Lights")
+                        .setView(input)
+                        .setNeutralButton("Clear") { _, _ ->
+                            lightSearchQuery = ""
+                            refreshLightsPanel()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Search") { _, _ ->
+                            lightSearchQuery = input.text.toString().trim()
+                            refreshLightsPanel()
+                        }
+                        .show()
+                }
+            }, LinearLayout.LayoutParams(dp(34), dp(32)))
             addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Lights Panel").apply {
                 setOnClickListener {
                     lightsPanelExpanded = false
@@ -1086,11 +1121,66 @@ class FullscreenEditor(
             }, LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
         }
 
-        section("Light Objects (${lightManager.lightCount()})", lightObjectsSectionExpanded) {
+        section("Light Objects (${lightManager.lightCount()}/${com.crafts3d.ph.scene.LightRegistry.MAX_PROJECT_LIGHTS})", lightObjectsSectionExpanded) {
             lightObjectsSectionExpanded = !lightObjectsSectionExpanded
             refreshLightsPanel()
         }
+
+        val lightSnapshot = lightManager.allLights()
+        val enabledRenderableLights = lightSnapshot.count { it.enabled && it.properties.isValid() }
+        val renderedLightCount = enabledRenderableLights.coerceAtMost(Renderer3D.MAX_RENDER_LIGHTS)
+        val overflowLightCount = (enabledRenderableLights - Renderer3D.MAX_RENDER_LIGHTS).coerceAtLeast(0)
+        content.addView(TextView(context).apply {
+            text = buildString {
+                append("Renderer: $renderedLightCount/${Renderer3D.MAX_RENDER_LIGHTS} rendered  ·  Enabled: $enabledRenderableLights")
+                if (overflowLightCount > 0) append("\\n$overflowLightCount enabled light(s) not rendered — the selected enabled light is prioritized, then other enabled lights are used.")
+            }
+            textSize = 9f
+            setTextColor(if (overflowLightCount > 0) Color.rgb(255, 190, 105) else Color.LTGRAY)
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = roundedBackground(Color.rgb(27, 37, 51), 5)
+        }, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         if (lightObjectsSectionExpanded) {
+            val filterRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            fun filterButton(label: String, type: LightType?) {
+                filterRow.addView(TextView(context).apply {
+                    text = label
+                    textSize = 9f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(
+                        if (lightFilterType == type) Color.rgb(55, 105, 145) else Color.rgb(35, 47, 62), 5
+                    )
+                    setOnClickListener {
+                        lightFilterType = type
+                        refreshLightsPanel()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(28), 1f).apply { marginEnd = dp(4) })
+            }
+            filterButton("All", null)
+            filterButton("Directional", LightType.DIRECTIONAL)
+            filterButton("Point", LightType.POINT)
+            filterButton("Spot", LightType.SPOT)
+            content.addView(filterRow, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(4) })
+            content.addView(TextView(context).apply {
+                text = buildString {
+                    append(if (lightSortAlphabetically) "Sort: Name A–Z" else "Sort: Original order")
+                    if (lightSearchQuery.isNotEmpty()) append("  ·  Search: $lightSearchQuery")
+                }
+                textSize = 9f
+                gravity = Gravity.CENTER_VERTICAL
+                setTextColor(Color.LTGRAY)
+                setPadding(dp(4), 0, dp(4), 0)
+                setOnClickListener {
+                    lightSortAlphabetically = !lightSortAlphabetically
+                    refreshLightsPanel()
+                }
+                contentDescription = "Toggle light sorting"
+            }, LinearLayout.LayoutParams(-1, dp(25)))
+
             val addRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1103,7 +1193,12 @@ class FullscreenEditor(
                     setTextColor(Color.WHITE)
                     background = roundedBackground(Color.rgb(42, 91, 132), 6)
                     setOnClickListener {
-                        lightManager.addLight(type)
+                        val added = lightManager.tryAddLight(type)
+                        if (added == null) {
+                            Toast.makeText(context, "Maximum of 256 lights reached", Toast.LENGTH_SHORT).show()
+                        } else {
+                            glView.requestRender()
+                        }
                         refreshLightsPanel()
                     }
                 }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
@@ -1113,7 +1208,11 @@ class FullscreenEditor(
             addLightButton("Spot", LightType.SPOT)
             content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
 
-            lightManager.allLights().forEach { light ->
+            val visibleLights = lightManager.allLights()
+                .filter { lightFilterType == null || it.type == lightFilterType }
+                .filter { lightSearchQuery.isEmpty() || it.name.contains(lightSearchQuery, ignoreCase = true) }
+                .let { lights -> if (lightSortAlphabetically) lights.sortedBy { it.name.lowercase() } else lights }
+            visibleLights.forEach { light ->
                 content.addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1128,23 +1227,79 @@ class FullscreenEditor(
                     addView(TextView(context).apply {
                         text = light.name
                         textSize = 10f
-                        setTextColor(Color.WHITE)
+                        setTextColor(if (light.enabled) Color.WHITE else Color.GRAY)
                     }, LinearLayout.LayoutParams(0, dp(30), 1f))
-                    addView(TextView(context).apply {
-                        text = "×"
-                        textSize = 17f
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.LTGRAY)
-                        setOnClickListener {
-                            lightManager.removeLight(light.id)
-                            refreshLightsPanel()
+
+                    fun action(glyph: String, description: String, onAction: () -> Unit) {
+                        addView(TextView(context).apply {
+                            text = glyph
+                            contentDescription = description
+                            textSize = 14f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.LTGRAY)
+                            isFocusable = true
+                            isClickable = true
+                            setOnClickListener { onAction() }
+                        }, LinearLayout.LayoutParams(dp(28), dp(30)))
+                    }
+                    action(if (light.enabled) "●" else "○", if (light.enabled) "Disable light" else "Enable light") {
+                        lightManager.updateLight(light.copy(enabled = !light.enabled))
+                        refreshLightsPanel()
+                    }
+                    action("✎", "Rename light") {
+                        val input = EditText(context).apply {
+                            setSingleLine(true)
+                            setText(light.name)
+                            setSelection(text.length)
                         }
-                    }, LinearLayout.LayoutParams(dp(30), dp(30)))
+                        android.app.AlertDialog.Builder(context)
+                            .setTitle("Rename Light")
+                            .setView(input)
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Save") { _, _ ->
+                                val newName = input.text.toString().trim()
+                                if (newName.isNotEmpty()) {
+                                    val duplicateName = lightManager.allLights().any {
+                                        it.id != light.id && it.name.equals(newName, ignoreCase = true)
+                                    }
+                                    if (duplicateName) {
+                                        Toast.makeText(context, "A light with that name already exists.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        lightManager.updateLight(light.copy(name = newName))
+                                    }
+                                }
+                                refreshLightsPanel()
+                            }
+                            .show()
+                    }
+                    action("⧉", "Duplicate light") {
+                        if (lightManager.duplicateLight(light.id) == null) {
+                            Toast.makeText(context, "Light limit reached (256).", Toast.LENGTH_SHORT).show()
+                        }
+                        refreshLightsPanel()
+                    }
+                    action("↺", "Reset light") {
+                        android.app.AlertDialog.Builder(context)
+                            .setTitle("Reset Light")
+                            .setMessage("Reset this light's position, rotation, scale, color, intensity and range to defaults?")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Reset") { _, _ ->
+                                lightManager.resetLight(light.id)
+                                glView.requestRender()
+                                refreshLightsPanel()
+                            }
+                            .show()
+                    }
+                    action("×", "Delete light") {
+                        lightManager.removeLight(light.id)
+                        refreshLightsPanel()
+                    }
                 }, LinearLayout.LayoutParams(-1, dp(30)).apply { topMargin = dp(3) })
             }
-            if (lightManager.lightCount() == 0) {
+            if (visibleLights.isEmpty()) {
                 content.addView(TextView(context).apply {
-                    text = "No lights yet. Add a light above."
+                    text = if (lightManager.lightCount() == 0) "No lights yet. Add a light above."
+                        else "No lights match the current search or filter."
                     textSize = 10f
                     setTextColor(Color.LTGRAY)
                     setPadding(dp(4), dp(7), dp(4), dp(7))
@@ -1172,30 +1327,316 @@ class FullscreenEditor(
                     setTextColor(Color.WHITE)
                     setPadding(dp(4), dp(6), dp(4), 0)
                 })
-                content.addView(LinearLayout(context).apply {
+
+                content.addView(TextView(context).apply {
+                    text = "Edit Transform  ·  Position / Rotation / Scale"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Edit selected light transform"
+                    setOnClickListener { showLightTransformDialog(selected) }
+                }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+
+                val parentObject = selected.parentObjectId?.let { id -> scene.getObject(id) }
+                content.addView(TextView(context).apply {
+                    text = if (parentObject == null) "Parent: None (World Space)" else "Parent: ${parentObject.name}"
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(8), dp(4), dp(2))
+                })
+                val parentingRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(TextView(context).apply {
-                        text = "Intensity"
+                }
+                parentingRow.addView(TextView(context).apply {
+                    text = if (selected.parentObjectId == null) "Attach to Object" else "Change Parent"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        val candidates = scene.allObjects().filter {
+                            it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
+                        }
+                        if (candidates.isEmpty()) {
+                            Toast.makeText(context, "Add a scene object first.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val labels = candidates.map { "${it.name} · ${it.type.name.lowercase()}" }.toTypedArray()
+                            android.app.AlertDialog.Builder(context)
+                                .setTitle("Attach Light to Object")
+                                .setItems(labels) { _, which ->
+                                    val target = candidates[which]
+                                    val attached = com.crafts3d.ph.scene.LightTransformResolver.attachPreservingWorld(
+                                        selected, target.id, scene.allObjects()
+                                    )
+                                    if (attached != null && lightManager.updateLight(attached)) {
+                                        Toast.makeText(context, "Attached to ${target.name} — world position preserved.", Toast.LENGTH_SHORT).show()
+                                        refreshLightsPanel()
+                                    } else {
+                                        Toast.makeText(context, "Cannot attach without changing the light's world transform.", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        }
+                    }
+                }, LinearLayout.LayoutParams(0, dp(34), 1f))
+                if (selected.parentObjectId != null) {
+                    parentingRow.addView(TextView(context).apply {
+                        text = "Detach"
                         textSize = 10f
-                        setTextColor(Color.LTGRAY)
-                    }, LinearLayout.LayoutParams(dp(62), dp(32)))
-                    addView(SeekBar(context).apply {
-                        max = 100
-                        progress = (selected.properties.intensity.coerceIn(0f, 10f) * 10f).toInt()
-                        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                                if (fromUser) lightManager.updateLight(selected.copy(
-                                    properties = selected.properties.copy(intensity = progress / 10f)
-                                ))
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        background = roundedBackground(Color.rgb(91, 65, 48), 6)
+                        setPadding(dp(8), dp(7), dp(8), dp(7))
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            val detached = com.crafts3d.ph.scene.LightTransformResolver.detachPreservingWorld(selected, scene.allObjects())
+                            if (lightManager.updateLight(detached)) {
+                                refreshLightsPanel()
                             }
-                            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                            override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
-                        })
-                    }, LinearLayout.LayoutParams(0, dp(32), 1f))
+                        }
+                    }, LinearLayout.LayoutParams(dp(82), dp(34)).apply { leftMargin = dp(6) })
+                }
+                content.addView(parentingRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+
+                val matchingPresets = com.crafts3d.ph.scene.LightPreset.values()
+                    .filter { it.lightType == selected.type }
+                content.addView(TextView(context).apply {
+                    text = "Presets"
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(7), 0, dp(3))
                 })
+                val presetRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                matchingPresets.forEach { preset ->
+                    presetRow.addView(TextView(context).apply {
+                        text = preset.displayName
+                        textSize = 9f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        setPadding(dp(7), 0, dp(7), 0)
+                        background = roundedBackground(Color.rgb(55, 82, 112), 6)
+                        contentDescription = "Apply ${preset.displayName} light preset"
+                        setOnClickListener {
+                            val updated = preset.applyTo(selected)
+                            if (updated != null && lightManager.updateLight(updated)) {
+                                glView.requestRender()
+                                refreshLightsPanel()
+                                Toast.makeText(context, "${preset.displayName} preset applied", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Could not apply light preset", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                        marginEnd = dp(5)
+                    })
+                }
+                content.addView(presetRow, LinearLayout.LayoutParams(-1, dp(34)))
+
+                fun propertySlider(
+                    label: String,
+                    maxValue: Int,
+                    progressValue: Int,
+                    enabled: Boolean = true,
+                    onChange: (Int) -> Unit
+                ) {
+                    content.addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(TextView(context).apply {
+                            text = label
+                            textSize = 10f
+                            setTextColor(if (enabled) Color.LTGRAY else Color.DKGRAY)
+                        }, LinearLayout.LayoutParams(dp(76), dp(30)))
+                        addView(SeekBar(context).apply {
+                            max = maxValue
+                            progress = progressValue.coerceIn(0, maxValue)
+                            isEnabled = enabled
+                            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                                    if (fromUser && enabled) onChange(progress)
+                                }
+                                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                                override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
+                            })
+                        }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    })
+                }
+
+                content.addView(TextView(context).apply {
+                    text = "Color"
+                    textSize = 10f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(4), dp(5), 0, dp(2))
+                })
+                val colorRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                listOf(
+                    Color.WHITE, Color.rgb(255, 224, 170), Color.rgb(255, 90, 70),
+                    Color.rgb(80, 170, 255), Color.rgb(130, 255, 170), Color.rgb(190, 130, 255)
+                ).forEach { color ->
+                    colorRow.addView(TextView(context).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(5).toFloat()
+                            setColor(color)
+                            setStroke(dp(if (selected.properties.color == color) 3 else 1),
+                                if (selected.properties.color == color) Color.WHITE else Color.DKGRAY)
+                        }
+                        setOnClickListener {
+                            lightManager.updateLight(selected.copy(
+                                properties = selected.properties.copy(color = color)
+                            ))
+                            refreshLightsPanel()
+                        }
+                    }, LinearLayout.LayoutParams(dp(27), dp(24)).apply { marginEnd = dp(6) })
+                }
+                content.addView(colorRow, LinearLayout.LayoutParams(-1, dp(30)))
+
+                propertySlider("Intensity", 1000,
+                    (selected.properties.intensity.coerceIn(0f, 100f) * 10f).toInt()
+                ) { value ->
+                    lightManager.updateLight(selected.copy(
+                        properties = selected.properties.copy(intensity = value / 10f)
+                    ))
+                }
+
+                if (selected.type != LightType.DIRECTIONAL) {
+                    propertySlider("Range", 1000,
+                        ((selected.properties.range.coerceIn(0.01f, 100f) / 100f) * 1000f).toInt()
+                    ) { value ->
+                        lightManager.updateLight(selected.copy(
+                            properties = selected.properties.copy(range = (value / 10f).coerceAtLeast(0.01f))
+                        ))
+                    }
+                }
+
+                if (selected.type == LightType.SPOT) {
+                    propertySlider("Inner Cone", 89, selected.properties.innerConeDegrees.toInt()) { value ->
+                        val inner = value.toFloat()
+                        lightManager.updateLight(selected.copy(
+                            properties = selected.properties.copy(
+                                innerConeDegrees = inner,
+                                outerConeDegrees = selected.properties.outerConeDegrees.coerceAtLeast(inner)
+                            )
+                        ))
+                    }
+                    propertySlider("Outer Cone", 89, selected.properties.outerConeDegrees.toInt()) { value ->
+                        lightManager.updateLight(selected.copy(
+                            properties = selected.properties.copy(
+                                outerConeDegrees = value.toFloat().coerceAtLeast(selected.properties.innerConeDegrees)
+                            )
+                        ))
+                    }
+                }
             }
         }
+    }
+
+    private fun showLightTransformDialog(light: com.crafts3d.ph.scene.SceneLight) {
+        val original = light.transform
+        val fields = linkedMapOf<String, EditText>()
+        val form = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+        }
+
+        fun addVectorSection(title: String, values: com.crafts3d.ph.scene.Vector3, prefix: String) {
+            form.addView(TextView(context).apply {
+                text = title
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(7), 0, dp(3))
+            })
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            listOf("X" to values.x, "Y" to values.y, "Z" to values.z).forEach { (axis, value) ->
+                val key = "$prefix$axis"
+                val input = EditText(context).apply {
+                    setSingleLine(true)
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                        android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
+                        android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    setText(value.toString())
+                    hint = axis
+                    contentDescription = "$title $axis"
+                }
+                fields[key] = input
+                row.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(context).apply {
+                        text = axis
+                        textSize = 9f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.LTGRAY)
+                    })
+                    addView(input, LinearLayout.LayoutParams(-1, dp(42)))
+                }, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+                    if (axis != "Z") marginEnd = dp(7)
+                })
+            }
+            form.addView(row)
+        }
+
+        addVectorSection("Position", original.position, "p")
+        addVectorSection("Rotation (degrees)", original.rotation, "r")
+        addVectorSection("Scale (positive values)", original.scale, "s")
+
+        val dialog = android.app.AlertDialog.Builder(context)
+            .setTitle("Light Transform · ${light.name}")
+            .setView(form)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                fun read(key: String): Float? = fields[key]?.text?.toString()?.trim()
+                    ?.toFloatOrNull()?.takeIf { it.isFinite() }
+                val values = listOf("pX", "pY", "pZ", "rX", "rY", "rZ", "sX", "sY", "sZ")
+                    .map { read(it) }
+                if (values.any { it == null }) {
+                    Toast.makeText(context, "Enter a valid number in every field.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val v = values.filterNotNull()
+                if (v[6] <= 0f || v[7] <= 0f || v[8] <= 0f) {
+                    Toast.makeText(context, "Scale values must be greater than zero.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val nextTransform = original.copy(
+                    position = com.crafts3d.ph.scene.Vector3(v[0], v[1], v[2]),
+                    rotation = com.crafts3d.ph.scene.Vector3(v[3], v[4], v[5]),
+                    scale = com.crafts3d.ph.scene.Vector3(v[6], v[7], v[8])
+                )
+                if (!lightManager.updateLight(light.copy(transform = nextTransform))) {
+                    Toast.makeText(context, "Could not apply light transform.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                glView.requestRender()
+                refreshLightsPanel()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun lightsPanelParams() = LayoutParams(dp(248), dp(280)).apply {
@@ -1581,7 +2022,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData)
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId())
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -1618,6 +2059,8 @@ class FullscreenEditor(
                 val previousActiveCameraId = scene.activeCameraId()
                 val previousAnimation = animationEngine.snapshots()
                 val previousPathMotion = pathMotionStore.snapshot()
+                val previousLights = lightManager.allLights()
+                val previousSelectedLightId = lightManager.selectedLightId()
                 val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
                 val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
@@ -1630,12 +2073,15 @@ class FullscreenEditor(
                     animationEngine.restoreSnapshots(document!!.animation.states)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
                     pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
-                val restored = sceneReplaced && animationRestored && pathMotionRestored
+                val lightsRestored = sceneReplaced &&
+                    lightManager.restoreLights(document!!.lights, document.selectedLightId)
+                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
+                    lightManager.restoreLights(previousLights, previousSelectedLightId)
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
@@ -1655,6 +2101,7 @@ class FullscreenEditor(
                     if (::pathMotionPanel.isInitialized) {
                         pathMotionPanel.setProjectData(pathMotionStore.snapshot())
                     }
+                    refreshLightsPanel()
                     // Loading project camera metadata does not switch the original MainViewport.
                     lastActiveCameraId = scene.activeCameraId()
                     projectNameInput.setText(document.identity.name)
@@ -1764,6 +2211,7 @@ class FullscreenEditor(
         transformMenu.addView(iconButton("↖", "Select tool") {
             renderer.setTransformMode(TransformMode.SELECT)
             cameraInput.setTransformMode(TransformMode.SELECT)
+            lightInput.setTransformMode(TransformMode.SELECT)
         }, toolParams())
         transformMenu.addView(iconButton("⊕", "Global axis") {
             setAxisMode(true)
@@ -1792,6 +2240,7 @@ class FullscreenEditor(
         globalAxis = global
         renderer.setGlobalAxis(global)
         cameraInput.setGlobalAxis(global)
+        lightInput.setGlobalAxis(global)
     }
 
     private fun activateTransformMode(mode: TransformMode) {
@@ -1803,6 +2252,7 @@ class FullscreenEditor(
         }
         renderer.setTransformMode(mode)
         cameraInput.setTransformMode(mode)
+        lightInput.setTransformMode(mode)
         refreshSelectionState()
     }
 

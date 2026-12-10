@@ -62,4 +62,24 @@ class RotationGizmoInputTest {
         )
         assertNull(hit)
     }
+    @Test
+    fun rotationPickerUsesSuppliedActiveFrameProjection() {
+        val activeProjection = FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) }
+        val hit = GizmoAxisPicker.hitTest(
+            camera = Camera3D(),
+            centerX = 0f,
+            centerY = 0f,
+            centerZ = 0f,
+            x = 940f,
+            y = 400f,
+            width = 800,
+            height = 800,
+            rotationMode = true,
+            gizmoScaleOverride = 1f,
+            viewProjectionOverride = activeProjection
+        )
+        org.junit.Assert.assertNotNull(hit)
+        assertEquals(GizmoHandleType.ROTATION_RING, hit?.type)
+    }
+
 }

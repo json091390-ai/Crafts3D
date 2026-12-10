@@ -21,17 +21,24 @@ data class SceneProjectDocument(
     val objects: List<SceneObject>,
     val activeCameraId: String? = null,
     val animation: AnimationProjectData = AnimationProjectData(),
-    val pathMotion: PathMotionProjectData = PathMotionProjectData()
+    val pathMotion: PathMotionProjectData = PathMotionProjectData(),
+    val lights: List<SceneLight> = emptyList(),
+    val selectedLightId: String? = null
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 9
+    const val CURRENT_SCHEMA_VERSION = 10
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData()): String {
+    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData(), lights: List<SceneLight> = emptyList(), selectedLightId: String? = null): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
+        require(lights.size <= LightRegistry.MAX_PROJECT_LIGHTS)
+        require(lights.map { it.id }.distinct().size == lights.size)
+        require(lights.map { it.name.trim() }.distinct().size == lights.size)
+        require(lights.all(::isValidSceneLight))
+        require(selectedLightId == null || lights.any { it.id == selectedLightId })
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -41,6 +48,8 @@ object SceneProjectCodec {
             .put("activeCameraId", activeCameraId ?: JSONObject.NULL)
             .put("animation", animationJson(animation))
             .put("pathMotion", pathMotionJson(pathMotion, objects))
+            .put("lights", lightsJson(lights))
+            .put("selectedLightId", selectedLightId ?: JSONObject.NULL)
         val items = JSONArray()
         objects.forEach { item ->
             val transform = item.transform
@@ -91,6 +100,12 @@ object SceneProjectCodec {
         val pathMotion = if (root.has("pathMotion") && !root.isNull("pathMotion")) {
             readPathMotion(root.optJSONObject("pathMotion") ?: return null) ?: return null
         } else PathMotionProjectData()
+        val lights = if (root.has("lights") && !root.isNull("lights")) {
+            readLights(root.optJSONArray("lights") ?: return null) ?: return null
+        } else emptyList()
+        val selectedLightValue = root.opt("selectedLightId")
+        val selectedLightId = if (selectedLightValue == null || selectedLightValue === JSONObject.NULL) null else selectedLightValue as String
+        if (selectedLightId != null && lights.none { it.id == selectedLightId }) return null
         val array = root.getJSONArray("objects")
         val restored = ArrayList<SceneObject>(array.length())
         for (index in 0 until array.length()) {
@@ -147,6 +162,8 @@ object SceneProjectCodec {
                 parentId = byId[parentId]?.parentId
             }
         }
+        val objectIds = restored.map { it.id }.toSet()
+        if (lights.any { it.parentObjectId != null && it.parentObjectId !in objectIds }) return null
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
         val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
         if (!pathMotion.isValid(pathMotionTargetIds)) return null
@@ -154,10 +171,69 @@ object SceneProjectCodec {
             val activeState = animation.states.firstOrNull { it.stateId == animation.activeStateId } ?: return null
             if (animation.activeFrame != null && animation.activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
         } else if (animation.activeFrame != null) return null
-        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion)
+        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion, lights, selectedLightId)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun lightsJson(lights: List<SceneLight>): JSONArray = JSONArray().apply {
+        lights.forEach { light ->
+            require(isValidSceneLight(light))
+            put(JSONObject()
+                .put("id", light.id)
+                .put("name", light.name.trim())
+                .put("type", light.type.name)
+                .put("enabled", light.enabled)
+                .put("parentObjectId", light.parentObjectId ?: JSONObject.NULL)
+                .put("transform", transformJson(light.transform))
+                .put("properties", JSONObject()
+                    .put("color", light.properties.color)
+                    .put("intensity", light.properties.intensity.toDouble())
+                    .put("range", light.properties.range.toDouble())
+                    .put("innerConeDegrees", light.properties.innerConeDegrees.toDouble())
+                    .put("outerConeDegrees", light.properties.outerConeDegrees.toDouble())))
+        }
+    }
+
+    private fun readLights(array: JSONArray): List<SceneLight>? {
+        if (array.length() > LightRegistry.MAX_PROJECT_LIGHTS) return null
+        val restored = ArrayList<SceneLight>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: return null
+            val transform = readTransform(item.optJSONObject("transform") ?: return null) ?: return null
+            val propertiesJson = item.optJSONObject("properties") ?: return null
+            val properties = LightProperties(
+                color = propertiesJson.optInt("color", 0xFFFFFFFF.toInt()),
+                intensity = propertiesJson.optDouble("intensity", Double.NaN).toFloat(),
+                range = propertiesJson.optDouble("range", Double.NaN).toFloat(),
+                innerConeDegrees = propertiesJson.optDouble("innerConeDegrees", Double.NaN).toFloat(),
+                outerConeDegrees = propertiesJson.optDouble("outerConeDegrees", Double.NaN).toFloat()
+            )
+            val light = SceneLight(
+                id = item.optString("id"),
+                name = item.optString("name"),
+                type = try { LightType.valueOf(item.optString("type")) } catch (_: IllegalArgumentException) { return null },
+                transform = transform,
+                properties = properties,
+                enabled = item.optBoolean("enabled", true),
+                parentObjectId = item.opt("parentObjectId")?.let { if (it === JSONObject.NULL) null else it as String }
+            )
+            if (!isValidSceneLight(light) || restored.any { it.id == light.id || it.name == light.name }) return null
+            restored += light
+        }
+        return restored
+    }
+
+    private fun isValidSceneLight(light: SceneLight): Boolean {
+        val values = listOf(
+            light.transform.position.x, light.transform.position.y, light.transform.position.z,
+            light.transform.rotation.x, light.transform.rotation.y, light.transform.rotation.z,
+            light.transform.scale.x, light.transform.scale.y, light.transform.scale.z
+        )
+        return light.id.isNotBlank() && light.name.isNotBlank() &&
+            light.properties.isValid() && values.all { it.isFinite() } &&
+            light.transform.scale.x > 0f && light.transform.scale.y > 0f && light.transform.scale.z > 0f
     }
 
     private fun animationJson(animation: AnimationProjectData): JSONObject {
