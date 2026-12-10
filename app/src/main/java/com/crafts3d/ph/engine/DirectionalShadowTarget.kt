@@ -40,30 +40,38 @@ internal class DirectionalShadowTarget(
         depthTextureId = texture
         framebufferId = framebuffer
 
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTextureId)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_COMPARE_MODE, GLES30.GL_NONE)
-        GLES30.glTexImage2D(
-            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_DEPTH_COMPONENT24,
-            resolution, resolution, 0, GLES30.GL_DEPTH_COMPONENT,
-            GLES30.GL_UNSIGNED_INT, null
-        )
+        // Resource creation is also a GL operation: preserve the caller's bindings
+        // instead of assuming framebuffer 0 and an unbound 2D texture.
+        val previousFramebuffer = IntArray(1)
+        val previousTexture = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, previousFramebuffer, 0)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture, 0)
+        try {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, depthTextureId)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_COMPARE_MODE, GLES30.GL_NONE)
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D, 0, GLES30.GL_DEPTH_COMPONENT24,
+                resolution, resolution, 0, GLES30.GL_DEPTH_COMPONENT,
+                GLES30.GL_UNSIGNED_INT, null
+            )
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebufferId)
-        GLES30.glFramebufferTexture2D(
-            GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
-            GLES30.GL_TEXTURE_2D, depthTextureId, 0
-        )
-        GLES30.glDrawBuffers(1, intArrayOf(GLES30.GL_NONE), 0)
-        GLES30.glReadBuffer(GLES30.GL_NONE)
-        isReady = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) ==
-            GLES30.GL_FRAMEBUFFER_COMPLETE
-
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebufferId)
+            GLES30.glFramebufferTexture2D(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+                GLES30.GL_TEXTURE_2D, depthTextureId, 0
+            )
+            GLES30.glDrawBuffers(1, intArrayOf(GLES30.GL_NONE), 0)
+            GLES30.glReadBuffer(GLES30.GL_NONE)
+            isReady = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) ==
+                GLES30.GL_FRAMEBUFFER_COMPLETE
+        } finally {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture[0])
+        }
 
         if (!isReady) destroy()
         return isReady
