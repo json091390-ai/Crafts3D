@@ -253,4 +253,52 @@ class SceneProjectCodecLightTest {
         assertEquals(lights.take(4).map { it.id }, rendered.map { it.id })
     }
 
+    @Test
+    fun advancedShadowSettingsRoundTripAndLegacyProjectsReceiveSafeDefaults() {
+        val identity = ProjectIdentity.create("Shadow Controls")
+        val manager = LightManager()
+        val spot = manager.addLight(LightType.SPOT, "Shadow Spot")
+        val configured = spot.copy(properties = spot.properties.copy(
+            castShadows = false,
+            shadowSoftness = 3.5f,
+            shadowBias = 0.0045f,
+            shadowQuality = ShadowQuality.HIGH
+        ))
+        assertTrue(manager.updateLight(configured))
+        val encoded = SceneProjectCodec.encode(
+            identity = identity,
+            objects = emptyList(),
+            lights = manager.allLights()
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(configured.properties, decoded!!.lights.single().properties)
+
+        val legacy = JSONObject(encoded)
+        val properties = legacy.getJSONArray("lights").getJSONObject(0).getJSONObject("properties")
+        properties.remove("castShadows")
+        properties.remove("shadowSoftness")
+        properties.remove("shadowBias")
+        properties.remove("shadowQuality")
+        val restoredLegacy = SceneProjectCodec.decode(legacy.toString())
+        assertNotNull(restoredLegacy)
+        val defaults = restoredLegacy!!.lights.single().properties
+        assertTrue(defaults.castShadows)
+        assertEquals(1f, defaults.shadowSoftness, 0f)
+        assertEquals(0.001f, defaults.shadowBias, 0f)
+        assertEquals(ShadowQuality.MEDIUM, defaults.shadowQuality)
+    }
+
+    @Test
+    fun rejectsOutOfRangeShadowSettings() {
+        val manager = LightManager()
+        val light = manager.addLight(LightType.DIRECTIONAL)
+        assertTrue(!manager.updateLight(light.copy(
+            properties = light.properties.copy(shadowSoftness = 5f)
+        )))
+        assertTrue(!manager.updateLight(light.copy(
+            properties = light.properties.copy(shadowBias = Float.NaN)
+        )))
+    }
+
 }
