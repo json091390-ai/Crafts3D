@@ -234,7 +234,14 @@ class FullscreenEditor(
                 handleCameraFpvTouch(event)
             } else {
                 val pathHandled = pathViewportEditor.onTouch(event)
-                val normalHandled = if (pathHandled) true else if (lightInput.onTouchEvent(event)) true else cameraInput.onTouchEvent(event)
+                val lightHandled = if (pathHandled) false else lightInput.onTouchEvent(event)
+                if (event.actionMasked == MotionEvent.ACTION_DOWN && !pathHandled && !lightHandled &&
+                    renderer.pickLightAtScreen(event.x, event.y) == null
+                ) {
+                    // A viewport tap on a scene object or empty space deselects the prior Light.
+                    lightManager.selectLight(null)
+                }
+                val normalHandled = if (pathHandled) true else if (lightHandled) true else cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     // Keep Scene List, viewport selection and the visible Gizmo on the
                     // same authoritative SceneManager selection after every completed touch.
