@@ -1148,8 +1148,8 @@ class Renderer3D(
         pointShadowFarPlane = farPlane
         framePointShadowLightIndex = indexedLight.index
         val shadowSignature = listOf(
-            scene.shadowRevision(),
-            lightManager.shadowRevision(),
+            frameSceneShadowRevision,
+            frameLightShadowRevision,
             target.depthCubemapId.toLong(),
             target.resolution.toLong(),
             light.id.hashCode().toLong(),
