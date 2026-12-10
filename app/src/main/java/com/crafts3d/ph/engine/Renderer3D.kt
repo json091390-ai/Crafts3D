@@ -2630,9 +2630,19 @@ class Renderer3D(
                 vec3 lightToFragment = vWorldPosition - uPointShadowLightPosition;
                 float currentDepth = length(lightToFragment);
                 if (currentDepth >= uPointShadowFarPlane) return 1.0;
-                float closestDepth = texture(uPointShadowMap, lightToFragment).r * uPointShadowFarPlane;
-                float bias = max(0.025 * (1.0 - dot(normal, toLight)), 0.01);
-                return currentDepth - bias <= closestDepth ? 1.0 : 0.18;
+                float bias = max(uPointShadowParams.y * uPointShadowFarPlane *
+                    (1.0 - dot(normal, toLight)), uPointShadowParams.y * uPointShadowFarPlane * 0.1);
+                float radius = uPointShadowParams.x * 0.002;
+                vec3 direction = normalize(lightToFragment);
+                vec3 axisA = normalize(cross(direction, vec3(0.0, 1.0, 0.0)) + vec3(0.0001));
+                vec3 axisB = normalize(cross(direction, axisA));
+                float visibility = 0.0;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment + axisA * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment - axisA * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment + axisB * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment - axisB * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                return visibility / 5.0;
             }
             float spotShadow(vec3 normal, vec3 toLight) {
                 if (uSpotShadowEnabled == 0) return 1.0;
