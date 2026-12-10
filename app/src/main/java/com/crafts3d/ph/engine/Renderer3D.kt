@@ -56,6 +56,10 @@ class Renderer3D(
     private var spotShadowTarget: DirectionalShadowTarget? = null
     private var spotShadowDepthProgram: DirectionalShadowDepthProgram? = null
     private var spotShadowViewProjection: FloatArray? = null
+    // Avoid retrying a failed GPU allocation every frame; retry only after quality/context changes.
+    private var attemptedDirectionalShadowResolution = 0
+    private var attemptedPointShadowResolution = 0
+    private var attemptedSpotShadowResolution = 0
     private var frameSpotShadowLightIndex = -1
     private var spotShadowMapLocation = -1
     private var spotShadowMatrixLocation = -1
@@ -599,6 +603,9 @@ class Renderer3D(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        attemptedDirectionalShadowResolution = 0
+        attemptedPointShadowResolution = 0
+        attemptedSpotShadowResolution = 0
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -872,23 +879,29 @@ class Renderer3D(
         val spotResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }
             ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
 
-        if (directionalShadowTarget?.resolution != directionalResolution) {
+        if (directionalShadowTarget?.resolution != directionalResolution &&
+            attemptedDirectionalShadowResolution != directionalResolution) {
             directionalShadowTarget?.destroy()
+            attemptedDirectionalShadowResolution = directionalResolution
             directionalShadowTarget = DirectionalShadowTarget(directionalResolution).also {
                 if (!it.create()) directionalShadowTarget = null
             }
             directionalShadowViewProjection = null
         }
-        if (pointShadowTarget?.resolution != pointResolution) {
+        if (pointShadowTarget?.resolution != pointResolution &&
+            attemptedPointShadowResolution != pointResolution) {
             pointShadowTarget?.destroy()
+            attemptedPointShadowResolution = pointResolution
             pointShadowTarget = PointShadowTarget(pointResolution).also {
                 if (!it.create()) pointShadowTarget = null
             }
             pointShadowLightPosition = null
             pointShadowFarPlane = 0f
         }
-        if (spotShadowTarget?.resolution != spotResolution) {
+        if (spotShadowTarget?.resolution != spotResolution &&
+            attemptedSpotShadowResolution != spotResolution) {
             spotShadowTarget?.destroy()
+            attemptedSpotShadowResolution = spotResolution
             spotShadowTarget = DirectionalShadowTarget(spotResolution).also {
                 if (!it.create()) spotShadowTarget = null
             }
