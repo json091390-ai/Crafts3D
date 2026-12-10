@@ -60,9 +60,7 @@ object GizmoAxisPicker {
         val centerDistance = hypot(x - origin.first, y - origin.second)
         // In scale mode, axis grips must win over the center handle. At zoomed-out
         // distances the old 19px center hitbox swallowed the visible axis squares.
-        if (!rotationMode && !scaleMode && centerDistance <= 19f) {
-            return AxisHit(null, GizmoHandleType.CENTER, 0f, 0f, 0f)
-        }
+        val centerHandleHit = !rotationMode && !scaleMode && centerDistance <= 19f
 
         if (rotationMode) {
             val radius = 1.35f * gizmoScale
@@ -146,10 +144,13 @@ object GizmoAxisPicker {
                 best = AxisHit(axis, GizmoHandleType.AXIS, ux, uy, length / projectedLength, direction[0], direction[1], direction[2])
             }
         }
-        if (scaleMode && centerDistance <= 10f) {
+        // Prefer an actual axis shaft over the overlapping center hit area. This is
+        // especially important for the vertical Y handle, which begins at the hub.
+        if (best != null) return best
+        if (centerHandleHit || (scaleMode && centerDistance <= 10f)) {
             return AxisHit(null, GizmoHandleType.CENTER, 0f, 0f, 0f)
         }
-        return best
+        return null
     }
 
     private fun rotateLocal(v: FloatArray, rotation: Vector3): FloatArray {
