@@ -1,7 +1,6 @@
 package com.crafts3d.ph.engine
 
 import android.opengl.GLES30
-import android.opengl.Matrix
 import java.nio.FloatBuffer
 
 /**
@@ -16,7 +15,6 @@ internal class DirectionalShadowDepthProgram {
     private var positionLocation: Int = -1
     private var lightViewProjectionLocation: Int = -1
     private var modelLocation: Int = -1
-    private val modelViewProjection = FloatArray(16)
 
     val isReady: Boolean
         get() = programId != 0 && positionLocation >= 0 &&
@@ -79,7 +77,6 @@ internal class DirectionalShadowDepthProgram {
         require(vertexCount >= 0) { "Vertex count cannot be negative." }
         if (vertexCount == 0) return
 
-        Matrix.multiplyMM(modelViewProjection, 0, modelMatrix, 0, IDENTITY, 0)
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, modelMatrix, 0)
         positionBuffer.position(0)
         GLES30.glEnableVertexAttribArray(positionLocation)
@@ -92,7 +89,7 @@ internal class DirectionalShadowDepthProgram {
 
     /** Unbind the program; the caller restores its framebuffer and viewport. */
     fun end() {
-        GLES30.glDisableVertexAttribArray(positionLocation.coerceAtLeast(0))
+        if (positionLocation >= 0) GLES30.glDisableVertexAttribArray(positionLocation)
         GLES30.glUseProgram(0)
     }
 
@@ -120,7 +117,6 @@ internal class DirectionalShadowDepthProgram {
 
     companion object {
         private const val POSITION_ATTRIBUTE = 0
-        private val IDENTITY = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
         private const val VERTEX_SHADER = """#version 300 es
             layout(location = 0) in vec3 aPosition;
             uniform mat4 uLightViewProjection;
