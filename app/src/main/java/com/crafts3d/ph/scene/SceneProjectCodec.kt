@@ -23,15 +23,16 @@ data class SceneProjectDocument(
     val animation: AnimationProjectData = AnimationProjectData(),
     val pathMotion: PathMotionProjectData = PathMotionProjectData(),
     val lights: List<SceneLight> = emptyList(),
-    val selectedLightId: String? = null
+    val selectedLightId: String? = null,
+    val materials: List<PbrMaterial> = emptyList()
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 10
+    const val CURRENT_SCHEMA_VERSION = 11
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData(), lights: List<SceneLight> = emptyList(), selectedLightId: String? = null): String {
+    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData(), lights: List<SceneLight> = emptyList(), selectedLightId: String? = null, materials: List<PbrMaterial> = emptyList()): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         require(lights.size <= LightRegistry.MAX_PROJECT_LIGHTS)
@@ -39,6 +40,22 @@ object SceneProjectCodec {
         require(lights.map { it.name.trim() }.distinct().size == lights.size)
         require(lights.all(::isValidSceneLight))
         require(selectedLightId == null || lights.any { it.id == selectedLightId })
+        require(materials.size <= 1024)
+        require(materials.all { it.isValid() })
+        require(materials.map { it.id }.distinct().size == materials.size)
+        require(materials.map { it.name.trim().lowercase() }.distinct().size == materials.size)
+        val materialIds = materials.map { it.id }.toSet()
+        require(objects.all { item ->
+            item.materialSlots.size <= 128 &&
+                (item.faceMaterialAssignments.isEmpty() || item.meshTopology != null) &&
+                item.materialSlots.all { it in materialIds } &&
+                (item.materialSlots.isEmpty() && item.activeMaterialSlotIndex == 0 && item.faceMaterialAssignments.isEmpty() ||
+                    item.materialSlots.isNotEmpty() && item.activeMaterialSlotIndex in item.materialSlots.indices &&
+                    item.faceMaterialAssignments.all { (face, slot) ->
+                        face >= 0 && slot in item.materialSlots.indices &&
+                            item.meshTopology != null && face in item.meshTopology.faces.indices
+                    })
+        })
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -50,6 +67,7 @@ object SceneProjectCodec {
             .put("pathMotion", pathMotionJson(pathMotion, objects))
             .put("lights", lightsJson(lights))
             .put("selectedLightId", selectedLightId ?: JSONObject.NULL)
+            .put("materials", materialsJson(materials))
         val items = JSONArray()
         objects.forEach { item ->
             val transform = item.transform
@@ -70,6 +88,13 @@ object SceneProjectCodec {
                 .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
+                .put("materialSlots", JSONArray().apply { item.materialSlots.forEach { put(it) } })
+                .put("activeMaterialSlotIndex", item.activeMaterialSlotIndex)
+                .put("faceMaterialAssignments", JSONArray().apply {
+                    item.faceMaterialAssignments.toSortedMap().forEach { (face, slot) ->
+                        put(JSONObject().put("face", face).put("slot", slot))
+                    }
+                })
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL))
         }
@@ -106,6 +131,13 @@ object SceneProjectCodec {
         val selectedLightValue = root.opt("selectedLightId")
         val selectedLightId = if (selectedLightValue == null || selectedLightValue === JSONObject.NULL) null else selectedLightValue as String
         if (selectedLightId != null && lights.none { it.id == selectedLightId }) return null
+        val materials = if (root.has("materials") && !root.isNull("materials")) {
+            readMaterials(root.optJSONArray("materials") ?: return null) ?: return null
+        } else emptyList()
+        val materialIds = materials.map { it.id }.toSet()
+        if (materials.map { it.id }.distinct().size != materials.size ||
+            materials.map { it.name.trim().lowercase() }.distinct().size != materials.size
+        ) return null
         val array = root.getJSONArray("objects")
         val restored = ArrayList<SceneObject>(array.length())
         for (index in 0 until array.length()) {
@@ -146,12 +178,38 @@ object SceneProjectCodec {
                     } ?: return null
                 } else null,
                 materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null,
+                materialSlots = item.optJSONArray("materialSlots")?.let { values ->
+                    if (values.length() > 128) return null
+                    List(values.length()) { values.getString(it) }
+                } ?: emptyList(),
+                activeMaterialSlotIndex = item.optInt("activeMaterialSlotIndex", 0),
+                faceMaterialAssignments = item.optJSONArray("faceMaterialAssignments")?.let { values ->
+                    if (values.length() > MeshTopology.MAX_FACES) return null
+                    buildMap {
+                        for (i in 0 until values.length()) {
+                            val assignment = values.getJSONObject(i)
+                            val face = assignment.getInt("face")
+                            val slot = assignment.getInt("slot")
+                            if (face < 0 || slot < 0 || containsKey(face)) return null
+                            put(face, slot)
+                        }
+                    }
+                } ?: emptyMap(),
                 smoothSurface = item.optBoolean("smoothSurface", false),
                 cameraPerspective = cameraPerspective
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
         if (restored.any { it.id.isBlank() || it.name.isBlank() || it.parentId == it.id }) return null
+        if (restored.any { item ->
+                item.materialSlots.any { it !in materialIds } ||
+                    (item.materialSlots.isEmpty() && (item.activeMaterialSlotIndex != 0 || item.faceMaterialAssignments.isNotEmpty())) ||
+                    (item.materialSlots.isNotEmpty() && item.activeMaterialSlotIndex !in item.materialSlots.indices) ||
+                    item.faceMaterialAssignments.any { (face, slot) ->
+                        face < 0 || slot !in item.materialSlots.indices ||
+                            item.meshTopology == null || face !in item.meshTopology.faces.indices
+                    }
+            }) return null
         val byId = restored.associateBy { it.id }
         if (restored.any { it.parentId != null && !byId.containsKey(it.parentId) }) return null
         for (item in restored) {
@@ -171,10 +229,83 @@ object SceneProjectCodec {
             val activeState = animation.states.firstOrNull { it.stateId == animation.activeStateId } ?: return null
             if (animation.activeFrame != null && animation.activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
         } else if (animation.activeFrame != null) return null
-        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion, lights, selectedLightId)
+        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion, lights, selectedLightId, materials)
         } catch (_: Exception) {
             null
         }
+    }
+
+
+    private fun materialsJson(materials: List<PbrMaterial>): JSONArray = JSONArray().apply {
+        materials.forEach { material ->
+            require(material.isValid())
+            val textures = JSONObject()
+            material.textures.forEach { (channel, path) -> textures.put(channel.name, path) }
+            put(JSONObject()
+                .put("id", material.id)
+                .put("name", material.name.trim())
+                .put("baseColor", material.baseColor)
+                .put("metallic", material.metallic.toDouble())
+                .put("roughness", material.roughness.toDouble())
+                .put("normalStrength", material.normalStrength.toDouble())
+                .put("ambientOcclusionStrength", material.ambientOcclusionStrength.toDouble())
+                .put("heightScale", material.heightScale.toDouble())
+                .put("emissionColor", material.emissionColor)
+                .put("emissionStrength", material.emissionStrength.toDouble())
+                .put("opacity", material.opacity.toDouble())
+                .put("alphaMode", material.alphaMode.name)
+                .put("mappingMode", material.mappingMode.name)
+                .put("uvScaleU", material.uvScaleU.toDouble())
+                .put("uvScaleV", material.uvScaleV.toDouble())
+                .put("uvOffsetU", material.uvOffsetU.toDouble())
+                .put("uvOffsetV", material.uvOffsetV.toDouble())
+                .put("uvRotationDegrees", material.uvRotationDegrees.toDouble())
+                .put("textures", textures))
+        }
+    }
+
+    private fun readMaterials(array: JSONArray): List<PbrMaterial>? {
+        return try {
+        if (array.length() > 1024) return null
+        val result = ArrayList<PbrMaterial>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.getJSONObject(i)
+            val texturesJson = item.optJSONObject("textures") ?: JSONObject()
+            val textures = linkedMapOf<MaterialTextureChannel, String>()
+            val keys = texturesJson.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val channel = runCatching { MaterialTextureChannel.valueOf(key) }.getOrNull() ?: return null
+                val value = texturesJson.getString(key)
+                if (value.isBlank() || value.length > 4096) return null
+                textures[channel] = value
+            }
+            val material = PbrMaterial(
+                id = item.getString("id"),
+                name = item.getString("name"),
+                baseColor = item.optInt("baseColor", 0xFFB8B8B8.toInt()),
+                metallic = item.optDouble("metallic", 0.0).toFloat(),
+                roughness = item.optDouble("roughness", 0.7).toFloat(),
+                normalStrength = item.optDouble("normalStrength", 1.0).toFloat(),
+                ambientOcclusionStrength = item.optDouble("ambientOcclusionStrength", 1.0).toFloat(),
+                heightScale = item.optDouble("heightScale", 0.05).toFloat(),
+                emissionColor = item.optInt("emissionColor", 0xFF000000.toInt()),
+                emissionStrength = item.optDouble("emissionStrength", 0.0).toFloat(),
+                opacity = item.optDouble("opacity", 1.0).toFloat(),
+                alphaMode = runCatching { MaterialAlphaMode.valueOf(item.optString("alphaMode", "OPAQUE")) }.getOrNull() ?: return null,
+                mappingMode = runCatching { MaterialMappingMode.valueOf(item.optString("mappingMode", "UV")) }.getOrNull() ?: return null,
+                uvScaleU = item.optDouble("uvScaleU", 1.0).toFloat(),
+                uvScaleV = item.optDouble("uvScaleV", 1.0).toFloat(),
+                uvOffsetU = item.optDouble("uvOffsetU", 0.0).toFloat(),
+                uvOffsetV = item.optDouble("uvOffsetV", 0.0).toFloat(),
+                uvRotationDegrees = item.optDouble("uvRotationDegrees", 0.0).toFloat(),
+                textures = textures
+            )
+            if (!material.isValid()) return null
+            result += material
+        }
+        result
+        } catch (_: Exception) { null }
     }
 
     private fun lightsJson(lights: List<SceneLight>): JSONArray = JSONArray().apply {

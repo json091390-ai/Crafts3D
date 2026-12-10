@@ -2090,7 +2090,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId())
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId(), scene.allMaterials())
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -2124,6 +2124,7 @@ class FullscreenEditor(
                 val document = decoded.getOrNull()
                 val previousIdentity = scene.projectIdentity()
                 val previousObjects = scene.allObjects()
+                val previousMaterials = scene.allMaterials()
                 val previousActiveCameraId = scene.activeCameraId()
                 val previousAnimation = animationEngine.snapshots()
                 val previousPathMotion = pathMotionStore.snapshot()
@@ -2136,7 +2137,7 @@ class FullscreenEditor(
                 val pathMotionPayloadValid = document != null &&
                     pathMotionStore.canRestore(document.pathMotion, incomingPathMotionTargetIds)
                 val sceneReplaced = animationPayloadValid && pathMotionPayloadValid &&
-                    scene.replaceScene(document!!.identity, document.objects, document.activeCameraId)
+                    scene.replaceScene(document!!.identity, document.objects, document.activeCameraId, document.materials)
                 val animationRestored = sceneReplaced &&
                     animationEngine.restoreSnapshots(document!!.animation.states)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
@@ -2146,7 +2147,7 @@ class FullscreenEditor(
                 val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
-                    scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
+                    scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId, previousMaterials)
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
