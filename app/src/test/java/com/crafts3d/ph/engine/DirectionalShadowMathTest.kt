@@ -81,6 +81,46 @@ class DirectionalShadowMathTest {
     }
 
     @Test
+    fun keepsNearAndFarInteriorPointsInsideDepthClipRange() {
+        val center = Vector3(3f, -2f, 5f)
+        val direction = Vector3(-0.3f, -1f, 0.2f)
+        val distance = 40f
+        val length = kotlin.math.sqrt(
+            direction.x * direction.x + direction.y * direction.y + direction.z * direction.z
+        )
+        val ray = Vector3(direction.x / length, direction.y / length, direction.z / length)
+        val matrix = DirectionalShadowMath.viewProjection(
+            DirectionalShadowMath.Settings(
+                center = center,
+                direction = direction,
+                halfExtent = 12f,
+                depthDistance = distance
+            )
+        )!!
+
+        fun ndcDepth(point: Vector3): Float {
+            val z = matrix[2] * point.x + matrix[6] * point.y +
+                matrix[10] * point.z + matrix[14]
+            val w = matrix[3] * point.x + matrix[7] * point.y +
+                matrix[11] * point.z + matrix[15]
+            return z / w
+        }
+
+        val nearInterior = Vector3(
+            center.x - ray.x * (distance * 0.8f),
+            center.y - ray.y * (distance * 0.8f),
+            center.z - ray.z * (distance * 0.8f)
+        )
+        val farInterior = Vector3(
+            center.x + ray.x * (distance * 0.8f),
+            center.y + ray.y * (distance * 0.8f),
+            center.z + ray.z * (distance * 0.8f)
+        )
+        assertTrue("Near interior point must remain inside OpenGL depth clip range", ndcDepth(nearInterior) in -1f..1f)
+        assertTrue("Far interior point must remain inside OpenGL depth clip range", ndcDepth(farInterior) in -1f..1f)
+    }
+
+    @Test
     fun normalizesEquivalentDirectionalLightVectors() {
         val center = Vector3(3f, -2f, 5f)
         val unit = DirectionalShadowMath.viewProjection(
