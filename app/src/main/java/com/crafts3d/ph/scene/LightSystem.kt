@@ -64,6 +64,19 @@ object LightTransformResolver {
         return Transform3D(position, rotation, scale)
     }
 
+    /** Convert a world-space movement delta into the light's stored parent-local space. */
+    fun worldVectorToParentSpace(light: SceneLight, worldVector: Vector3, objects: List<SceneObject>): Vector3? {
+        val parentId = light.parentObjectId ?: return worldVector
+        val parent = resolve(
+            SceneLight(name = "Parent Resolver", type = LightType.POINT, parentObjectId = parentId),
+            objects
+        )
+        if (parent.scale.x == 0f || parent.scale.y == 0f || parent.scale.z == 0f) return null
+        val local = inverseRotate(worldVector, parent.rotation)
+        return Vector3(local.x / parent.scale.x, local.y / parent.scale.y, local.z / parent.scale.z)
+            .takeIf { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
+    }
+
     fun attachPreservingWorld(light: SceneLight, targetObjectId: String, objects: List<SceneObject>): SceneLight? {
         if (objects.none { it.id == targetObjectId }) return null
         val world = resolve(light, objects)
