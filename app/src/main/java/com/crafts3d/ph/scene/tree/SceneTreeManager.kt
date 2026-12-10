@@ -130,7 +130,11 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
         return scene.renameObject(id, name)
     }
     fun duplicate(id: String): SceneObject? = scene.duplicateObject(id)
-    fun duplicateLight(id: String) = lights?.duplicateLight(id)
+    fun duplicateLight(id: String): com.crafts3d.ph.scene.SceneLight? {
+        val duplicate = lights?.duplicateLight(id)
+        if (duplicate != null) scene.clearSelection()
+        return duplicate
+    }
     fun resetLight(id: String) = lights?.resetLight(id)
     fun delete(id: String): Boolean {
         val manager = lights
