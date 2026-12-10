@@ -117,13 +117,15 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
     fun rename(id: String, name: String): Boolean {
         val light = lights?.allLights()?.firstOrNull { it.id == id }
         if (light != null) {
-            if (name.isBlank() || lights.allLights().any { it.id != id && it.name.equals(name.trim(), true) }) return false
-            return lights.updateLight(light.copy(name = name.trim()))
+            val manager = lights ?: return false
+            if (name.isBlank() || manager.allLights().any { it.id != id && it.name.equals(name.trim(), true) }) return false
+            return manager.updateLight(light.copy(name = name.trim()))
         }
         return scene.renameObject(id, name)
     }
     fun duplicate(id: String): SceneObject? = scene.duplicateObject(id)
     fun duplicateLight(id: String) = lights?.duplicateLight(id)
+    fun resetLight(id: String) = lights?.resetLight(id)
     fun delete(id: String): Boolean = if (lights?.allLights()?.any { it.id == id } == true)
         lights.removeLight(id) != null else scene.removeSubtree(id)
     fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
