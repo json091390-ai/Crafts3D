@@ -1694,26 +1694,36 @@ class Renderer3D(
         GLES30.glUniform1i(shadowEnabledLocation, if (shadowEnabled) 1 else 0)
         GLES30.glUniform1i(shadowLightIndexLocation, if (shadowEnabled) frameShadowLightIndex else -1)
         GLES30.glUniform1i(shadowMapLocation, 0)
-        if (shadowEnabled) {
-            GLES30.glUniformMatrix4fv(shadowMatrixLocation, 1, false, shadowMatrix, 0)
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTexture)
-        } else {
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        // Bind the shadow sampler on texture unit 0 without leaking either the
+        // previous unit-0 texture binding or the caller's active texture unit.
+        val previousActiveTexture = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_ACTIVE_TEXTURE, previousActiveTexture, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        val previousTexture0Binding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture0Binding, 0)
+        try {
+            if (shadowEnabled) {
+                GLES30.glUniformMatrix4fv(shadowMatrixLocation, 1, false, shadowMatrix, 0)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTexture)
+            } else {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            }
+            GLES30.glEnableVertexAttribArray(positionLocation)
+            GLES30.glEnableVertexAttribArray(colorLocation)
+            GLES30.glEnableVertexAttribArray(normalLocation)
+            GLES30.glVertexAttribPointer(positionLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.positions)
+            GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.colors)
+            GLES30.glVertexAttribPointer(normalLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
+            GLES30.glDrawArrays(mode, 0, mesh.vertexCount)
+            GLES30.glDisableVertexAttribArray(positionLocation)
+            GLES30.glDisableVertexAttribArray(colorLocation)
+            GLES30.glDisableVertexAttribArray(normalLocation)
+        } finally {
+            GLES30.glUniform1i(shadowEnabledLocation, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture0Binding[0])
+            GLES30.glActiveTexture(previousActiveTexture[0])
+            GLES30.glUniform1i(lightingLocation, 0)
         }
-        GLES30.glEnableVertexAttribArray(positionLocation)
-        GLES30.glEnableVertexAttribArray(colorLocation)
-        GLES30.glEnableVertexAttribArray(normalLocation)
-        GLES30.glVertexAttribPointer(positionLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.positions)
-        GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.colors)
-        GLES30.glVertexAttribPointer(normalLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
-        GLES30.glDrawArrays(mode, 0, mesh.vertexCount)
-        GLES30.glDisableVertexAttribArray(positionLocation)
-        GLES30.glDisableVertexAttribArray(colorLocation)
-        GLES30.glDisableVertexAttribArray(normalLocation)
-        GLES30.glUniform1i(shadowEnabledLocation, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
-        GLES30.glUniform1i(lightingLocation, 0)
     }
 
     private fun drawGeometry(positions: FloatBuffer, colors: FloatBuffer, count: Int, mode: Int) {
