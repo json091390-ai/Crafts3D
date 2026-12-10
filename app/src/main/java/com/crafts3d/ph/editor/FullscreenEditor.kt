@@ -329,7 +329,8 @@ class FullscreenEditor(
                     prunePathMotionAttachments()
                     pathMotionPanel.refresh()
                 }
-            }
+            },
+            lightManager = lightManager
         ).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(projectMenuIcon())
