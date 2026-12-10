@@ -264,7 +264,8 @@ object SceneProjectCodec {
         }
     }
 
-    private fun readMaterials(array: JSONArray): List<PbrMaterial>? = try {
+    private fun readMaterials(array: JSONArray): List<PbrMaterial>? {
+        return try {
         if (array.length() > 1024) return null
         val result = ArrayList<PbrMaterial>(array.length())
         for (i in 0 until array.length()) {
@@ -304,7 +305,8 @@ object SceneProjectCodec {
             result += material
         }
         result
-    } catch (_: Exception) { null }
+        } catch (_: Exception) { null }
+    }
 
     private fun lightsJson(lights: List<SceneLight>): JSONArray = JSONArray().apply {
         lights.forEach { light ->
