@@ -5,18 +5,30 @@ import java.util.UUID
 /** Editable light data owned by the scene's LightManager. */
 enum class LightType { DIRECTIONAL, POINT, SPOT }
 
+enum class ShadowQuality(val resolution: Int) {
+    LOW(256), MEDIUM(512), HIGH(1024), ULTRA(1536)
+}
+
 data class LightProperties(
     val color: Int = 0xFFFFFFFF.toInt(),
     val intensity: Float = 1f,
     val range: Float = 10f,
     val innerConeDegrees: Float = 20f,
-    val outerConeDegrees: Float = 35f
+    val outerConeDegrees: Float = 35f,
+    val castShadows: Boolean = true,
+    /** 0 = sharp, 4 = broad filtering radius. */
+    val shadowSoftness: Float = 1f,
+    /** Normalized depth comparison bias; renderer applies type-specific scaling. */
+    val shadowBias: Float = 0.001f,
+    val shadowQuality: ShadowQuality = ShadowQuality.MEDIUM
 ) {
     fun isValid(): Boolean =
         intensity.isFinite() && intensity in 0f..100f &&
             range.isFinite() && range in 0.01f..10000f &&
             innerConeDegrees.isFinite() && innerConeDegrees in 0f..89f &&
-            outerConeDegrees.isFinite() && outerConeDegrees in innerConeDegrees..89.9f
+            outerConeDegrees.isFinite() && outerConeDegrees in innerConeDegrees..89.9f &&
+            shadowSoftness.isFinite() && shadowSoftness in 0f..4f &&
+            shadowBias.isFinite() && shadowBias in 0.00001f..0.05f
 }
 
 data class SceneLight(

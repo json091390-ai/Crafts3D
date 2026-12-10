@@ -194,7 +194,11 @@ object SceneProjectCodec {
                     .put("intensity", light.properties.intensity.toDouble())
                     .put("range", light.properties.range.toDouble())
                     .put("innerConeDegrees", light.properties.innerConeDegrees.toDouble())
-                    .put("outerConeDegrees", light.properties.outerConeDegrees.toDouble())))
+                    .put("outerConeDegrees", light.properties.outerConeDegrees.toDouble())
+                    .put("castShadows", light.properties.castShadows)
+                    .put("shadowSoftness", light.properties.shadowSoftness.toDouble())
+                    .put("shadowBias", light.properties.shadowBias.toDouble())
+                    .put("shadowQuality", light.properties.shadowQuality.name)))
         }
     }
 
@@ -210,7 +214,13 @@ object SceneProjectCodec {
                 intensity = propertiesJson.optDouble("intensity", Double.NaN).toFloat(),
                 range = propertiesJson.optDouble("range", Double.NaN).toFloat(),
                 innerConeDegrees = propertiesJson.optDouble("innerConeDegrees", Double.NaN).toFloat(),
-                outerConeDegrees = propertiesJson.optDouble("outerConeDegrees", Double.NaN).toFloat()
+                outerConeDegrees = propertiesJson.optDouble("outerConeDegrees", Double.NaN).toFloat(),
+                castShadows = propertiesJson.optBoolean("castShadows", true),
+                shadowSoftness = propertiesJson.optDouble("shadowSoftness", 1.0).toFloat(),
+                shadowBias = propertiesJson.optDouble("shadowBias", 0.001).toFloat(),
+                shadowQuality = try {
+                    com.crafts3d.ph.scene.ShadowQuality.valueOf(propertiesJson.optString("shadowQuality", "MEDIUM"))
+                } catch (_: IllegalArgumentException) { return null }
             )
             val light = SceneLight(
                 id = item.optString("id"),

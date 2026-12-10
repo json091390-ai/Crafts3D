@@ -8,7 +8,7 @@ import android.opengl.GLES30
  * framebuffer and viewport after each face pass.
  */
 internal class PointShadowTarget(
-    private val resolution: Int = DEFAULT_RESOLUTION
+    val resolution: Int = DEFAULT_RESOLUTION
 ) {
     var framebufferId: Int = 0
         private set

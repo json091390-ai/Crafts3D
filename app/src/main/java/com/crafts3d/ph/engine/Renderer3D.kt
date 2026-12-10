@@ -56,6 +56,10 @@ class Renderer3D(
     private var spotShadowTarget: DirectionalShadowTarget? = null
     private var spotShadowDepthProgram: DirectionalShadowDepthProgram? = null
     private var spotShadowViewProjection: FloatArray? = null
+    // Avoid retrying a failed GPU allocation every frame; retry only after quality/context changes.
+    private var attemptedDirectionalShadowResolution = 0
+    private var attemptedPointShadowResolution = 0
+    private var attemptedSpotShadowResolution = 0
     private var frameSpotShadowLightIndex = -1
     private var spotShadowMapLocation = -1
     private var spotShadowMatrixLocation = -1
@@ -71,6 +75,9 @@ class Renderer3D(
     private var shadowMapLocation = -1
     private var shadowMatrixLocation = -1
     private var shadowEnabledLocation = -1
+    private var directionalShadowParamsLocation = -1
+    private var pointShadowParamsLocation = -1
+    private var spotShadowParamsLocation = -1
     private var shadowLightIndexLocation = -1
     private var frameShadowLightIndex = -1
     private var positionLocation = 0
@@ -596,6 +603,9 @@ class Renderer3D(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        attemptedDirectionalShadowResolution = 0
+        attemptedPointShadowResolution = 0
+        attemptedSpotShadowResolution = 0
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -634,6 +644,9 @@ class Renderer3D(
         shadowMapLocation = GLES30.glGetUniformLocation(program, "uShadowMap")
         shadowMatrixLocation = GLES30.glGetUniformLocation(program, "uShadowMatrix")
         shadowEnabledLocation = GLES30.glGetUniformLocation(program, "uShadowEnabled")
+        directionalShadowParamsLocation = GLES30.glGetUniformLocation(program, "uDirectionalShadowParams")
+        pointShadowParamsLocation = GLES30.glGetUniformLocation(program, "uPointShadowParams")
+        spotShadowParamsLocation = GLES30.glGetUniformLocation(program, "uSpotShadowParams")
         shadowLightIndexLocation = GLES30.glGetUniformLocation(program, "uShadowLightIndex")
         pointShadowMapLocation = GLES30.glGetUniformLocation(program, "uPointShadowMap")
         pointShadowEnabledLocation = GLES30.glGetUniformLocation(program, "uPointShadowEnabled")
@@ -681,6 +694,9 @@ class Renderer3D(
             "uShadowMap" to shadowMapLocation,
             "uShadowMatrix" to shadowMatrixLocation,
             "uShadowEnabled" to shadowEnabledLocation,
+            "uDirectionalShadowParams" to directionalShadowParamsLocation,
+            "uPointShadowParams" to pointShadowParamsLocation,
+            "uSpotShadowParams" to spotShadowParamsLocation,
             "uShadowLightIndex" to shadowLightIndexLocation,
             "uPointShadowMap" to pointShadowMapLocation,
             "uPointShadowEnabled" to pointShadowEnabledLocation,
@@ -813,6 +829,8 @@ class Renderer3D(
         interactionViewProjection = viewProjection.copyOf()
         interactionFrame = intArrayOf(frameLeft, frameBottom, frameWidth, frameHeight)
 
+        // Shadow-map quality changes are applied on the GL thread before any depth pass.
+        synchronizeShadowTargetQuality()
         // Render scene geometry from the first enabled directional light before the camera pass.
         renderDirectionalShadowDepthPass(fpvId)
         renderPointShadowDepthPass(fpvId)
@@ -850,6 +868,46 @@ class Renderer3D(
         }
     }
 
+
+    /** Reallocate only the affected depth targets when a per-light quality preset changes. */
+    private fun synchronizeShadowTargetQuality() {
+        val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val directionalResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }
+            ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
+        val pointResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }
+            ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
+        val spotResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }
+            ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
+
+        if (directionalShadowTarget?.resolution != directionalResolution &&
+            attemptedDirectionalShadowResolution != directionalResolution) {
+            directionalShadowTarget?.destroy()
+            attemptedDirectionalShadowResolution = directionalResolution
+            directionalShadowTarget = DirectionalShadowTarget(directionalResolution).also {
+                if (!it.create()) directionalShadowTarget = null
+            }
+            directionalShadowViewProjection = null
+        }
+        if (pointShadowTarget?.resolution != pointResolution &&
+            attemptedPointShadowResolution != pointResolution) {
+            pointShadowTarget?.destroy()
+            attemptedPointShadowResolution = pointResolution
+            pointShadowTarget = PointShadowTarget(pointResolution).also {
+                if (!it.create()) pointShadowTarget = null
+            }
+            pointShadowLightPosition = null
+            pointShadowFarPlane = 0f
+        }
+        if (spotShadowTarget?.resolution != spotResolution &&
+            attemptedSpotShadowResolution != spotResolution) {
+            spotShadowTarget?.destroy()
+            attemptedSpotShadowResolution = spotResolution
+            spotShadowTarget = DirectionalShadowTarget(spotResolution).also {
+                if (!it.create()) spotShadowTarget = null
+            }
+            spotShadowViewProjection = null
+        }
+    }
 
     /**
      * Re-establish a known default-framebuffer state after the off-screen shadow passes.
@@ -890,7 +948,7 @@ class Renderer3D(
         }
         val objects = scene.allObjects()
         val directional = lightManager.renderableLights(MAX_RENDER_LIGHTS)
-            .firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }
+            .firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }
             ?: run {
                 directionalShadowViewProjection = null
                 return
@@ -1017,7 +1075,7 @@ class Renderer3D(
         }
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
         val indexedLight = active.withIndex().firstOrNull {
-            it.value.type == com.crafts3d.ph.scene.LightType.POINT
+            it.value.type == com.crafts3d.ph.scene.LightType.POINT && it.value.properties.castShadows
         } ?: run {
             pointShadowLightPosition = null
             pointShadowFarPlane = 0f
@@ -1152,7 +1210,7 @@ class Renderer3D(
         }
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
         val indexed = active.withIndex().firstOrNull {
-            it.value.type == com.crafts3d.ph.scene.LightType.SPOT
+            it.value.type == com.crafts3d.ph.scene.LightType.SPOT && it.value.properties.castShadows
         } ?: run {
             spotShadowViewProjection = null
             frameSpotShadowLightIndex = -1
@@ -1281,9 +1339,9 @@ class Renderer3D(
      */
     private fun applySceneLights() {
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
-        frameShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }
-        framePointShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.POINT }
-        frameSpotShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.SPOT }
+        frameShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }
+        framePointShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }
+        frameSpotShadowLightIndex = active.indexOfFirst { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }
         val colors = FloatArray(MAX_RENDER_LIGHTS * 4)
         val positions = FloatArray(MAX_RENDER_LIGHTS * 4)
         val directions = FloatArray(MAX_RENDER_LIGHTS * 4)
@@ -2162,6 +2220,13 @@ class Renderer3D(
         val spotTexture = spotShadowTarget?.takeIf { it.isReady }?.depthTextureId ?: 0
         val spotShadowEnabled = spotMatrix != null && spotMatrix.size == 16 &&
             spotTexture != 0 && frameSpotShadowLightIndex >= 0
+        val activeShadowLights = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+        val directionalParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }?.properties
+        val pointParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }?.properties
+        val spotParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }?.properties
+        GLES30.glUniform2f(directionalShadowParamsLocation, directionalParams?.shadowSoftness ?: 1f, directionalParams?.shadowBias ?: 0.001f)
+        GLES30.glUniform2f(pointShadowParamsLocation, pointParams?.shadowSoftness ?: 1f, pointParams?.shadowBias ?: 0.001f)
+        GLES30.glUniform2f(spotShadowParamsLocation, spotParams?.shadowSoftness ?: 1f, spotParams?.shadowBias ?: 0.001f)
         GLES30.glUniform1i(shadowEnabledLocation, if (shadowEnabled) 1 else 0)
         GLES30.glUniform1i(shadowLightIndexLocation, if (shadowEnabled) frameShadowLightIndex else -1)
         GLES30.glUniform1i(pointShadowEnabledLocation, if (pointShadowEnabled) 1 else 0)
@@ -2567,15 +2632,18 @@ class Renderer3D(
             uniform sampler2D uShadowMap;
             uniform int uShadowEnabled;
             uniform int uShadowLightIndex;
+            uniform vec2 uDirectionalShadowParams;
             uniform samplerCube uPointShadowMap;
             uniform int uPointShadowEnabled;
             uniform int uPointShadowLightIndex;
             uniform vec3 uPointShadowLightPosition;
             uniform float uPointShadowFarPlane;
+            uniform vec2 uPointShadowParams;
             uniform sampler2D uSpotShadowMap;
             uniform mat4 uSpotShadowMatrix;
             uniform int uSpotShadowEnabled;
             uniform int uSpotShadowLightIndex;
+            uniform vec2 uSpotShadowParams;
             out vec4 fragColor;
             float directionalShadow(vec3 normal, vec3 toLight) {
                 if (uShadowEnabled == 0) return 1.0;
@@ -2584,8 +2652,8 @@ class Renderer3D(
                 if (shadowCoord.x <= 0.0 || shadowCoord.x >= 1.0 ||
                     shadowCoord.y <= 0.0 || shadowCoord.y >= 1.0 ||
                     shadowCoord.z <= 0.0 || shadowCoord.z >= 1.0) return 1.0;
-                float bias = max(0.0007 * (1.0 - dot(normal, toLight)), 0.00015);
-                vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0));
+                float bias = max(uDirectionalShadowParams.y * (1.0 - dot(normal, toLight)), uDirectionalShadowParams.y * 0.15);
+                vec2 texel = (1.0 / vec2(textureSize(uShadowMap, 0))) * max(uDirectionalShadowParams.x, 0.0);
                 float visibility = 0.0;
                 for (int x = -1; x <= 1; x++) {
                     for (int y = -1; y <= 1; y++) {
@@ -2600,9 +2668,19 @@ class Renderer3D(
                 vec3 lightToFragment = vWorldPosition - uPointShadowLightPosition;
                 float currentDepth = length(lightToFragment);
                 if (currentDepth >= uPointShadowFarPlane) return 1.0;
-                float closestDepth = texture(uPointShadowMap, lightToFragment).r * uPointShadowFarPlane;
-                float bias = max(0.025 * (1.0 - dot(normal, toLight)), 0.01);
-                return currentDepth - bias <= closestDepth ? 1.0 : 0.18;
+                float bias = max(uPointShadowParams.y * uPointShadowFarPlane *
+                    (1.0 - dot(normal, toLight)), uPointShadowParams.y * uPointShadowFarPlane * 0.1);
+                float radius = uPointShadowParams.x * 0.002;
+                vec3 direction = normalize(lightToFragment);
+                vec3 axisA = normalize(cross(direction, vec3(0.0, 1.0, 0.0)) + vec3(0.0001));
+                vec3 axisB = normalize(cross(direction, axisA));
+                float visibility = 0.0;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment + axisA * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment - axisA * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment + axisB * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                visibility += currentDepth - bias <= texture(uPointShadowMap, lightToFragment - axisB * radius).r * uPointShadowFarPlane ? 1.0 : 0.18;
+                return visibility / 5.0;
             }
             float spotShadow(vec3 normal, vec3 toLight) {
                 if (uSpotShadowEnabled == 0) return 1.0;
@@ -2611,8 +2689,8 @@ class Renderer3D(
                 if (shadowCoord.x <= 0.0 || shadowCoord.x >= 1.0 ||
                     shadowCoord.y <= 0.0 || shadowCoord.y >= 1.0 ||
                     shadowCoord.z <= 0.0 || shadowCoord.z >= 1.0) return 1.0;
-                float bias = max(0.0012 * (1.0 - dot(normal, toLight)), 0.00025);
-                vec2 texel = 1.0 / vec2(textureSize(uSpotShadowMap, 0));
+                float bias = max(uSpotShadowParams.y * (1.0 - dot(normal, toLight)), uSpotShadowParams.y * 0.15);
+                vec2 texel = (1.0 / vec2(textureSize(uSpotShadowMap, 0))) * max(uSpotShadowParams.x, 0.0);
                 float visibility = 0.0;
                 for (int x = -1; x <= 1; x++) {
                     for (int y = -1; y <= 1; y++) {

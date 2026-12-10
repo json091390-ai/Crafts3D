@@ -9,7 +9,7 @@ import android.opengl.GLES30
  * restoring the viewport and framebuffer binding after the depth pass.
  */
 internal class DirectionalShadowTarget(
-    private val resolution: Int = DEFAULT_RESOLUTION
+    val resolution: Int = DEFAULT_RESOLUTION
 ) {
     var framebufferId: Int = 0
         private set

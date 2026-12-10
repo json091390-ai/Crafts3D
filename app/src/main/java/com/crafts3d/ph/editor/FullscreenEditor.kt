@@ -1521,6 +1521,86 @@ class FullscreenEditor(
                         ))
                     }
                 }
+
+                content.addView(TextView(context).apply {
+                    text = "Note: One shadow-casting light per type is rendered at a time."
+                    textSize = 9f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(2), dp(4), dp(2), dp(4))
+                }, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT))
+
+                val shadowToggle = TextView(context).apply {
+                    text = if (selected.properties.castShadows) "Cast Shadows: ON" else "Cast Shadows: OFF"
+                    textSize = 10f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    background = roundedBackground(
+                        if (selected.properties.castShadows) Color.rgb(42, 91, 68) else Color.rgb(75, 65, 58), 6
+                    )
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Toggle shadows for selected light"
+                    setOnClickListener {
+                        lightManager.updateLight(selected.copy(
+                            properties = selected.properties.copy(castShadows = !selected.properties.castShadows)
+                        ))
+                        glView.requestRender()
+                        refreshLightsPanel()
+                    }
+                }
+                content.addView(shadowToggle, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(8) })
+
+                propertySlider(
+                    "Shadow Softness", 0f, 4f, 0.1f, selected.properties.shadowSoftness
+                ) { value ->
+                    lightManager.updateLight(selected.copy(
+                        properties = selected.properties.copy(shadowSoftness = value)
+                    ))
+                }
+                propertySlider(
+                    "Shadow Bias", 0.001f, 0.05f, 0.001f, selected.properties.shadowBias
+                ) { value ->
+                    lightManager.updateLight(selected.copy(
+                        properties = selected.properties.copy(shadowBias = value)
+                    ))
+                }
+
+                val qualityRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(TextView(context).apply {
+                        text = "Shadow Quality"
+                        textSize = 10f
+                        setTextColor(Color.LTGRAY)
+                    }, LinearLayout.LayoutParams(dp(76), dp(34)))
+                    addView(TextView(context).apply {
+                        text = selected.properties.shadowQuality.name.lowercase().replaceFirstChar { it.uppercase() }
+                        textSize = 10f
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.WHITE)
+                        background = roundedBackground(Color.rgb(55, 82, 112), 6)
+                        setPadding(dp(8), dp(5), dp(8), dp(5))
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = "Choose shadow map quality"
+                        setOnClickListener {
+                            val options = com.crafts3d.ph.scene.ShadowQuality.values()
+                            android.app.AlertDialog.Builder(context)
+                                .setTitle("Shadow Quality")
+                                .setItems(options.map { "${it.name.lowercase().replaceFirstChar { ch -> ch.uppercase() }} · ${it.resolution}px" }.toTypedArray()) { _, which ->
+                                    lightManager.updateLight(selected.copy(
+                                        properties = selected.properties.copy(shadowQuality = options[which])
+                                    ))
+                                    glView.requestRender()
+                                    refreshLightsPanel()
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        }
+                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                }
+                content.addView(qualityRow, LinearLayout.LayoutParams(-1, dp(36)))
             }
         }
     }
