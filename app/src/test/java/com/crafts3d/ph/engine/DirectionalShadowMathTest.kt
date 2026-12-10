@@ -44,6 +44,24 @@ class DirectionalShadowMathTest {
     }
 
     @Test
+    fun mapsConfiguredWorldCenterToShadowMapCenter() {
+        val center = Vector3(3f, -2f, 5f)
+        val matrix = DirectionalShadowMath.viewProjection(
+            DirectionalShadowMath.Settings(
+                center = center,
+                direction = Vector3(-0.3f, -1f, 0.2f),
+                halfExtent = 12f,
+                depthDistance = 40f
+            )
+        )!!
+        val x = matrix[0] * center.x + matrix[4] * center.y + matrix[8] * center.z + matrix[12]
+        val y = matrix[1] * center.x + matrix[5] * center.y + matrix[9] * center.z + matrix[13]
+        val w = matrix[3] * center.x + matrix[7] * center.y + matrix[11] * center.z + matrix[15]
+        assertEquals(0f, x / w, 0.0001f)
+        assertEquals(0f, y / w, 0.0001f)
+    }
+
+    @Test
     fun normalizesEquivalentDirectionalLightVectors() {
         val center = Vector3(3f, -2f, 5f)
         val unit = DirectionalShadowMath.viewProjection(
