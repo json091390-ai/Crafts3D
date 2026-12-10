@@ -71,7 +71,7 @@ internal class DirectionalShadowDepthProgram {
     }
 
     /** Draw one caster. The position buffer must contain tightly packed xyz vertices. */
-    fun draw(positionBuffer: FloatBuffer, vertexCount: Int, modelMatrix: FloatArray) {
+    fun draw(positionBuffer: FloatBuffer, vertexCount: Int, modelMatrix: FloatArray, mode: Int = GLES30.GL_TRIANGLES) {
         check(isReady) { "Directional shadow depth program is not ready." }
         require(modelMatrix.size == 16) { "Model matrix must contain 16 values." }
         require(vertexCount >= 0) { "Vertex count cannot be negative." }
@@ -83,7 +83,7 @@ internal class DirectionalShadowDepthProgram {
         GLES30.glVertexAttribPointer(
             positionLocation, 3, GLES30.GL_FLOAT, false, 0, positionBuffer
         )
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, vertexCount)
+        GLES30.glDrawArrays(mode, 0, vertexCount)
         GLES30.glDisableVertexAttribArray(positionLocation)
     }
 
