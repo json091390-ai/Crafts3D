@@ -1294,8 +1294,8 @@ class Renderer3D(
         spotShadowViewProjection = matrix
         frameSpotShadowLightIndex = indexed.index
         val shadowSignature = listOf(
-            scene.shadowRevision(),
-            lightManager.shadowRevision(),
+            frameSceneShadowRevision,
+            frameLightShadowRevision,
             target.depthTextureId.toLong(),
             target.resolution.toLong(),
             light.id.hashCode().toLong(),
