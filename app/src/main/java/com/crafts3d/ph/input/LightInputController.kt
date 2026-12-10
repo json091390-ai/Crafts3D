@@ -6,6 +6,8 @@ import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.scene.LightManager
 import com.crafts3d.ph.scene.LightType
+import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.LightTransformResolver
 import com.crafts3d.ph.scene.Vector3
 import kotlin.math.abs
 import kotlin.math.cos
@@ -19,11 +21,13 @@ import kotlin.math.sin
 class LightInputController(
     private val camera: Camera3D,
     private val lightManager: LightManager,
-    private val renderer: Renderer3D
+    private val renderer: Renderer3D,
+    private val scene: SceneManager
 ) {
     private var transformMode = TransformMode.SELECT
     private var globalAxis = true
     private var active = false
+    private var gestureLocked = false
     private var moved = false
     private var lastX = 0f
     private var lastY = 0f
@@ -45,14 +49,16 @@ class LightInputController(
                 val hitId = renderer.pickLightAtScreen(event.x, event.y) ?: return false
                 val light = lightManager.allLights().firstOrNull { it.id == hitId } ?: return false
                 if (!lightManager.selectLight(hitId)) return false
+                scene.clearSelection()
 
                 selectedLightId = hitId
+                gestureLocked = light.locked
                 lastX = event.x
                 lastY = event.y
                 moved = false
                 active = true
                 gestureMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
-                activeAxis = renderer.pickLightGizmoAxis(
+                activeAxis = if (gestureLocked) null else renderer.pickLightGizmoAxis(
                     event.x, event.y, hitId,
                     rotationMode = gestureMode == TransformMode.ROTATE,
                     scaleMode = gestureMode == TransformMode.SCALE,
@@ -72,7 +78,7 @@ class LightInputController(
                 val dx = event.x - lastX
                 val dy = event.y - lastY
                 if (abs(dx) > 2f || abs(dy) > 2f) moved = true
-                if (moved) {
+                if (moved && !gestureLocked) {
                     if (gestureMode == TransformMode.ROTATE) {
                         val previousHit = activeAxis
                         if (previousHit?.type == GizmoHandleType.ROTATION_RING && previousHit.axis != null) {
@@ -128,11 +134,13 @@ class LightInputController(
                 val p = light.transform.position
                 val next = if (hit.type == GizmoHandleType.AXIS && hit.axis != null) {
                     val amount = (dx * hit.screenUnitX + dy * hit.screenUnitY) * hit.worldUnitsPerPixel
-                    Vector3(
-                        p.x + hit.worldAxisX * amount,
-                        p.y + hit.worldAxisY * amount,
-                        p.z + hit.worldAxisZ * amount
+                    val worldDelta = Vector3(
+                        hit.worldAxisX * amount,
+                        hit.worldAxisY * amount,
+                        hit.worldAxisZ * amount
                     )
+                    val localDelta = LightTransformResolver.worldVectorToParentSpace(light, worldDelta, scene.allObjects()) ?: return
+                    Vector3(p.x + localDelta.x, p.y + localDelta.y, p.z + localDelta.z)
                 } else if (hit.type == GizmoHandleType.CENTER) {
                     val state = camera.snapshot()
                     val amount = state.distance.coerceAtLeast(0.1f) * 0.002f
@@ -144,7 +152,8 @@ class LightInputController(
                     } else {
                         Vector3(dx * amount * rightX, -dy * amount, dx * amount * rightZ)
                     }
-                    Vector3(p.x + delta.x, p.y + delta.y, p.z + delta.z)
+                    val localDelta = LightTransformResolver.worldVectorToParentSpace(light, delta, scene.allObjects()) ?: return
+                    Vector3(p.x + localDelta.x, p.y + localDelta.y, p.z + localDelta.z)
                 } else return
                 lightManager.updateLight(light.copy(transform = light.transform.copy(position = next)))
             }
@@ -176,6 +185,7 @@ class LightInputController(
 
     private fun resetGesture() {
         active = false
+        gestureLocked = false
         moved = false
         selectedLightId = null
         activeAxis = null
