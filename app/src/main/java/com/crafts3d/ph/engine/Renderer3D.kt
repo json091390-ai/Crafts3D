@@ -42,6 +42,10 @@ class Renderer3D(
     private lateinit var previewDiamondColors: FloatBuffer
     private val lightMarkerColors = mutableMapOf<com.crafts3d.ph.scene.LightType, FloatBuffer>()
     private var program = 0
+    // Directional shadow resources are recreated with each GL surface context.
+    private var directionalShadowTarget: DirectionalShadowTarget? = null
+    private var directionalShadowDepthProgram: DirectionalShadowDepthProgram? = null
+    private var directionalShadowViewProjection: FloatArray? = null
     private var positionLocation = 0
     private var colorLocation = 0
     private var mvpLocation = 0
@@ -570,6 +574,12 @@ class Renderer3D(
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
         program = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
+        directionalShadowTarget = DirectionalShadowTarget().also { target ->
+            if (!target.create()) directionalShadowTarget = null
+        }
+        directionalShadowDepthProgram = DirectionalShadowDepthProgram().also { depth ->
+            if (!depth.create()) directionalShadowDepthProgram = null
+        }
         positionLocation = GLES30.glGetAttribLocation(program, "aPosition")
         colorLocation = GLES30.glGetAttribLocation(program, "aColor")
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
@@ -731,6 +741,11 @@ class Renderer3D(
         interactionViewProjection = viewProjection.copyOf()
         interactionFrame = intArrayOf(frameLeft, frameBottom, frameWidth, frameHeight)
 
+        // Render scene geometry from the first enabled directional light before the camera pass.
+        renderDirectionalShadowDepthPass(fpvId)
+        GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         GLES30.glUseProgram(program)
         applySceneLights()
         Matrix.setIdentityM(model, 0)
@@ -759,6 +774,107 @@ class Renderer3D(
         }
     }
 
+
+    /**
+     * Populate the directional-light depth texture. This is a depth-only caster pass;
+     * the main material shader will sample this texture in the subsequent shadow-lighting step.
+     */
+    private fun renderDirectionalShadowDepthPass(fpvId: String?) {
+        val target = directionalShadowTarget?.takeIf { it.isReady } ?: run {
+            directionalShadowViewProjection = null
+            return
+        }
+        val depthProgram = directionalShadowDepthProgram?.takeIf { it.isReady } ?: run {
+            directionalShadowViewProjection = null
+            return
+        }
+        val objects = scene.allObjects()
+        val directional = lightManager.renderableLights(MAX_RENDER_LIGHTS)
+            .firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }
+            ?: run {
+                directionalShadowViewProjection = null
+                return
+            }
+        val lightTransform = com.crafts3d.ph.scene.LightTransformResolver.resolve(directional, objects)
+        val ray = com.crafts3d.ph.scene.LightDirectionMath.directionalRayDirection(lightTransform.rotation)
+        val cameraState = camera.snapshot()
+        val center = if (fpvId != null) {
+            val fpv = scene.getObject(fpvId)
+            fpv?.cameraPerspective?.target
+                ?: com.crafts3d.ph.scene.Vector3(cameraState.targetX, cameraState.targetY, cameraState.targetZ)
+        } else {
+            com.crafts3d.ph.scene.Vector3(cameraState.targetX, cameraState.targetY, cameraState.targetZ)
+        }
+        val extent = sceneExtentFromTarget(center).coerceIn(8f, 80f)
+        val lightMatrix = DirectionalShadowMath.viewProjection(
+            DirectionalShadowMath.Settings(
+                center = center,
+                direction = ray,
+                halfExtent = extent,
+                depthDistance = (extent * 2.5f).coerceAtLeast(20f)
+            )
+        ) ?: run {
+            directionalShadowViewProjection = null
+            return
+        }
+
+        directionalShadowViewProjection = lightMatrix
+        target.bindForDepthPass()
+        try {
+            GLES30.glColorMask(false, false, false, false)
+            GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            GLES30.glDepthMask(true)
+            GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+            GLES30.glPolygonOffset(1.5f, 2f)
+            if (depthProgram.begin(lightMatrix)) {
+                objects.asSequence().filter { item ->
+                    scene.isEffectivelyVisible(item.id) &&
+                        item.type != com.crafts3d.ph.scene.SceneObjectType.GROUP &&
+                        item.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA &&
+                        item.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
+                        !(fpvId != null && item.id == fpvId)
+                }.forEach { item ->
+                    val world = scene.worldMatrix(item.id) ?: return@forEach
+                    val mesh = shadowCasterMesh(item)
+                    val mode = if (item.meshPositions == null &&
+                        item.primitive == PrimitiveMesh.PLANE
+                    ) GLES30.GL_TRIANGLE_STRIP else GLES30.GL_TRIANGLES
+                    if (item.primitive == PrimitiveMesh.PLANE) GLES30.glDisable(GLES30.GL_CULL_FACE)
+                    depthProgram.draw(mesh.positions, mesh.vertexCount, world, mode)
+                    if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
+                }
+                depthProgram.end()
+            }
+        } finally {
+            GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+            GLES30.glColorMask(true, true, true, true)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
+        }
+    }
+
+    /** Uses the exact same geometry sources and caches as the visible scene-object pass. */
+    private fun shadowCasterMesh(item: SceneObject): MeshData =
+        if (item.smoothSurface && item.meshTopology != null) {
+            val topology = item.meshTopology
+            val cached = smoothMeshes[item.id]
+            if (cached != null && cached.first == topology) cached.second
+            else PrimitiveMeshFactory.createFromTopology(topology).also {
+                smoothMeshes[item.id] = topology to it
+            }
+        } else {
+            item.meshPositions?.let { positions ->
+                val cached = editedMeshes[item.id]
+                if (cached != null && cached.first == positions) cached.second
+                else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
+                    PrimitiveMeshFactory.createFromSmoothPositions(positions)
+                } else {
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions)
+                }).also {
+                    editedMeshes[item.id] = positions.toList() to it
+                }
+            } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
+        }
 
     /**
      * Upload a bounded immutable light snapshot once per frame. The selected
