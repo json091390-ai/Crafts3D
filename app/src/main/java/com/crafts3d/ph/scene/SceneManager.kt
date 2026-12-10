@@ -143,6 +143,8 @@ class SceneManager {
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
             !isValidMeshTopology(sceneObject.meshTopology) ||
+            sceneObject.materialSlots.size > 128 ||
+            sceneObject.faceMaterialAssignments.isNotEmpty() && sceneObject.meshTopology == null ||
             sceneObject.materialSlots.any { it !in materials } ||
             (sceneObject.materialSlots.isEmpty() && (sceneObject.activeMaterialSlotIndex != 0 || sceneObject.faceMaterialAssignments.isNotEmpty())) ||
             (sceneObject.materialSlots.isNotEmpty() && sceneObject.activeMaterialSlotIndex !in sceneObject.materialSlots.indices) ||
@@ -191,7 +193,7 @@ class SceneManager {
     fun getMaterial(id: String): PbrMaterial? = synchronized(lock) { materials[id] }
 
     fun addMaterial(material: PbrMaterial): Boolean = synchronized(lock) {
-        if (!material.isValid() || materials.containsKey(material.id) ||
+        if (materials.size >= 1024 || !material.isValid() || materials.containsKey(material.id) ||
             materials.values.any { it.name.equals(material.name.trim(), ignoreCase = true) }) return@synchronized false
         materials[material.id] = material.copy(name = material.name.trim(), textures = material.textures.toMap())
         true
@@ -227,7 +229,8 @@ class SceneManager {
 
     fun addMaterialSlot(objectId: String, materialId: String): Boolean = synchronized(lock) {
         val item = objects[objectId] ?: return@synchronized false
-        if (item.locked || materialId !in materials) return@synchronized false
+        if (item.locked || item.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER) ||
+            item.materialSlots.size >= 128 || materialId !in materials) return@synchronized false
         objects[objectId] = item.copy(
             materialSlots = item.materialSlots + materialId,
             activeMaterialSlotIndex = item.materialSlots.size
@@ -244,7 +247,8 @@ class SceneManager {
 
     fun setActiveMaterialSlot(objectId: String, slotIndex: Int): Boolean = synchronized(lock) {
         val item = objects[objectId] ?: return@synchronized false
-        if (item.locked || slotIndex !in item.materialSlots.indices) return@synchronized false
+        if (item.locked || item.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER) ||
+            slotIndex !in item.materialSlots.indices) return@synchronized false
         objects[objectId] = item.copy(activeMaterialSlotIndex = slotIndex)
         true
     }
@@ -273,7 +277,8 @@ class SceneManager {
 
     fun removeMaterialSlot(objectId: String, slotIndex: Int): Boolean = synchronized(lock) {
         val item = objects[objectId] ?: return@synchronized false
-        if (item.locked || slotIndex !in item.materialSlots.indices) return@synchronized false
+        if (item.locked || item.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER) ||
+            slotIndex !in item.materialSlots.indices) return@synchronized false
         val slots = item.materialSlots.toMutableList().also { it.removeAt(slotIndex) }
         val assignments = item.faceMaterialAssignments.mapNotNull { (face, slot) ->
             when {
@@ -295,7 +300,8 @@ class SceneManager {
     fun assignMaterialToFaces(objectId: String, faceIndices: Set<Int>, slotIndex: Int): Boolean = synchronized(lock) {
         val item = objects[objectId] ?: return@synchronized false
         val topology = item.meshTopology ?: return@synchronized false
-        if (item.locked || slotIndex !in item.materialSlots.indices || faceIndices.isEmpty() ||
+        if (item.locked || item.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER) ||
+            slotIndex !in item.materialSlots.indices || faceIndices.isEmpty() ||
             faceIndices.any { it !in topology.faces.indices }) return@synchronized false
         objects[objectId] = item.copy(faceMaterialAssignments = item.faceMaterialAssignments + faceIndices.associateWith { slotIndex })
         true
@@ -725,6 +731,8 @@ class SceneManager {
                     !isValidTransform(item.transform) ||
                     !isValidMeshPositions(item.meshPositions) ||
                     !isValidMeshTopology(item.meshTopology) ||
+                    item.materialSlots.size > 128 ||
+                    item.faceMaterialAssignments.isNotEmpty() && item.meshTopology == null ||
                     item.materialSlots.any { it !in materialIds } ||
                     (item.materialSlots.isEmpty() && (item.activeMaterialSlotIndex != 0 || item.faceMaterialAssignments.isNotEmpty())) ||
                     (item.materialSlots.isNotEmpty() && item.activeMaterialSlotIndex !in item.materialSlots.indices) ||
