@@ -290,6 +290,12 @@ class LightRegistry {
     private val lock = Any()
     private val lights = LinkedHashMap<String, SceneLight>()
     private var selectedId: String? = null
+    private var shadowRevisionValue = 0L
+
+    /** Monotonic revision for light changes that can affect shadow selection or maps. */
+    fun shadowRevision(): Long = synchronized(lock) {
+        shadowRevisionValue++
+        shadowRevisionValue++ shadowRevisionValue }
 
     fun add(type: LightType, name: String? = null): SceneLight = synchronized(lock) {
         check(lights.size < MAX_PROJECT_LIGHTS) { "Project light limit reached ($MAX_PROJECT_LIGHTS)" }
@@ -301,6 +307,7 @@ class LightRegistry {
     }
 
     fun tryAdd(type: LightType, name: String? = null): SceneLight? = synchronized(lock) {
+        shadowRevisionValue++
         if (lights.size >= MAX_PROJECT_LIGHTS) return@synchronized null
         val label = name?.trim()?.takeIf { it.isNotEmpty() } ?: nextNameLocked(type)
         val light = SceneLight(name = label, type = type)
@@ -310,12 +317,14 @@ class LightRegistry {
     }
 
     fun remove(id: String): SceneLight? = synchronized(lock) {
+        shadowRevisionValue++
         val removed = lights.remove(id) ?: return@synchronized null
         if (selectedId == id) selectedId = lights.keys.lastOrNull()
         removed
     }
 
     fun duplicate(id: String): SceneLight? = synchronized(lock) {
+        shadowRevisionValue++
         if (lights.size >= MAX_PROJECT_LIGHTS) return@synchronized null
         val source = lights[id] ?: return@synchronized null
         val baseName = "Copy of ${source.name}"
@@ -333,6 +342,7 @@ class LightRegistry {
     }
 
     fun reset(id: String): SceneLight? = synchronized(lock) {
+        shadowRevisionValue++
         val current = lights[id] ?: return@synchronized null
         val reset = current.copy(
             transform = Transform3D(),
@@ -344,6 +354,7 @@ class LightRegistry {
     }
 
     fun update(light: SceneLight): Boolean = synchronized(lock) {
+        shadowRevisionValue++
         if (light.id !in lights || light.id.isBlank() || light.name.isBlank() ||
             !light.properties.isValid() || !isValidTransform(light.transform)
         ) return@synchronized false
@@ -358,6 +369,7 @@ class LightRegistry {
     }
 
     fun toggleVisibility(id: String): Boolean = synchronized(lock) {
+        shadowRevisionValue++
         val current = lights[id] ?: return@synchronized false
         val updated = current.copy(visible = !current.visible)
         lights[id] = updated
@@ -366,6 +378,7 @@ class LightRegistry {
     }
 
     fun toggleLock(id: String): Boolean = synchronized(lock) {
+        shadowRevisionValue++
         val current = lights[id] ?: return@synchronized false
         lights[id] = current.copy(locked = !current.locked)
         true
@@ -402,6 +415,7 @@ class LightRegistry {
 
     /** Atomically replace the registry from validated project data. */
     fun replaceAll(restored: List<SceneLight>, restoredSelectedId: String?): Boolean = synchronized(lock) {
+        shadowRevisionValue++
         if (restored.size > MAX_PROJECT_LIGHTS ||
             restored.any { !isValidLight(it) } ||
             restored.map { it.id }.distinct().size != restored.size ||
@@ -455,5 +469,6 @@ class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun renderableLights(limit: Int, view: LightRenderView, objects: List<SceneObject>): List<SceneLight> =
         registry.renderableSnapshot(limit, view, objects)
     fun lightCount(): Int = registry.count()
+    fun shadowRevision(): Long = registry.shadowRevision()
     fun restoreLights(lights: List<SceneLight>, selectedId: String?): Boolean = registry.replaceAll(lights, selectedId)
 }
