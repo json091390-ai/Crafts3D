@@ -456,6 +456,7 @@ class LightSystemTest {
             transform = Transform3D(position = Vector3(0f, 0f, -2f)),
             properties = LightProperties(intensity = 5f, range = 20f)
         )))
+        assertTrue(manager.selectLight(null))
 
         val result = manager.renderableLights(2, view, emptyList())
         assertEquals(listOf(near.id, far.id), result.map { it.id })
@@ -481,6 +482,7 @@ class LightSystemTest {
             transform = Transform3D(position = Vector3(0f, 0f, 30f)),
             properties = LightProperties(intensity = 2f, range = 10f)
         )))
+        assertTrue(manager.selectLight(null))
         val before = manager.allLights()
         val view = LightRenderView(
             cameraPosition = Vector3(0f, 0f, 8f),
