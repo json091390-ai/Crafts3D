@@ -61,7 +61,7 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
             )
         }
         val lightItems = lights?.allLights().orEmpty()
-            .filter { it.visible && (searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)) }
+            .filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
             .map { light ->
                 SceneTreeItem(
                     id = light.id,
@@ -74,7 +74,7 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
                     parentId = null,
                     visible = light.visible,
                     locked = light.locked,
-                    selected = light.id == lights.selectedLightId(),
+                    selected = light.id == lights?.selectedLightId(),
                     depth = 0,
                     hasChildren = false,
                     ancestorContinues = emptyList(),
@@ -102,16 +102,22 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
         val light = lights?.allLights()?.firstOrNull { it.id == id }
         return if (light != null) {
             scene.clearSelection()
-            lights.selectLight(id)
+            lights?.selectLight(id) ?: false
         } else {
             lights?.selectLight(null)
             scene.selectObject(id)
         }
     }
-    fun toggleVisibility(id: String): Boolean = if (lights?.allLights()?.any { it.id == id } == true)
-        lights.toggleLightVisibility(id) else scene.toggleVisibility(id)
-    fun toggleLock(id: String): Boolean = if (lights?.allLights()?.any { it.id == id } == true)
-        lights.toggleLightLock(id) else scene.toggleLock(id)
+    fun toggleVisibility(id: String): Boolean {
+        val manager = lights
+        return if (manager != null && manager.allLights().any { it.id == id })
+            manager.toggleLightVisibility(id) else scene.toggleVisibility(id)
+    }
+    fun toggleLock(id: String): Boolean {
+        val manager = lights
+        return if (manager != null && manager.allLights().any { it.id == id })
+            manager.toggleLightLock(id) else scene.toggleLock(id)
+    }
     fun canSetParent(id: String, parentId: String?) = scene.canSetParent(id, parentId)
     fun setParent(id: String, parentId: String?) = scene.setParent(id, parentId)
     fun rename(id: String, name: String): Boolean {
@@ -126,7 +132,10 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
     fun duplicate(id: String): SceneObject? = scene.duplicateObject(id)
     fun duplicateLight(id: String) = lights?.duplicateLight(id)
     fun resetLight(id: String) = lights?.resetLight(id)
-    fun delete(id: String): Boolean = if (lights?.allLights()?.any { it.id == id } == true)
-        lights.removeLight(id) != null else scene.removeSubtree(id)
+    fun delete(id: String): Boolean {
+        val manager = lights
+        return if (manager != null && manager.allLights().any { it.id == id })
+            manager.removeLight(id) != null else scene.removeSubtree(id)
+    }
     fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
 }
