@@ -143,6 +143,13 @@ class SceneManager {
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
             !isValidMeshTopology(sceneObject.meshTopology) ||
+            sceneObject.materialSlots.any { it !in materials } ||
+            (sceneObject.materialSlots.isEmpty() && (sceneObject.activeMaterialSlotIndex != 0 || sceneObject.faceMaterialAssignments.isNotEmpty())) ||
+            (sceneObject.materialSlots.isNotEmpty() && sceneObject.activeMaterialSlotIndex !in sceneObject.materialSlots.indices) ||
+            sceneObject.faceMaterialAssignments.any { (face, slot) ->
+                face < 0 || slot !in sceneObject.materialSlots.indices ||
+                    (sceneObject.meshTopology != null && face !in sceneObject.meshTopology.faces.indices)
+            } ||
             (sceneObject.type == SceneObjectType.CAMERA && sceneObject.cameraPerspective?.isValid() != true) ||
             (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
         ) return@synchronized false
@@ -239,6 +246,28 @@ class SceneManager {
         val item = objects[objectId] ?: return@synchronized false
         if (item.locked || slotIndex !in item.materialSlots.indices) return@synchronized false
         objects[objectId] = item.copy(activeMaterialSlotIndex = slotIndex)
+        true
+    }
+
+    fun moveMaterialSlot(objectId: String, fromIndex: Int, toIndex: Int): Boolean = synchronized(lock) {
+        val item = objects[objectId] ?: return@synchronized false
+        if (item.locked || fromIndex !in item.materialSlots.indices || toIndex !in item.materialSlots.indices) return@synchronized false
+        if (fromIndex == toIndex) return@synchronized true
+        val slots = item.materialSlots.toMutableList()
+        val moved = slots.removeAt(fromIndex)
+        slots.add(toIndex, moved)
+        fun remap(index: Int): Int = when {
+            index == fromIndex -> toIndex
+            fromIndex < toIndex && index in (fromIndex + 1)..toIndex -> index - 1
+            fromIndex > toIndex && index in toIndex until fromIndex -> index + 1
+            else -> index
+        }
+        val assignments = item.faceMaterialAssignments.mapValues { (_, slot) -> remap(slot) }
+        objects[objectId] = item.copy(
+            materialSlots = slots,
+            activeMaterialSlotIndex = remap(item.activeMaterialSlotIndex),
+            faceMaterialAssignments = assignments
+        )
         true
     }
 
