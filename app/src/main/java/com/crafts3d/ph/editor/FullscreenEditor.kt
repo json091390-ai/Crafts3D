@@ -1290,32 +1290,81 @@ class FullscreenEditor(
 
                 fun propertySlider(
                     label: String,
-                    maxValue: Int,
-                    progressValue: Int,
-                    enabled: Boolean = true,
-                    onChange: (Int) -> Unit
+                    minValue: Float,
+                    maxValue: Float,
+                    step: Float,
+                    currentValue: Float,
+                    onChange: (Float) -> Unit
                 ) {
+                    val safeValue = currentValue.coerceIn(minValue, maxValue)
+                    val sliderSteps = (((maxValue - minValue) / step) + 0.5f).toInt().coerceAtLeast(1)
+                    val valueInput = EditText(context).apply {
+                        setSingleLine(true)
+                        setSelectAllOnFocus(true)
+                        inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                            android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                        textSize = 10f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(2), 0, dp(2), 0)
+                        background = roundedBackground(Color.rgb(37, 51, 68), 5)
+                        setText(String.format(java.util.Locale.US, "%.2f", safeValue))
+                        contentDescription = "$label numeric value"
+                    }
+                    val slider = SeekBar(context).apply {
+                        max = sliderSteps
+                        progress = (((safeValue - minValue) / step) + 0.5f).toInt().coerceIn(0, sliderSteps)
+                    }
+                    fun commitNumericValue() {
+                        val parsed = valueInput.text.toString().trim().toFloatOrNull()
+                        if (parsed == null || !parsed.isFinite()) {
+                            valueInput.setText(String.format(java.util.Locale.US, "%.2f", safeValue))
+                            return
+                        }
+                        val normalized = parsed.coerceIn(minValue, maxValue)
+                        onChange(normalized)
+                        slider.progress = (((normalized - minValue) / step) + 0.5f).toInt().coerceIn(0, sliderSteps)
+                        valueInput.setText(String.format(java.util.Locale.US, "%.2f", normalized))
+                        glView.requestRender()
+                        post { refreshLightsPanel() }
+                    }
+                    valueInput.setOnFocusChangeListener { _, hasFocus ->
+                        if (!hasFocus) commitNumericValue()
+                    }
+                    valueInput.setOnEditorActionListener { _, actionId, _ ->
+                        if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                            actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                        ) {
+                            commitNumericValue()
+                            valueInput.clearFocus()
+                            true
+                        } else false
+                    }
+                    slider.isEnabled = true
+                    slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                            if (!fromUser) return
+                            val next = (minValue + progress * step).coerceIn(minValue, maxValue)
+                            onChange(next)
+                            valueInput.setText(String.format(java.util.Locale.US, "%.2f", next))
+                            glView.requestRender()
+                        }
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
+                    })
                     content.addView(LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         addView(TextView(context).apply {
                             text = label
                             textSize = 10f
-                            setTextColor(if (enabled) Color.LTGRAY else Color.DKGRAY)
-                        }, LinearLayout.LayoutParams(dp(76), dp(30)))
-                        addView(SeekBar(context).apply {
-                            max = maxValue
-                            progress = progressValue.coerceIn(0, maxValue)
-                            isEnabled = enabled
-                            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                                    if (fromUser && enabled) onChange(progress)
-                                }
-                                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                                override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
-                            })
-                        }, LinearLayout.LayoutParams(0, dp(30), 1f))
-                    })
+                            setTextColor(Color.LTGRAY)
+                        }, LinearLayout.LayoutParams(dp(76), dp(34)))
+                        addView(slider, LinearLayout.LayoutParams(0, dp(34), 1f))
+                        addView(valueInput, LinearLayout.LayoutParams(dp(58), dp(30)).apply {
+                            marginStart = dp(5)
+                        })
+                    }, LinearLayout.LayoutParams(-1, dp(36)))
                 }
 
                 content.addView(TextView(context).apply {
@@ -1340,48 +1389,134 @@ class FullscreenEditor(
                             setStroke(dp(if (selected.properties.color == color) 3 else 1),
                                 if (selected.properties.color == color) Color.WHITE else Color.DKGRAY)
                         }
+                        contentDescription = "Set light color"
                         setOnClickListener {
                             lightManager.updateLight(selected.copy(
                                 properties = selected.properties.copy(color = color)
                             ))
+                            glView.requestRender()
                             refreshLightsPanel()
                         }
                     }, LinearLayout.LayoutParams(dp(27), dp(24)).apply { marginEnd = dp(6) })
                 }
+                colorRow.addView(TextView(context).apply {
+                    text = "Custom RGB"
+                    textSize = 9f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(6), 0, dp(6), 0)
+                    background = roundedBackground(Color.rgb(55, 82, 112), 5)
+                    contentDescription = "Choose custom RGB light color"
+                    setOnClickListener {
+                        var red = Color.red(selected.properties.color)
+                        var green = Color.green(selected.properties.color)
+                        var blue = Color.blue(selected.properties.color)
+                        val editor = LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(18), dp(8), dp(18), dp(4))
+                        }
+                        val preview = TextView(context).apply {
+                            gravity = Gravity.CENTER
+                            textSize = 12f
+                            setTextColor(Color.WHITE)
+                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                        }
+                        fun updatePreview() {
+                            val color = Color.rgb(red, green, blue)
+                            preview.text = "#%02X%02X%02X".format(red, green, blue)
+                            preview.background = roundedBackground(color, 7)
+                        }
+                        editor.addView(preview, LinearLayout.LayoutParams(-1, dp(42)).apply {
+                            bottomMargin = dp(8)
+                        })
+                        fun addChannel(label: String, initial: Int, update: (Int) -> Unit) {
+                            val valueLabel = TextView(context).apply {
+                                text = initial.toString()
+                                textSize = 10f
+                                setTextColor(Color.WHITE)
+                                gravity = Gravity.CENTER
+                            }
+                            editor.addView(LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                addView(TextView(context).apply {
+                                    text = label
+                                    textSize = 11f
+                                    setTextColor(Color.LTGRAY)
+                                }, LinearLayout.LayoutParams(dp(30), dp(36)))
+                                addView(SeekBar(context).apply {
+                                    max = 255
+                                    progress = initial
+                                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                                        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                                            if (!fromUser) return
+                                            update(progress)
+                                            valueLabel.text = progress.toString()
+                                            updatePreview()
+                                        }
+                                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                                        override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                                    })
+                                }, LinearLayout.LayoutParams(0, dp(36), 1f))
+                                addView(valueLabel, LinearLayout.LayoutParams(dp(34), dp(36)))
+                            })
+                        }
+                        addChannel("R", red) { red = it }
+                        addChannel("G", green) { green = it }
+                        addChannel("B", blue) { blue = it }
+                        updatePreview()
+                        android.app.AlertDialog.Builder(context)
+                            .setTitle("Custom RGB Color")
+                            .setView(editor)
+                            .setPositiveButton("Apply") { _, _ ->
+                                lightManager.updateLight(selected.copy(
+                                    properties = selected.properties.copy(color = Color.rgb(red, green, blue))
+                                ))
+                                glView.requestRender()
+                                refreshLightsPanel()
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }, LinearLayout.LayoutParams(dp(76), dp(26)).apply { marginStart = dp(2) })
                 content.addView(colorRow, LinearLayout.LayoutParams(-1, dp(30)))
 
-                propertySlider("Intensity", 1000,
-                    (selected.properties.intensity.coerceIn(0f, 100f) * 10f).toInt()
+                propertySlider(
+                    "Intensity", 0f, 100f, 0.1f, selected.properties.intensity
                 ) { value ->
                     lightManager.updateLight(selected.copy(
-                        properties = selected.properties.copy(intensity = value / 10f)
+                        properties = selected.properties.copy(intensity = value)
                     ))
                 }
 
                 if (selected.type != LightType.DIRECTIONAL) {
-                    propertySlider("Range", 1000,
-                        ((selected.properties.range.coerceIn(0.01f, 100f) / 100f) * 1000f).toInt()
+                    propertySlider(
+                        "Range", 0.01f, 100f, 0.01f, selected.properties.range.coerceIn(0.01f, 100f)
                     ) { value ->
                         lightManager.updateLight(selected.copy(
-                            properties = selected.properties.copy(range = (value / 10f).coerceAtLeast(0.01f))
+                            properties = selected.properties.copy(range = value)
                         ))
                     }
                 }
 
                 if (selected.type == LightType.SPOT) {
-                    propertySlider("Inner Cone", 89, selected.properties.innerConeDegrees.toInt()) { value ->
-                        val inner = value.toFloat()
+                    propertySlider(
+                        "Inner Cone", 0f, 89f, 0.1f, selected.properties.innerConeDegrees
+                    ) { value ->
                         lightManager.updateLight(selected.copy(
                             properties = selected.properties.copy(
-                                innerConeDegrees = inner,
-                                outerConeDegrees = selected.properties.outerConeDegrees.coerceAtLeast(inner)
+                                innerConeDegrees = value,
+                                outerConeDegrees = selected.properties.outerConeDegrees.coerceAtLeast(value)
                             )
                         ))
                     }
-                    propertySlider("Outer Cone", 89, selected.properties.outerConeDegrees.toInt()) { value ->
+                    propertySlider(
+                        "Outer Cone", selected.properties.innerConeDegrees, 89.9f, 0.1f,
+                        selected.properties.outerConeDegrees
+                    ) { value ->
                         lightManager.updateLight(selected.copy(
                             properties = selected.properties.copy(
-                                outerConeDegrees = value.toFloat().coerceAtLeast(selected.properties.innerConeDegrees)
+                                outerConeDegrees = value.coerceAtLeast(selected.properties.innerConeDegrees)
                             )
                         ))
                     }
