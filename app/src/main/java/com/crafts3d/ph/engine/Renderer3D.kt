@@ -784,14 +784,16 @@ class Renderer3D(
         // Render scene geometry from the first enabled directional light before the camera pass.
         renderDirectionalShadowDepthPass(fpvId)
         renderPointShadowDepthPass(fpvId)
-        GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
-        GLES30.glUseProgram(program)
+        prepareMainViewportPass()
         applySceneLights()
+        // The editor grid is an unlit overlay: never inherit material-lighting
+        // uniforms or depth/color state from either off-screen shadow pass.
+        GLES30.glUniform1i(lightingLocation, 0)
         Matrix.setIdentityM(model, 0)
         setMvp(model)
-        drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
+        if (gridVertexCount > 0) {
+            drawGeometry(gridPositions, gridColors, gridVertexCount, GLES30.GL_LINES)
+        }
 
         val selected = scene.selectedObject()
         scene.allObjects().filter {
@@ -815,6 +817,30 @@ class Renderer3D(
         }
     }
 
+
+    /**
+     * Re-establish a known default-framebuffer state after the off-screen shadow passes.
+     *
+     * The Scene grid must render on the very first empty-scene frame as well as after
+     * objects are added. Shadow-map FBOs and depth programs are isolated from this pass:
+     * no inherited scissor, stencil, blend, rasterizer-discard, write-mask, depth-function,
+     * or polygon-offset state is allowed to suppress the grid draw.
+     */
+    private fun prepareMainViewportPass() {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(frameLeft, frameBottom, frameWidth, frameHeight)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glDisable(GLES30.GL_STENCIL_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_RASTERIZER_DISCARD)
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LESS)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        GLES30.glUseProgram(program)
+    }
 
     /**
      * Populate the directional-light depth texture. This is a depth-only caster pass;
