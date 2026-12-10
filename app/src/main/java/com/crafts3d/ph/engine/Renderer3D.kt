@@ -1198,58 +1198,121 @@ class Renderer3D(
             com.crafts3d.ph.scene.LightType.POINT to floatArrayOf(0.20f, 0.78f, 1.0f),
             com.crafts3d.ph.scene.LightType.SPOT to floatArrayOf(0.78f, 0.48f, 1.0f)
         )
+
+        fun addSphere(
+            positions: ArrayList<Float>,
+            colors: ArrayList<Float>,
+            center: FloatArray,
+            radius: Float,
+            rgb: FloatArray,
+            latitudes: Int = 8,
+            longitudes: Int = 12
+        ) {
+            fun vertex(lat: Int, lon: Int): FloatArray {
+                val theta = Math.PI * lat / latitudes
+                val phi = 2.0 * Math.PI * lon / longitudes
+                return floatArrayOf(
+                    center[0] + (kotlin.math.sin(theta) * kotlin.math.cos(phi) * radius).toFloat(),
+                    center[1] + (kotlin.math.cos(theta) * radius).toFloat(),
+                    center[2] + (kotlin.math.sin(theta) * kotlin.math.sin(phi) * radius).toFloat()
+                )
+            }
+            for (lat in 0 until latitudes) for (lon in 0 until longitudes) {
+                val a = vertex(lat, lon)
+                val b = vertex(lat + 1, lon)
+                val d = vertex(lat, (lon + 1) % longitudes)
+                val e = vertex(lat + 1, (lon + 1) % longitudes)
+                addTriangle(positions, colors, a[0],a[1],a[2], b[0],b[1],b[2], d[0],d[1],d[2], rgb[0],rgb[1],rgb[2])
+                addTriangle(positions, colors, d[0],d[1],d[2], b[0],b[1],b[2], e[0],e[1],e[2], rgb[0],rgb[1],rgb[2])
+            }
+        }
+
+        fun addCylinder(
+            positions: ArrayList<Float>,
+            colors: ArrayList<Float>,
+            start: FloatArray,
+            end: FloatArray,
+            radius: Float,
+            rgb: FloatArray,
+            segments: Int = 10
+        ) {
+            val dx = end[0] - start[0]
+            val dy = end[1] - start[1]
+            val dz = end[2] - start[2]
+            val length = kotlin.math.sqrt(dx*dx + dy*dy + dz*dz).coerceAtLeast(0.0001f)
+            val axis = floatArrayOf(dx/length, dy/length, dz/length)
+            val helper = if (kotlin.math.abs(axis[2]) < 0.9f) floatArrayOf(0f,0f,1f) else floatArrayOf(0f,1f,0f)
+            val ux = axis[1]*helper[2] - axis[2]*helper[1]
+            val uy = axis[2]*helper[0] - axis[0]*helper[2]
+            val uz = axis[0]*helper[1] - axis[1]*helper[0]
+            val ul = kotlin.math.sqrt(ux*ux + uy*uy + uz*uz).coerceAtLeast(0.0001f)
+            val u = floatArrayOf(ux/ul, uy/ul, uz/ul)
+            val v = floatArrayOf(
+                axis[1]*u[2] - axis[2]*u[1],
+                axis[2]*u[0] - axis[0]*u[2],
+                axis[0]*u[1] - axis[1]*u[0]
+            )
+            for (i in 0 until segments) {
+                val a = 2.0 * Math.PI * i / segments
+                val b = 2.0 * Math.PI * (i + 1) / segments
+                val ca = floatArrayOf((kotlin.math.cos(a)*radius).toFloat(), (kotlin.math.sin(a)*radius).toFloat())
+                val cb = floatArrayOf((kotlin.math.cos(b)*radius).toFloat(), (kotlin.math.sin(b)*radius).toFloat())
+                fun point(origin: FloatArray, c: FloatArray) = floatArrayOf(
+                    origin[0] + u[0]*c[0] + v[0]*c[1],
+                    origin[1] + u[1]*c[0] + v[1]*c[1],
+                    origin[2] + u[2]*c[0] + v[2]*c[1]
+                )
+                val a0 = point(start, ca); val b0 = point(start, cb)
+                val a1 = point(end, ca); val b1 = point(end, cb)
+                addTriangle(positions, colors, a0[0],a0[1],a0[2], a1[0],a1[1],a1[2], b0[0],b0[1],b0[2], rgb[0],rgb[1],rgb[2])
+                addTriangle(positions, colors, b0[0],b0[1],b0[2], a1[0],a1[1],a1[2], b1[0],b1[1],b1[2], rgb[0],rgb[1],rgb[2])
+            }
+        }
+
         palettes.forEach { (type, rgb) ->
             val positions = ArrayList<Float>()
             val colors = ArrayList<Float>()
             when (type) {
                 com.crafts3d.ph.scene.LightType.POINT -> {
-                    // A triangulated sphere gives Point Lights a clear bulb-like 3D marker.
-                    val latitudes = 8
-                    val longitudes = 12
-                    fun vertex(lat: Int, lon: Int): FloatArray {
-                        val theta = Math.PI * lat / latitudes
-                        val phi = 2.0 * Math.PI * lon / longitudes
-                        return floatArrayOf(
-                            (kotlin.math.sin(theta) * kotlin.math.cos(phi) * 0.62).toFloat(),
-                            (kotlin.math.cos(theta) * 0.62).toFloat(),
-                            (kotlin.math.sin(theta) * kotlin.math.sin(phi) * 0.62).toFloat()
-                        )
-                    }
-                    for (lat in 0 until latitudes) for (lon in 0 until longitudes) {
-                        val a = vertex(lat, lon)
-                        val b = vertex(lat + 1, lon)
-                        val d = vertex(lat, (lon + 1) % longitudes)
-                        val e = vertex(lat + 1, (lon + 1) % longitudes)
-                        addTriangle(positions, colors, a[0],a[1],a[2], b[0],b[1],b[2], d[0],d[1],d[2], rgb[0],rgb[1],rgb[2])
-                        addTriangle(positions, colors, d[0],d[1],d[2], b[0],b[1],b[2], e[0],e[1],e[2], rgb[0],rgb[1],rgb[2])
-                    }
+                    addSphere(positions, colors, floatArrayOf(0f,0f,0f), 0.62f, rgb)
                 }
                 com.crafts3d.ph.scene.LightType.SPOT -> {
-                    // A forward-facing cone communicates the Spot Light's direction (-Z).
-                    val segments = 16
-                    val tipZ = -1.15f
-                    for (i in 0 until segments) {
-                        val a = i * 2.0 * Math.PI / segments
-                        val b = (i + 1) * 2.0 * Math.PI / segments
-                        val ax = (kotlin.math.cos(a) * 0.62).toFloat()
-                        val ay = (kotlin.math.sin(a) * 0.62).toFloat()
-                        val bx = (kotlin.math.cos(b) * 0.62).toFloat()
-                        val by = (kotlin.math.sin(b) * 0.62).toFloat()
-                        addTriangle(positions, colors, 0f,0f,tipZ, ax,ay,0f, bx,by,0f, rgb[0],rgb[1],rgb[2])
-                        addTriangle(positions, colors, 0f,0f,0f, bx,by,0f, ax,ay,0f, rgb[0]*0.72f,rgb[1]*0.72f,rgb[2]*0.72f)
+                    // A real 3D spotlight: rounded lamp housing, circular lens rim,
+                    // and a circular beam volume. It is not a flat icon or pyramid.
+                    addSphere(positions, colors, floatArrayOf(0f,0f,0.28f), 0.24f, rgb)
+                    addCylinder(positions, colors, floatArrayOf(0f,0f,0.02f), floatArrayOf(0f,0f,0.38f), 0.23f, rgb, 16)
+                    val rimColor = floatArrayOf(rgb[0]*0.72f, rgb[1]*0.72f, rgb[2]*0.72f)
+                    val rimSegments = 20
+                    for (i in 0 until rimSegments) {
+                        val a = 2.0 * Math.PI * i / rimSegments
+                        val b = 2.0 * Math.PI * (i+1) / rimSegments
+                        val p0 = floatArrayOf((kotlin.math.cos(a)*0.29).toFloat(), (kotlin.math.sin(a)*0.29).toFloat(), 0.015f)
+                        val p1 = floatArrayOf((kotlin.math.cos(b)*0.29).toFloat(), (kotlin.math.sin(b)*0.29).toFloat(), 0.015f)
+                        val q0 = floatArrayOf((kotlin.math.cos(a)*0.68).toFloat(), (kotlin.math.sin(a)*0.68).toFloat(), -1.12f)
+                        val q1 = floatArrayOf((kotlin.math.cos(b)*0.68).toFloat(), (kotlin.math.sin(b)*0.68).toFloat(), -1.12f)
+                        addTriangle(positions, colors, p0[0],p0[1],p0[2], q0[0],q0[1],q0[2], p1[0],p1[1],p1[2], rgb[0]*0.55f,rgb[1]*0.55f,rgb[2]*0.55f)
+                        addTriangle(positions, colors, p1[0],p1[1],p1[2], q0[0],q0[1],q0[2], q1[0],q1[1],q1[2], rgb[0]*0.55f,rgb[1]*0.55f,rgb[2]*0.55f)
+                        addTriangle(positions, colors, p0[0],p0[1],p0[2], p1[0],p1[1],p1[2], q0[0],q0[1],q0[2], rimColor[0],rimColor[1],rimColor[2])
                     }
                 }
                 com.crafts3d.ph.scene.LightType.DIRECTIONAL -> {
-                    // A small central hub with eight triangular sun rays.
-                    val segments = 8
-                    for (i in 0 until segments) {
-                        val a = i * 2.0 * Math.PI / segments
-                        val b = (i + 1) * 2.0 * Math.PI / segments
-                        val innerA = floatArrayOf((kotlin.math.cos(a) * 0.34).toFloat(), (kotlin.math.sin(a) * 0.34).toFloat(), 0f)
-                        val innerB = floatArrayOf((kotlin.math.cos(b) * 0.34).toFloat(), (kotlin.math.sin(b) * 0.34).toFloat(), 0f)
-                        val outer = floatArrayOf((kotlin.math.cos((a+b)*0.5) * 0.88).toFloat(), (kotlin.math.sin((a+b)*0.5) * 0.88).toFloat(), 0f)
-                        addTriangle(positions, colors, innerA[0],innerA[1],0f, outer[0],outer[1],0f, innerB[0],innerB[1],0f, rgb[0],rgb[1],rgb[2])
-                        addTriangle(positions, colors, 0f,0f,0.22f, innerA[0],innerA[1],0f, innerB[0],innerB[1],0f, rgb[0]*0.8f,rgb[1]*0.8f,rgb[2]*0.8f)
+                    // A spherical sun hub with rays distributed in 3D, so the marker
+                    // keeps its volume when viewed from the side or above.
+                    addSphere(positions, colors, floatArrayOf(0f,0f,0f), 0.34f, rgb)
+                    val rayCount = 14
+                    val goldenAngle = Math.PI * (3.0 - kotlin.math.sqrt(5.0))
+                    for (i in 0 until rayCount) {
+                        val z = 1.0 - 2.0 * (i + 0.5) / rayCount
+                        val radial = kotlin.math.sqrt(1.0 - z*z)
+                        val angle = i * goldenAngle
+                        val direction = floatArrayOf(
+                            (kotlin.math.cos(angle)*radial).toFloat(),
+                            (kotlin.math.sin(angle)*radial).toFloat(),
+                            z.toFloat()
+                        )
+                        val inner = floatArrayOf(direction[0]*0.43f, direction[1]*0.43f, direction[2]*0.43f)
+                        val outer = floatArrayOf(direction[0]*0.88f, direction[1]*0.88f, direction[2]*0.88f)
+                        addCylinder(positions, colors, inner, outer, 0.055f, rgb, 7)
                     }
                 }
             }
