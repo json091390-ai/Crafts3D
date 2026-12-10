@@ -1522,6 +1522,13 @@ class FullscreenEditor(
                     }
                 }
 
+                content.addView(TextView(context).apply {
+                    text = "Note: One shadow-casting light per type is rendered at a time."
+                    textSize = 9f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(dp(2), dp(4), dp(2), dp(4))
+                }, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT))
+
                 val shadowToggle = TextView(context).apply {
                     text = if (selected.properties.castShadows) "Cast Shadows: ON" else "Cast Shadows: OFF"
                     textSize = 10f
