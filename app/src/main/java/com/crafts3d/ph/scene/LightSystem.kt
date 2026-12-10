@@ -53,8 +53,16 @@ data class SceneLight(
  * parent safely falls back to the stored transform so legacy scenes stay usable.
  */
 object LightTransformResolver {
-    fun resolve(light: SceneLight, objects: List<SceneObject>): Transform3D {
+    fun resolve(light: SceneLight, objects: List<SceneObject>): Transform3D =
+        resolveWithIndex(light, objects.associateBy { it.id })
+
+    /** Resolve every light with one shared object index instead of rebuilding it per light. */
+    fun resolveAll(lights: List<SceneLight>, objects: List<SceneObject>): Map<String, Transform3D> {
         val byId = objects.associateBy { it.id }
+        return lights.associate { it.id to resolveWithIndex(it, byId) }
+    }
+
+    private fun resolveWithIndex(light: SceneLight, byId: Map<String, SceneObject>): Transform3D {
         val chain = mutableListOf<SceneObject>()
         val visited = mutableSetOf<String>()
         var parentId = light.parentObjectId
@@ -179,6 +187,101 @@ object LightTransformResolver {
 }
 
 /**
+ * Camera data used only to rank render candidates. It never changes saved Light data.
+ */
+data class LightRenderView(
+    val cameraPosition: Vector3,
+    val cameraForward: Vector3,
+    val target: Vector3
+)
+
+/**
+ * Stable, camera-aware ranking for the renderer's bounded Light budget.
+ * Selected Lights remain first; Directional Lights receive a global-coverage
+ * preference, while local Lights are ranked by target influence, camera view,
+ * and (for Spot Lights) whether their cone points toward the current focal area.
+ */
+object LightRenderPrioritySelector {
+    fun select(
+        lights: List<SceneLight>,
+        selectedId: String?,
+        limit: Int,
+        view: LightRenderView,
+        objects: List<SceneObject>
+    ): List<SceneLight> {
+        if (limit <= 0) return emptyList()
+        val eligible = lights.filter { it.enabled && it.properties.isValid() }
+        if (eligible.isEmpty()) return emptyList()
+
+        val selected = eligible.firstOrNull { it.id == selectedId }
+        val worldTransforms = LightTransformResolver.resolveAll(eligible, objects)
+        val ranked = eligible.asSequence()
+            .filter { it.id != selected?.id }
+            .withIndex()
+            .sortedWith(
+                compareByDescending<IndexedValue<SceneLight>> {
+                    score(it.value, worldTransforms.getValue(it.value.id), view)
+                }.thenBy { it.index }
+            )
+            .take((limit - if (selected == null) 0 else 1).coerceAtLeast(0))
+            .map { it.value }
+            .toList()
+
+        return buildList {
+            if (selected != null) add(selected)
+            addAll(ranked)
+        }
+    }
+
+    private fun score(light: SceneLight, transform: Transform3D, view: LightRenderView): Float {
+        val intensity = light.properties.intensity.coerceIn(0f, 100f)
+        if (light.type == LightType.DIRECTIONAL) return 10_000f + intensity
+
+        val dx = view.target.x - transform.position.x
+        val dy = view.target.y - transform.position.y
+        val dz = view.target.z - transform.position.z
+        val targetDistance = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.001f)
+        val range = light.properties.range.coerceIn(0.01f, 10_000f)
+        val rangeInfluence = range / (targetDistance + 1f)
+
+        val cameraDx = transform.position.x - view.cameraPosition.x
+        val cameraDy = transform.position.y - view.cameraPosition.y
+        val cameraDz = transform.position.z - view.cameraPosition.z
+        val cameraDistance = kotlin.math.sqrt(
+            cameraDx * cameraDx + cameraDy * cameraDy + cameraDz * cameraDz
+        )
+        val viewRelevance = if (cameraDistance <= 0.001f) {
+            1f
+        } else {
+            val facing = (
+                (cameraDx * view.cameraForward.x + cameraDy * view.cameraForward.y +
+                    cameraDz * view.cameraForward.z) / cameraDistance
+                ).coerceIn(-1f, 1f)
+            0.35f + 0.65f * ((facing + 1f) * 0.5f)
+        }
+
+        val aimRelevance = if (light.type == LightType.SPOT) {
+            val direction = LightDirectionMath.spotForwardDirection(transform.rotation)
+            val toTargetX = dx / targetDistance
+            val toTargetY = dy / targetDistance
+            val toTargetZ = dz / targetDistance
+            val alignment = (direction.x * toTargetX + direction.y * toTargetY +
+                direction.z * toTargetZ).coerceIn(-1f, 1f)
+            val coneCosine = kotlin.math.cos(
+                Math.toRadians(light.properties.outerConeDegrees.toDouble())
+            ).toFloat()
+            val coneCoverage = ((alignment - coneCosine) / (1f - coneCosine).coerceAtLeast(0.001f))
+                .coerceIn(0f, 1f)
+            0.2f + 0.8f * coneCoverage
+        } else {
+            1f
+        }
+
+        return intensity * rangeInfluence * viewRelevance * aimRelevance
+    }
+}
+
+/**
  * Thread-safe light registry. The renderer consumes immutable snapshots so
  * editor mutations never expose the registry's internal collection.
  */
@@ -286,6 +389,15 @@ class LightRegistry {
         }
     }
 
+    /** Camera-aware render snapshot; the registry and saved Light order remain untouched. */
+    fun renderableSnapshot(limit: Int, view: LightRenderView, objects: List<SceneObject>): List<SceneLight> {
+        if (limit <= 0) return emptyList()
+        val (candidates, selected) = synchronized(lock) {
+            lights.values.toList() to selectedId
+        }
+        return LightRenderPrioritySelector.select(candidates, selected, limit, view, objects)
+    }
+
     fun count(): Int = synchronized(lock) { lights.size }
 
     /** Atomically replace the registry from validated project data. */
@@ -340,6 +452,8 @@ class LightManager(private val registry: LightRegistry = LightRegistry()) {
     fun selectedLightId(): String? = registry.selectedId()
     fun allLights(): List<SceneLight> = registry.snapshot()
     fun renderableLights(limit: Int): List<SceneLight> = registry.renderableSnapshot(limit)
+    fun renderableLights(limit: Int, view: LightRenderView, objects: List<SceneObject>): List<SceneLight> =
+        registry.renderableSnapshot(limit, view, objects)
     fun lightCount(): Int = registry.count()
     fun restoreLights(lights: List<SceneLight>, selectedId: String?): Boolean = registry.replaceAll(lights, selectedId)
 }
