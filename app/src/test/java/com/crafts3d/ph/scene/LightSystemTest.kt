@@ -158,8 +158,9 @@ class LightSystemTest {
         assertEquals(-1f, movedDirectional.x, 0.0002f)
         assertEquals(0f, movedDirectional.y, 0.0002f)
         assertEquals(0f, movedDirectional.z, 0.0002f)
-        assertEquals(-1f, movedSpot.x, 0.0002f)
-        assertEquals(0f, movedSpot.y, 0.0002f)
+        // Spot forward uses local -Z; after the composed X/Y quarter-turns it points +Y.
+        assertEquals(0f, movedSpot.x, 0.0002f)
+        assertEquals(1f, movedSpot.y, 0.0002f)
         assertEquals(0f, movedSpot.z, 0.0002f)
     }
 
