@@ -865,11 +865,11 @@ class Renderer3D(
     /** Reallocate only the affected depth targets when a per-light quality preset changes. */
     private fun synchronizeShadowTargetQuality() {
         val active = lightManager.renderableLights(MAX_RENDER_LIGHTS)
-        val directionalResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }
+        val directionalResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }
             ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
-        val pointResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT }
+        val pointResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }
             ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
-        val spotResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT }
+        val spotResolution = active.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }
             ?.properties?.shadowQuality?.resolution ?: com.crafts3d.ph.scene.ShadowQuality.MEDIUM.resolution
 
         if (directionalShadowTarget?.resolution != directionalResolution) {
@@ -2208,9 +2208,9 @@ class Renderer3D(
         val spotShadowEnabled = spotMatrix != null && spotMatrix.size == 16 &&
             spotTexture != 0 && frameSpotShadowLightIndex >= 0
         val activeShadowLights = lightManager.renderableLights(MAX_RENDER_LIGHTS)
-        val directionalParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL }?.properties
-        val pointParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT }?.properties
-        val spotParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT }?.properties
+        val directionalParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.DIRECTIONAL && it.properties.castShadows }?.properties
+        val pointParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.POINT && it.properties.castShadows }?.properties
+        val spotParams = activeShadowLights.firstOrNull { it.type == com.crafts3d.ph.scene.LightType.SPOT && it.properties.castShadows }?.properties
         GLES30.glUniform2f(directionalShadowParamsLocation, directionalParams?.shadowSoftness ?: 1f, directionalParams?.shadowBias ?: 0.001f)
         GLES30.glUniform2f(pointShadowParamsLocation, pointParams?.shadowSoftness ?: 1f, pointParams?.shadowBias ?: 0.001f)
         GLES30.glUniform2f(spotShadowParamsLocation, spotParams?.shadowSoftness ?: 1f, spotParams?.shadowBias ?: 0.001f)
