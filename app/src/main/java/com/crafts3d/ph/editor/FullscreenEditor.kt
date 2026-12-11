@@ -3283,6 +3283,7 @@ class FullscreenEditor(
 
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
+        if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
 
         val restoredAnimations = animationEngine.snapshots()
         if (previousAnimations != restoredAnimations && ::animationPanel.isInitialized) {
