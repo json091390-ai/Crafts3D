@@ -453,15 +453,27 @@ class LightRegistry {
 
 /** Public façade used by editor tools; keeps UI code independent of storage details. */
 class LightManager(private val registry: LightRegistry = LightRegistry()) {
-    fun addLight(type: LightType, name: String? = null): SceneLight = registry.add(type, name)
-    fun tryAddLight(type: LightType, name: String? = null): SceneLight? = registry.tryAdd(type, name)
-    fun removeLight(id: String): SceneLight? = registry.remove(id)
-    fun duplicateLight(id: String): SceneLight? = registry.duplicate(id)
-    fun resetLight(id: String): SceneLight? = registry.reset(id)
-    fun updateLight(light: SceneLight): Boolean = registry.update(light)
+    @Volatile private var historyScene: SceneManager? = null
+
+    /** Bind all Light mutations to the same bounded history as Geometry and Scene objects. */
+    internal fun attachHistory(scene: SceneManager) {
+        historyScene = scene
+    }
+
+    private fun <T> recordHistory(action: () -> T): T =
+        historyScene?.performHistoryAction(action) ?: action()
+
+    fun addLight(type: LightType, name: String? = null): SceneLight =
+        recordHistory { registry.add(type, name) }
+    fun tryAddLight(type: LightType, name: String? = null): SceneLight? =
+        recordHistory { registry.tryAdd(type, name) }
+    fun removeLight(id: String): SceneLight? = recordHistory { registry.remove(id) }
+    fun duplicateLight(id: String): SceneLight? = recordHistory { registry.duplicate(id) }
+    fun resetLight(id: String): SceneLight? = recordHistory { registry.reset(id) }
+    fun updateLight(light: SceneLight): Boolean = recordHistory { registry.update(light) }
     fun selectLight(id: String?): Boolean = registry.select(id)
-    fun toggleLightVisibility(id: String): Boolean = registry.toggleVisibility(id)
-    fun toggleLightLock(id: String): Boolean = registry.toggleLock(id)
+    fun toggleLightVisibility(id: String): Boolean = recordHistory { registry.toggleVisibility(id) }
+    fun toggleLightLock(id: String): Boolean = recordHistory { registry.toggleLock(id) }
     fun selectedLight(): SceneLight? = registry.selected()
     fun selectedLightId(): String? = registry.selectedId()
     fun allLights(): List<SceneLight> = registry.snapshot()
