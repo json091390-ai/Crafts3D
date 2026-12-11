@@ -507,18 +507,20 @@ class FullscreenEditor(
                 animationEngine.deleteKeyframesAtFrame(stateId, frame)
             },
             onFrameChanged = { stateId, frame ->
-                val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
-                var changed = false
-                tracks.forEach { track ->
-                    val evaluated = animationEngine.evaluate(stateId, track.objectId, frame)
-                    if (evaluated != null && scene.updateTransform(track.objectId, evaluated)) {
-                        changed = true
+                scene.withoutHistoryRecording {
+                    val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
+                    var changed = false
+                    tracks.forEach { track ->
+                        val evaluated = animationEngine.evaluate(stateId, track.objectId, frame)
+                        if (evaluated != null && scene.updateTransform(track.objectId, evaluated)) {
+                            changed = true
+                        }
                     }
+                    // Path Motion is evaluated from the same playhead after regular object tracks,
+                    // so attached FPV cameras follow their own paths on every scrub/playback frame.
+                    if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
+                    if (changed) glView.requestRender()
                 }
-                // Path Motion is evaluated from the same playhead after regular object tracks,
-                // so attached FPV cameras follow their own paths on every scrub/playback frame.
-                if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
-                if (changed) glView.requestRender()
             },
             onFrameRangeChanged = { stateId, start, end ->
                 val range = AnimationFrameRange(start, end)
