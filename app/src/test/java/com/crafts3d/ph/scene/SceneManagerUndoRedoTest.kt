@@ -75,6 +75,22 @@ class SceneManagerUndoRedoTest {
     }
 
     @Test
+    fun transientPlaybackPoseChangesDoNotCreateUndoEntries() {
+        val scene = SceneManager()
+        val item = SceneObject(name = "Playback Target", type = SceneObjectType.OBJECT)
+        assertTrue(scene.addObject(item))
+        assertTrue(scene.updateTransform(item.id, Transform3D(position = Vector3(1f, 0f, 0f))))
+
+        scene.withoutHistoryRecording {
+            assertTrue(scene.updateTransform(item.id, Transform3D(position = Vector3(8f, 0f, 0f))))
+        }
+
+        assertEquals(Vector3(8f, 0f, 0f), scene.getObject(item.id)?.transform?.position)
+        assertTrue(scene.undo())
+        assertEquals(Transform3D(), scene.getObject(item.id)?.transform)
+    }
+
+    @Test
     fun pathMotionEditsAreUndoableWithTheScene() {
         val pathStore = PathMotionProjectStore()
         val scene = SceneManager(pathMotionStore = pathStore)
