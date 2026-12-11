@@ -52,6 +52,8 @@ class MaterialTexturePanel(
     private var selectedTextureChannel: MaterialTextureChannel = MaterialTextureChannel.BASE_COLOR
     private val categoryByTool = mutableMapOf<String, String>()
     private val swatchBitmapCache = mutableMapOf<String, Bitmap>()
+    private var selectedCustomColor: Int? = null
+    private var textureColorsExpanded = true
 
     init {
         orientation = VERTICAL
@@ -98,19 +100,46 @@ class MaterialTexturePanel(
         val presets = listOf(
             Triple("Oak", 0xFF98613B.toInt(), 0.72f),
             Triple("Walnut", 0xFF593522.toInt(), 0.78f),
+            Triple("Pine", 0xFFC99A62.toInt(), 0.68f),
+            Triple("Mahogany", 0xFF713D32.toInt(), 0.74f),
             Triple("Steel", 0xFF87939D.toInt(), 0.24f),
             Triple("Gold", 0xFFD6AE45.toInt(), 0.20f),
+            Triple("Copper", 0xFFB87333.toInt(), 0.28f),
+            Triple("Chrome", 0xFFDCE3E8.toInt(), 0.12f),
+            Triple("Clear Glass", 0xFF9BCBD8.toInt(), 0.08f),
+            Triple("Frosted Glass", 0xFFB9D0D7.toInt(), 0.38f),
+            Triple("Blue Glass", 0xFF4C91B5.toInt(), 0.10f),
+            Triple("Tinted Glass", 0xFF526C68.toInt(), 0.16f),
+            Triple("ABS Plastic", 0xFF3E6688.toInt(), 0.42f),
+            Triple("Acrylic", 0xFF9BC4D5.toInt(), 0.18f),
+            Triple("Nylon", 0xFFB9B9B0.toInt(), 0.62f),
+            Triple("PVC", 0xFF6E7F91.toInt(), 0.48f),
             Triple("Canvas", 0xFFB9A98B.toInt(), 0.92f),
+            Triple("Denim", 0xFF344E70.toInt(), 0.88f),
+            Triple("Leather", 0xFF70432E.toInt(), 0.66f),
+            Triple("Velvet", 0xFF563C62.toInt(), 0.96f),
             Triple("Granite", 0xFF65666A.toInt(), 0.82f),
+            Triple("Marble", 0xFFD1D0CA.toInt(), 0.56f),
+            Triple("Slate", 0xFF59636B.toInt(), 0.86f),
+            Triple("Concrete", 0xFF92918B.toInt(), 0.90f),
             Triple("Matte Paint", 0xFF477B9C.toInt(), 0.86f),
             Triple("Gloss Paint", 0xFFB64D54.toInt(), 0.16f),
-            Triple("Glass", 0xFF78B8CE.toInt(), 0.08f)
+            Triple("Metallic Paint", 0xFF8A6B42.toInt(), 0.24f),
+            Triple("Satin Paint", 0xFF527B69.toInt(), 0.42f),
+            Triple("Natural Rubber", 0xFF282B2D.toInt(), 0.94f),
+            Triple("Silicone", 0xFFB5B8B8.toInt(), 0.72f),
+            Triple("EPDM Rubber", 0xFF41464A.toInt(), 0.88f),
+            Triple("Neoprene", 0xFF343B4A.toInt(), 0.82f),
+            Triple("Porcelain", 0xFFE6E1D7.toInt(), 0.20f),
+            Triple("Glazed Ceramic", 0xFF4B8291.toInt(), 0.14f),
+            Triple("Terracotta", 0xFFB65F43.toInt(), 0.78f),
+            Triple("Enamel", 0xFFB6C7D2.toInt(), 0.12f)
         )
         presets.forEach { (name, color, roughness) ->
             if (scene.allMaterials().none { it.name.equals(name, true) }) {
                 scene.addMaterial(PbrMaterial(name = name, baseColor = color,
-                    metallic = if (name == "Steel" || name == "Gold") 0.82f else 0f,
-                    roughness = roughness, opacity = if (name == "Glass") 0.42f else 1f))
+                    metallic = if (name in setOf("Steel", "Gold", "Copper", "Chrome") || name == "Metallic Paint") 0.82f else 0f,
+                    roughness = roughness, opacity = if (name.contains("Glass")) 0.42f else 1f))
             }
         }
     }
@@ -265,6 +294,7 @@ class MaterialTexturePanel(
                     onChanged()
                 }
                 addHint("Editing: " + material.name)
+                pbrMaterialPreviewRow(material)
                 actionRow("Base Color  •  " + String.format("#%08X", material.baseColor)) {
                     editColor(material)
                 }
@@ -295,7 +325,13 @@ class MaterialTexturePanel(
                 propertyRow("Texture Tiling V", material.uvScaleV, 0.0001f, 100f) { value ->
                     updateMaterial(material.copy(uvScaleV = value))
                 }
-                addHint("Base Color images, built-in texture patterns, metallic/roughness, bump strength and UV transforms affect the viewport. Other PBR map channels are saved but need independent GPU samplers.")
+                actionRow("Reset Adjustments") {
+                    updateMaterial(material.copy(
+                        roughness = 0.7f, metallic = 0f, normalStrength = 1f,
+                        uvScaleU = 1f, uvScaleV = 1f
+                    ))
+                }
+                addHint("PBR sliders update the selected material and its assigned object in the live viewport.")
             }
         }
         addSection("Face Assignment") {
@@ -357,44 +393,7 @@ class MaterialTexturePanel(
             }
         }
         addSection("Texture Manager") {
-            val material = activeMaterial()
-            if (material == null) {
-                addHint("Select a material before managing its texture assets.")
-            } else {
-                assetLibraryBox(
-                    "TEXTURE ASSETS",
-                    scene.allMaterials().map { it.id to it.name } +
-                        listOfNotNull(material.textures[selectedTextureChannel]
-                            ?.takeIf { it.startsWith("content://") }
-                            ?.let { it to "Imported Texture" }),
-                    material.textures[selectedTextureChannel]
-                        ?.takeIf { it.startsWith("content://") }
-                ) { assetId ->
-                    val asset = scene.getMaterial(assetId)
-                    val textureRef = if (assetId.startsWith("content://")) assetId
-                        else "builtin://" + (asset?.name ?: "Oak")
-                    updateMaterial(material.copy(
-                        textures = material.textures + (selectedTextureChannel to textureRef),
-                        baseColor = asset?.baseColor ?: material.baseColor
-                    ))
-                }
-                actionRow("Import Image from Device") { onRequestTextureImport() }
-                addHint("Channel: " + selectedTextureChannel.name.replace('_', ' '))
-                addHint("Assigned image: " + (material.textures[selectedTextureChannel]?.substringAfterLast('/') ?: "None"))
-                val channelRow = LinearLayout(context).apply { orientation = HORIZONTAL; isFocusable = true }
-                MaterialTextureChannel.values().forEach { channel ->
-                    channelRow.addView(TextView(context).apply {
-                        text = channel.name.replace('_', ' ').take(5)
-                        textSize = 8f; gravity = Gravity.CENTER
-                        setTextColor(if (channel == selectedTextureChannel) Color.WHITE else Color.LTGRAY)
-                        setPadding(dp(5), dp(6), dp(5), dp(6))
-                        background = roundedBackground(
-                            if (channel == selectedTextureChannel) Color.rgb(36, 112, 177) else Color.rgb(30, 45, 65), 8)
-                        setOnClickListener { selectedTextureChannel = channel; refresh() }
-                    }, LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(2) })
-                }
-                addViewToActiveBody(channelRow)
-            }
+            textureAssetsPanel()
         }
         addSection("UV Mapping") {
             val material = activeMaterial()
@@ -521,6 +520,283 @@ class MaterialTexturePanel(
         }
         box.addView(colors, LayoutParams(-1, dp(46)))
         parent.addView(box, LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(8) })
+    }
+
+    private fun pbrMaterialPreviewRow(material: PbrMaterial) {
+        val body = activeBody ?: return
+        addHint("Metallic material previews")
+        val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val presets = listOf(
+            Triple("Chrome", 0xFFDCE3E8.toInt(), 0.92f),
+            Triple("Gold", 0xFFD6AE45.toInt(), 0.86f),
+            Triple("Copper", 0xFFB87333.toInt(), 0.84f),
+            Triple("Steel", 0xFF87939D.toInt(), 0.82f)
+        )
+        presets.forEach { (name, color, metallic) ->
+            val tile = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    updateMaterial(material.copy(
+                        name = material.name,
+                        baseColor = color,
+                        metallic = metallic,
+                        roughness = when (name) {
+                            "Chrome" -> 0.12f
+                            "Gold" -> 0.20f
+                            "Copper" -> 0.28f
+                            else -> 0.24f
+                        }
+                    ))
+                }
+            }
+            tile.addView(ImageView(context).apply {
+                setImageBitmap(createTextureSwatch(name, color))
+                contentDescription = "$name PBR preview"
+            }, LayoutParams(dp(48), dp(48)))
+            tile.addView(TextView(context).apply {
+                text = name
+                textSize = 9f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(210, 220, 235))
+            }, LayoutParams(dp(64), dp(18)))
+            row.addView(tile, LayoutParams(dp(72), dp(72)))
+        }
+        scroll.addView(row)
+        body.addView(scroll, LayoutParams(-1, dp(76)))
+    }
+
+    private fun textureAssetsPanel() {
+        val body = activeBody ?: return
+        val categories = listOf("All", "Wood", "Metal", "Glass", "Plastic", "Fabric", "Stone", "Paint", "Rubber", "Ceramic")
+        val selectedCategory = categoryByTool["TEXTURE MATERIALS"] ?: "All"
+        addHint("Texture Materials  •  36 built-in sphere previews")
+        val categoryScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val categoryRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        categories.forEach { category ->
+            val active = category == selectedCategory
+            categoryRow.addView(TextView(context).apply {
+                text = category
+                textSize = 9f
+                gravity = Gravity.CENTER
+                setTextColor(if (active) Color.WHITE else Color.rgb(180, 198, 220))
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = roundedBackground(
+                    if (active) Color.rgb(36, 112, 177) else Color.rgb(30, 45, 65), 14)
+                setOnClickListener {
+                    categoryByTool["TEXTURE MATERIALS"] = category
+                    refresh()
+                }
+            }, LayoutParams(-2, dp(30)).apply { marginEnd = dp(5) })
+        }
+        categoryScroll.addView(categoryRow)
+        body.addView(categoryScroll, LayoutParams(-1, dp(36)))
+
+        val builtInNames = listOf(
+            "Oak", "Walnut", "Pine", "Mahogany", "Steel", "Gold", "Copper", "Chrome",
+            "Clear Glass", "Frosted Glass", "Blue Glass", "Tinted Glass",
+            "ABS Plastic", "Acrylic", "Nylon", "PVC", "Canvas", "Denim", "Leather", "Velvet",
+            "Granite", "Marble", "Slate", "Concrete", "Matte Paint", "Gloss Paint",
+            "Metallic Paint", "Satin Paint", "Natural Rubber", "Silicone", "EPDM Rubber",
+            "Neoprene", "Porcelain", "Glazed Ceramic", "Terracotta", "Enamel"
+        )
+        val materials = builtInNames.mapNotNull { name ->
+            scene.allMaterials().firstOrNull { it.name.equals(name, true) }
+        }.filter { selectedCategory == "All" || assetCategory(it.name) == selectedCategory }
+        materials.chunked(12).forEachIndexed { rowIndex, rowMaterials ->
+            val rowScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = true
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            }
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            rowMaterials.forEach { material ->
+                val tile = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        selectedMaterialId = material.id
+                        val target = scene.selectedObject()
+                        if (target != null) {
+                            val current = scene.getObject(target.id) ?: target
+                            val ok = if (current.materialSlots.isEmpty()) {
+                                scene.addMaterialSlot(target.id, material.id)
+                            } else {
+                                scene.assignMaterialToSlot(target.id, current.activeMaterialSlotIndex, material.id)
+                            }
+                            if (ok) scene.applyActiveMaterialToObject(target.id)
+                        }
+                        changed(true, "Could not select texture material")
+                    }
+                }
+                tile.addView(ImageView(context).apply {
+                    setImageBitmap(createTextureSwatch(material.name, material.baseColor))
+                    contentDescription = material.name
+                }, LayoutParams(dp(46), dp(46)))
+                tile.addView(TextView(context).apply {
+                    text = material.name
+                    textSize = 8f
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setTextColor(Color.rgb(205, 216, 232))
+                }, LayoutParams(dp(70), dp(16)))
+                row.addView(tile, LayoutParams(dp(76), dp(68)))
+            }
+            rowScroll.addView(row)
+            body.addView(rowScroll, LayoutParams(-1, dp(70)).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(2)
+            })
+        }
+        if (materials.isEmpty()) addHint("No built-in materials in this category.")
+
+        val colorsHeader = TextView(context).apply {
+            text = (if (textureColorsExpanded) "▾  " else "▸  ") + "Texture Colors"
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                textureColorsExpanded = !textureColorsExpanded
+                refresh()
+            }
+        }
+        body.addView(colorsHeader, LayoutParams(-1, dp(38)))
+        if (textureColorsExpanded) {
+            val colorsBody = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(5), dp(4), dp(5), dp(6))
+                background = roundedBackground(Color.argb(165, 10, 22, 38), 8)
+            }
+            addColorGrid(colorsBody, "DEFAULT COLORS", listOf(
+                0xFFFF5733.toInt(), 0xFF33FF57.toInt(), 0xFF3357FF.toInt(),
+                Color.BLACK, Color.WHITE
+            ), false)
+            addColorGrid(colorsBody, "CUSTOM COLOR PALETTE", loadCustomColors(), true)
+            val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
+            actions.addView(TextView(context).apply {
+                text = "＋  Add Custom Color"
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = roundedBackground(Color.rgb(36, 112, 177), 8)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener { showCustomColorDialog() }
+            }, LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) })
+            actions.addView(TextView(context).apply {
+                text = "Delete Selected"
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = roundedBackground(Color.rgb(85, 55, 60), 8)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener { deleteSelectedCustomColor() }
+            }, LayoutParams(0, dp(38), 1f))
+            colorsBody.addView(actions, LayoutParams(-1, dp(40)))
+            body.addView(colorsBody, LayoutParams(-1, -2))
+        }
+    }
+
+    private fun addColorGrid(parent: LinearLayout, title: String, colors: List<Int>, custom: Boolean) {
+        parent.addView(TextView(context).apply {
+            text = title
+            textSize = 9f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(125, 190, 255))
+            setPadding(dp(4), dp(5), dp(4), dp(4))
+        }, LayoutParams(-1, dp(20)))
+        val grid = GridLayout(context).apply { columnCount = 8; rowCount = 3; useDefaultMargins = false }
+        colors.take(24).forEachIndexed { index, color ->
+            val hex = String.format("#%06X", color and 0xFFFFFF)
+            val tile = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (custom) selectedCustomColor = color
+                    applyColorFromAssetBox("TEXTURE COLORS", color)
+                }
+            }
+            tile.addView(ImageView(context).apply {
+                setImageBitmap(createTextureSwatch("Gloss Paint", color))
+                contentDescription = hex
+                if (custom && selectedCustomColor == color) alpha = 0.65f
+            }, LayoutParams(dp(27), dp(27)))
+            tile.addView(TextView(context).apply {
+                text = hex
+                textSize = 6f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(190, 205, 225))
+            }, LayoutParams(-1, dp(12)))
+            grid.addView(tile, GridLayout.LayoutParams(
+                GridLayout.spec(index / 8, 1, 1f), GridLayout.spec(index % 8, 1, 1f)
+            ).apply { width = 0; height = dp(43) })
+        }
+        parent.addView(grid, LayoutParams(-1, dp(129)))
+    }
+
+    private fun loadCustomColors(): List<Int> {
+        val stored = context.getSharedPreferences("crafts3d_mts_palette", Context.MODE_PRIVATE)
+            .getString("custom_colors", null) ?: return emptyList()
+        return stored.split(",").mapNotNull { token ->
+            runCatching { token.toLong(16).toInt() }.getOrNull()
+        }.take(24)
+    }
+
+    private fun saveCustomColors(colors: List<Int>) {
+        val encoded = colors.distinct().take(24).joinToString(",") { (it.toLong() and 0xFFFFFFFFL).toString(16) }
+        context.getSharedPreferences("crafts3d_mts_palette", Context.MODE_PRIVATE)
+            .edit().putString("custom_colors", encoded).apply()
+    }
+
+    private fun showCustomColorDialog() {
+        val input = EditText(context).apply {
+            hint = "#RRGGBB or R,G,B"
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Add Custom Color")
+            .setMessage("Enter HEX (#RRGGBB) or RGB values (255,128,0).")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val raw = input.text.toString().trim()
+                val color = if (raw.contains(",")) {
+                    val parts = raw.split(",").mapNotNull { it.trim().toIntOrNull() }
+                    if (parts.size == 3 && raw.split(",").size == 3 && parts.all { it in 0..255 })
+                        Color.rgb(parts[0], parts[1], parts[2]) else null
+                } else runCatching { Color.parseColor(raw) }.getOrNull()
+                if (color == null) {
+                    Toast.makeText(context, "Invalid HEX/RGB color", Toast.LENGTH_SHORT).show()
+                } else {
+                    val updated = loadCustomColors().toMutableList().apply { add(color) }.distinct().take(24)
+                    saveCustomColors(updated)
+                    selectedCustomColor = color
+                    refresh()
+                }
+            }.show()
+    }
+
+    private fun deleteSelectedCustomColor() {
+        val selected = selectedCustomColor
+        if (selected == null) {
+            Toast.makeText(context, "Tap a custom color first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        saveCustomColors(loadCustomColors().filterNot { it == selected })
+        selectedCustomColor = null
+        refresh()
     }
 
     private fun applyColorFromAssetBox(title: String, color: Int) {
