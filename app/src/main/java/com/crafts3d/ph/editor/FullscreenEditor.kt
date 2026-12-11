@@ -411,11 +411,11 @@ class FullscreenEditor(
             }
         }, shapeLibraryIconParams())
         undoButton = GlossyIconView(context, GlossyIcon.UNDO, "Undo").apply {
-            setOnClickListener { scene.undo() }
+            setOnClickListener { performHistoryAction(undo = true) }
         }
         addView(undoButton, undoRedoIconParams(204))
         redoButton = GlossyIconView(context, GlossyIcon.REDO, "Redo").apply {
-            setOnClickListener { scene.redo() }
+            setOnClickListener { performHistoryAction(undo = false) }
         }
         addView(redoButton, undoRedoIconParams(252))
         scene.setHistoryStateListener { canUndo, canRedo ->
@@ -3256,6 +3256,48 @@ class FullscreenEditor(
         subdivideSelectAllObjectId = null
         refreshEditingModePanel()
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun performHistoryAction(undo: Boolean) {
+        val previousAnimations = animationEngine.snapshots()
+        val previousPathMotion = pathMotionStore.snapshot()
+        val changed = if (undo) scene.undo() else scene.redo()
+        if (!changed) return
+
+        // Mesh-component selections and preview baselines refer to the old mesh
+        // revision; clear them after a geometry restore instead of retaining stale face IDs.
+        meshSelectionState.clear()
+        meshSelectionState.unlockFacePair()
+        singleFaceExtrudeState = null
+        pairedOutwardExtrudeObjectId = null
+        pairedSecondOutwardExtrudeObjectId = null
+        pairedTunnelReady = null
+        pairedSourceBaseline = null
+        inwardPreview = null
+        inwardTravelDepth = 0f
+        subdivideSelectAllObjectId = null
+        refreshMeshSelectionToolbar()
+        refreshEditingModePanel()
+
+        if (::sceneTree.isInitialized) sceneTree.refresh()
+        if (::transformInspector.isInitialized) transformInspector.refresh()
+
+        val restoredAnimations = animationEngine.snapshots()
+        if (previousAnimations != restoredAnimations && ::animationPanel.isInitialized) {
+            val activeTimeline = animationPanel.activeTimelineSnapshot()
+            animationPanel.restoreAnimationStates(
+                restoredAnimations,
+                activeTimeline?.stateId,
+                activeTimeline?.currentFrame
+            )
+        }
+
+        val restoredPathMotion = pathMotionStore.snapshot()
+        if (previousPathMotion != restoredPathMotion) {
+            renderer.setPathMotionPaths(restoredPathMotion.paths)
+            if (::pathMotionPanel.isInitialized) pathMotionPanel.setProjectData(restoredPathMotion)
+            pathMotionRuntime.resetOwnerReferenceTransforms()
+        }
     }
 
     private fun refreshMeshSelectionToolbar() {
