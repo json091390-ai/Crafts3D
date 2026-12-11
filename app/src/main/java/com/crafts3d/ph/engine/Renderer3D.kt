@@ -160,6 +160,11 @@ class Renderer3D(
     private var currentMaterialPattern = 0
     private var currentMaterialUvScaleU = 1f
     private var currentMaterialUvScaleV = 1f
+    private var currentMaterialUvOffsetU = 0f
+    private var currentMaterialUvOffsetV = 0f
+    private var currentMaterialUvRotation = 0f
+    private var currentMaterialMetallic = 0f
+    private var currentMaterialRoughness = 0.7f
     private var currentMaterialTextureUri: String? = null
     private var uploadedMaterialTextureUri: String? = null
     private var uploadedMaterialTextureId = 0
@@ -2353,6 +2358,11 @@ class Renderer3D(
         }
         currentMaterialUvScaleU = material?.uvScaleU ?: 1f
         currentMaterialUvScaleV = material?.uvScaleV ?: 1f
+        currentMaterialUvOffsetU = material?.uvOffsetU ?: 0f
+        currentMaterialUvOffsetV = material?.uvOffsetV ?: 0f
+        currentMaterialUvRotation = material?.uvRotationDegrees ?: 0f
+        currentMaterialMetallic = material?.metallic ?: 0f
+        currentMaterialRoughness = material?.roughness ?: 0.7f
         currentMaterialTextureUri = reference?.takeIf { it.startsWith("content://") }
     }
 
@@ -2426,6 +2436,11 @@ class Renderer3D(
             currentMaterialUvScaleU.coerceIn(0.0001f, 10000f),
             currentMaterialUvScaleV.coerceIn(0.0001f, 10000f)
         )
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(program, "uMaterialUvOffset"),
+            currentMaterialUvOffsetU, currentMaterialUvOffsetV)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialUvRotation"), currentMaterialUvRotation)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialMetallic"), currentMaterialMetallic)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialRoughness"), currentMaterialRoughness)
         val importedMaterialTexture = ensureImportedMaterialTexture()
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uMaterialTexture"), 3)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasMaterialTexture"),
@@ -2855,6 +2870,10 @@ class Renderer3D(
             uniform int uUseLighting;
             uniform int uMaterialPattern;
             uniform vec2 uMaterialUvScale;
+            uniform vec2 uMaterialUvOffset;
+            uniform float uMaterialUvRotation;
+            uniform float uMaterialMetallic;
+            uniform float uMaterialRoughness;
             uniform sampler2D uMaterialTexture;
             uniform int uHasMaterialTexture;
             uniform int uLightCount;
@@ -2962,9 +2981,14 @@ class Renderer3D(
                     vec3 blendWeights = abs(normalize(vWorldNormal));
                     blendWeights = max(blendWeights, vec3(0.0001));
                     blendWeights /= (blendWeights.x + blendWeights.y + blendWeights.z);
-                    vec3 sampleX = texture(uMaterialTexture, vWorldPosition.yz * uMaterialUvScale).rgb;
-                    vec3 sampleY = texture(uMaterialTexture, vWorldPosition.xz * uMaterialUvScale).rgb;
-                    vec3 sampleZ = texture(uMaterialTexture, vWorldPosition.xy * uMaterialUvScale).rgb;
+                    float uvAngle = radians(uMaterialUvRotation);
+                    mat2 uvRotation = mat2(cos(uvAngle), -sin(uvAngle), sin(uvAngle), cos(uvAngle));
+                    vec3 sampleX = texture(uMaterialTexture,
+                        uvRotation * (vWorldPosition.yz * uMaterialUvScale) + uMaterialUvOffset).rgb;
+                    vec3 sampleY = texture(uMaterialTexture,
+                        uvRotation * (vWorldPosition.xz * uMaterialUvScale) + uMaterialUvOffset).rgb;
+                    vec3 sampleZ = texture(uMaterialTexture,
+                        uvRotation * (vWorldPosition.xy * uMaterialUvScale) + uMaterialUvOffset).rgb;
                     vec3 sampledTexture = sampleX * blendWeights.x +
                         sampleY * blendWeights.y + sampleZ * blendWeights.z;
                     baseColor *= sampledTexture;
@@ -3005,6 +3029,12 @@ class Renderer3D(
                                 visibility = spotShadow(normal, toLight);
                             }
                             illumination += uLightColorIntensity[i].rgb * diffuse * uLightColorIntensity[i].a * attenuation * visibility * 0.35;
+                            vec3 halfDirection = normalize(toLight + normalize(vec3(0.0, 0.0, 1.0)));
+                            float specularPower = mix(4.0, 96.0, 1.0 - uMaterialRoughness);
+                            float specularTerm = pow(max(dot(normal, halfDirection), 0.0), specularPower);
+                            vec3 f0 = mix(vec3(0.04), baseColor, uMaterialMetallic);
+                            illumination += f0 * specularTerm * (1.0 - uMaterialRoughness) *
+                                uLightColorIntensity[i].rgb * uLightColorIntensity[i].a * attenuation * visibility * 0.22;
                         }
                     }
                     baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
