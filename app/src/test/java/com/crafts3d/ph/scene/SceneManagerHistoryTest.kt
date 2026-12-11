@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.crafts3d.ph.scene.tree.SceneTreeManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -73,6 +74,22 @@ class SceneManagerHistoryTest {
         assertEquals("Triangle", redone?.name)
         assertEquals(positions, redone?.meshPositions)
         assertFalse(redone?.visible ?: true)
+    }
+
+    @Test
+    fun sceneTreeListStaysSynchronizedAcrossUndoAndRedo() {
+        val scene = SceneManager()
+        val sceneTree = SceneTreeManager(scene)
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+
+        scene.performHistoryAction { assertTrue(scene.addObject(cube)) }
+        assertTrue(sceneTree.items().any { it.id == cube.id })
+
+        assertTrue(scene.undo())
+        assertFalse(sceneTree.items().any { it.id == cube.id })
+
+        assertTrue(scene.redo())
+        assertTrue(sceneTree.items().any { it.id == cube.id })
     }
 
     @Test
