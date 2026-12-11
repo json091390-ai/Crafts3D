@@ -171,6 +171,7 @@ class FullscreenEditor(
         val sourcePositions: FloatArray,
         val topology: com.crafts3d.ph.scene.MeshTopology,
         val selectedFace: FloatArray,
+        val selectedEdge: FloatArray,
         val entryEdgeIndex: Int,
         val smoothSurface: Boolean,
         var previewResult: TopologyAwareLoopCut.Result? = null
@@ -2582,11 +2583,11 @@ class FullscreenEditor(
             if (!faceSelectedSection) performObjectSmooth()
             else Toast.makeText(context, "Switch to Object Mode to Smooth the selected shape", Toast.LENGTH_SHORT).show()
         }
-        addIcon(GlossyIcon.LOOP_CUT, "Insert centered Loop Cut through connected quad faces") {
-            if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.FACE &&
-                meshSelectionState.snapshot() != null
+        addIcon(GlossyIcon.LOOP_CUT, "Insert Loop Cut from a selected edge") {
+            if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.EDGE &&
+                meshSelectionState.snapshot()?.positions?.size == 6
             ) performLoopCut()
-            else Toast.makeText(context, "Enter Face Mode and select a quad face first", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(context, "Enter Edge Mode and select one edge first", Toast.LENGTH_SHORT).show()
         }
         addDivider()
 
@@ -2598,7 +2599,7 @@ class FullscreenEditor(
         modes.forEach { (mode, icon) ->
             addIcon(icon, mode.label + " selection", meshSelectionState.mode() == mode) {
                 if (faceSelectedSection) meshSelectionState.setMode(mode)
-                else Toast.makeText(context, "Enter Face Mode to use component selection", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(context, "Enter Edit Mode to use component selection", Toast.LENGTH_SHORT).show()
             }
         }
         addDivider()
@@ -2732,13 +2733,13 @@ class FullscreenEditor(
         Toast.makeText(context, "Object subdivided — 2 × 2 per face", Toast.LENGTH_SHORT).show()
     }
 
-    /** Open a non-destructive position preview for one connected quad loop cut. */
+    /** Open a non-destructive position preview from one selected edge in Edge Mode. */
     private fun performLoopCut() {
         val selection = meshSelectionState.snapshot()
-        if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
-            selection == null || selection.mode != MeshSelectionMode.FACE || selection.positions.size != 12
+        if (meshSelectionState.mode() != MeshSelectionMode.EDGE ||
+            selection == null || selection.mode != MeshSelectionMode.EDGE || selection.positions.size != 6
         ) {
-            Toast.makeText(context, "Select one quad face in Face Mode first", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Select one edge in Edge Mode first", Toast.LENGTH_SHORT).show()
             return
         }
         if (inwardPreview != null) {
@@ -2760,54 +2761,31 @@ class FullscreenEditor(
             Toast.makeText(context, "Loop Cut requires supported quad topology", Toast.LENGTH_SHORT).show()
             return
         }
-        val face = selection.positions.copyOf()
-        val entryEdgeIndex = loopCutEntryEdgeIndex(face)
-        loopCutEditState = LoopCutEditState(item.id, source, topology, face, entryEdgeIndex, item.smoothSurface)
+        val anchor = TopologyAwareLoopCut.resolveSelectedEdge(topology, selection.positions)
+        if (anchor == null) {
+            Toast.makeText(context, "Selected edge is not part of a supported quad face", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val face = anchor.facePositions
+        val entryEdgeIndex = anchor.entryEdgeIndex
+        loopCutEditState = LoopCutEditState(
+            item.id, source, topology, face, selection.positions.copyOf(), entryEdgeIndex, item.smoothSurface
+        )
         buildLoopCutPanel()
         updateLoopCutPreview(45)
-    }
-
-    /**
-     * Top Face cuts run front-to-back (vertical in top view); Front Face cuts
-     * run left-to-right (horizontal in front view). Choose the perimeter edge
-     * perpendicular to that desired cut direction.
-     */
-    private fun loopCutEntryEdgeIndex(face: FloatArray): Int {
-        val points = (0 until 4).map { i ->
-            com.crafts3d.ph.scene.Vector3(face[i * 3], face[i * 3 + 1], face[i * 3 + 2])
-        }
-        val a = com.crafts3d.ph.scene.Vector3(
-            points[1].x - points[0].x, points[1].y - points[0].y, points[1].z - points[0].z
-        )
-        val b = com.crafts3d.ph.scene.Vector3(
-            points[2].x - points[1].x, points[2].y - points[1].y, points[2].z - points[1].z
-        )
-        val nx = a.y * b.z - a.z * b.y
-        val ny = a.z * b.x - a.x * b.z
-        val nz = a.x * b.y - a.y * b.x
-        val targetAxis = when {
-            kotlin.math.abs(ny) >= kotlin.math.abs(nx) && kotlin.math.abs(ny) >= kotlin.math.abs(nz) -> 0
-            else -> 1
-        }
-        return (0 until 4).maxByOrNull { i ->
-            val p = points[i]
-            val q = points[(i + 1) % 4]
-            if (targetAxis == 0) kotlin.math.abs(q.x - p.x)
-            else kotlin.math.abs(q.y - p.y)
-        } ?: 0
     }
 
     private fun buildLoopCutPanel() {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(12))
+            setPadding(dp(8), dp(5), dp(8), dp(7))
             background = roundedBackground(Color.argb(238, 17, 24, 38), 14)
             elevation = dp(12).toFloat()
         }
         val title = TextView(context).apply {
-            text = "Loop Cut Position"
+            text = "Loop Cut"
             setTextColor(Color.rgb(238, 243, 250))
-            textSize = 13f
+            textSize = 11f
             gravity = Gravity.CENTER
         }
         val slider = SeekBar(context).apply {
@@ -2824,16 +2802,16 @@ class FullscreenEditor(
             textSize = 13f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(230, 235, 244))
-            setPadding(dp(20), dp(9), dp(20), dp(9))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             background = roundedBackground(Color.argb(190, 64, 72, 88), 9)
             setOnClickListener { closeLoopCutPanel() }
         }
         val apply = TextView(context).apply {
             text = "Apply"
-            textSize = 13f
+            textSize = 11f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(dp(22), dp(9), dp(22), dp(9))
+            setPadding(dp(14), dp(5), dp(14), dp(5))
             background = roundedBackground(Color.rgb(37, 103, 177), 9)
             setOnClickListener { applyLoopCutPreview() }
         }
@@ -2842,7 +2820,7 @@ class FullscreenEditor(
         })
         actions.addView(apply, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         panel.addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        panel.addView(slider, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)))
+        panel.addView(slider, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(26)))
         panel.addView(actions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -2853,9 +2831,9 @@ class FullscreenEditor(
         })
         loopCutPanel = panel
         loopCutApplyButton = apply
-        addView(panel, LayoutParams(dp(280), LayoutParams.WRAP_CONTENT).apply {
+        addView(panel, LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            setMargins(dp(12), 0, dp(12), dp(18))
+            setMargins(dp(8), 0, dp(8), dp(10))
         })
         panel.bringToFront()
     }
@@ -2895,10 +2873,10 @@ class FullscreenEditor(
         val selectionStillMatches = scene.selectedObjectId() == state.objectId &&
             selection != null &&
             selection.objectId == state.objectId &&
-            selection.mode == MeshSelectionMode.FACE &&
-            selection.positions.contentEquals(state.selectedFace)
+            selection.mode == MeshSelectionMode.EDGE &&
+            selection.positions.contentEquals(state.selectedEdge)
         if (!selectionStillMatches) {
-            Toast.makeText(context, "Loop Cut cancelled because the selected face changed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Loop Cut cancelled because the selected edge changed", Toast.LENGTH_SHORT).show()
             closeLoopCutPanel()
             return
         }
