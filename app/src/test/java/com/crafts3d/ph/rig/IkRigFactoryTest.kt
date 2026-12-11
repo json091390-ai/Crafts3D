@@ -68,6 +68,37 @@ class IkRigFactoryTest {
         assertTrue(solved.last().x > 0.99f)
     }
 
+    @Test fun ikHistoryUndoRedoRestoresImmutableRigSnapshotsAndClearsRedoOnNewEdit() {
+        val initial = IkRigFactory.humanoid("character-1", Vector3(1f, 1f, 1f))
+        val firstEdit = IkRigFactory.updateBone(
+            initial,
+            initial.bones.first { it.id == "upper_arm_l" }.copy(tail = Vector3(0.7f, 0.3f, 0f))
+        )
+        val secondEdit = IkRigFactory.updateBone(
+            firstEdit,
+            firstEdit.bones.first { it.id == "hand_l" }.copy(tail = Vector3(0.8f, 0.1f, 0f))
+        )
+        val history = IkRigHistory()
+        history.record(initial, firstEdit)
+        history.record(firstEdit, secondEdit)
+
+        assertTrue(history.canUndo)
+        assertEquals(firstEdit, history.undo())
+        assertTrue(history.canRedo)
+        assertEquals(secondEdit, history.redo())
+        assertEquals(firstEdit, history.undo())
+
+        val replacement = IkRigFactory.updateBone(
+            firstEdit,
+            firstEdit.bones.first { it.id == "hand_l" }.copy(tail = Vector3(0.9f, 0.2f, 0f))
+        )
+        history.record(firstEdit, replacement)
+        assertTrue(!history.canRedo)
+        assertEquals(replacement, history.undo())
+        assertEquals(firstEdit, history.undo())
+        assertTrue(!history.canUndo)
+    }
+
     private fun distance(a: Vector3, b: Vector3): Float {
         val x = a.x - b.x; val y = a.y - b.y; val z = a.z - b.z
         return kotlin.math.sqrt(x*x + y*y + z*z)
