@@ -68,6 +68,7 @@ class SceneManager(
     }
 
     private fun beginMutationLocked() {
+        shadowRevisionValue++
         if (historySuppressionDepth > 0) return
         if (undoBatchDepth > 0) {
             if (pendingHistorySnapshot == null) pendingHistorySnapshot = captureSnapshotLocked()
