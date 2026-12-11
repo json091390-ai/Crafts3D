@@ -18,13 +18,22 @@ class SceneManager {
         val projectIdentity: ProjectIdentity,
         val objects: List<SceneObject>,
         val selectedObjectId: String?,
-        val activeCameraId: String?
+        val activeCameraId: String?,
+        val externalState: Any?
     )
 
     private val undoHistory = java.util.ArrayDeque<SceneHistorySnapshot>()
     private val redoHistory = java.util.ArrayDeque<SceneHistorySnapshot>()
     private var historyTransactionStart: SceneHistorySnapshot? = null
+    private var captureExternalHistoryState: (() -> Any?)? = null
+    private var restoreExternalHistoryState: ((Any?) -> Unit)? = null
     private val maxHistoryEntries = 20
+
+    /** Register editor-owned selection state that must travel with Scene history. */
+    fun setHistoryStateHooks(capture: () -> Any?, restore: (Any?) -> Unit) = synchronized(lock) {
+        captureExternalHistoryState = capture
+        restoreExternalHistoryState = restore
+    }
 
     private fun copyForHistory(item: SceneObject): SceneObject = item.copy(
         meshPositions = item.meshPositions?.toList(),
@@ -43,14 +52,21 @@ class SceneManager {
         projectIdentity = projectIdentity.copy(),
         objects = objects.values.map(::copyForHistory),
         selectedObjectId = selectedObjectId,
-        activeCameraId = activeCameraId
+        activeCameraId = activeCameraId,
+        externalState = captureExternalHistoryState?.invoke()
     )
+
+    private fun hasSameSceneState(first: SceneHistorySnapshot, second: SceneHistorySnapshot): Boolean =
+        first.projectIdentity == second.projectIdentity &&
+            first.objects == second.objects &&
+            first.selectedObjectId == second.selectedObjectId &&
+            first.activeCameraId == second.activeCameraId
 
     private fun finishHistoryTransactionLocked() {
         val before = historyTransactionStart ?: return
         historyTransactionStart = null
         val after = historySnapshotLocked()
-        if (before == after) return
+        if (hasSameSceneState(before, after)) return
         undoHistory.addLast(before)
         while (undoHistory.size > maxHistoryEntries) undoHistory.removeFirst()
         redoHistory.clear()
@@ -102,6 +118,7 @@ class SceneManager {
         projectIdentity = snapshot.projectIdentity.copy()
         selectedObjectId = snapshot.selectedObjectId?.takeIf { it in objects }
         activeCameraId = snapshot.activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
+        restoreExternalHistoryState?.invoke(snapshot.externalState)
         shadowRevisionValue++
     }
 
