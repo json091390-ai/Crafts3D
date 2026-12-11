@@ -99,6 +99,8 @@ class FullscreenEditor(
     private var activeIkTool = RiggingTool.MOVE
     private var activeIkMode = RiggingMode.EASY
     private var nextIkMirrorDirection = com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT
+    private var selectedIkBoneId: String? = null
+    private var ikBoneDragging = false
     private var ikLastX = 0f
     private var ikLastY = 0f
     private var ikLastPinchDistance = 0f
@@ -3336,6 +3338,8 @@ class FullscreenEditor(
         activeIkTarget = world.position
         activeIkMode = RiggingMode.EASY
         activeIkRig = IkRigFactory.humanoid(selected.id, com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)).copy(mode = activeIkMode)
+        selectedIkBoneId = null
+        renderer.setSelectedIkBoneId(null)
         renderer.setIkRigData(activeIkRig)
         activeIkTool = RiggingTool.IK_TARGET
         setIkTargetToLeftHand(selected.id)
@@ -3373,6 +3377,9 @@ class FullscreenEditor(
         ikSavedVisibility = null
         ikRiggingOverlay.visibility = View.GONE
         renderer.setIkRigData(null)
+        renderer.setSelectedIkBoneId(null)
+        selectedIkBoneId = null
+        ikBoneDragging = false
         renderer.setIkTargetPosition(null)
         activeIkRig = null
         activeIkTool = RiggingTool.MOVE
@@ -3414,10 +3421,11 @@ class FullscreenEditor(
                 val count = activeIkRig?.bones?.size ?: 0
                 ikRiggingOverlay.setStatus("Humanoid template created: " + count + " bones")
             }
-            RiggingTool.BONE, RiggingTool.JOINT -> ikRiggingOverlay.setStatus(
-                if (activeIkRig?.mode == RiggingMode.ADVANCED) "Advanced " + tool.name.lowercase() + " tool selected"
-                else "Switch to ADV mode to edit bones manually"
-            )
+            RiggingTool.BONE, RiggingTool.JOINT -> {
+                if (activeIkMode == RiggingMode.ADVANCED) {
+                    ikRiggingOverlay.setStatus("Tap a bone to select; drag to move it")
+                } else ikRiggingOverlay.setStatus("Switch to ADV mode to edit bones manually")
+            }
             RiggingTool.IK_TARGET, RiggingTool.POLE -> ikRiggingOverlay.setStatus(tool.name.replace('_', ' ') + " control selected")
             RiggingTool.MIRROR_BONES -> {
                 if (activeIkMode != RiggingMode.ADVANCED) {
@@ -3455,8 +3463,23 @@ class FullscreenEditor(
                 ikLastX = event.x
                 ikLastY = event.y
                 ikLastPinchDistance = 0f
+                ikBoneDragging = false
+                if (activeIkMode == RiggingMode.ADVANCED &&
+                    (activeIkTool == RiggingTool.BONE || activeIkTool == RiggingTool.JOINT)
+                ) {
+                    val hit = renderer.pickIkBoneAtScreen(event.x, event.y)
+                    selectedIkBoneId = hit
+                    renderer.setSelectedIkBoneId(hit)
+                    ikBoneDragging = hit != null
+                    ikRiggingOverlay.setStatus(
+                        hit?.let { "Selected bone: " + activeIkRig?.bones?.firstOrNull { bone -> bone.id == it }?.name.orEmpty() + " — drag to move" }
+                            ?: "No bone selected — tap closer to a bone"
+                    )
+                    glView.requestRender()
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                ikBoneDragging = false
                 if (event.pointerCount >= 2) ikLastPinchDistance = ikPointerDistance(event)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -3464,6 +3487,19 @@ class FullscreenEditor(
                     val distance = ikPointerDistance(event)
                     if (ikLastPinchDistance > 0f && distance > 0f) camera.zoom((ikLastPinchDistance - distance) * 0.0015f)
                     ikLastPinchDistance = distance
+                } else if (ikBoneDragging && activeIkMode == RiggingMode.ADVANCED) {
+                    val rig = activeIkRig
+                    val boneId = selectedIkBoneId
+                    val bone = rig?.bones?.firstOrNull { it.id == boneId }
+                    if (rig != null && bone != null && !bone.locked) {
+                        val delta = renderer.ikScreenDeltaToLocal(rig.ownerId, event.x - ikLastX, event.y - ikLastY)
+                        val edited = bone.copy(
+                            head = bone.head.copy(x = bone.head.x + delta.x, y = bone.head.y + delta.y, z = bone.head.z + delta.z),
+                            tail = bone.tail.copy(x = bone.tail.x + delta.x, y = bone.tail.y + delta.y, z = bone.tail.z + delta.z)
+                        )
+                        activeIkRig = IkRigFactory.updateBone(rig, edited, rig.liveMirror)
+                        renderer.setIkRigData(activeIkRig)
+                    }
                 } else {
                     camera.orbit(event.x - ikLastX, event.y - ikLastY)
                 }
@@ -3471,7 +3507,14 @@ class FullscreenEditor(
                 ikLastY = event.y
                 glView.requestRender()
             }
-            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> ikLastPinchDistance = 0f
+            MotionEvent.ACTION_POINTER_UP -> {
+                ikLastPinchDistance = 0f
+                ikBoneDragging = false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                ikLastPinchDistance = 0f
+                ikBoneDragging = false
+            }
         }
         return true
     }
