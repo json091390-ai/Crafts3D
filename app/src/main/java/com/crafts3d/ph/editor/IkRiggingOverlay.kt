@@ -31,6 +31,7 @@ class IkRiggingOverlay(
     private var mode = RiggingMode.EASY
     private val modeButton = TextView(context)
     private val toolButtons = mutableListOf<TextView>()
+    private lateinit var statusLabel: TextView
 
     init {
         isClickable = false
@@ -101,6 +102,14 @@ class IkRiggingOverlay(
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), dp(8), dp(8), 0)
         })
+        statusLabel = TextView(context).apply {
+            text = "IK Rigging ready"
+            textSize = 9f
+            setTextColor(Color.rgb(210, 222, 238))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = panelBackground()
+            maxLines = 2
+        }
         addView(statusLabel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
             setMargins(dp(10), dp(58), dp(10), 0)
@@ -110,15 +119,6 @@ class IkRiggingOverlay(
             gravity = Gravity.BOTTOM or Gravity.END
             setMargins(0, 0, dp(14), dp(18))
         })
-    }
-
-    private val statusLabel = TextView(context).apply {
-        text = "IK Rigging ready"
-        textSize = 9f
-        setTextColor(Color.rgb(210, 222, 238))
-        setPadding(dp(8), dp(5), dp(8), dp(5))
-        background = panelBackground()
-        maxLines = 2
     }
 
     fun setStatus(message: String) {
