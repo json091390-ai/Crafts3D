@@ -55,6 +55,25 @@ object IkRigFactory {
         return IkRigData(ownerId, bones)
     }
 
+    fun solveChain(rig: IkRigData, rootBoneId: String, effectorBoneId: String, target: Vector3): IkRigData {
+        val byId = rig.bones.associateBy { it.id }
+        val chain = mutableListOf<RigBone>()
+        var current = byId[effectorBoneId] ?: return rig
+        while (true) {
+            chain += current
+            if (current.id == rootBoneId) break
+            current = byId[current.parentId] ?: return rig
+        }
+        chain.reverse()
+        if (chain.size < 2) return rig
+        val points = listOf(chain.first().head) + chain.map { it.tail }
+        val solved = IkFabrikSolver.solve(points, target)
+        val updates = chain.mapIndexed { index, bone ->
+            bone.id to bone.copy(head = solved[index], tail = solved[index + 1])
+        }.toMap()
+        return rig.copy(bones = rig.bones.map { updates[it.id] ?: it })
+    }
+
     fun addBone(rig: IkRigData, name: String, parentId: String?, head: Vector3, tail: Vector3): IkRigData {
         require(name.isNotBlank()) { "Bone name cannot be blank" }
         require(rig.bones.none { it.name.equals(name, ignoreCase = true) }) { "Bone name already exists" }
