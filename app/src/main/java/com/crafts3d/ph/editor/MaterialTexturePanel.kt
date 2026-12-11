@@ -15,6 +15,8 @@ import android.widget.Toast
 import android.app.AlertDialog
 import com.crafts3d.ph.scene.PbrMaterial
 import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.engine.MeshComponentSelectionState
+import com.crafts3d.ph.engine.MeshSelectionMode
 
 /**
  * Functional first MTS slice: project material library, per-object slots and
@@ -24,6 +26,7 @@ import com.crafts3d.ph.scene.SceneManager
 class MaterialTexturePanel(
     context: Context,
     private val scene: SceneManager,
+    private val meshSelection: MeshComponentSelectionState,
     private val onChanged: () -> Unit
 ) : LinearLayout(context) {
     private val contentColumn: LinearLayout
@@ -189,7 +192,47 @@ class MaterialTexturePanel(
             }
         }
         addSection("Face Assignment") {
-            addHint("Face selection and per-face viewport material rendering are scheduled for the next MTS implementation slice.")
+            val selection = meshSelection.snapshot()?.takeIf { it.mode == MeshSelectionMode.FACE }
+            val target = selection?.let { scene.getObject(it.objectId) }
+            val faceIndex = selection?.faceIndex
+            if (target == null || faceIndex == null || target.meshTopology == null) {
+                addHint("Enter Face Mode, tap a polygon face, then use these controls. Legacy triangle-only meshes need topology before face assignment.")
+            } else {
+                addHint("Target: ${target.name}  •  Face ${faceIndex + 1} of ${target.meshTopology.faces.size}")
+                addHint("Active slot: " + (target.materialSlots.getOrNull(target.activeMaterialSlotIndex)
+                    ?.let { scene.getMaterial(it)?.name } ?: "No active material slot"))
+                actionRow("Assign Active Slot to Selected Face") {
+                    val ok = scene.assignMaterialToFaces(target.id, setOf(faceIndex), target.activeMaterialSlotIndex)
+                    changed(ok, "Add a material slot before assigning a face")
+                }
+                actionRow("Assign Material to Selected Face") {
+                    chooseMaterial { materialId ->
+                        val current = scene.getObject(target.id) ?: return@chooseMaterial
+                        var slot = current.materialSlots.indexOf(materialId)
+                        if (slot < 0) {
+                            val added = scene.addMaterialSlot(target.id, materialId)
+                            slot = if (added) scene.getObject(target.id)?.materialSlots?.lastIndex ?: -1 else -1
+                        }
+                        val ok = slot >= 0 && scene.assignMaterialToFaces(target.id, setOf(faceIndex), slot)
+                        changed(ok, "Could not assign material to this face")
+                    }
+                }
+                actionRow("Assign Active Slot to All Faces") {
+                    val count = target.meshTopology.faces.size
+                    val ok = count > 0 && scene.assignMaterialToFaces(target.id, (0 until count).toSet(), target.activeMaterialSlotIndex)
+                    changed(ok, "Add a material slot before assigning all faces")
+                }
+                actionRow("Clear Selected Face Assignment") {
+                    changed(scene.clearFaceMaterialAssignments(target.id, setOf(faceIndex)), "Could not clear selected face")
+                }
+                actionRow("Clear All Face Assignments") {
+                    changed(scene.clearFaceMaterialAssignments(target.id), "Could not clear face assignments")
+                }
+                val assignedSlot = target.faceMaterialAssignments[faceIndex]
+                val assignedName = assignedSlot?.let { target.materialSlots.getOrNull(it) }
+                    ?.let { scene.getMaterial(it)?.name } ?: "Object default"
+                addHint("Current face material: " + assignedName)
+            }
         }
         addSection("Texture Manager") {
             addHint("Texture import and project asset copying are not enabled until the texture asset pipeline is implemented.")

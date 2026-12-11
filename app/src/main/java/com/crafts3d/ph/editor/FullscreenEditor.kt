@@ -457,7 +457,10 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), dp(8), dp(8), 0)
         })
-        mtsPanel = MaterialTexturePanel(context, scene) { glView.requestRender() }.apply { visibility = View.GONE }
+        mtsPanel = MaterialTexturePanel(context, scene, meshSelectionState) { glView.requestRender() }.apply { visibility = View.GONE }
+        meshSelectionState.setSelectionChangeListener {
+            post { if (::mtsPanel.isInitialized) mtsPanel.refresh() }
+        }
         val mtsWidthDp = minOf(310, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 24).coerceAtLeast(180))
         addView(mtsPanel, LayoutParams(dp(mtsWidthDp), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.END

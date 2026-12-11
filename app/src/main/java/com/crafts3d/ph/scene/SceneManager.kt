@@ -373,12 +373,26 @@ class SceneManager {
         true
     }
 
+    /** Attach generated primitive topology once so Face Mode assignments have stable polygon indices. */
+    fun setMeshTopologyIfAbsent(id: String, topology: MeshTopology): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (current.locked || current.type !in setOf(SceneObjectType.SHAPE, SceneObjectType.OBJECT, SceneObjectType.CHARACTER) ||
+            current.meshTopology != null || !topology.isValid()
+        ) return@synchronized false
+        objects[id] = current.copy(meshTopology = topology)
+        true
+    }
+
     /** Replace an object's editable triangle-list geometry after validating the complete payload. */
     fun updateMeshPositions(id: String, positions: List<Float>): Boolean = synchronized(lock) {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions)) return@synchronized false
-        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = null)
+        objects[id] = current.copy(
+            meshPositions = positions.toList(),
+            meshTopology = null,
+            faceMaterialAssignments = emptyMap()
+        )
         true
     }
 
@@ -387,7 +401,15 @@ class SceneManager {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions) || !topology.isValid()) return@synchronized false
-        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = topology, smoothSurface = smoothSurface)
+        // Face indices belong to one exact topology snapshot. Clear assignments when
+        // topology changes so a material can never silently move to a different polygon.
+        val assignments = if (current.meshTopology == topology) current.faceMaterialAssignments else emptyMap()
+        objects[id] = current.copy(
+            meshPositions = positions.toList(),
+            meshTopology = topology,
+            smoothSurface = smoothSurface,
+            faceMaterialAssignments = assignments
+        )
         true
     }
 

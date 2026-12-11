@@ -517,6 +517,7 @@ class CameraInputController(
         val a = tri.copyOfRange(0, 3)
         val b = tri.copyOfRange(3, 6)
         val c = tri.copyOfRange(6, 9)
+        var selectedFaceIndex: Int? = null
         val chosen = when (meshSelection.mode()) {
             MeshSelectionMode.VERTEX -> listOf(a, b, c).minByOrNull { distanceSquared(it, hit) }!!
             MeshSelectionMode.EDGE -> {
@@ -555,6 +556,10 @@ class CameraInputController(
                         meshSelection.clear()
                         return
                     }
+                    selectedFaceIndex = topology.faces.indexOf(polygon).takeIf { it >= 0 }
+                    if (item.meshTopology == null && selectedFaceIndex != null) {
+                        scene.setMeshTopologyIfAbsent(objectId, topology)
+                    }
                     FloatArray(polygon.vertices.size * 3).also { output ->
                         polygon.vertices.forEachIndexed { index, vertexIndex ->
                             val p = topology.vertices[vertexIndex]
@@ -566,7 +571,7 @@ class CameraInputController(
                 }
             }
         }
-        meshSelection.select(objectId, chosen)
+        meshSelection.select(objectId, chosen, selectedFaceIndex)
         if (meshSelection.mode() == MeshSelectionMode.FACE) {
             meshSelection.recordFaceTap(objectId, chosen)
         }
