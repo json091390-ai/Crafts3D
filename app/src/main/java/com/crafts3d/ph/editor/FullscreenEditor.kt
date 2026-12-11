@@ -81,7 +81,7 @@ class FullscreenEditor(
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
-    private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
+    private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager, context)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
     private val cameraInput = CameraInputController(
