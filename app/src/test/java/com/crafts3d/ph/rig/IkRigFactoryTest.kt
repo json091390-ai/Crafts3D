@@ -34,6 +34,32 @@ class IkRigFactoryTest {
         assertTrue(solved.bones.first { it.id == "hand_l" }.tail != rig.bones.first { it.id == "hand_l" }.tail)
     }
 
+    @Test fun manualMirrorCopiesLeftBonesAcrossLocalXAndKeepsCenterlineBones() {
+        val rig = IkRigFactory.humanoid("character-1", Vector3(1f, 1f, 1f))
+        val mirrored = IkRigFactory.mirrorSide(rig, MirrorDirection.LEFT_TO_RIGHT)
+        val left = mirrored.bones.first { it.id == "upper_arm_l" }
+        val right = mirrored.bones.first { it.id == "upper_arm_r" }
+        assertEquals(-left.head.x, right.head.x, 0.0001f)
+        assertEquals(left.head.y, right.head.y, 0.0001f)
+        assertEquals(left.tail.z, right.tail.z, 0.0001f)
+        assertEquals("chest", right.parentId)
+        assertEquals(rig.bones.first { it.id == "spine" }, mirrored.bones.first { it.id == "spine" })
+    }
+
+    @Test fun liveMirrorReflectsEditedBoneToOppositeSide() {
+        val rig = IkRigFactory.humanoid("character-1", Vector3(1f, 1f, 1f))
+        val edited = rig.bones.first { it.id == "upper_arm_l" }.copy(
+            head = Vector3(0.2f, 0.3f, 0.1f),
+            tail = Vector3(0.4f, 0.2f, 0.1f)
+        )
+        val mirrored = IkRigFactory.updateBone(rig, edited, liveMirror = true)
+        val right = mirrored.bones.first { it.id == "upper_arm_r" }
+        assertEquals(-edited.head.x, right.head.x, 0.0001f)
+        assertEquals(edited.head.y, right.head.y, 0.0001f)
+        assertEquals(-edited.tail.x, right.tail.x, 0.0001f)
+        assertTrue(mirrored.liveMirror)
+    }
+
     @Test fun fabrikStretchesTowardUnreachableTargetWithoutMovingRoot() {
         val chain = listOf(Vector3(0f, 0f, 0f), Vector3(0f, 1f, 0f))
         val solved = IkFabrikSolver.solve(chain, Vector3(3f, 0f, 0f))
