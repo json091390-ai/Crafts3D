@@ -48,6 +48,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest :app:lintDebug
 
       - name: Run Android instrumentation tests on emulator
+        if: always() && !cancelled()
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
