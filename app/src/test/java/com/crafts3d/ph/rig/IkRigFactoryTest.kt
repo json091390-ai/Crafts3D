@@ -94,8 +94,10 @@ class IkRigFactoryTest {
         )
         history.record(firstEdit, replacement)
         assertTrue(!history.canRedo)
-        assertEquals(replacement, history.undo())
+        // Undo returns the state before the replacement edit.
         assertEquals(firstEdit, history.undo())
+        // The previous recorded edit returns to the original rig.
+        assertEquals(initial, history.undo())
         assertTrue(!history.canUndo)
     }
 
