@@ -261,9 +261,8 @@ class CameraInputController(
                                                 }
                                             }
                                         }
-                                        if (!vertexBoxActive) {
                     if (!vertexBoxActive) {
-                    val dx = event.x - lastX
+                        val dx = event.x - lastX
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
                     if (moved) {
