@@ -392,7 +392,7 @@ class MaterialTexturePanel(
                 addHint("Current face material: " + assignedName)
             }
         }
-        addSection("Texture Manager") {
+        addSection("Texture Materials") {
             textureAssetsPanel()
         }
         addSection("UV Mapping") {
@@ -741,7 +741,10 @@ class MaterialTexturePanel(
             setPadding(dp(4), dp(5), dp(4), dp(4))
         }, LayoutParams(-1, dp(20)))
         val grid = GridLayout(context).apply { columnCount = 8; rowCount = 3; useDefaultMargins = false }
+        val rowCounts = IntArray(3)
         colors.take(24).forEachIndexed { index, color ->
+            val rowIndex = ((index * 3) / colors.size.coerceAtLeast(1)).coerceAtMost(2)
+            val columnIndex = rowCounts[rowIndex]++
             val hex = String.format("#%06X", color and 0xFFFFFF)
             val tile = LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -766,7 +769,7 @@ class MaterialTexturePanel(
                 setTextColor(Color.rgb(190, 205, 225))
             }, LayoutParams(-1, dp(12)))
             grid.addView(tile, GridLayout.LayoutParams(
-                GridLayout.spec(index / 8, 1, 1f), GridLayout.spec(index % 8, 1, 1f)
+                GridLayout.spec(rowIndex, 1, 1f), GridLayout.spec(columnIndex, 1, 1f)
             ).apply { width = 0; height = dp(43) })
         }
         parent.addView(grid, LayoutParams(-1, dp(129)))
@@ -863,9 +866,9 @@ class MaterialTexturePanel(
         listOf("plastic", "acrylic", "nylon", "pvc").any { name.contains(it, true) } -> "Plastic"
         listOf("canvas", "denim", "leather", "velvet").any { name.contains(it, true) } -> "Fabric"
         listOf("granite", "marble", "slate", "concrete").any { name.contains(it, true) } -> "Stone"
-        listOf("paint", "enamel").any { name.contains(it, true) } -> "Paint"
         listOf("rubber", "silicone", "epdm", "neoprene").any { name.contains(it, true) } -> "Rubber"
-        listOf("porcelain", "ceramic", "terracotta").any { name.contains(it, true) } -> "Ceramic"
+        listOf("porcelain", "ceramic", "terracotta", "enamel").any { name.contains(it, true) } -> "Ceramic"
+        name.contains("paint", true) -> "Paint"
         else -> "Paint"
     }
 
