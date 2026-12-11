@@ -36,6 +36,7 @@ class Renderer3D(
     @Volatile private var editingMode = false
     @Volatile private var ikRiggingMode = false
     @Volatile private var ikRigData: IkRigData? = null
+    @Volatile private var selectedIkBoneId: String? = null
     @Volatile private var ikTargetPosition: com.crafts3d.ph.scene.Vector3? = null
     private data class LoopCutPreview(val objectId: String, val edgePositions: FloatArray)
     @Volatile private var loopCutPreview: LoopCutPreview? = null
@@ -497,7 +498,75 @@ class Renderer3D(
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
     fun setIkRiggingMode(enabled: Boolean) { ikRiggingMode = enabled }
     fun setIkRigData(data: IkRigData?) { ikRigData = data }
+    fun setSelectedIkBoneId(id: String?) { selectedIkBoneId = id }
     fun setIkTargetPosition(position: com.crafts3d.ph.scene.Vector3?) { ikTargetPosition = position }
+
+    /** Pick the closest visible rig bone in screen space using the exact rendered view-projection. */
+    fun pickIkBoneAtScreen(screenX: Float, screenY: Float, tolerancePixels: Float = 28f): String? {
+        val rig = ikRigData ?: return null
+        val owner = scene.worldMatrix(rig.ownerId) ?: return null
+        val vp = interactionViewProjection
+        val frame = interactionFrame
+        if (frame.size < 4 || frame[2] <= 0 || frame[3] <= 0) return null
+        fun project(local: com.crafts3d.ph.scene.Vector3): Pair<Float, Float>? {
+            val world = FloatArray(4)
+            Matrix.multiplyMV(world, 0, owner, 0, floatArrayOf(local.x, local.y, local.z, 1f), 0)
+            val clip = FloatArray(4)
+            Matrix.multiplyMV(clip, 0, vp, 0, world, 0)
+            if (clip[3] <= 0.00001f) return null
+            val nx = clip[0] / clip[3]
+            val ny = clip[1] / clip[3]
+            val x = frame[0] + (nx + 1f) * 0.5f * frame[2]
+            val y = viewportHeight - (frame[1] + (ny + 1f) * 0.5f * frame[3])
+            return x to y
+        }
+        fun distanceToSegment(px: Float, py: Float, a: Pair<Float, Float>, b: Pair<Float, Float>): Float {
+            val dx = b.first - a.first
+            val dy = b.second - a.second
+            val length2 = dx * dx + dy * dy
+            val t = if (length2 <= 0.0001f) 0f else
+                (((px - a.first) * dx + (py - a.second) * dy) / length2).coerceIn(0f, 1f)
+            return kotlin.math.hypot(px - (a.first + t * dx), py - (a.second + t * dy))
+        }
+        var bestId: String? = null
+        var bestDistance = tolerancePixels
+        rig.bones.forEach { bone ->
+            val head = project(bone.head) ?: return@forEach
+            val tail = project(bone.tail) ?: return@forEach
+            val distance = distanceToSegment(screenX, screenY, head, tail)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestId = bone.id
+            }
+        }
+        return bestId
+    }
+
+    /** Convert a screen drag into owner-local translation on the camera-facing plane. */
+    fun ikScreenDeltaToLocal(ownerId: String, deltaX: Float, deltaY: Float): com.crafts3d.ph.scene.Vector3 {
+        val state = camera.snapshot()
+        val frameHeight = interactionFrame.getOrNull(3)?.coerceAtLeast(1) ?: viewportHeight.coerceAtLeast(1)
+        val unitsPerPixel = 2f * state.distance * kotlin.math.tan(Math.toRadians(state.fieldOfView.toDouble() * 0.5)).toFloat() / frameHeight
+        val yaw = Math.toRadians(state.yaw.toDouble())
+        val pitch = Math.toRadians(state.pitch.toDouble())
+        val rightX = kotlin.math.cos(yaw).toFloat()
+        val rightZ = -kotlin.math.sin(yaw).toFloat()
+        val upX = -kotlin.math.sin(pitch).toFloat() * kotlin.math.sin(yaw).toFloat()
+        val upY = kotlin.math.cos(pitch).toFloat()
+        val upZ = -kotlin.math.sin(pitch).toFloat() * kotlin.math.cos(yaw).toFloat()
+        val worldDelta = floatArrayOf(
+            (rightX * deltaX - upX * deltaY) * unitsPerPixel,
+            (-upY * deltaY) * unitsPerPixel,
+            (rightZ * deltaX - upZ * deltaY) * unitsPerPixel,
+            0f
+        )
+        val world = scene.worldMatrix(ownerId) ?: return com.crafts3d.ph.scene.Vector3()
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return com.crafts3d.ph.scene.Vector3()
+        val local = FloatArray(4)
+        Matrix.multiplyMV(local, 0, inverse, 0, worldDelta, 0)
+        return com.crafts3d.ph.scene.Vector3(local[0], local[1], local[2])
+    }
 
     /** Sets or clears the non-destructive Loop Cut preview for one scene object. */
     fun setLoopCutPreview(objectId: String?, edgePositions: FloatArray? = null) {
@@ -2187,7 +2256,8 @@ class Renderer3D(
         rig.bones.forEach { bone ->
             val head = world(bone.head)
             val tail = world(bone.tail)
-            line(head, tail, if (bone.locked) floatArrayOf(0.95f, 0.45f, 0.30f) else boneColor)
+            val selected = bone.id == selectedIkBoneId
+            line(head, tail, when { bone.locked -> floatArrayOf(0.95f, 0.45f, 0.30f); selected -> floatArrayOf(1f, 0.92f, 0.25f); else -> boneColor })
             val size = 0.035f
             line(head.copy(x = head.x - size), head.copy(x = head.x + size), jointColor)
             line(head.copy(y = head.y - size), head.copy(y = head.y + size), jointColor)
