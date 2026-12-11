@@ -627,6 +627,9 @@ class Renderer3D(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // GL object names are invalid after EGL context recreation; force texture re-upload.
+        uploadedMaterialTextureId = 0
+        uploadedMaterialTextureUri = null
         shadowPerformanceManager.invalidateAll()
         attemptedDirectionalShadowResolution = 0
         attemptedPointShadowResolution = 0
