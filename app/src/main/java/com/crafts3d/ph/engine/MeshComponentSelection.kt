@@ -116,12 +116,13 @@ class MeshComponentSelectionState {
 
     @Synchronized
     fun select(objectId: String, positions: FloatArray) {
-        val expected = when (currentMode) {
-            MeshSelectionMode.VERTEX -> 3
-            MeshSelectionMode.EDGE -> 6
-            MeshSelectionMode.FACE -> if (positions.size == 9 || positions.size == 12) positions.size else -1
+        val validSize = when (currentMode) {
+            // Vertex Mode supports one tapped vertex or any number of box-selected vertices.
+            MeshSelectionMode.VERTEX -> positions.size >= 3 && positions.size % 3 == 0
+            MeshSelectionMode.EDGE -> positions.size == 6
+            MeshSelectionMode.FACE -> positions.size == 9 || positions.size == 12
         }
-        if (objectId.isBlank() || positions.size != expected || positions.any { !it.isFinite() }) {
+        if (objectId.isBlank() || !validSize || positions.any { !it.isFinite() }) {
             current = null
         } else {
             current = MeshComponentSelection(objectId, currentMode, positions.copyOf())
