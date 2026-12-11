@@ -24,7 +24,7 @@ class SceneManager {
     private val undoHistory = java.util.ArrayDeque<SceneHistorySnapshot>()
     private val redoHistory = java.util.ArrayDeque<SceneHistorySnapshot>()
     private var historyTransactionStart: SceneHistorySnapshot? = null
-    private val maxHistoryEntries = 100
+    private val maxHistoryEntries = 20
 
     private fun copyForHistory(item: SceneObject): SceneObject = item.copy(
         meshPositions = item.meshPositions?.toList(),
