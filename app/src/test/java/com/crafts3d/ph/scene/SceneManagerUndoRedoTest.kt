@@ -51,6 +51,8 @@ class SceneManagerUndoRedoTest {
         assertEquals(Vector3(3f, 0f, 0f), scene.getObject(item.id)?.transform?.position)
         assertTrue(scene.undo())
         assertEquals(Transform3D(), scene.getObject(item.id)?.transform)
+        assertTrue(scene.undo())
+        assertNull(scene.getObject(item.id))
         assertFalse(scene.undo())
     }
 
