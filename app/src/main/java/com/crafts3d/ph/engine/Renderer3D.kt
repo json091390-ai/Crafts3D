@@ -1961,7 +1961,10 @@ class Renderer3D(
         } else if (item.materialColor != null || isSelected) {
             recolorMesh(item.id, mesh, item.materialColor, isSelected)
         } else mesh
-        drawLitGeometry(displayMesh, drawMode)
+        val faceMaterialsDrawn = item.type != com.crafts3d.ph.scene.SceneObjectType.CAMERA &&
+            item.faceMaterialAssignments.isNotEmpty() &&
+            drawFaceMaterialGroups(item, isSelected)
+        if (!faceMaterialsDrawn) drawLitGeometry(displayMesh, drawMode)
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         // Explicit polygon edges are authoritative for edited meshes: this keeps
@@ -2244,6 +2247,53 @@ class Renderer3D(
         val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
         recoloredMeshes[id] = RecoloredMeshCache(source, null, selected, result)
         return result
+    }
+
+    /**
+     * Draw each authoritative polygon group with its assigned slot Base Color.
+     * Geometry is rebuilt from MeshTopology face indices, never inferred from triangle order.
+     */
+    private fun drawFaceMaterialGroups(item: SceneObject, selected: Boolean): Boolean {
+        val topology = item.meshTopology ?: return false
+        val assignments = item.faceMaterialAssignments.filter { (face, slot) ->
+            face in topology.faces.indices && slot in item.materialSlots.indices &&
+                scene.getMaterial(item.materialSlots[slot]) != null
+        }
+        if (assignments.isEmpty()) return false
+
+        fun drawFaces(faceIndices: List<Int>, color: Int?, cacheKey: String) {
+            if (faceIndices.isEmpty()) return
+            val faces = faceIndices.map { topology.faces[it] }
+            val edges = LinkedHashMap<Long, com.crafts3d.ph.scene.MeshEdge>()
+            faces.forEach { face ->
+                face.vertices.indices.forEach { index ->
+                    val a = face.vertices[index]
+                    val b = face.vertices[(index + 1) % face.vertices.size]
+                    val low = minOf(a, b)
+                    val high = maxOf(a, b)
+                    val key = (low.toLong() shl 32) or (high.toLong() and 0xffffffffL)
+                    edges[key] = com.crafts3d.ph.scene.MeshEdge(a, b)
+                }
+            }
+            val subset = com.crafts3d.ph.scene.MeshTopology(
+                vertices = topology.vertices,
+                edges = edges.values.toList(),
+                faces = faces
+            )
+            val source = runCatching { PrimitiveMeshFactory.createFromTopology(subset) }.getOrNull() ?: return
+            val display = if (color != null || selected) {
+                recolorMesh(item.id + "#face-" + cacheKey, source, color, selected)
+            } else source
+            drawLitGeometry(display, GLES30.GL_TRIANGLES)
+        }
+
+        val assignedIndices = assignments.keys
+        drawFaces(topology.faces.indices.filter { it !in assignedIndices }, item.materialColor, "default")
+        assignments.entries.groupBy { it.value }.toSortedMap().forEach { (slot, entries) ->
+            val material = scene.getMaterial(item.materialSlots[slot]) ?: return@forEach
+            drawFaces(entries.map { it.key }.sorted(), material.baseColor, "slot-$slot")
+        }
+        return true
     }
 
     /** Applies a per-object base material and a cyan whole-object selection tint. */

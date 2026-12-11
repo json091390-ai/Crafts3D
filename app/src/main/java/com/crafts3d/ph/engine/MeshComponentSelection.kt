@@ -10,7 +10,9 @@ data class MeshComponentSelection(
     val objectId: String,
     val mode: MeshSelectionMode,
     /** Triangle, edge, or point coordinates in the selected object's local space. */
-    val positions: FloatArray
+    val positions: FloatArray,
+    /** Stable polygon index in the selected object's current MeshTopology. */
+    val faceIndex: Int? = null
 )
 
 class MeshComponentSelectionState {
@@ -19,10 +21,15 @@ class MeshComponentSelectionState {
     @Volatile private var revision: Long = 0L
     @Volatile private var facePair: FacePairSnapshot = FacePairSnapshot("", FacePairStage.EMPTY, null, null)
     @Volatile private var facePairListener: (() -> Unit)? = null
+    @Volatile private var selectionListener: (() -> Unit)? = null
 
     fun mode(): MeshSelectionMode = currentMode
     fun snapshot(): MeshComponentSelection? = current
     fun version(): Long = revision
+
+    fun setSelectionChangeListener(listener: (() -> Unit)?) {
+        selectionListener = listener
+    }
 
     /** UI listener is invoked after face-pair state changes; callers should post UI work. */
     fun setFacePairChangeListener(listener: (() -> Unit)?) {
@@ -115,18 +122,24 @@ class MeshComponentSelectionState {
     }
 
     @Synchronized
-    fun select(objectId: String, positions: FloatArray) {
+    fun select(objectId: String, positions: FloatArray, faceIndex: Int? = null) {
         val expected = when (currentMode) {
             MeshSelectionMode.VERTEX -> 3
             MeshSelectionMode.EDGE -> 6
             MeshSelectionMode.FACE -> if (positions.size == 9 || positions.size == 12) positions.size else -1
         }
-        if (objectId.isBlank() || positions.size != expected || positions.any { !it.isFinite() }) {
+        if (objectId.isBlank() || positions.size != expected || positions.any { !it.isFinite() } ||
+            (currentMode == MeshSelectionMode.FACE && faceIndex != null && faceIndex < 0)
+        ) {
             current = null
         } else {
-            current = MeshComponentSelection(objectId, currentMode, positions.copyOf())
+            current = MeshComponentSelection(
+                objectId, currentMode, positions.copyOf(),
+                if (currentMode == MeshSelectionMode.FACE) faceIndex else null
+            )
         }
         revision++
+        selectionListener?.invoke()
     }
 
     @Synchronized
@@ -141,6 +154,7 @@ class MeshComponentSelectionState {
         }
         current = selected.copy(positions = moved)
         revision++
+        selectionListener?.invoke()
         return current
     }
 
@@ -149,6 +163,7 @@ class MeshComponentSelectionState {
         if (current != null) {
             current = null
             revision++
+            selectionListener?.invoke()
         }
     }
 }

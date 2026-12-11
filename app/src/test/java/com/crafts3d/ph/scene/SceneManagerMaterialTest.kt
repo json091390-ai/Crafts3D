@@ -103,4 +103,31 @@ class SceneManagerMaterialTest {
         assertEquals(blue.baseColor, manager.getObject(second.id)!!.materialColor)
     }
 
+    @Test
+    fun changingFaceTopologyClearsAssignmentsInsteadOfPaintingWrongFace() {
+        val manager = SceneManager()
+        val material = PbrMaterial(name = "Face Material")
+        assertTrue(manager.addMaterial(material))
+        val firstTopology = MeshTopology(
+            vertices = listOf(Vector3(0f,0f,0f), Vector3(1f,0f,0f), Vector3(0f,1f,0f)),
+            edges = listOf(MeshEdge(0,1), MeshEdge(1,2), MeshEdge(2,0)),
+            faces = listOf(MeshFace(listOf(0,1,2)))
+        )
+        val mesh = SceneObject(
+            name = "Editable Shape", type = SceneObjectType.SHAPE,
+            meshPositions = listOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f),
+            meshTopology = firstTopology
+        )
+        assertTrue(manager.addObject(mesh))
+        assertTrue(manager.addMaterialSlot(mesh.id, material.id))
+        assertTrue(manager.assignMaterialToFaces(mesh.id, setOf(0), 0))
+        val changedTopology = firstTopology.copy(
+            vertices = listOf(Vector3(0f,0f,0f), Vector3(0f,1f,0f), Vector3(1f,0f,0f))
+        )
+        assertTrue(manager.updateMeshGeometry(
+            mesh.id, listOf(0f,0f,0f, 0f,1f,0f, 1f,0f,0f), changedTopology
+        ))
+        assertTrue(manager.getObject(mesh.id)!!.faceMaterialAssignments.isEmpty())
+    }
+
 }
