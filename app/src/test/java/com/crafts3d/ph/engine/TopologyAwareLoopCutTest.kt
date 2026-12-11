@@ -37,6 +37,7 @@ class TopologyAwareLoopCutTest {
         assertEquals(topology.faces.size + result.splitFaceCount, result.topology.faces.size)
         assertTrue(result.topology.faces.all { it.vertices.size == 4 })
         assertTrue("Every generated loop segment is a permanent cut boundary", result.topology.cutEdges.isNotEmpty())
+        assertEquals(result.splitFaceCount, result.loopEdges.size)
         assertEquals(0, result.topology.subdivisionEdges.size)
         assertEquals(result.topology.faces.size * 18, result.positions.size)
 
@@ -54,6 +55,29 @@ class TopologyAwareLoopCutTest {
                     (edge.a == diagonalB && edge.b == diagonalA)
             })
         }
+    }
+
+    @Test
+    fun topFaceAndFrontFaceUseTheirRequestedCutDirections() {
+        val topResult = TopologyAwareLoopCut.cut(source, topology, face(4), 0.5f, 1)
+        assertNotNull(topResult)
+        topResult!!
+        topResult.loopEdges.forEach { edge ->
+            val a = topResult.topology.vertices[edge.a]
+            val b = topResult.topology.vertices[edge.b]
+            assertEquals(a.x, b.x, 0.0001f)
+        }
+
+        val frontResult = TopologyAwareLoopCut.cut(source, topology, face(1), 0.5f, 1)
+        assertNotNull(frontResult)
+        frontResult!!
+        frontResult.loopEdges.forEach { edge ->
+            val a = frontResult.topology.vertices[edge.a]
+            val b = frontResult.topology.vertices[edge.b]
+            assertEquals(a.y, b.y, 0.0001f)
+        }
+        assertTrue(topResult.topology.isValid())
+        assertTrue(frontResult.topology.isValid())
     }
 
     @Test
