@@ -192,3 +192,39 @@ object IkFabrikSolver {
     private operator fun Vector3.plus(other: Vector3) = Vector3(x + other.x, y + other.y, z + other.z)
     private operator fun Vector3.times(value: Float) = Vector3(x * value, y * value, z * value)
 }
+
+
+/**
+ * Independent rig-edit history. It stores immutable rig snapshots so IK Undo/Redo
+ * never consumes or rewinds the SceneManager's object-edit history.
+ */
+class IkRigHistory {
+    private val undoStack = mutableListOf<Pair<IkRigData, IkRigData>>()
+    private val redoStack = mutableListOf<Pair<IkRigData, IkRigData>>()
+
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    fun record(before: IkRigData, after: IkRigData) {
+        if (before == after) return
+        undoStack += before to after
+        redoStack.clear()
+    }
+
+    fun undo(): IkRigData? {
+        val entry = undoStack.removeLastOrNull() ?: return null
+        redoStack += entry
+        return entry.first
+    }
+
+    fun redo(): IkRigData? {
+        val entry = redoStack.removeLastOrNull() ?: return null
+        undoStack += entry
+        return entry.second
+    }
+
+    fun clear() {
+        undoStack.clear()
+        redoStack.clear()
+    }
+}
