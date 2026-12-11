@@ -302,7 +302,6 @@ class MaterialTexturePanel(
                         pbrPropertyRow("Metallic", material.metallic, 0f, 1f) { previewPbr(material.copy(metallic = it)) }
                         pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
                         pbrPropertyRow("Normal Strength", material.normalStrength, 0f, 4f) { previewPbr(material.copy(normalStrength = it)) }
-                        pbrPropertyRow("Ambient Occlusion", material.ambientOcclusionStrength, 0f, 1f) { previewPbr(material.copy(ambientOcclusionStrength = it)) }
                     }
                     "Woods", "Fabric", "Stones" -> {
                         pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
@@ -312,7 +311,6 @@ class MaterialTexturePanel(
                     "Paints" -> {
                         pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
                         pbrPropertyRow("Metallic", material.metallic, 0f, 1f) { previewPbr(material.copy(metallic = it)) }
-                        pbrPropertyRow("Emission Strength", material.emissionStrength, 0f, 10f) { previewPbr(material.copy(emissionStrength = it)) }
                     }
                 }
                 actionRow("Apply  ✓") { applyPbrChanges() }
@@ -664,8 +662,12 @@ class MaterialTexturePanel(
                 background = roundedBackground(Color.argb(165, 10, 22, 38), 8)
             }
             addColorGrid(colorsBody, "DEFAULT COLORS", listOf(
-                0xFFFF5733.toInt(), 0xFF33FF57.toInt(), 0xFF3357FF.toInt(),
-                Color.BLACK, Color.WHITE
+                0xFFFF3B30.toInt(), 0xFFFF9500.toInt(), 0xFFFFCC00.toInt(), 0xFF34C759.toInt(),
+                0xFF00C7BE.toInt(), 0xFF32ADE6.toInt(), 0xFF007AFF.toInt(), 0xFF5856D6.toInt(),
+                0xFFAF52DE.toInt(), 0xFFFF2D55.toInt(), 0xFF8B4513.toInt(), 0xFFD2691E.toInt(),
+                0xFFFFD700.toInt(), 0xFFB0C4DE.toInt(), 0xFF4682B4.toInt(), 0xFF2E8B57.toInt(),
+                0xFF8B0000.toInt(), 0xFF800080.toInt(), 0xFF00BCD4.toInt(), 0xFF4CAF50.toInt(),
+                0xFF777777.toInt(), 0xFF1E1E1E.toInt(), Color.BLACK, Color.WHITE
             ), false)
             addColorGrid(colorsBody, "CUSTOM COLOR PALETTE", loadCustomColors(), true)
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -783,6 +785,12 @@ class MaterialTexturePanel(
             private val square = RectF()
             val selectedColor: Int
                 get() = Color.HSVToColor(floatArrayOf(hue, saturation, brightness))
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val width = MeasureSpec.getSize(widthMeasureSpec).takeIf { it > 0 } ?: dp(260)
+                val height = dp(260)
+                setMeasuredDimension(width, height)
+            }
 
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
@@ -960,7 +968,7 @@ class MaterialTexturePanel(
                 paint.color = 0x66FFFFFF; paint.strokeWidth = 1f
                 for (y in 8..92 step 4) canvas.drawLine(0f, y.toFloat(), 96f, y.toFloat(), paint)
             }
-            "Fabrics" -> {
+            "Fabric" -> {
                 paint.color = 0x55302010; paint.strokeWidth = 2f
                 for (p in 8..92 step 8) {
                     canvas.drawLine(p.toFloat(), 0f, p.toFloat(), 96f, paint)
@@ -1096,7 +1104,7 @@ class MaterialTexturePanel(
                 val color = runCatching { Color.parseColor(input.text.toString().trim()) }.getOrNull()
                 if (color == null) {
                     Toast.makeText(context, "Invalid color value", Toast.LENGTH_SHORT).show()
-                } else updateMaterial(material.copy(baseColor = color))
+                } else previewPbr(material.copy(baseColor = color))
             }.show()
     }
 
