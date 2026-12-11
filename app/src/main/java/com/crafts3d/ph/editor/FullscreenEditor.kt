@@ -2799,7 +2799,7 @@ class FullscreenEditor(
         }
         val cancel = TextView(context).apply {
             text = "Cancel"
-            textSize = 13f
+            textSize = 11f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(230, 235, 244))
             setPadding(dp(12), dp(5), dp(12), dp(5))
