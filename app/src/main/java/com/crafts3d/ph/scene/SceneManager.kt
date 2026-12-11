@@ -39,6 +39,7 @@ class SceneManager(
     private val undoHistory = ArrayDeque<SceneSnapshot>()
     private val redoHistory = ArrayDeque<SceneSnapshot>()
     private var pendingHistorySnapshot: SceneSnapshot? = null
+    private var undoBatchDepth = 0
     private val historyLimit = 100
 
     private fun captureSnapshotLocked() = SceneSnapshot(
@@ -61,8 +62,30 @@ class SceneManager(
     }
 
     private fun beginMutationLocked() {
-        commitPendingHistoryLocked()
-        pendingHistorySnapshot = captureSnapshotLocked()
+        if (undoBatchDepth > 0) {
+            if (pendingHistorySnapshot == null) pendingHistorySnapshot = captureSnapshotLocked()
+        } else {
+            commitPendingHistoryLocked()
+            pendingHistorySnapshot = captureSnapshotLocked()
+        }
+        scheduleHistoryStateUpdateLocked()
+    }
+
+    /** Groups repeated pointer-move mutations into one user-visible Undo step. */
+    fun beginUndoBatch() = synchronized(lock) {
+        if (undoBatchDepth == 0) {
+            commitPendingHistoryLocked()
+            pendingHistorySnapshot = captureSnapshotLocked()
+        }
+        undoBatchDepth++
+        scheduleHistoryStateUpdateLocked()
+    }
+
+    /** Commits the current gesture as one history entry when the outer batch ends. */
+    fun endUndoBatch() = synchronized(lock) {
+        if (undoBatchDepth == 0) return@synchronized
+        undoBatchDepth--
+        if (undoBatchDepth == 0) commitPendingHistoryLocked()
         scheduleHistoryStateUpdateLocked()
     }
 
@@ -78,7 +101,6 @@ class SceneManager(
     }
 
     private var historyStateListener: ((Boolean, Boolean) -> Unit)? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     init {
         lightManager?.setBeforeMutationListener {
@@ -98,7 +120,7 @@ class SceneManager(
 
     private fun scheduleHistoryStateUpdateLocked() {
         val listener = historyStateListener ?: return
-        mainHandler.post { listener(canUndo(), canRedo()) }
+        Handler(Looper.getMainLooper()).post { listener(canUndo(), canRedo()) }
     }
 
     /** True when an edit is waiting to be committed as one undoable step. */
@@ -114,6 +136,7 @@ class SceneManager(
 
     /** Restores the complete prior scene state, including hierarchy and selection. */
     fun undo(): Boolean = synchronized(lock) {
+        undoBatchDepth = 0
         commitPendingHistoryLocked()
         if (undoHistory.isEmpty()) return@synchronized false
         redoHistory.addLast(captureSnapshotLocked())
@@ -125,6 +148,7 @@ class SceneManager(
 
     /** Reapplies the scene state most recently undone. */
     fun redo(): Boolean = synchronized(lock) {
+        undoBatchDepth = 0
         commitPendingHistoryLocked()
         if (redoHistory.isEmpty()) return@synchronized false
         undoHistory.addLast(captureSnapshotLocked())
