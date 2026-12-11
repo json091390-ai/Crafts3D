@@ -98,6 +98,7 @@ class FullscreenEditor(
     private var activeIkTarget = com.crafts3d.ph.scene.Vector3()
     private var activeIkTool = RiggingTool.MOVE
     private var activeIkMode = RiggingMode.EASY
+    private var nextIkMirrorDirection = com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT
     private var ikLastX = 0f
     private var ikLastY = 0f
     private var ikLastPinchDistance = 0f
@@ -3418,6 +3419,30 @@ class FullscreenEditor(
                 else "Switch to ADV mode to edit bones manually"
             )
             RiggingTool.IK_TARGET, RiggingTool.POLE -> ikRiggingOverlay.setStatus(tool.name.replace('_', ' ') + " control selected")
+            RiggingTool.MIRROR_BONES -> {
+                if (activeIkMode != RiggingMode.ADVANCED) {
+                    ikRiggingOverlay.setStatus("Switch to ADV to use Manual Mirror Bones")
+                } else {
+                    val direction = nextIkMirrorDirection
+                    activeIkRig = activeIkRig?.let { com.crafts3d.ph.rig.IkRigFactory.mirrorSide(it, direction) }
+                    renderer.setIkRigData(activeIkRig)
+                    nextIkMirrorDirection = if (direction == com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT)
+                        com.crafts3d.ph.rig.MirrorDirection.RIGHT_TO_LEFT else com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT
+                    ikRiggingOverlay.setStatus(if (direction == com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT)
+                        "Mirrored LEFT bones to RIGHT across X centerline" else "Mirrored RIGHT bones to LEFT across X centerline")
+                    glView.requestRender()
+                }
+            }
+            RiggingTool.LIVE_MIRROR -> {
+                if (activeIkMode != RiggingMode.ADVANCED) {
+                    ikRiggingOverlay.setStatus("Switch to ADV to enable Live Mirror")
+                } else {
+                    val enabled = !(activeIkRig?.liveMirror ?: false)
+                    activeIkRig = activeIkRig?.copy(liveMirror = enabled)
+                    renderer.setIkRigData(activeIkRig)
+                    ikRiggingOverlay.setStatus(if (enabled) "Live Mirror ON — paired bone edits will reflect across X" else "Live Mirror OFF")
+                }
+            }
             RiggingTool.AUTO_WEIGHT -> ikRiggingOverlay.setStatus("Auto Weight is queued for the skinning implementation phase")
             RiggingTool.TEST_POSE -> ikRiggingOverlay.setStatus("Test Pose selected — live bone deformation is the next integration stage")
             RiggingTool.MOVE, RiggingTool.ROTATE -> ikRiggingOverlay.setStatus("IK " + tool.name.lowercase() + " control selected")
