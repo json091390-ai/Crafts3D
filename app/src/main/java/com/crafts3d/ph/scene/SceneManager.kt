@@ -69,6 +69,11 @@ class SceneManager(
 
     private fun beginMutationLocked() {
         shadowRevisionValue++
+        beginHistoryMutationLocked()
+    }
+
+    /** Records non-geometry edits without invalidating scene shadow caches. */
+    private fun beginHistoryMutationLocked() {
         if (historySuppressionDepth > 0) return
         if (undoBatchDepth > 0) {
             if (pendingHistorySnapshot == null) pendingHistorySnapshot = captureSnapshotLocked()
@@ -131,7 +136,7 @@ class SceneManager(
 
     init {
         lightManager?.setBeforeMutationListener {
-            synchronized(lock) { beginMutationLocked() }
+            synchronized(lock) { beginHistoryMutationLocked() }
         }
         animationEngine?.setBeforeMutationListener {
             synchronized(lock) { beginMutationLocked() }
@@ -371,7 +376,7 @@ class SceneManager(
     }
 
     fun selectObject(id: String?): Boolean = synchronized(lock) {
-        beginMutationLocked()
+        beginHistoryMutationLocked()
         if (id == null) {
             selectedObjectId = null
             return@synchronized true
@@ -771,7 +776,7 @@ class SceneManager(
         }
 
     fun clearSelection() = synchronized(lock) {
-        beginMutationLocked()
+        beginHistoryMutationLocked()
         selectedObjectId = null
     }
 }
