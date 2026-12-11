@@ -10,6 +10,10 @@ import com.crafts3d.ph.animation.TransformKeyframe
 import com.crafts3d.ph.animation.InterpolationMode
 import com.crafts3d.ph.animation.InterpolationCurve
 import com.crafts3d.ph.animation.InterpolationSettings
+import com.crafts3d.ph.rig.BoneInfluence
+import com.crafts3d.ph.rig.VertexSkinWeights
+import com.crafts3d.ph.rig.SkinningMatrix4
+import com.crafts3d.ph.rig.MeshSkinBinding
 import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.BezierPathPoint
 import com.crafts3d.ph.animation.PathMotionAttachment
@@ -27,7 +31,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 10
+    const val CURRENT_SCHEMA_VERSION = 11
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -69,6 +73,7 @@ object SceneProjectCodec {
                     .put("scale", vectorJson(transform.scale)))
                 .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
+                .put("meshSkinBinding", item.meshSkinBinding?.let(::skinBindingJson) ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL))
@@ -542,6 +547,64 @@ object SceneProjectCodec {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun skinBindingJson(binding: MeshSkinBinding): JSONObject {
+        require(binding.ownerId.isNotBlank())
+        require(binding.bindVertices.isNotEmpty() && binding.bindVertices.size == binding.vertexWeights.size)
+        require(binding.bindVertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+        require(binding.vertexWeights.all { it.isValid() })
+        require(binding.inverseBindMatrices.isNotEmpty())
+        require(binding.vertexWeights.all { weights -> weights.influences.all { it.boneId in binding.inverseBindMatrices } })
+        val vertices = JSONArray().apply { binding.bindVertices.forEach { put(vectorJson(it)) } }
+        val weights = JSONArray().apply {
+            binding.vertexWeights.forEach { vertex ->
+                put(JSONArray().apply {
+                    vertex.influences.forEach { influence ->
+                        put(JSONObject().put("boneId", influence.boneId).put("weight", influence.weight.toDouble()))
+                    }
+                })
+            }
+        }
+        val matrices = JSONObject()
+        binding.inverseBindMatrices.toSortedMap().forEach { (boneId, matrix) ->
+            require(boneId.isNotBlank())
+            matrices.put(boneId, JSONArray().apply { matrix.values.forEach { put(it.toDouble()) } })
+        }
+        return JSONObject().put("ownerId", binding.ownerId)
+            .put("bindVertices", vertices).put("vertexWeights", weights)
+            .put("inverseBindMatrices", matrices)
+    }
+
+    private fun readSkinBinding(value: JSONObject): MeshSkinBinding? {
+        return try {
+            val verticesJson = value.getJSONArray("bindVertices")
+            val weightsJson = value.getJSONArray("vertexWeights")
+            val matricesJson = value.getJSONObject("inverseBindMatrices")
+            if (verticesJson.length() !in 1..MeshTopology.MAX_VERTICES ||
+                weightsJson.length() != verticesJson.length() || matricesJson.length() !in 1..512
+            ) return null
+            val vertices = List(verticesJson.length()) { readVector(verticesJson.getJSONObject(it)) }
+            val weights = List(weightsJson.length()) { index ->
+                val entries = weightsJson.getJSONArray(index)
+                if (entries.length() > VertexSkinWeights.MAX_INFLUENCES) return null
+                val influences = List(entries.length()) { influenceIndex ->
+                    val entry = entries.getJSONObject(influenceIndex)
+                    BoneInfluence(entry.getString("boneId"), entry.getDouble("weight").toFloat())
+                }
+                VertexSkinWeights(influences).also { if (!it.isValid()) return null }
+            }
+            val matrices = linkedMapOf<String, SkinningMatrix4>()
+            val keys = matricesJson.keys()
+            while (keys.hasNext()) {
+                val boneId = keys.next()
+                if (boneId.isBlank()) return null
+                val values = matricesJson.getJSONArray(boneId)
+                if (values.length() != 16) return null
+                matrices[boneId] = SkinningMatrix4(List(16) { values.getDouble(it).toFloat() })
+            }
+            MeshSkinBinding(value.getString("ownerId"), vertices, weights, matrices)
+        } catch (_: Exception) { null }
     }
 
     private fun vectorJson(value: Vector3) = JSONObject()
