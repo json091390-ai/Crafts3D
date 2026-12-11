@@ -2892,7 +2892,8 @@ class FullscreenEditor(
         val selection = meshSelectionState.snapshot()
         val item = scene.getObject(state.objectId)
         val selectionStillMatches = scene.selectedObjectId() == state.objectId &&
-            selection?.objectId == state.objectId &&
+            selection != null &&
+            selection.objectId == state.objectId &&
             selection.mode == MeshSelectionMode.FACE &&
             selection.positions.contentEquals(state.selectedFace)
         if (!selectionStillMatches) {
