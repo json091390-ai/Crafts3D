@@ -262,8 +262,19 @@ class PathMotionPanel(
                 addView(input, LayoutParams(-1, dp(40)))
             }
         }
-        AlertDialog.Builder(context).setTitle("Edit Point " + (index + 1))
-            .setView(ScrollView(context).apply { addView(form) })
+        val metrics = resources.displayMetrics
+        val formScroll = ScrollView(context).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            addView(form, ScrollView.LayoutParams(-1, -2))
+            // Keep long point forms inside a compact viewport; the action buttons stay visible.
+            layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                minOf(dp(320), (metrics.heightPixels - dp(180)).coerceAtLeast(dp(180)))
+            )
+        }
+        val dialog = AlertDialog.Builder(context).setTitle("Edit Point " + (index + 1))
+            .setView(formScroll, dp(12), dp(2), dp(12), dp(2))
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Apply") { _, _ ->
                 val v = inputs.map { it.text.toString().toFloatOrNull() }
@@ -271,7 +282,12 @@ class PathMotionPanel(
                 val n = v.map { it!! }
                 val updated = BezierPathPoint(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]), Vector3(n[6], n[7], n[8]))
                 replacePath(path.copy(points = path.points.mapIndexed { i, old -> if (i == index) updated else old }))
-            }.show()
+            }.create()
+        dialog.show()
+        dialog.window?.setLayout(
+            minOf(dp(460), (metrics.widthPixels - dp(32)).coerceAtLeast(dp(240))),
+            LayoutParams.WRAP_CONTENT
+        )
     }
 
     private fun assignPath() {
