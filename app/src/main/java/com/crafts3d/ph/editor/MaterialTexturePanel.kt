@@ -1,12 +1,24 @@
 package com.crafts3d.ph.editor
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.GridLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -28,7 +40,8 @@ class MaterialTexturePanel(
     context: Context,
     private val scene: SceneManager,
     private val meshSelection: MeshComponentSelectionState,
-    private val onChanged: () -> Unit
+    private val onChanged: () -> Unit,
+    private val onRequestTextureImport: () -> Unit = {}
 ) : LinearLayout(context) {
     private val contentColumn: LinearLayout
     private val contentScroll: ScrollView
@@ -36,6 +49,7 @@ class MaterialTexturePanel(
     private var contentExpanded = true
     private var selectedMaterialId: String? = null
     private var selectedTextureChannel: MaterialTextureChannel = MaterialTextureChannel.BASE_COLOR
+    private val categoryByTool = mutableMapOf<String, String>()
 
     init {
         orientation = VERTICAL
@@ -74,7 +88,40 @@ class MaterialTexturePanel(
             addView(contentColumn, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         addView(contentScroll, LayoutParams(-1, dp(420)))
+        ensureBuiltInMaterialAssets()
         refresh()
+    }
+
+    private fun ensureBuiltInMaterialAssets() {
+        val presets = listOf(
+            Triple("Oak", 0xFF98613B.toInt(), 0.72f),
+            Triple("Walnut", 0xFF593522.toInt(), 0.78f),
+            Triple("Steel", 0xFF87939D.toInt(), 0.24f),
+            Triple("Gold", 0xFFD6AE45.toInt(), 0.20f),
+            Triple("Canvas", 0xFFB9A98B.toInt(), 0.92f),
+            Triple("Granite", 0xFF65666A.toInt(), 0.82f),
+            Triple("Matte Paint", 0xFF477B9C.toInt(), 0.86f),
+            Triple("Gloss Paint", 0xFFB64D54.toInt(), 0.16f),
+            Triple("Glass", 0xFF78B8CE.toInt(), 0.08f)
+        )
+        presets.forEach { (name, color, roughness) ->
+            if (scene.allMaterials().none { it.name.equals(name, true) }) {
+                scene.addMaterial(PbrMaterial(name = name, baseColor = color,
+                    metallic = if (name == "Steel" || name == "Gold") 0.82f else 0f,
+                    roughness = roughness, opacity = if (name == "Glass") 0.42f else 1f))
+            }
+        }
+    }
+
+    fun importTexture(uri: Uri) {
+        val material = activeMaterial() ?: selectedMaterial()
+        if (material == null) {
+            Toast.makeText(context, "Create or select a material first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val ok = scene.updateMaterial(material.copy(
+            textures = material.textures + (selectedTextureChannel to uri.toString())))
+        changed(ok, "Could not attach imported texture")
     }
 
     fun refresh() {
