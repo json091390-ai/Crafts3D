@@ -3348,6 +3348,8 @@ class FullscreenEditor(
             "Rotate tool" -> GlossyIcon.ROTATE
             "Scale tool" -> GlossyIcon.SCALE
             "Animation Panel" -> GlossyIcon.ANIMATION_PANEL
+            "Undo" -> GlossyIcon.UNDO
+            "Redo" -> GlossyIcon.REDO
             else -> GlossyIcon.TRANSFORM
         }
         return GlossyIconView(context, icon, description).apply {
