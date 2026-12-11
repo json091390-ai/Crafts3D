@@ -756,7 +756,22 @@ class MaterialTexturePanel(
 
     private fun updateMaterial(material: PbrMaterial) {
         val ok = scene.updateMaterial(material)
-        if (ok) scene.refreshMaterialColorForMaterial(material.id)
+        if (ok) {
+            scene.refreshMaterialColorForMaterial(material.id)
+            val selected = scene.selectedObject()
+            if (selected != null && selected.type in setOf(
+                    com.crafts3d.ph.scene.SceneObjectType.SHAPE,
+                    com.crafts3d.ph.scene.SceneObjectType.OBJECT,
+                    com.crafts3d.ph.scene.SceneObjectType.CHARACTER
+                )) {
+                val current = scene.getObject(selected.id) ?: selected
+                if (current.materialSlots.isEmpty()) scene.addMaterialSlot(selected.id, material.id)
+                else if (current.materialSlots.getOrNull(current.activeMaterialSlotIndex) != material.id) {
+                    scene.assignMaterialToSlot(selected.id, current.activeMaterialSlotIndex, material.id)
+                }
+                scene.applyActiveMaterialToObject(selected.id)
+            }
+        }
         changed(ok, "Invalid material values")
     }
 
