@@ -3276,6 +3276,8 @@ class FullscreenEditor(
         inwardPreview = null
         inwardTravelDepth = 0f
         subdivideSelectAllObjectId = null
+        faceSelectedSection = false
+        cameraInput.setPairedScaleInwardEnabled(false)
         refreshMeshSelectionToolbar()
         refreshEditingModePanel()
 
