@@ -10,11 +10,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.LinearGradient
 import android.graphics.RadialGradient
+import android.graphics.SweepGradient
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.GridLayout
@@ -115,6 +117,7 @@ class MaterialTexturePanel(
             Triple("Frosted Glass", 0xFFB9D0D7.toInt(), 0.38f),
             Triple("Blue Glass", 0xFF4C91B5.toInt(), 0.10f),
             Triple("Tinted Glass", 0xFF526C68.toInt(), 0.16f),
+            Triple("Reflective Glass", 0xFF8DBAC8.toInt(), 0.08f),
             Triple("ABS Plastic", 0xFF3E6688.toInt(), 0.42f),
             Triple("Acrylic", 0xFF9BC4D5.toInt(), 0.18f),
             Triple("Nylon", 0xFFB9B9B0.toInt(), 0.62f),
@@ -538,7 +541,7 @@ class MaterialTexturePanel(
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    updateMaterial(material.copy(
+                    previewPbr(material.copy(
                         name = material.name,
                         baseColor = color,
                         metallic = metallic,
@@ -788,32 +791,99 @@ class MaterialTexturePanel(
     }
 
     private fun showCustomColorDialog() {
-        val input = EditText(context).apply {
-            hint = "#RRGGBB or R,G,B"
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT
+        var hue = 210f
+        var saturation = 0.85f
+        var brightness = 0.95f
+        val picker = object : View(context) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val ring = RectF()
+            private val square = RectF()
+            val selectedColor: Int
+                get() = Color.HSVToColor(floatArrayOf(hue, saturation, brightness))
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val radius = minOf(width, height) * 0.43f
+                ring.set(cx - radius, cy - radius, cx + radius, cy + radius)
+                val wheel = Path().apply {
+                    fillType = Path.FillType.EVEN_ODD
+                    addCircle(cx, cy, radius, Path.Direction.CW)
+                    addCircle(cx, cy, radius * 0.76f, Path.Direction.CCW)
+                }
+                paint.shader = SweepGradient(cx, cy, intArrayOf(
+                    Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN,
+                    Color.BLUE, Color.MAGENTA, Color.RED
+                ), null)
+                canvas.drawPath(wheel, paint)
+                paint.shader = null
+
+                val half = radius * 0.53f
+                square.set(cx - half, cy - half, cx + half, cy + half)
+                paint.shader = LinearGradient(square.left, square.top, square.right, square.top,
+                    Color.WHITE, Color.HSVToColor(floatArrayOf(hue, 1f, 1f)), Shader.TileMode.CLAMP)
+                canvas.drawRect(square, paint)
+                paint.shader = LinearGradient(square.left, square.top, square.left, square.bottom,
+                    0x00000000, Color.BLACK, Shader.TileMode.CLAMP)
+                canvas.drawRect(square, paint)
+                paint.shader = null
+
+                val markerX = square.left + saturation * square.width()
+                val markerY = square.bottom - brightness * square.height()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dp(2).toFloat()
+                paint.color = Color.WHITE
+                canvas.drawCircle(markerX, markerY, dp(7).toFloat(), paint)
+                paint.style = Paint.Style.FILL
+                val angle = Math.toRadians(hue.toDouble())
+                val hx = cx + kotlin.math.cos(angle).toFloat() * radius * 0.88f
+                val hy = cy + kotlin.math.sin(angle).toFloat() * radius * 0.88f
+                paint.color = Color.WHITE
+                canvas.drawCircle(hx, hy, dp(6).toFloat(), paint)
+                paint.color = selectedColor
+                canvas.drawCircle(hx, hy, dp(3).toFloat(), paint)
+            }
+
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                val cx = width / 2f
+                val cy = height / 2f
+                val dx = event.x - cx
+                val dy = event.y - cy
+                val radius = minOf(width, height) * 0.43f
+                val half = radius * 0.53f
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        if (kotlin.math.abs(dx) <= half && kotlin.math.abs(dy) <= half) {
+                            saturation = ((event.x - (cx - half)) / (half * 2f)).coerceIn(0f, 1f)
+                            brightness = (1f - (event.y - (cy - half)) / (half * 2f)).coerceIn(0f, 1f)
+                        } else if (kotlin.math.sqrt(dx * dx + dy * dy) <= radius * 1.08f) {
+                            hue = (Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat() + 360f) % 360f
+                        }
+                        invalidate()
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> { performClick(); return true }
+                }
+                return true
+            }
+
+            override fun performClick(): Boolean {
+                super.performClick()
+                return true
+            }
         }
         AlertDialog.Builder(context)
-            .setTitle("Add Custom Color")
-            .setMessage("Enter HEX (#RRGGBB) or RGB values (255,128,0).")
-            .setView(input)
+            .setTitle("Custom Color Picker")
+            .setView(picker, dp(12), dp(8), dp(12), dp(4))
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
-                val raw = input.text.toString().trim()
-                val color = if (raw.contains(",")) {
-                    val parts = raw.split(",").mapNotNull { it.trim().toIntOrNull() }
-                    if (parts.size == 3 && raw.split(",").size == 3 && parts.all { it in 0..255 })
-                        Color.rgb(parts[0], parts[1], parts[2]) else null
-                } else runCatching { Color.parseColor(raw) }.getOrNull()
-                if (color == null) {
-                    Toast.makeText(context, "Invalid HEX/RGB color", Toast.LENGTH_SHORT).show()
-                } else {
-                    val updated = loadCustomColors().toMutableList().apply { add(color) }.distinct().take(24)
-                    saveCustomColors(updated)
-                    selectedCustomColor = color
-                    refresh()
-                }
-            }.show()
+            .setPositiveButton("Save Color") { _, _ ->
+                val color = picker.selectedColor
+                saveCustomColors((loadCustomColors() + color).distinct().take(24))
+                selectedCustomColor = color
+                applyColorFromAssetBox("TEXTURE COLORS", color)
+            }
+            .show()
     }
 
     private fun deleteSelectedCustomColor() {
