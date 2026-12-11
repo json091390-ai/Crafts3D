@@ -3308,11 +3308,11 @@ class FullscreenEditor(
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
     }
 
-    private fun buildIkRiggingToggle(): View = TextView(context).apply {
-        text = "IK"
-        textSize = 10f
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
+    private fun buildIkRiggingToggle(): View = ImageButton(context).apply {
+        setImageResource(R.drawable.ic_ik_rigging)
+        setColorFilter(Color.WHITE)
+        scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+        setPadding(dp(8), dp(8), dp(8), dp(8))
         contentDescription = "Open IK Rigging System"
         background = roundedBackground(Color.argb(220, 35, 69, 100), 9)
         elevation = dp(5).toFloat()
