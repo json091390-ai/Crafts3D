@@ -1,9 +1,13 @@
 package com.crafts3d.ph.engine
 
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.opengl.GLES30
+import android.opengl.GLUtils
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.net.Uri
 import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.toWorldSpace
 import com.crafts3d.ph.input.AxisHit
@@ -28,7 +32,8 @@ class Renderer3D(
     private val camera: Camera3D,
     private val scene: SceneManager,
     private val meshSelection: MeshComponentSelectionState,
-    private val lightManager: com.crafts3d.ph.scene.LightManager
+    private val lightManager: com.crafts3d.ph.scene.LightManager,
+    private val context: Context? = null
 ) : GLSurfaceView.Renderer {
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
@@ -155,6 +160,9 @@ class Renderer3D(
     private var currentMaterialPattern = 0
     private var currentMaterialUvScaleU = 1f
     private var currentMaterialUvScaleV = 1f
+    private var currentMaterialTextureUri: String? = null
+    private var uploadedMaterialTextureUri: String? = null
+    private var uploadedMaterialTextureId = 0
 
     @Volatile private var interactionViewProjection = FloatArray(16)
     @Volatile private var interactionFrame = intArrayOf(0, 0, 1, 1)
@@ -2345,6 +2353,51 @@ class Renderer3D(
         }
         currentMaterialUvScaleU = material?.uvScaleU ?: 1f
         currentMaterialUvScaleV = material?.uvScaleV ?: 1f
+        currentMaterialTextureUri = reference?.takeIf { it.startsWith("content://") }
+    }
+
+    /** Decode and upload the selected SAF image on the GL thread; cache one active image. */
+    private fun ensureImportedMaterialTexture(): Int {
+        val uriText = currentMaterialTextureUri ?: return 0
+        if (uploadedMaterialTextureUri == uriText && uploadedMaterialTextureId != 0) {
+            return uploadedMaterialTextureId
+        }
+        if (uploadedMaterialTextureId != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(uploadedMaterialTextureId), 0)
+            uploadedMaterialTextureId = 0
+        }
+        val resolver = context?.contentResolver ?: return 0
+        val bitmap = runCatching {
+            resolver.openInputStream(Uri.parse(uriText))?.use { input ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                input.mark(64 * 1024)
+                BitmapFactory.decodeStream(input, null, bounds)
+            }
+            resolver.openInputStream(Uri.parse(uriText))?.use { input ->
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = 1
+                    inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                }
+                BitmapFactory.decodeStream(input, null, options)
+            }
+        }.getOrNull() ?: return 0
+        val texture = IntArray(1)
+        GLES30.glGenTextures(1, texture, 0)
+        if (texture[0] == 0) {
+            bitmap.recycle()
+            return 0
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        bitmap.recycle()
+        uploadedMaterialTextureUri = uriText
+        uploadedMaterialTextureId = texture[0]
+        return uploadedMaterialTextureId
     }
 
     private fun drawLitGeometry(mesh: MeshData, mode: Int) {
@@ -2362,6 +2415,10 @@ class Renderer3D(
             currentMaterialUvScaleU.coerceIn(0.0001f, 10000f),
             currentMaterialUvScaleV.coerceIn(0.0001f, 10000f)
         )
+        val importedMaterialTexture = ensureImportedMaterialTexture()
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uMaterialTexture"), 3)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasMaterialTexture"),
+            if (importedMaterialTexture != 0) 1 else 0)
         val shadowMatrix = directionalShadowViewProjection
         val shadowTexture = directionalShadowTarget?.takeIf { it.isReady }?.depthTextureId ?: 0
         val shadowEnabled = shadowMatrix != null && shadowMatrix.size == 16 &&
@@ -2404,6 +2461,9 @@ class Renderer3D(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
         val previousTexture2Binding = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture2Binding, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        val previousTexture3Binding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture3Binding, 0)
         try {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             if (shadowEnabled) {
@@ -2416,6 +2476,8 @@ class Renderer3D(
             GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, if (pointShadowEnabled) pointTexture else 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (spotShadowEnabled) spotTexture else 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, importedMaterialTexture)
             if (spotShadowEnabled) GLES30.glUniformMatrix4fv(spotShadowMatrixLocation, 1, false, spotMatrix, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glEnableVertexAttribArray(positionLocation)
@@ -2438,6 +2500,8 @@ class Renderer3D(
             GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, previousTexture1Binding[0])
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture2Binding[0])
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture3Binding[0])
             GLES30.glActiveTexture(previousActiveTexture[0])
             GLES30.glUniform1i(lightingLocation, 0)
         }
@@ -2780,6 +2844,8 @@ class Renderer3D(
             uniform int uUseLighting;
             uniform int uMaterialPattern;
             uniform vec2 uMaterialUvScale;
+            uniform sampler2D uMaterialTexture;
+            uniform int uHasMaterialTexture;
             uniform int uLightCount;
             uniform vec4 uLightColorIntensity[4];
             uniform vec4 uLightPositionRange[4];
@@ -2881,6 +2947,17 @@ class Renderer3D(
                     grain = 0.94 + 0.06 * sin(materialUv.x * 24.0) * sin(materialUv.y * 24.0);
                 }
                 baseColor *= grain;
+                if (uHasMaterialTexture == 1) {
+                    vec3 blendWeights = abs(normalize(vWorldNormal));
+                    blendWeights = max(blendWeights, vec3(0.0001));
+                    blendWeights /= (blendWeights.x + blendWeights.y + blendWeights.z);
+                    vec3 sampleX = texture(uMaterialTexture, vWorldPosition.yz * uMaterialUvScale).rgb;
+                    vec3 sampleY = texture(uMaterialTexture, vWorldPosition.xz * uMaterialUvScale).rgb;
+                    vec3 sampleZ = texture(uMaterialTexture, vWorldPosition.xy * uMaterialUvScale).rgb;
+                    vec3 sampledTexture = sampleX * blendWeights.x +
+                        sampleY * blendWeights.y + sampleZ * blendWeights.z;
+                    baseColor *= sampledTexture;
+                }
                 if (uUseLighting == 1) {
                     vec3 normal = normalize(vWorldNormal);
                     vec3 illumination = vec3(0.20);
