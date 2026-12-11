@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.crafts3d.ph.scene.tree.SceneTreeManager
+import com.crafts3d.ph.engine.MeshComponentSelectionHistorySnapshot
+import com.crafts3d.ph.engine.MeshComponentSelectionState
 
 class SceneManagerHistoryTest {
     @Test
@@ -73,6 +75,39 @@ class SceneManagerHistoryTest {
         assertEquals("Triangle", redone?.name)
         assertEquals(positions, redone?.meshPositions)
         assertFalse(redone?.visible ?: true)
+    }
+
+    @Test
+    fun componentSelectionRestoresWithGeometryUndoAndRedo() {
+        val scene = SceneManager()
+        val selection = MeshComponentSelectionState()
+        scene.setHistoryStateHooks(
+            capture = { selection.historySnapshot() },
+            restore = { snapshot ->
+                (snapshot as? MeshComponentSelectionHistorySnapshot)
+                    ?.let(selection::restoreHistorySnapshot)
+            }
+        )
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        scene.performHistoryAction { assertTrue(scene.addObject(cube)) }
+
+        val originalSelection = floatArrayOf(0f, 0f, 0f)
+        val movedSelection = floatArrayOf(1f, 0f, 0f)
+        selection.select(cube.id, originalSelection)
+        scene.beginHistoryTransaction()
+        assertTrue(scene.updateMeshPositions(
+            cube.id,
+            listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        ))
+        selection.select(cube.id, movedSelection)
+        scene.endHistoryTransaction()
+
+        assertTrue(selection.snapshot()!!.positions.contentEquals(movedSelection))
+        assertTrue(scene.undo())
+        assertTrue(selection.snapshot()!!.positions.contentEquals(originalSelection))
+        assertNull(scene.getObject(cube.id)?.meshPositions)
+        assertTrue(scene.redo())
+        assertTrue(selection.snapshot()!!.positions.contentEquals(movedSelection))
     }
 
     @Test
