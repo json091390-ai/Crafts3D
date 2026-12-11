@@ -33,6 +33,8 @@ class Renderer3D(
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
+    private data class LoopCutPreview(val objectId: String, val edgePositions: FloatArray)
+    @Volatile private var loopCutPreview: LoopCutPreview? = null
     @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
     data class PathGizmoTarget(val pathId: String, val pointIndex: Int, val control: PathControlKind)
     enum class PathControlKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE }
@@ -489,6 +491,15 @@ class Renderer3D(
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
+
+    /** Sets or clears the non-destructive Loop Cut preview for one scene object. */
+    fun setLoopCutPreview(objectId: String?, edgePositions: FloatArray? = null) {
+        loopCutPreview = if (
+            objectId != null && edgePositions != null &&
+            edgePositions.isNotEmpty() && edgePositions.size % 6 == 0 &&
+            edgePositions.all { it.isFinite() }
+        ) LoopCutPreview(objectId, edgePositions.copyOf()) else null
+    }
     fun setCompositionMode(mode: CameraCompositionMode) { compositionMode = mode }
     fun setFpvCameraId(id: String?) { fpvCameraId = id }
 
@@ -2042,6 +2053,21 @@ class Renderer3D(
                 GLES30.glLineWidth(2.5f)
                 drawGeometry(floatBuffer(cutValues), floatBuffer(cutColors), cutValues.size / 3, GLES30.GL_LINES)
                 // Restore renderer defaults for later draw passes.
+                GLES30.glLineWidth(2f)
+                GLES30.glDepthFunc(GLES30.GL_LESS)
+            }
+            val preview = loopCutPreview?.takeIf { editingMode && it.objectId == item.id }
+            if (preview != null) {
+                val previewColors = FloatArray(preview.edgePositions.size) { 0f }
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+                GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+                GLES30.glLineWidth(3.5f)
+                drawGeometry(
+                    floatBuffer(preview.edgePositions),
+                    floatBuffer(previewColors),
+                    preview.edgePositions.size / 3,
+                    GLES30.GL_LINES
+                )
                 GLES30.glLineWidth(2f)
                 GLES30.glDepthFunc(GLES30.GL_LESS)
             }
