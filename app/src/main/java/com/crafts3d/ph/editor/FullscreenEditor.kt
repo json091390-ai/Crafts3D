@@ -306,6 +306,7 @@ class FullscreenEditor(
                     'Y' -> activeIkTarget.copy(y = activeIkTarget.y + amount)
                     else -> activeIkTarget.copy(z = activeIkTarget.z + amount)
                 }
+                updateIkArmFromTarget()
                 renderer.setIkTargetPosition(activeIkTarget)
                 ikRiggingOverlay.setStatus("IK Target " + axis + ": " + activeIkTarget.x + ", " + activeIkTarget.y + ", " + activeIkTarget.z)
                 glView.requestRender()
@@ -3335,6 +3336,8 @@ class FullscreenEditor(
         activeIkMode = RiggingMode.EASY
         activeIkRig = IkRigFactory.humanoid(selected.id, com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)).copy(mode = activeIkMode)
         renderer.setIkRigData(activeIkRig)
+        activeIkTool = RiggingTool.IK_TARGET
+        setIkTargetToLeftHand(selected.id)
         renderer.setIkTargetPosition(activeIkTarget)
         camera.restore(camera.snapshot().copy(
             yaw = 0f,
@@ -3376,6 +3379,27 @@ class FullscreenEditor(
         glView.requestRender()
     }
 
+    private fun setIkTargetToLeftHand(ownerId: String) {
+        val handTip = activeIkRig?.bones?.firstOrNull { it.id == "hand_l" }?.tail ?: return
+        val matrix = scene.worldMatrix(ownerId) ?: return
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, matrix, 0, floatArrayOf(handTip.x, handTip.y, handTip.z, 1f), 0)
+        val w = if (abs(out[3]) > 0.000001f) out[3] else 1f
+        activeIkTarget = com.crafts3d.ph.scene.Vector3(out[0] / w, out[1] / w, out[2] / w)
+    }
+
+    private fun updateIkArmFromTarget() {
+        val rig = activeIkRig ?: return
+        val inverse = FloatArray(16)
+        val world = scene.worldMatrix(rig.ownerId) ?: return
+        if (!Matrix.invertM(inverse, 0, world, 0)) return
+        val local = FloatArray(4)
+        Matrix.multiplyMV(local, 0, inverse, 0, floatArrayOf(activeIkTarget.x, activeIkTarget.y, activeIkTarget.z, 1f), 0)
+        val w = if (abs(local[3]) > 0.000001f) local[3] else 1f
+        val localTarget = com.crafts3d.ph.scene.Vector3(local[0] / w, local[1] / w, local[2] / w)
+        activeIkRig = com.crafts3d.ph.rig.IkRigFactory.solveChain(rig, "upper_arm_l", "hand_l", localTarget)
+        renderer.setIkRigData(activeIkRig)
+    }
     private fun handleIkToolSelected(tool: RiggingTool) {
         activeIkTool = tool
         val selected = scene.selectedObject() ?: return
@@ -3384,6 +3408,8 @@ class FullscreenEditor(
                 val world = scene.worldTransform(selected.id) ?: selected.transform
                 activeIkRig = IkRigFactory.humanoid(selected.id, com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)).copy(mode = activeIkMode)
                 renderer.setIkRigData(activeIkRig)
+                setIkTargetToLeftHand(selected.id)
+                renderer.setIkTargetPosition(activeIkTarget)
                 val count = activeIkRig?.bones?.size ?: 0
                 ikRiggingOverlay.setStatus("Humanoid template created: " + count + " bones")
             }
