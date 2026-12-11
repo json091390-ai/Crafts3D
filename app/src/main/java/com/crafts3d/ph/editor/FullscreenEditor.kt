@@ -1494,8 +1494,8 @@ class FullscreenEditor(
                                             valueLabel.text = progress.toString()
                                             updatePreview()
                                         }
-                                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                                        override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                                        override fun onStartTrackingTouch(seekBar: SeekBar?) { scene.beginUndoBatch() }
+                                        override fun onStopTrackingTouch(seekBar: SeekBar?) { scene.endUndoBatch() }
                                     })
                                 }, LinearLayout.LayoutParams(0, dp(36), 1f))
                                 addView(valueLabel, LinearLayout.LayoutParams(dp(34), dp(36)))
