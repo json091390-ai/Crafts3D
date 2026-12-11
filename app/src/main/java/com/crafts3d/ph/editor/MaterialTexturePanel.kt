@@ -423,7 +423,7 @@ class MaterialTexturePanel(
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }, LayoutParams(-1, dp(20)))
 
-        val categories = listOf("All", "Woods", "Metals", "Fabrics", "Stones", "Paints", "Glass")
+        val categories = listOf("All", "Woods", "Metals", "Fabrics", "Stones", "Paints", "Glass", "Plastics")
         val activeCategory = categoryByTool[title] ?: "All"
         val categoryScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val pills = LinearLayout(context).apply { orientation = HORIZONTAL }
@@ -553,7 +553,7 @@ class MaterialTexturePanel(
 
     private fun textureAssetsPanel() {
         val body = activeBody ?: return
-        val categories = listOf("All", "Woods", "Metals", "Fabric", "Stones", "Paints", "Glass", "Plastics")
+        val categories = listOf("All", "Woods", "Metals", "Fabrics", "Stones", "Paints", "Glass", "Plastics")
         val selectedCategory = categoryByTool["TEXTURE MATERIALS"] ?: "All"
         addHint("Texture Materials  •  35 core built-in materials")
         val categoryScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
@@ -923,7 +923,7 @@ class MaterialTexturePanel(
         listOf("iron", "steel", "aluminum", "gold", "copper", "chrome").any { name.contains(it, true) } -> "Metals"
         name.contains("glass", true) -> "Glass"
         listOf("plastic", "acrylic", "nylon", "pvc", "polycarbonate").any { name.contains(it, true) } -> "Plastics"
-        listOf("cotton", "canvas", "denim", "leather", "velvet", "wool").any { name.contains(it, true) } -> "Fabric"
+        listOf("cotton", "canvas", "denim", "leather", "velvet", "wool").any { name.contains(it, true) } -> "Fabrics"
         listOf("granite", "marble", "slate", "concrete", "brick").any { name.contains(it, true) } -> "Stones"
         name.contains("paint", true) || name.contains("enamel", true) -> "Paints"
         else -> "Paints"
@@ -968,7 +968,7 @@ class MaterialTexturePanel(
                 paint.color = 0x66FFFFFF; paint.strokeWidth = 1f
                 for (y in 8..92 step 4) canvas.drawLine(0f, y.toFloat(), 96f, y.toFloat(), paint)
             }
-            "Fabric" -> {
+            "Fabrics" -> {
                 paint.color = 0x55302010; paint.strokeWidth = 2f
                 for (p in 8..92 step 8) {
                     canvas.drawLine(p.toFloat(), 0f, p.toFloat(), 96f, paint)
