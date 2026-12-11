@@ -172,6 +172,7 @@ class FullscreenEditor(
         val topology: com.crafts3d.ph.scene.MeshTopology,
         val selectedFace: FloatArray,
         val entryEdgeIndex: Int,
+        val smoothSurface: Boolean,
         var previewResult: TopologyAwareLoopCut.Result? = null
     )
     private var loopCutEditState: LoopCutEditState? = null
@@ -2761,7 +2762,7 @@ class FullscreenEditor(
         }
         val face = selection.positions.copyOf()
         val entryEdgeIndex = loopCutEntryEdgeIndex(face)
-        loopCutEditState = LoopCutEditState(item.id, source, topology, face, entryEdgeIndex)
+        loopCutEditState = LoopCutEditState(item.id, source, topology, face, entryEdgeIndex, item.smoothSurface)
         buildLoopCutPanel()
         updateLoopCutPreview(45)
     }
@@ -2901,8 +2902,31 @@ class FullscreenEditor(
             closeLoopCutPanel()
             return
         }
-        if (result == null || item == null || item.locked ||
-            !scene.updateMeshGeometry(state.objectId, result.positions.toList(), result.topology)
+        if (result == null || item == null || item.locked) {
+            Toast.makeText(context, "Loop Cut could not be applied — original mesh was preserved", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Reject a preview if the underlying object geometry or Smooth state changed
+        // after the preview was created. Never overwrite newer edits with stale data.
+        val currentPositions = item.meshPositions?.toFloatArray() ?: run {
+            val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate()
+            FloatArray(buffer.remaining()).also { buffer.get(it) }
+        }
+        val currentTopology = item.meshTopology ?: MeshTopologyFactory.create(item.primitive)
+        val sourceStillMatches = currentPositions.contentEquals(state.sourcePositions) &&
+            currentTopology == state.topology &&
+            item.smoothSurface == state.smoothSurface
+        if (!sourceStillMatches) {
+            Toast.makeText(context, "Loop Cut cancelled because the mesh changed during preview", Toast.LENGTH_SHORT).show()
+            closeLoopCutPanel()
+            return
+        }
+        if (!scene.updateMeshGeometry(
+                state.objectId,
+                result.positions.toList(),
+                result.topology,
+                smoothSurface = state.smoothSurface
+            )
         ) {
             Toast.makeText(context, "Loop Cut could not be applied — original mesh was preserved", Toast.LENGTH_SHORT).show()
             return
