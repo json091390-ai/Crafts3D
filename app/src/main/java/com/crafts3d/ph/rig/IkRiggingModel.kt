@@ -5,7 +5,8 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 enum class RiggingMode { EASY, ADVANCED }
-enum class RiggingTool { AUTO_RIG, BONE, JOINT, MOVE, ROTATE, IK_TARGET, POLE, AUTO_WEIGHT, TEST_POSE }
+enum class RiggingTool { AUTO_RIG, BONE, JOINT, MOVE, ROTATE, IK_TARGET, POLE, MIRROR_BONES, LIVE_MIRROR, AUTO_WEIGHT, TEST_POSE }
+enum class MirrorDirection { LEFT_TO_RIGHT, RIGHT_TO_LEFT }
 
 data class RigBone(
     val id: String,
@@ -19,7 +20,8 @@ data class RigBone(
 data class IkRigData(
     val ownerId: String,
     val bones: List<RigBone>,
-    val mode: RiggingMode = RiggingMode.EASY
+    val mode: RiggingMode = RiggingMode.EASY,
+    val liveMirror: Boolean = false
 )
 
 /**
@@ -53,6 +55,62 @@ object IkRigFactory {
             RigBone("foot_r", "Foot.R", "shin_r", p(-0.10f, -0.70f), p(-0.18f, -0.72f))
         )
         return IkRigData(ownerId, bones)
+    }
+
+    /** Mirror the selected side across the owner's local X centerline. */
+    fun mirrorSide(rig: IkRigData, direction: MirrorDirection): IkRigData {
+        val sourceSuffix = if (direction == MirrorDirection.LEFT_TO_RIGHT) "_l" else "_r"
+        val targetSuffix = if (direction == MirrorDirection.LEFT_TO_RIGHT) "_r" else "_l"
+        val sourceName = if (direction == MirrorDirection.LEFT_TO_RIGHT) ".L" else ".R"
+        val targetName = if (direction == MirrorDirection.LEFT_TO_RIGHT) ".R" else ".L"
+        val sourceBones = rig.bones.filter { it.id.endsWith(sourceSuffix) }
+        if (sourceBones.isEmpty()) return rig
+        val mirrored = sourceBones.associate { bone ->
+            val targetId = bone.id.removeSuffix(sourceSuffix) + targetSuffix
+            val targetParent = bone.parentId?.let { parent ->
+                if (parent.endsWith(sourceSuffix)) parent.removeSuffix(sourceSuffix) + targetSuffix else parent
+            }
+            targetId to bone.copy(
+                id = targetId,
+                name = if (bone.name.endsWith(sourceName)) bone.name.removeSuffix(sourceName) + targetName else bone.name + targetName,
+                parentId = targetParent,
+                head = bone.head.copy(x = -bone.head.x),
+                tail = bone.tail.copy(x = -bone.tail.x)
+            )
+        }
+        val existing = rig.bones.map { it.id }.toSet()
+        val updated = rig.bones.map { mirrored[it.id] ?: it }.toMutableList()
+        mirrored.values.filter { it.id !in existing }.forEach(updated::add)
+        return rig.copy(mode = RiggingMode.ADVANCED, bones = updated)
+    }
+
+    /** Update one bone and optionally reflect its edit to the opposite side. */
+    fun updateBone(rig: IkRigData, edited: RigBone, liveMirror: Boolean = rig.liveMirror): IkRigData {
+        val updated = rig.bones.map { if (it.id == edited.id) edited else it }.toMutableList()
+        if (liveMirror) {
+            val left = edited.id.endsWith("_l")
+            val right = edited.id.endsWith("_r")
+            if (left || right) {
+                val fromSuffix = if (left) "_l" else "_r"
+                val toSuffix = if (left) "_r" else "_l"
+                val fromName = if (left) ".L" else ".R"
+                val toName = if (left) ".R" else ".L"
+                val mirroredId = edited.id.removeSuffix(fromSuffix) + toSuffix
+                val mirroredParent = edited.parentId?.let { parent ->
+                    if (parent.endsWith(fromSuffix)) parent.removeSuffix(fromSuffix) + toSuffix else parent
+                }
+                val mirrored = edited.copy(
+                    id = mirroredId,
+                    name = if (edited.name.endsWith(fromName)) edited.name.removeSuffix(fromName) + toName else edited.name + toName,
+                    parentId = mirroredParent,
+                    head = edited.head.copy(x = -edited.head.x),
+                    tail = edited.tail.copy(x = -edited.tail.x)
+                )
+                val index = updated.indexOfFirst { it.id == mirroredId }
+                if (index >= 0) updated[index] = mirrored else updated += mirrored
+            }
+        }
+        return rig.copy(bones = updated, liveMirror = liveMirror, mode = RiggingMode.ADVANCED)
     }
 
     fun solveChain(rig: IkRigData, rootBoneId: String, effectorBoneId: String, target: Vector3): IkRigData {
