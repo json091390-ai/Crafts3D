@@ -682,6 +682,10 @@ class SceneManager {
             selectedObjectId = null
             activeCameraId = restoredActiveCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
                 ?: CameraPerspectiveState.DEFAULT_CAMERA_ID.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
+            // Loading/replacing a project starts a fresh history boundary.
+            undoHistory.clear()
+            redoHistory.clear()
+            historyTransactionStart = null
             true
         }
 
