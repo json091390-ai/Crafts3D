@@ -2,6 +2,10 @@ package com.crafts3d.ph.scene
 
 import com.crafts3d.ph.animation.AnimationEngine
 import com.crafts3d.ph.animation.AnimationFrameRange
+import com.crafts3d.ph.animation.BezierMotionPath
+import com.crafts3d.ph.animation.BezierPathPoint
+import com.crafts3d.ph.animation.PathMotionProjectData
+import com.crafts3d.ph.animation.PathMotionProjectStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,6 +72,30 @@ class SceneManagerUndoRedoTest {
         assertTrue(scene.updateTransform(item.id, Transform3D(position = Vector3(0f, 2f, 0f))))
         assertFalse(scene.canRedo())
         assertFalse(scene.redo())
+    }
+
+    @Test
+    fun pathMotionEditsAreUndoableWithTheScene() {
+        val pathStore = PathMotionProjectStore()
+        val scene = SceneManager(pathMotionStore = pathStore)
+        val edited = PathMotionProjectData(
+            paths = listOf(
+                BezierMotionPath(
+                    name = "Route",
+                    points = listOf(
+                        BezierPathPoint(Vector3(0f, 0f, 0f)),
+                        BezierPathPoint(Vector3(5f, 0f, 0f))
+                    )
+                )
+            )
+        )
+
+        assertTrue(pathStore.restore(edited, emptySet()))
+        assertEquals(1, pathStore.snapshot().paths.size)
+        assertTrue(scene.undo())
+        assertTrue(pathStore.snapshot().paths.isEmpty())
+        assertTrue(scene.redo())
+        assertEquals("Route", pathStore.snapshot().paths.single().name)
     }
 
     @Test
