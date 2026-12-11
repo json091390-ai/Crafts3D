@@ -14,7 +14,7 @@ class IkRigFactoryTest {
         assertTrue(rig.bones.any { it.name == "UpperArm.R" })
         assertTrue(rig.bones.any { it.name == "Shin.L" })
         assertTrue(rig.bones.any { it.name == "Shin.R" })
-        assertTrue(rig.bones.all { it.parentId == null || rig.bones.any(parent -> parent.id == it.parentId) })
+        assertTrue(rig.bones.all { bone -> bone.parentId == null || rig.bones.any { parent -> parent.id == bone.parentId } })
     }
 
     @Test fun fabrikKeepsSegmentLengthsAndAnchorsRoot() {
