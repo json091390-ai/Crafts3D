@@ -3,12 +3,17 @@ package com.crafts3d.ph.scene
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
+import com.crafts3d.ph.animation.AnimationEngine
+import com.crafts3d.ph.animation.AnimationStateSnapshot
 
 /**
  * Thread-safe scene registry and selection owner.
  * Rendering and input layers can observe snapshots without owning scene state.
  */
-class SceneManager(private val lightManager: LightManager? = null) {
+class SceneManager(
+    private val lightManager: LightManager? = null,
+    private val animationEngine: AnimationEngine? = null
+) {
     private val lock = Any()
     private val objects = LinkedHashMap<String, SceneObject>()
     private var selectedObjectId: String? = null
@@ -27,7 +32,8 @@ class SceneManager(private val lightManager: LightManager? = null) {
         val selectedObjectId: String?,
         val activeCameraId: String?,
         val lights: List<SceneLight>,
-        val selectedLightId: String?
+        val selectedLightId: String?,
+        val animations: List<AnimationStateSnapshot>
     )
 
     private val undoHistory = ArrayDeque<SceneSnapshot>()
@@ -41,7 +47,8 @@ class SceneManager(private val lightManager: LightManager? = null) {
         selectedObjectId = selectedObjectId,
         activeCameraId = activeCameraId,
         lights = lightManager?.allLights().orEmpty(),
-        selectedLightId = lightManager?.selectedLightId()
+        selectedLightId = lightManager?.selectedLightId(),
+        animations = animationEngine?.snapshots().orEmpty()
     )
 
     private fun commitPendingHistoryLocked() {
@@ -66,6 +73,7 @@ class SceneManager(private val lightManager: LightManager? = null) {
         selectedObjectId = snapshot.selectedObjectId?.takeIf { it in objects }
         activeCameraId = snapshot.activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
         if (lightManager != null) lightManager.restoreLights(snapshot.lights, snapshot.selectedLightId)
+        if (animationEngine != null) animationEngine.restoreSnapshots(snapshot.animations)
         shadowRevisionValue++
     }
 
@@ -74,6 +82,9 @@ class SceneManager(private val lightManager: LightManager? = null) {
 
     init {
         lightManager?.setBeforeMutationListener {
+            synchronized(lock) { beginMutationLocked() }
+        }
+        animationEngine?.setBeforeMutationListener {
             synchronized(lock) { beginMutationLocked() }
         }
     }
