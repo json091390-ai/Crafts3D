@@ -130,6 +130,33 @@ class MeshComponentSelectionState {
         revision++
     }
 
+    /** Toggle one local-space vertex without disturbing the other locked vertices. */
+    @Synchronized
+    fun toggleVertex(objectId: String, position: FloatArray): MeshComponentSelection? {
+        if (currentMode != MeshSelectionMode.VERTEX || objectId.isBlank() ||
+            position.size != 3 || position.any { !it.isFinite() }
+        ) return current
+        val existing = current?.takeIf {
+            it.objectId == objectId && it.mode == MeshSelectionMode.VERTEX
+        }?.positions ?: FloatArray(0)
+        val key = position.map { kotlin.math.round(it * 100_000f).toLong() }
+        val match = (existing.indices step 3).firstOrNull { index ->
+            (0..2).all { axis ->
+                kotlin.math.round(existing[index + axis] * 100_000f).toLong() == key[axis]
+            }
+        }
+        val updated = if (match != null) {
+            FloatArray(existing.size - 3).also { out ->
+                existing.copyInto(out, 0, 0, match)
+                existing.copyInto(out, match, match + 3, existing.size)
+            }
+        } else existing + position
+        current = if (updated.isEmpty()) null
+            else MeshComponentSelection(objectId, MeshSelectionMode.VERTEX, updated)
+        revision++
+        return current
+    }
+
     @Synchronized
     fun translateSelected(delta: FloatArray): MeshComponentSelection? {
         val selected = current ?: return null
