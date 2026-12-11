@@ -214,6 +214,13 @@ class FullscreenEditor(
     private var cameraFpvSavedVisibility: List<Pair<View, Int>>? = null
 
     init {
+        scene.setHistoryStateHooks(
+            capture = { meshSelectionState.historySnapshot() },
+            restore = { snapshot ->
+                (snapshot as? com.crafts3d.ph.engine.MeshComponentSelectionHistorySnapshot)
+                    ?.let(meshSelectionState::restoreHistorySnapshot)
+            }
+        )
         setBackgroundColor(Color.rgb(9, 13, 22))
         // A fresh editor opens with an empty user scene. The internal Default Camera
         // remains available for MainViewport rendering but is hidden from the SCList.
