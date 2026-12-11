@@ -14,6 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.app.AlertDialog
 import com.crafts3d.ph.scene.PbrMaterial
+import com.crafts3d.ph.scene.MaterialTextureChannel
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
@@ -34,6 +35,7 @@ class MaterialTexturePanel(
     private val collapseLabel: TextView
     private var contentExpanded = true
     private var selectedMaterialId: String? = null
+    private var selectedTextureChannel: MaterialTextureChannel = MaterialTextureChannel.BASE_COLOR
 
     init {
         orientation = VERTICAL
@@ -80,6 +82,14 @@ class MaterialTexturePanel(
         addSection("Material Library") {
             actionRow("Create Material") { createMaterial() }
             val materials = scene.allMaterials()
+            assetLibraryBox(
+                "MATERIAL ASSETS",
+                materials.map { it.id to (it.name + "  •  " + String.format("#%08X", it.baseColor)) },
+                selectedMaterialId ?: materials.firstOrNull()?.id
+            ) { id ->
+                selectedMaterialId = id
+                refresh()
+            }
             if (materials.isEmpty()) addHint("No materials yet. Create one to begin.")
             materials.forEach { material ->
                 actionRow(
@@ -115,6 +125,21 @@ class MaterialTexturePanel(
                 addHint("Select a Shape or Object in the viewport/Scene Tree.")
             } else {
                 addHint("Target: " + item.name)
+                assetLibraryBox(
+                    "SLOT MATERIAL ASSETS",
+                    scene.allMaterials().map { it.id to it.name },
+                    item.materialSlots.getOrNull(item.activeMaterialSlotIndex)
+                ) { materialId ->
+                    val current = scene.getObject(item.id) ?: return@assetLibraryBox
+                    val slot = current.activeMaterialSlotIndex
+                    val ok = if (current.materialSlots.isEmpty()) {
+                        scene.addMaterialSlot(item.id, materialId)
+                    } else {
+                        scene.assignMaterialToSlot(item.id, slot, materialId)
+                    }
+                    if (ok) scene.applyActiveMaterialToObject(item.id)
+                    changed(ok, "Could not apply material asset to slot")
+                }
                 actionRow("Add Slot") { chooseMaterial { id ->
                     changed(scene.addMaterialSlot(item.id, id), "Could not add material slot")
                     scene.applyActiveMaterialToObject(item.id)
@@ -163,6 +188,14 @@ class MaterialTexturePanel(
             if (material == null) {
                 addHint("Select a material in Material Library or activate an object material slot.")
             } else {
+                assetLibraryBox(
+                    "PBR MATERIAL ASSETS",
+                    scene.allMaterials().map { it.id to it.name },
+                    material.id
+                ) { id ->
+                    selectedMaterialId = id
+                    refresh()
+                }
                 addHint("Editing: " + material.name)
                 actionRow("Base Color  •  " + String.format("#%08X", material.baseColor)) {
                     editColor(material)
@@ -201,6 +234,21 @@ class MaterialTexturePanel(
                 addHint("Target: ${target.name}  •  Face ${faceIndex + 1} of ${target.meshTopology.faces.size}")
                 addHint("Active slot: " + (target.materialSlots.getOrNull(target.activeMaterialSlotIndex)
                     ?.let { scene.getMaterial(it)?.name } ?: "No active material slot"))
+                assetLibraryBox(
+                    "FACE MATERIAL ASSETS",
+                    scene.allMaterials().map { it.id to it.name },
+                    target.faceMaterialAssignments[faceIndex]
+                        ?.let { target.materialSlots.getOrNull(it) }
+                ) { materialId ->
+                    val current = scene.getObject(target.id) ?: return@assetLibraryBox
+                    var slot = current.materialSlots.indexOf(materialId)
+                    if (slot < 0) {
+                        val added = scene.addMaterialSlot(target.id, materialId)
+                        slot = if (added) scene.getObject(target.id)?.materialSlots?.lastIndex ?: -1 else -1
+                    }
+                    val ok = slot >= 0 && scene.assignMaterialToFaces(target.id, setOf(faceIndex), slot)
+                    changed(ok, "Could not assign material asset to this face")
+                }
                 actionRow("Assign Active Slot to Selected Face") {
                     val ok = scene.assignMaterialToFaces(target.id, setOf(faceIndex), target.activeMaterialSlotIndex)
                     changed(ok, "Add a material slot before assigning a face")
@@ -235,11 +283,96 @@ class MaterialTexturePanel(
             }
         }
         addSection("Texture Manager") {
-            addHint("Texture import and project asset copying are not enabled until the texture asset pipeline is implemented.")
+            val material = activeMaterial()
+            if (material == null) {
+                addHint("Select a material before managing its texture assets.")
+            } else {
+                val channels = MaterialTextureChannel.values().toList()
+                assetLibraryBox(
+                    "TEXTURE ASSETS",
+                    channels.map { channel ->
+                        channel.name to (channel.name.replace('_', ' ') + "  •  " +
+                            (material.textures[channel] ?: "Not assigned"))
+                    },
+                    selectedTextureChannel.name
+                ) { channelName ->
+                    selectedTextureChannel = MaterialTextureChannel.valueOf(channelName)
+                    refresh()
+                }
+                addHint("Selected channel: " + selectedTextureChannel.name.replace('_', ' '))
+                addHint("Assigned asset: " + (material.textures[selectedTextureChannel] ?: "None"))
+                addHint("Device image import and project asset copying still require the project texture-storage pipeline; this box currently displays and selects persisted texture references only.")
+            }
         }
         addSection("UV Mapping") {
-            addHint("UV coordinates and mapping controls will be enabled with the UV mesh pipeline.")
+            val material = activeMaterial()
+            if (material == null) {
+                addHint("Select a material to inspect its UV texture assets.")
+            } else {
+                assetLibraryBox(
+                    "UV TEXTURE ASSETS",
+                    MaterialTextureChannel.values().map { channel ->
+                        channel.name to (channel.name.replace('_', ' ') + "  •  " +
+                            (material.textures[channel] ?: "No assigned image"))
+                    },
+                    selectedTextureChannel.name
+                ) { channelName ->
+                    selectedTextureChannel = MaterialTextureChannel.valueOf(channelName)
+                    refresh()
+                }
+                addHint("UV mapping values are stored in the material data model. Per-mesh UV generation and viewport texture sampling are not yet wired.")
+            }
         }
+    }
+
+    /**
+     * A tool-local asset browser. Each MTS tool owns its own box and selection
+     * callback so choosing an asset in one tool does not change another tool's
+     * transient browser selection.
+     */
+    private fun assetLibraryBox(
+        title: String,
+        items: List<Pair<String, String>>,
+        selectedId: String?,
+        onSelect: (String) -> Unit
+    ) {
+        val parent = activeBody ?: return
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedBackground(Color.argb(205, 10, 22, 38), 8)
+        }
+        box.addView(TextView(context).apply {
+            text = "▦  " + title
+            setTextColor(Color.rgb(125, 190, 255))
+            textSize = 10f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(3), dp(3), dp(3), dp(6))
+        }, LayoutParams(-1, -2))
+        if (items.isEmpty()) {
+            box.addView(TextView(context).apply {
+                text = "No assets available"
+                setTextColor(Color.rgb(150, 170, 195))
+                textSize = 10f
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+            }, LayoutParams(-1, -2))
+        } else {
+            items.forEach { (id, label) ->
+                box.addView(TextView(context).apply {
+                    text = (if (id == selectedId) "●  " else "○  ") + label
+                    setTextColor(if (id == selectedId) Color.WHITE else Color.rgb(195, 210, 230))
+                    textSize = 10f
+                    setPadding(dp(5), dp(7), dp(5), dp(7))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onSelect(id) }
+                }, LayoutParams(-1, -2))
+            }
+        }
+        parent.addView(box, LayoutParams(-1, -2).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(8)
+        })
     }
 
     private fun selectedMaterial(): PbrMaterial? =
