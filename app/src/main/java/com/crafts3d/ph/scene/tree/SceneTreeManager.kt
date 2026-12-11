@@ -108,14 +108,14 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
             scene.selectObject(id)
         }
     }
-    fun toggleVisibility(id: String): Boolean = scene.performHistoryAction {\n        val manager = lights\n        if (manager != null && manager.allLights().any { it.id == id })\n            manager.toggleLightVisibility(id) else scene.toggleVisibility(id)\n    }\n\n    private fun legacyToggleVisibilityRemoved(id: String): Boolean {
+    fun toggleVisibility(id: String): Boolean = scene.performHistoryAction {
         val manager = lights
-        return if (manager != null && manager.allLights().any { it.id == id })
+        if (manager != null && manager.allLights().any { it.id == id })
             manager.toggleLightVisibility(id) else scene.toggleVisibility(id)
     }
-    fun toggleLock(id: String): Boolean = scene.performHistoryAction {\n        val manager = lights\n        if (manager != null && manager.allLights().any { it.id == id })\n            manager.toggleLightLock(id) else scene.toggleLock(id)\n    }\n\n    private fun legacyToggleLockRemoved(id: String): Boolean {
+    fun toggleLock(id: String): Boolean = scene.performHistoryAction {
         val manager = lights
-        return if (manager != null && manager.allLights().any { it.id == id })
+        if (manager != null && manager.allLights().any { it.id == id })
             manager.toggleLightLock(id) else scene.toggleLock(id)
     }
     fun canSetParent(id: String, parentId: String?) = scene.canSetParent(id, parentId)
