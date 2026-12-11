@@ -377,50 +377,223 @@ class MaterialTexturePanel(
      * callback so choosing an asset in one tool does not change another tool's
      * transient browser selection.
      */
-    private fun assetLibraryBox(
-        title: String,
-        items: List<Pair<String, String>>,
-        selectedId: String?,
-        onSelect: (String) -> Unit
-    ) {
+    /** Independent compact visual asset browser for each MTS tool. */
+    private fun assetLibraryBox(title: String, items: List<Pair<String, String>>, selectedId: String?, onSelect: (String) -> Unit) {
         val parent = activeBody ?: return
         val box = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(7), dp(6), dp(7), dp(6))
             background = roundedBackground(Color.argb(205, 10, 22, 38), 8)
         }
         box.addView(TextView(context).apply {
             text = "▦  " + title
-            setTextColor(Color.rgb(125, 190, 255))
-            textSize = 10f
+            setTextColor(Color.rgb(125, 190, 255)); textSize = 10f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(3), dp(3), dp(3), dp(6))
-        }, LayoutParams(-1, -2))
-        if (items.isEmpty()) {
-            box.addView(TextView(context).apply {
-                text = "No assets available"
-                setTextColor(Color.rgb(150, 170, 195))
-                textSize = 10f
-                setPadding(dp(4), dp(6), dp(4), dp(6))
-            }, LayoutParams(-1, -2))
-        } else {
-            items.forEach { (id, label) ->
-                box.addView(TextView(context).apply {
-                    text = (if (id == selectedId) "●  " else "○  ") + label
-                    setTextColor(if (id == selectedId) Color.WHITE else Color.rgb(195, 210, 230))
-                    textSize = 10f
-                    setPadding(dp(5), dp(7), dp(5), dp(7))
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { onSelect(id) }
-                }, LayoutParams(-1, -2))
+        }, LayoutParams(-1, dp(20)))
+
+        val categories = listOf("All", "Woods", "Metals", "Fabrics", "Stones", "Paints", "Glass")
+        val activeCategory = categoryByTool[title] ?: "All"
+        val categoryScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val pills = LinearLayout(context).apply { orientation = HORIZONTAL }
+        categories.forEach { category ->
+            val active = category == activeCategory
+            pills.addView(TextView(context).apply {
+                text = category; textSize = 9f; gravity = Gravity.CENTER
+                setTextColor(if (active) Color.WHITE else Color.rgb(175, 195, 220))
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16).toFloat()
+                    setColor(if (active) Color.rgb(36, 112, 177) else Color.rgb(30, 45, 65))
+                    setStroke(dp(1), Color.argb(100, 125, 170, 220))
+                }
+                setOnClickListener { categoryByTool[title] = category; refresh() }
+            }, LayoutParams(-2, dp(30)).apply { marginEnd = dp(5); topMargin = dp(4) })
+        }
+        categoryScroll.addView(pills)
+        box.addView(categoryScroll, LayoutParams(-1, dp(36)))
+
+        val assets = items.mapNotNull { (id, label) ->
+            val material = scene.getMaterial(id)
+            val name = material?.name ?: label.substringBefore("  •")
+            val color = material?.baseColor ?: parseHexColor(label) ?: stableAssetColor(name)
+            Triple(id, name, color).takeIf { activeCategory == "All" || assetCategory(name) == activeCategory }
+        }
+        val grid = GridLayout(context).apply { columnCount = 4; useDefaultMargins = false }
+        assets.forEachIndexed { index, asset ->
+            val (id, name, color) = asset
+            val tile = LinearLayout(context).apply {
+                orientation = VERTICAL; gravity = Gravity.CENTER
+                setPadding(dp(2), dp(3), dp(2), dp(3))
+                isClickable = true; isFocusable = true
+                setOnClickListener { onSelect(id) }
+            }
+            tile.addView(ImageView(context).apply {
+                setImageBitmap(createTextureSwatch(name, color))
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = name + " texture preview"
+            }, LayoutParams(dp(44), dp(44)))
+            tile.addView(TextView(context).apply {
+                text = name; textSize = 9f; gravity = Gravity.CENTER; maxLines = 1
+                setTextColor(if (id == selectedId) Color.WHITE else Color.rgb(195, 210, 230))
+            }, LayoutParams(-1, dp(17)))
+            grid.addView(tile, GridLayout.LayoutParams(
+                GridLayout.spec(index / 4, 1, 1f), GridLayout.spec(index % 4, 1, 1f)
+            ).apply { width = 0; height = dp(65) })
+        }
+        box.addView(grid, LayoutParams(-1, -2))
+
+        box.addView(TextView(context).apply {
+            text = "COLORS"; textSize = 9f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(125, 190, 255))
+        }, LayoutParams(-1, dp(18)))
+        val colors = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
+        listOf("#FF5733", "#33FF57", "#3357FF", "#000000", "#FFFFFF").forEach { hex ->
+            val color = Color.parseColor(hex)
+            val item = LinearLayout(context).apply {
+                orientation = VERTICAL; gravity = Gravity.CENTER
+                setOnClickListener { applyColorFromAssetBox(title, color) }
+            }
+            item.addView(ImageView(context).apply {
+                setImageBitmap(createTextureSwatch("Gloss Paint", color))
+                contentDescription = "Apply " + hex
+            }, LayoutParams(dp(29), dp(29)))
+            item.addView(TextView(context).apply {
+                text = hex; textSize = 7f; gravity = Gravity.CENTER
+                setTextColor(Color.rgb(190, 205, 225))
+            }, LayoutParams(-1, dp(14)))
+            colors.addView(item, LayoutParams(0, dp(45), 1f))
+        }
+        box.addView(colors, LayoutParams(-1, dp(46)))
+        parent.addView(box, LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(8) })
+    }
+
+    private fun applyColorFromAssetBox(title: String, color: Int) {
+        val selected = activeMaterial() ?: selectedMaterial()
+        val material = selected?.copy(baseColor = color)
+            ?: PbrMaterial(name = "Color " + String.format("%06X", color and 0xFFFFFF), baseColor = color)
+        val ok = if (selected == null) scene.addMaterial(material) else scene.updateMaterial(material)
+        if (ok) {
+            selectedMaterialId = material.id
+            scene.refreshMaterialColorForMaterial(material.id)
+            val target = scene.selectedObject()
+            if (target != null && title.contains("FACE")) {
+                val selection = meshSelection.snapshot()?.takeIf { it.mode == MeshSelectionMode.FACE }
+                val face = selection?.faceIndex
+                if (face != null) {
+                    var slot = target.materialSlots.indexOf(material.id)
+                    if (slot < 0) {
+                        scene.addMaterialSlot(target.id, material.id)
+                        slot = scene.getObject(target.id)?.materialSlots?.lastIndex ?: -1
+                    }
+                    if (slot >= 0) scene.assignMaterialToFaces(target.id, setOf(face), slot)
+                }
+            } else if (target != null) {
+                val current = scene.getObject(target.id) ?: target
+                if (current.materialSlots.isEmpty()) scene.addMaterialSlot(target.id, material.id)
+                else scene.assignMaterialToSlot(target.id, current.activeMaterialSlotIndex, material.id)
+                scene.applyActiveMaterialToObject(target.id)
             }
         }
-        parent.addView(box, LayoutParams(-1, -2).apply {
-            topMargin = dp(4)
-            bottomMargin = dp(8)
-        })
+        changed(ok, "Could not apply color")
     }
+
+    private fun assetCategory(name: String): String = when {
+        name.contains("oak", true) || name.contains("walnut", true) -> "Woods"
+        name.contains("steel", true) || name.contains("gold", true) -> "Metals"
+        name.contains("canvas", true) -> "Fabrics"
+        name.contains("granite", true) -> "Stones"
+        name.contains("glass", true) -> "Glass"
+        else -> "Paints"
+    }
+
+    private fun stableAssetColor(name: String): Int = when {
+        name.contains("oak", true) -> 0xFF98613B.toInt()
+        name.contains("walnut", true) -> 0xFF593522.toInt()
+        name.contains("steel", true) -> 0xFF87939D.toInt()
+        name.contains("gold", true) -> 0xFFD6AE45.toInt()
+        name.contains("canvas", true) -> 0xFFB9A98B.toInt()
+        name.contains("granite", true) -> 0xFF65666A.toInt()
+        name.contains("glass", true) -> 0xFF78B8CE.toInt()
+        name.contains("gloss", true) -> 0xFFB64D54.toInt()
+        else -> 0xFF477B9C.toInt()
+    }
+
+    private fun parseHexColor(label: String): Int? =
+        Regex("#[0-9A-Fa-f]{6,8}").find(label)?.value?.let { runCatching { Color.parseColor(it) }.getOrNull() }
+
+    private fun createTextureSwatch(name: String, baseColor: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val clip = Path().apply { addCircle(48f, 48f, 45f, Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clip)
+        paint.shader = LinearGradient(8f, 8f, 88f, 88f,
+            shadeColor(baseColor, 1.25f), shadeColor(baseColor, 0.55f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, 96f, 96f, paint)
+        paint.shader = null
+        when (assetCategory(name)) {
+            "Woods" -> {
+                paint.color = 0x55402010; paint.strokeWidth = 2f
+                for (y in 12..88 step 9) canvas.drawOval(RectF(3f, y.toFloat(), 93f, y + 4f), paint)
+                paint.color = 0x44FFE0A0; paint.strokeWidth = 1f
+                for (y in 18..84 step 13) canvas.drawLine(0f, y.toFloat(), 96f, y + 3f, paint)
+            }
+            "Metals" -> {
+                paint.color = 0x66FFFFFF; paint.strokeWidth = 1f
+                for (y in 8..92 step 4) canvas.drawLine(0f, y.toFloat(), 96f, y.toFloat(), paint)
+            }
+            "Fabrics" -> {
+                paint.color = 0x55302010; paint.strokeWidth = 2f
+                for (p in 8..92 step 8) {
+                    canvas.drawLine(p.toFloat(), 0f, p.toFloat(), 96f, paint)
+                    canvas.drawLine(0f, p.toFloat(), 96f, p.toFloat(), paint)
+                }
+            }
+            "Stones" -> {
+                val random = java.util.Random(name.hashCode().toLong())
+                repeat(100) {
+                    paint.color = if (random.nextBoolean()) 0x66FFFFFF else 0x66000000
+                    canvas.drawCircle(random.nextInt(96).toFloat(), random.nextInt(96).toFloat(),
+                        0.7f + random.nextFloat() * 1.7f, paint)
+                }
+            }
+            "Glass" -> {
+                paint.color = 0x99FFFFFF.toInt()
+                canvas.drawOval(RectF(18f, 8f, 58f, 28f), paint)
+                paint.color = 0x55FFFFFF
+                canvas.drawArc(RectF(12f, 12f, 84f, 84f), 200f, 115f, false, paint)
+            }
+            else -> {
+                val random = java.util.Random(name.hashCode().toLong())
+                paint.color = 0x22FFFFFF
+                repeat(70) { canvas.drawCircle(random.nextInt(96).toFloat(), random.nextInt(96).toFloat(), 0.8f, paint) }
+                if (name.contains("gloss", true)) {
+                    paint.shader = RadialGradient(34f, 24f, 48f,
+                        intArrayOf(0xBFFFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+                    canvas.drawCircle(48f, 48f, 45f, paint)
+                    paint.shader = null
+                }
+            }
+        }
+        paint.shader = RadialGradient(30f, 20f, 74f,
+            intArrayOf(0x44FFFFFF, 0x00000000), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(48f, 48f, 45f, paint)
+        paint.shader = null
+        canvas.restore()
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
+        paint.color = 0x99FFFFFF.toInt()
+        canvas.drawCircle(48f, 48f, 45f, paint)
+        return bitmap
+    }
+
+    private fun shadeColor(color: Int, factor: Float): Int = Color.argb(
+        Color.alpha(color),
+        (Color.red(color) * factor).toInt().coerceIn(0, 255),
+        (Color.green(color) * factor).toInt().coerceIn(0, 255),
+        (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+    )
 
     private fun selectedMaterial(): PbrMaterial? =
         selectedMaterialId?.let { scene.getMaterial(it) } ?: scene.allMaterials().firstOrNull()
