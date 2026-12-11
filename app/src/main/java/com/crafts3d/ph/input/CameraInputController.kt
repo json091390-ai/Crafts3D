@@ -116,6 +116,7 @@ class CameraInputController(
     fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                scene.beginUndoBatch()
                 lastX = event.x
                 lastY = event.y
                 downX = event.x
@@ -385,9 +386,13 @@ class CameraInputController(
                     // Selection may focus the orbit target once; object transforms never re-anchor it.
                     syncOrbitTargetToSelection()
                 }
+                scene.endUndoBatch()
                 resetGesture()
             }
-            MotionEvent.ACTION_CANCEL -> resetGesture()
+            MotionEvent.ACTION_CANCEL -> {
+                scene.endUndoBatch()
+                resetGesture()
+            }
         }
         return true
     }
