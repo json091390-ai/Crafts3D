@@ -71,6 +71,8 @@ class IkRiggingOverlay(
             "ROT" to RiggingTool.ROTATE,
             "TGT" to RiggingTool.IK_TARGET,
             "POLE" to RiggingTool.POLE,
+            "MIRROR" to RiggingTool.MIRROR_BONES,
+            "LIVE OFF" to RiggingTool.LIVE_MIRROR,
             "WEIGHT" to RiggingTool.AUTO_WEIGHT,
             "TEST" to RiggingTool.TEST_POSE
         )
@@ -82,7 +84,14 @@ class IkRiggingOverlay(
                 gravity = Gravity.CENTER
                 background = chipBackground(false)
                 contentDescription = label
-                setOnClickListener { onToolSelected(tool) }
+                setOnClickListener {
+                    if (tool == RiggingTool.LIVE_MIRROR) {
+                        val enabled = text == "LIVE OFF"
+                        text = if (enabled) "LIVE ON" else "LIVE OFF"
+                        background = chipBackground(enabled)
+                    }
+                    onToolSelected(tool)
+                }
             }
             toolButtons += button
             tools.addView(button, LinearLayout.LayoutParams(dp(36), dp(32)).apply { marginEnd = dp(3) })
