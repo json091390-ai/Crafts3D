@@ -17,7 +17,7 @@ enum class GlossyIcon {
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
-    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND
+    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -115,6 +115,18 @@ class GlossyIconView(
                 path.lineTo(x,y+u); path.lineTo(x-u*.85f,y+u*.5f); path.lineTo(x-u*.85f,y-u*.5f); path.close()
                 canvas.drawPath(path,paint); canvas.drawLine(x,y-u,x,y+u,paint)
                 canvas.drawLine(x-u*.85f,y-u*.5f,x,y,paint); canvas.drawLine(x+u*.85f,y-u*.5f,x,y,paint)
+            }
+            GlossyIcon.UNDO -> {
+                val bounds = RectF(x-u*.72f, y-u*.68f, x+u*.62f, y+u*.68f)
+                canvas.drawArc(bounds, 45f, 270f, false, paint)
+                canvas.drawLine(x-u*.72f, y-u*.18f, x-u*.72f, y-u*.72f, paint)
+                canvas.drawLine(x-u*.72f, y-u*.72f, x-u*.18f, y-u*.72f, paint)
+            }
+            GlossyIcon.REDO -> {
+                val bounds = RectF(x-u*.62f, y-u*.68f, x+u*.72f, y+u*.68f)
+                canvas.drawArc(bounds, 225f, 270f, false, paint)
+                canvas.drawLine(x+u*.72f, y-u*.18f, x+u*.72f, y-u*.72f, paint)
+                canvas.drawLine(x+u*.72f, y-u*.72f, x+u*.18f, y-u*.72f, paint)
             }
             GlossyIcon.CAMERA_RESET, GlossyIcon.ROTATE -> {
                 canvas.drawArc(RectF(x-u*.72f,y-u*.72f,x+u*.72f,y+u*.72f),35f,285f,false,paint)
