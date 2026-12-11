@@ -18,7 +18,9 @@ internal class PathMotionViewportEditor(
     private val readProject: () -> PathMotionProjectData,
     private val writeProject: (PathMotionProjectData) -> Boolean,
     private val selectedOwnerId: () -> String? = { null },
-    private val onPreviewStateChanged: (Boolean) -> Unit = {}
+    private val onPreviewStateChanged: (Boolean) -> Unit = {},
+    private val onEditGestureStarted: () -> Unit = {},
+    private val onEditGestureFinished: () -> Unit = {}
 ) {
     private enum class DragKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE, CURVE, DRAW_ENDPOINT, GIZMO_AXIS, PREVIEW_TAP }
     private data class PreviewPlacement(
@@ -31,6 +33,7 @@ internal class PathMotionViewportEditor(
     private var enabled = false
     private var drawing = false
     private var captured = false
+    private var historyBatchOpen = false
     private var dragKind: DragKind? = null
     private var activePathId: String? = null
     private var activePointIndex = -1
@@ -46,6 +49,7 @@ internal class PathMotionViewportEditor(
     private var lastTouchY = 0f
 
     fun setEnabled(value: Boolean) {
+        if (!value) finishEditGesture()
         enabled = value
         captured = false
         dragKind = null
@@ -119,6 +123,18 @@ internal class PathMotionViewportEditor(
         return true
     }
 
+    private fun beginEditGesture() {
+        if (historyBatchOpen) return
+        historyBatchOpen = true
+        onEditGestureStarted()
+    }
+
+    private fun finishEditGesture() {
+        if (!historyBatchOpen) return
+        historyBatchOpen = false
+        onEditGestureFinished()
+    }
+
     fun onTouch(event: MotionEvent): Boolean {
         if (!enabled) return false
         when (event.actionMasked) {
@@ -131,9 +147,11 @@ internal class PathMotionViewportEditor(
                     if (previewAxis != null) {
                         activeGizmoAxis = previewAxis
                         captured = true
+                    beginEditGesture()
                         dragKind = DragKind.GIZMO_AXIS
                     } else {
                         captured = true
+                    beginEditGesture()
                         dragKind = DragKind.PREVIEW_TAP
                     }
                     return true
@@ -148,6 +166,7 @@ internal class PathMotionViewportEditor(
                 if (gizmoTarget != null) {
                     activeGizmoAxis = gizmoTarget
                     captured = true
+                    beginEditGesture()
                     dragKind = DragKind.GIZMO_AXIS
                     return true
                 }
@@ -171,6 +190,7 @@ internal class PathMotionViewportEditor(
                         renderer.setPathPreviewMarker(position)
                         onPreviewStateChanged(true)
                         captured = true
+                    beginEditGesture()
                         dragKind = DragKind.PREVIEW_TAP
                         return true
                     }
@@ -183,13 +203,19 @@ internal class PathMotionViewportEditor(
                         renderer.setPathPreviewMarker(position)
                         onPreviewStateChanged(true)
                         captured = true
+                    beginEditGesture()
                         dragKind = DragKind.PREVIEW_TAP
                         return true
                     }
                     renderer.setPathGizmoTarget(null)
                     val floor = renderer.screenToFloor(event.x, event.y) ?: return false
-                    beginDrawSegment(floor) ?: return false
+                    beginEditGesture()
+                    if (beginDrawSegment(floor) == null) {
+                        finishEditGesture()
+                        return false
+                    }
                     captured = true
+                    beginEditGesture()
                     dragKind = DragKind.DRAW_ENDPOINT
                     return true
                 }
@@ -202,6 +228,7 @@ internal class PathMotionViewportEditor(
                     renderer.setPathGizmoTarget(handle.pathId, handle.pointIndex, activeControl)
                     dragKind = if (handle.incoming) DragKind.INCOMING_HANDLE else DragKind.OUTGOING_HANDLE
                     captured = true
+                    beginEditGesture()
                     return true
                 }
                 val anchor = renderer.pickPathAnchor(event.x, event.y)
@@ -212,6 +239,7 @@ internal class PathMotionViewportEditor(
                     renderer.setPathGizmoTarget(anchor.pathId, anchor.pointIndex, activeControl)
                     dragKind = DragKind.ANCHOR
                     captured = true
+                    beginEditGesture()
                     return true
                 }
                 val curve = renderer.pickPathCurve(event.x, event.y) ?: return false
@@ -226,6 +254,7 @@ internal class PathMotionViewportEditor(
                 curveBaseIncoming = path.points[curve.segmentIndex + 1].incomingHandle
                 dragKind = DragKind.CURVE
                 captured = true
+                    beginEditGesture()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -247,6 +276,7 @@ internal class PathMotionViewportEditor(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!captured) return false
+                finishEditGesture()
                 captured = false
                 dragKind = null
                 activeGizmoAxis = null

@@ -453,15 +453,49 @@ class LightRegistry {
 
 /** Public façade used by editor tools; keeps UI code independent of storage details. */
 class LightManager(private val registry: LightRegistry = LightRegistry()) {
-    fun addLight(type: LightType, name: String? = null): SceneLight = registry.add(type, name)
-    fun tryAddLight(type: LightType, name: String? = null): SceneLight? = registry.tryAdd(type, name)
-    fun removeLight(id: String): SceneLight? = registry.remove(id)
-    fun duplicateLight(id: String): SceneLight? = registry.duplicate(id)
-    fun resetLight(id: String): SceneLight? = registry.reset(id)
-    fun updateLight(light: SceneLight): Boolean = registry.update(light)
-    fun selectLight(id: String?): Boolean = registry.select(id)
-    fun toggleLightVisibility(id: String): Boolean = registry.toggleVisibility(id)
-    fun toggleLightLock(id: String): Boolean = registry.toggleLock(id)
+    @Volatile private var beforeMutationListener: (() -> Unit)? = null
+
+    /** Connects light edits to the editor-wide history coordinator. */
+    fun setBeforeMutationListener(listener: (() -> Unit)?) {
+        beforeMutationListener = listener
+    }
+
+    fun addLight(type: LightType, name: String? = null): SceneLight {
+        beforeMutationListener?.invoke()
+        return registry.add(type, name)
+    }
+    fun tryAddLight(type: LightType, name: String? = null): SceneLight? {
+        beforeMutationListener?.invoke()
+        return registry.tryAdd(type, name)
+    }
+    fun removeLight(id: String): SceneLight? {
+        beforeMutationListener?.invoke()
+        return registry.remove(id)
+    }
+    fun duplicateLight(id: String): SceneLight? {
+        beforeMutationListener?.invoke()
+        return registry.duplicate(id)
+    }
+    fun resetLight(id: String): SceneLight? {
+        beforeMutationListener?.invoke()
+        return registry.reset(id)
+    }
+    fun updateLight(light: SceneLight): Boolean {
+        beforeMutationListener?.invoke()
+        return registry.update(light)
+    }
+    fun selectLight(id: String?): Boolean {
+        beforeMutationListener?.invoke()
+        return registry.select(id)
+    }
+    fun toggleLightVisibility(id: String): Boolean {
+        beforeMutationListener?.invoke()
+        return registry.toggleVisibility(id)
+    }
+    fun toggleLightLock(id: String): Boolean {
+        beforeMutationListener?.invoke()
+        return registry.toggleLock(id)
+    }
     fun selectedLight(): SceneLight? = registry.selected()
     fun selectedLightId(): String? = registry.selectedId()
     fun allLights(): List<SceneLight> = registry.snapshot()

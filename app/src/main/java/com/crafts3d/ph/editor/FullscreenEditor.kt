@@ -73,13 +73,15 @@ class FullscreenEditor(
     private val onLoadRequested: () -> Unit = {}
 ) : FrameLayout(context) {
     private val camera = Camera3D()
-    private val scene = SceneManager()
     private val animationEngine = AnimationEngine()
+    private val lightManager = LightManager()
     private val pathMotionStore = PathMotionProjectStore()
+    private val scene = SceneManager(lightManager, animationEngine, pathMotionStore)
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
-    private val lightManager = LightManager()
+    private lateinit var undoButton: GlossyIconView
+    private lateinit var redoButton: GlossyIconView
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -228,7 +230,9 @@ class FullscreenEditor(
                         if (visible) bezierActionToolbar.bringToFront()
                     }
                 }
-            }
+            },
+            onEditGestureStarted = { scene.beginUndoBatch() },
+            onEditGestureFinished = { scene.endUndoBatch() }
         )
         renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
         glView.apply {
@@ -408,6 +412,20 @@ class FullscreenEditor(
                 transformInspector.visibility = View.GONE
             }
         }, shapeLibraryIconParams())
+        undoButton = GlossyIconView(context, GlossyIcon.UNDO, "Undo").apply {
+            setOnClickListener { performHistoryAction(undo = true) }
+        }
+        addView(undoButton, undoRedoIconParams(204))
+        redoButton = GlossyIconView(context, GlossyIcon.REDO, "Redo").apply {
+            setOnClickListener { performHistoryAction(undo = false) }
+        }
+        addView(redoButton, undoRedoIconParams(252))
+        scene.setHistoryStateListener { canUndo, canRedo ->
+            undoButton.isEnabled = canUndo
+            undoButton.alpha = if (canUndo) 1f else 0.35f
+            redoButton.isEnabled = canRedo
+            redoButton.alpha = if (canRedo) 1f else 0.35f
+        }
         selectionLabel = buildSelectionLabel().apply { visibility = View.GONE }
         meshSelectionState.setFacePairChangeListener {
             post {
@@ -491,18 +509,20 @@ class FullscreenEditor(
                 animationEngine.deleteKeyframesAtFrame(stateId, frame)
             },
             onFrameChanged = { stateId, frame ->
-                val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
-                var changed = false
-                tracks.forEach { track ->
-                    val evaluated = animationEngine.evaluate(stateId, track.objectId, frame)
-                    if (evaluated != null && scene.updateTransform(track.objectId, evaluated)) {
-                        changed = true
+                scene.withoutHistoryRecording {
+                    val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
+                    var changed = false
+                    tracks.forEach { track ->
+                        val evaluated = animationEngine.evaluate(stateId, track.objectId, frame)
+                        if (evaluated != null && scene.updateTransform(track.objectId, evaluated)) {
+                            changed = true
+                        }
                     }
+                    // Path Motion is evaluated from the same playhead after regular object tracks,
+                    // so attached FPV cameras follow their own paths on every scrub/playback frame.
+                    if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
+                    if (changed) glView.requestRender()
                 }
-                // Path Motion is evaluated from the same playhead after regular object tracks,
-                // so attached FPV cameras follow their own paths on every scrub/playback frame.
-                if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
-                if (changed) glView.requestRender()
             },
             onFrameRangeChanged = { stateId, start, end ->
                 val range = AnimationFrameRange(start, end)
@@ -702,7 +722,7 @@ class FullscreenEditor(
         val current = pathMotionStore.snapshot()
         val validIds = pathMotionTargetIds(scene.allObjects())
         val cleaned = current.copy(attachments = current.attachments.filter { it.targetId in validIds })
-        if (cleaned != current) pathMotionStore.restore(cleaned, validIds)
+        if (cleaned != current) pathMotionStore.restore(cleaned, validIds, recordHistory = false)
     }
 
     private fun togglePathMotionPanel() {
@@ -1368,8 +1388,11 @@ class FullscreenEditor(
                             valueInput.setText(String.format(java.util.Locale.US, "%.2f", next))
                             glView.requestRender()
                         }
-                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                        override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) { scene.beginUndoBatch() }
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                            scene.endUndoBatch()
+                            refreshLightsPanel()
+                        }
                     })
                     content.addView(LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -1473,8 +1496,8 @@ class FullscreenEditor(
                                             valueLabel.text = progress.toString()
                                             updatePreview()
                                         }
-                                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                                        override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                                        override fun onStartTrackingTouch(seekBar: SeekBar?) { scene.beginUndoBatch() }
+                                        override fun onStopTrackingTouch(seekBar: SeekBar?) { scene.endUndoBatch() }
                                     })
                                 }, LinearLayout.LayoutParams(0, dp(36), 1f))
                                 addView(valueLabel, LinearLayout.LayoutParams(dp(34), dp(36)))
@@ -2149,7 +2172,7 @@ class FullscreenEditor(
                 val animationRestored = sceneReplaced &&
                     animationEngine.restoreSnapshots(document!!.animation.states)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
-                    pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
+                    pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds, recordHistory = false)
                 val lightsRestored = sceneReplaced &&
                     lightManager.restoreLights(document!!.lights, document.selectedLightId)
                 val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
@@ -2157,7 +2180,7 @@ class FullscreenEditor(
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
-                    pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
+                    pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds, recordHistory = false)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
@@ -3242,6 +3265,50 @@ class FullscreenEditor(
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
     }
 
+    private fun performHistoryAction(undo: Boolean) {
+        val previousAnimations = animationEngine.snapshots()
+        val previousPathMotion = pathMotionStore.snapshot()
+        val changed = if (undo) scene.undo() else scene.redo()
+        if (!changed) return
+
+        // Mesh-component selections and preview baselines refer to the old mesh
+        // revision; clear them after a geometry restore instead of retaining stale face IDs.
+        meshSelectionState.clear()
+        meshSelectionState.unlockFacePair()
+        singleFaceExtrudeState = null
+        pairedOutwardExtrudeObjectId = null
+        pairedSecondOutwardExtrudeObjectId = null
+        pairedTunnelReady = null
+        pairedSourceBaseline = null
+        inwardPreview = null
+        inwardTravelDepth = 0f
+        subdivideSelectAllObjectId = null
+        faceSelectedSection = false
+        cameraInput.setPairedScaleInwardEnabled(false)
+        refreshMeshSelectionToolbar()
+        refreshEditingModePanel()
+
+        if (::selectionLabel.isInitialized) refreshSelectionState()
+        if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
+
+        val restoredAnimations = animationEngine.snapshots()
+        if (previousAnimations != restoredAnimations && ::animationPanel.isInitialized) {
+            val activeTimeline = animationPanel.activeTimelineSnapshot()
+            animationPanel.restoreAnimationStates(
+                restoredAnimations,
+                activeTimeline?.stateId,
+                activeTimeline?.currentFrame
+            )
+        }
+
+        val restoredPathMotion = pathMotionStore.snapshot()
+        if (previousPathMotion != restoredPathMotion) {
+            renderer.setPathMotionPaths(restoredPathMotion.paths)
+            if (::pathMotionPanel.isInitialized) pathMotionPanel.setProjectData(restoredPathMotion)
+            pathMotionRuntime.resetOwnerReferenceTransforms()
+        }
+    }
+
     private fun refreshMeshSelectionToolbar() {
         meshModeButtons.forEach { (mode, button) ->
             button.isSelected = mode == meshSelectionState.mode()
@@ -3348,6 +3415,11 @@ class FullscreenEditor(
     private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(156), dp(12), 0, 0)
+    }
+
+    private fun undoRedoIconParams(leftMargin: Int) = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(leftMargin), dp(12), 0, 0)
     }
 
     private fun transformInspectorParams() =

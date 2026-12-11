@@ -7,6 +7,11 @@ package com.crafts3d.ph.animation
  */
 class PathMotionProjectStore(initial: PathMotionProjectData = PathMotionProjectData()) {
     private var current = copyOf(initial)
+    @Volatile private var beforeMutationListener: (() -> Unit)? = null
+
+    fun setBeforeMutationListener(listener: (() -> Unit)?) {
+        beforeMutationListener = listener
+    }
 
     @Synchronized
     fun snapshot(): PathMotionProjectData = copyOf(current)
@@ -16,10 +21,22 @@ class PathMotionProjectStore(initial: PathMotionProjectData = PathMotionProjectD
         data.isValid(fpvCameraIds)
 
     @Synchronized
-    fun restore(data: PathMotionProjectData, fpvCameraIds: Set<String>): Boolean {
+    fun restore(
+        data: PathMotionProjectData,
+        fpvCameraIds: Set<String>,
+        recordHistory: Boolean = true
+    ): Boolean {
         if (!data.isValid(fpvCameraIds)) return false
+        if (current == data) return true
+        if (recordHistory) beforeMutationListener?.invoke()
         current = copyOf(data)
         return true
+    }
+
+    /** Restores a previously captured history snapshot without recording a new edit. */
+    @Synchronized
+    fun restoreSnapshot(data: PathMotionProjectData) {
+        current = copyOf(data)
     }
 
     private fun copyOf(data: PathMotionProjectData): PathMotionProjectData =
