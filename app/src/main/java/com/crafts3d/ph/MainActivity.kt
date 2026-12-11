@@ -1,5 +1,6 @@
 package com.crafts3d.ph
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.View
@@ -27,6 +28,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val openTextureDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && ::editor.isInitialized) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            editor.importTexture(uri)
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +56,8 @@ class MainActivity : AppCompatActivity() {
         editor = FullscreenEditor(
             context = this,
             onSaveRequested = { fileName -> createProjectDocument.launch(fileName) },
-            onLoadRequested = { openProjectDocument.launch(arrayOf("*/*")) }
+            onLoadRequested = { openProjectDocument.launch(arrayOf("*/*")) },
+            onTextureImportRequested = { openTextureDocument.launch(arrayOf("image/*")) }
         )
         setContentView(editor)
     }
