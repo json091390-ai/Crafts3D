@@ -135,18 +135,17 @@ class MaterialTexturePanel(
                 selectedMaterialId ?: materials.firstOrNull()?.id
             ) { id ->
                 selectedMaterialId = id
+                val item = scene.selectedObject()
+                if (item != null) {
+                    val current = scene.getObject(item.id) ?: item
+                    if (current.materialSlots.isEmpty()) scene.addMaterialSlot(item.id, id)
+                    else scene.assignMaterialToSlot(item.id, current.activeMaterialSlotIndex, id)
+                    scene.applyActiveMaterialToObject(item.id)
+                    onChanged()
+                }
                 refresh()
             }
             if (materials.isEmpty()) addHint("No materials yet. Create one to begin.")
-            materials.forEach { material ->
-                actionRow(
-                    (if (material.id == selectedMaterialId) "●  " else "○  ") + material.name +
-                        "   " + String.format("#%08X", material.baseColor)
-                ) {
-                    selectedMaterialId = material.id
-                    refresh()
-                }
-            }
             val selected = selectedMaterial()
             if (selected != null) {
                 actionRow("Rename Selected") { renameMaterial(selected) }
@@ -334,21 +333,33 @@ class MaterialTexturePanel(
             if (material == null) {
                 addHint("Select a material before managing its texture assets.")
             } else {
-                val channels = MaterialTextureChannel.values().toList()
                 assetLibraryBox(
                     "TEXTURE ASSETS",
-                    channels.map { channel ->
-                        channel.name to (channel.name.replace('_', ' ') + "  •  " +
-                            (material.textures[channel] ?: "Not assigned"))
-                    },
-                    selectedTextureChannel.name
-                ) { channelName ->
-                    selectedTextureChannel = MaterialTextureChannel.valueOf(channelName)
-                    refresh()
+                    scene.allMaterials().map { it.id to it.name },
+                    null
+                ) { assetId ->
+                    val asset = scene.getMaterial(assetId) ?: return@assetLibraryBox
+                    updateMaterial(material.copy(
+                        textures = material.textures + (selectedTextureChannel to "builtin://" + asset.name),
+                        baseColor = asset.baseColor
+                    ))
                 }
-                addHint("Selected channel: " + selectedTextureChannel.name.replace('_', ' '))
-                addHint("Assigned asset: " + (material.textures[selectedTextureChannel] ?: "None"))
-                addHint("Device image import and project asset copying still require the project texture-storage pipeline; this box currently displays and selects persisted texture references only.")
+                actionRow("Import Image from Device") { onRequestTextureImport() }
+                addHint("Channel: " + selectedTextureChannel.name.replace('_', ' '))
+                addHint("Assigned image: " + (material.textures[selectedTextureChannel]?.substringAfterLast('/') ?: "None"))
+                val channelRow = LinearLayout(context).apply { orientation = HORIZONTAL; isFocusable = true }
+                MaterialTextureChannel.values().forEach { channel ->
+                    channelRow.addView(TextView(context).apply {
+                        text = channel.name.replace('_', ' ').take(5)
+                        textSize = 8f; gravity = Gravity.CENTER
+                        setTextColor(if (channel == selectedTextureChannel) Color.WHITE else Color.LTGRAY)
+                        setPadding(dp(5), dp(6), dp(5), dp(6))
+                        background = roundedBackground(
+                            if (channel == selectedTextureChannel) Color.rgb(36, 112, 177) else Color.rgb(30, 45, 65), 8)
+                        setOnClickListener { selectedTextureChannel = channel; refresh() }
+                    }, LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(2) })
+                }
+                addViewToActiveBody(channelRow)
             }
         }
         addSection("UV Mapping") {
@@ -356,18 +367,16 @@ class MaterialTexturePanel(
             if (material == null) {
                 addHint("Select a material to inspect its UV texture assets.")
             } else {
-                assetLibraryBox(
-                    "UV TEXTURE ASSETS",
-                    MaterialTextureChannel.values().map { channel ->
-                        channel.name to (channel.name.replace('_', ' ') + "  •  " +
-                            (material.textures[channel] ?: "No assigned image"))
-                    },
-                    selectedTextureChannel.name
-                ) { channelName ->
-                    selectedTextureChannel = MaterialTextureChannel.valueOf(channelName)
-                    refresh()
+                assetLibraryBox("UV TEXTURE ASSETS", scene.allMaterials().map { it.id to it.name }, null) { assetId ->
+                    val asset = scene.getMaterial(assetId) ?: return@assetLibraryBox
+                    updateMaterial(material.copy(
+                        textures = material.textures + (selectedTextureChannel to "builtin://" + asset.name)))
                 }
-                addHint("UV mapping values are stored in the material data model. Per-mesh UV generation and viewport texture sampling are not yet wired.")
+                propertyRow("UV Scale U", material.uvScaleU, 0.0001f, 100f) { updateMaterial(material.copy(uvScaleU = it)) }
+                propertyRow("UV Scale V", material.uvScaleV, 0.0001f, 100f) { updateMaterial(material.copy(uvScaleV = it)) }
+                propertyRow("UV Offset U", material.uvOffsetU, -1f, 1f) { updateMaterial(material.copy(uvOffsetU = it)) }
+                propertyRow("UV Offset V", material.uvOffsetV, -1f, 1f) { updateMaterial(material.copy(uvOffsetV = it)) }
+                propertyRow("UV Rotation", material.uvRotationDegrees, -180f, 180f) { updateMaterial(material.copy(uvRotationDegrees = it)) }
             }
         }
     }
@@ -668,17 +677,23 @@ class MaterialTexturePanel(
         max: Float,
         onApply: (Float) -> Unit
     ) {
-        actionRow(label + "  •  " + String.format("%.2f", value)) {
-            val bar = SeekBar(context).apply {
-                this.max = 1000
-                progress = (((value - min) / (max - min)) * 1000f).toInt().coerceIn(0, 1000)
-            }
-            AlertDialog.Builder(context).setTitle(label).setView(bar)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Apply") { _, _ ->
-                    onApply(min + (max - min) * (bar.progress / 1000f))
-                }.show()
-        }
+        val body = activeBody ?: return
+        body.addView(TextView(context).apply {
+            text = label + "  •  " + String.format("%.2f", value)
+            setTextColor(Color.rgb(205, 216, 232)); textSize = 9f
+            setPadding(dp(4), dp(4), dp(4), 0)
+        }, LayoutParams(-1, dp(18)))
+        body.addView(SeekBar(context).apply {
+            this.max = 1000
+            progress = (((value - min) / (max - min)) * 1000f).toInt().coerceIn(0, 1000)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) = Unit
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    onApply(min + (max - min) * ((seekBar?.progress ?: 0) / 1000f))
+                }
+            })
+        }, LayoutParams(-1, dp(30)))
     }
 
     private fun updateMaterial(material: PbrMaterial) {
@@ -725,6 +740,10 @@ class MaterialTexturePanel(
     }
 
     private var activeBody: LinearLayout? = null
+
+    private fun addViewToActiveBody(view: View) {
+        (activeBody ?: return).addView(view, LayoutParams(-1, -2))
+    }
 
     private fun actionRow(label: String, action: () -> Unit) {
         val body = activeBody ?: return
