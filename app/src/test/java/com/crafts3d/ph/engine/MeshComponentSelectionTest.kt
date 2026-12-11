@@ -145,4 +145,31 @@ class MeshComponentSelectionTest {
         assertNull(state.snapshot())
     }
 
+    @Test
+    fun manualVertexTapTogglesOnlyThatVertexAndPreservesOtherSelections() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+
+        state.toggleVertex("cube", floatArrayOf(0f, 0f, 0f))
+        state.toggleVertex("cube", floatArrayOf(1f, 0f, 0f))
+        assertEquals(
+            listOf(0f, 0f, 0f, 1f, 0f, 0f),
+            state.snapshot()!!.positions.toList()
+        )
+
+        state.toggleVertex("cube", floatArrayOf(0.000001f, 0f, 0f))
+        assertEquals(listOf(1f, 0f, 0f), state.snapshot()!!.positions.toList())
+    }
+
+    @Test
+    fun vertexSelectionIsClearedOnlyWhenComponentModeChanges() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+        state.toggleVertex("cube", floatArrayOf(0f, 0f, 0f))
+
+        assertNotNull(state.snapshot())
+        state.setMode(MeshSelectionMode.FACE)
+        assertNull(state.snapshot())
+    }
+
 }
