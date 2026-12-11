@@ -137,10 +137,15 @@ class TransformInspector(
             val key = "${keyPrefix}_${axis}"
             fields[key] = input
             input.setOnFocusChangeListener { _, hasFocus ->
-                if (!hasFocus && !suppressCommit) {
-                    commit(key, input)
-                    if (input.error == null && dirtyFields.remove(key)) onTransformCommitted()
-                    else dirtyFields.remove(key)
+                if (hasFocus) {
+                    scene.beginHistoryTransaction()
+                } else {
+                    if (!suppressCommit) {
+                        commit(key, input)
+                        if (input.error == null && dirtyFields.remove(key)) onTransformCommitted()
+                        else dirtyFields.remove(key)
+                    }
+                    scene.endHistoryTransaction()
                 }
             }
             input.addTextChangedListener(object : TextWatcher {
