@@ -19,7 +19,9 @@ class SceneManager {
         val objects: List<SceneObject>,
         val selectedObjectId: String?,
         val activeCameraId: String?,
-        val externalState: Any?
+        val externalState: Any?,
+        val lights: List<SceneLight>,
+        val selectedLightId: String?
     )
 
     private val undoHistory = java.util.ArrayDeque<SceneHistorySnapshot>()
@@ -27,7 +29,14 @@ class SceneManager {
     private var historyTransactionStart: SceneHistorySnapshot? = null
     private var captureExternalHistoryState: (() -> Any?)? = null
     private var restoreExternalHistoryState: ((Any?) -> Unit)? = null
+    private var historyLightManager: LightManager? = null
     private val maxHistoryEntries = 20
+
+    /** Attach the scene's canonical light registry so Light edits share this history. */
+    fun setLightHistoryManager(manager: LightManager) = synchronized(lock) {
+        historyLightManager = manager
+        manager.attachHistory(this)
+    }
 
     /** Register editor-owned selection state that must travel with Scene history. */
     fun setHistoryStateHooks(capture: () -> Any?, restore: (Any?) -> Unit) = synchronized(lock) {
@@ -53,14 +62,18 @@ class SceneManager {
         objects = objects.values.map(::copyForHistory),
         selectedObjectId = selectedObjectId,
         activeCameraId = activeCameraId,
-        externalState = captureExternalHistoryState?.invoke()
+        externalState = captureExternalHistoryState?.invoke(),
+        lights = historyLightManager?.allLights().orEmpty(),
+        selectedLightId = historyLightManager?.selectedLightId()
     )
 
     private fun hasSameSceneState(first: SceneHistorySnapshot, second: SceneHistorySnapshot): Boolean =
         first.projectIdentity == second.projectIdentity &&
             first.objects == second.objects &&
             first.selectedObjectId == second.selectedObjectId &&
-            first.activeCameraId == second.activeCameraId
+            first.activeCameraId == second.activeCameraId &&
+            first.lights == second.lights &&
+            first.selectedLightId == second.selectedLightId
 
     private fun finishHistoryTransactionLocked() {
         val before = historyTransactionStart ?: return
@@ -119,6 +132,7 @@ class SceneManager {
         selectedObjectId = snapshot.selectedObjectId?.takeIf { it in objects }
         activeCameraId = snapshot.activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
         restoreExternalHistoryState?.invoke(snapshot.externalState)
+        historyLightManager?.restoreLights(snapshot.lights, snapshot.selectedLightId)
         shadowRevisionValue++
     }
 
