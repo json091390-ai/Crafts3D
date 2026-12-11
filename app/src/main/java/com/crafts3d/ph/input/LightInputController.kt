@@ -48,7 +48,11 @@ class LightInputController(
             MotionEvent.ACTION_DOWN -> {
                 val hitId = renderer.pickLightAtScreen(event.x, event.y) ?: return false
                 val light = lightManager.allLights().firstOrNull { it.id == hitId } ?: return false
-                if (!lightManager.selectLight(hitId)) return false
+                scene.beginUndoBatch()
+                if (!lightManager.selectLight(hitId)) {
+                    scene.endUndoBatch()
+                    return false
+                }
                 scene.clearSelection()
 
                 selectedLightId = hitId
@@ -103,6 +107,7 @@ class LightInputController(
                     // on a light marker/gizmo still zooms and pans the viewport.
                     // CameraInputController initializes its multi-touch baseline from
                     // this POINTER_DOWN event; it then owns the rest of this gesture.
+                    scene.endUndoBatch()
                     resetGesture()
                     return false
                 }
@@ -117,6 +122,7 @@ class LightInputController(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!active) return false
+                scene.endUndoBatch()
                 resetGesture()
                 return true
             }
