@@ -3271,20 +3271,9 @@ class FullscreenEditor(
         val changed = if (undo) scene.undo() else scene.redo()
         if (!changed) return
 
-        // Mesh-component selections and preview baselines refer to the old mesh
-        // revision; clear them after a geometry restore instead of retaining stale face IDs.
-        meshSelectionState.clear()
-        meshSelectionState.unlockFacePair()
-        singleFaceExtrudeState = null
-        pairedOutwardExtrudeObjectId = null
-        pairedSecondOutwardExtrudeObjectId = null
-        pairedTunnelReady = null
-        pairedSourceBaseline = null
-        inwardPreview = null
-        inwardTravelDepth = 0f
-        subdivideSelectAllObjectId = null
-        faceSelectedSection = false
-        cameraInput.setPairedScaleInwardEnabled(false)
+        // Undo/Redo restores scene data only. It must never reset editor interaction
+        // state: active EditMode, component mode/selection, face workflow, tool settings,
+        // previews, and the selected editing tool remain owned by the editor.
         refreshMeshSelectionToolbar()
         refreshEditingModePanel()
 
