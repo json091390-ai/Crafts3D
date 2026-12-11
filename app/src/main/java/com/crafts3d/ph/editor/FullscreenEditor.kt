@@ -2442,6 +2442,7 @@ class FullscreenEditor(
             editingModeExpanded = !editingModeExpanded
             cameraInput.setComponentSelectionEnabled(editingModeExpanded && faceSelectedSection)
             renderer.setEditingMode(editingModeExpanded)
+            if (!editingModeExpanded && loopCutEditState != null) closeLoopCutPanel()
             glView.requestRender()
             editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
             viewportHint.visibility = View.GONE
@@ -2888,7 +2889,17 @@ class FullscreenEditor(
     private fun applyLoopCutPreview() {
         val state = loopCutEditState ?: return
         val result = state.previewResult
+        val selection = meshSelectionState.snapshot()
         val item = scene.getObject(state.objectId)
+        val selectionStillMatches = scene.selectedObjectId() == state.objectId &&
+            selection?.objectId == state.objectId &&
+            selection.mode == MeshSelectionMode.FACE &&
+            selection.positions.contentEquals(state.selectedFace)
+        if (!selectionStillMatches) {
+            Toast.makeText(context, "Loop Cut cancelled because the selected face changed", Toast.LENGTH_SHORT).show()
+            closeLoopCutPanel()
+            return
+        }
         if (result == null || item == null || item.locked ||
             !scene.updateMeshGeometry(state.objectId, result.positions.toList(), result.topology)
         ) {
