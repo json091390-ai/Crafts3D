@@ -1392,8 +1392,13 @@ class FullscreenEditor(
                             valueInput.setText(String.format(java.util.Locale.US, "%.2f", next))
                             glView.requestRender()
                         }
-                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                        override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                            scene.beginHistoryTransaction()
+                        }
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                            scene.endHistoryTransaction()
+                            refreshLightsPanel()
+                        }
                     })
                     content.addView(LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
