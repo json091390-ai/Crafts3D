@@ -79,16 +79,26 @@ class AnimationEngine {
     )
 
     private val states = linkedMapOf<String, MutableState>()
+    @Volatile private var beforeMutationListener: (() -> Unit)? = null
+
+    fun setBeforeMutationListener(listener: (() -> Unit)?) {
+        beforeMutationListener = listener
+    }
 
     @Synchronized
     fun ensureState(stateId: String, frameRange: AnimationFrameRange = AnimationFrameRange()): Boolean {
         if (stateId.isBlank()) return false
+        if (stateId !in states) beforeMutationListener?.invoke()
         states.getOrPut(stateId) { MutableState(frameRange = frameRange) }
         return true
     }
 
     @Synchronized
-    fun removeState(stateId: String): Boolean = states.remove(stateId) != null
+    fun removeState(stateId: String): Boolean {
+        if (stateId !in states) return false
+        beforeMutationListener?.invoke()
+        return states.remove(stateId) != null
+    }
 
     @Synchronized
     fun setFrameRange(stateId: String, frameRange: AnimationFrameRange): Boolean {
@@ -298,6 +308,7 @@ class AnimationEngine {
     }
 
     private fun pushUndo(stateId: String, state: MutableState) {
+        beforeMutationListener?.invoke()
         state.undo.add(snapshotOf(stateId, state))
         if (state.undo.size > 100) state.undo.removeAt(0)
         state.redo.clear()
