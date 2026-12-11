@@ -44,6 +44,7 @@ class SceneManager(
     private val redoHistory = ArrayDeque<SceneSnapshot>()
     private var pendingHistorySnapshot: SceneSnapshot? = null
     private var undoBatchDepth = 0
+    private var historySuppressionDepth = 0
     private val historyLimit = 100
 
     private fun captureSnapshotLocked() = SceneSnapshot(
@@ -67,6 +68,7 @@ class SceneManager(
     }
 
     private fun beginMutationLocked() {
+        if (historySuppressionDepth > 0) return
         if (undoBatchDepth > 0) {
             if (pendingHistorySnapshot == null) pendingHistorySnapshot = captureSnapshotLocked()
         } else {
@@ -74,6 +76,24 @@ class SceneManager(
             pendingHistorySnapshot = captureSnapshotLocked()
         }
         scheduleHistoryStateUpdateLocked()
+    }
+
+    /**
+     * Applies transient evaluated poses (for example timeline scrubbing/playback)
+     * without turning every rendered frame into a permanent Undo entry.
+     */
+    fun <T> withoutHistoryRecording(action: () -> T): T = synchronized(lock) {
+        if (historySuppressionDepth == 0) {
+            commitPendingHistoryLocked()
+            pendingHistorySnapshot = null
+        }
+        historySuppressionDepth++
+        try {
+            action()
+        } finally {
+            historySuppressionDepth--
+            if (historySuppressionDepth == 0) scheduleHistoryStateUpdateLocked()
+        }
     }
 
     /** Groups repeated pointer-move mutations into one user-visible Undo step. */
