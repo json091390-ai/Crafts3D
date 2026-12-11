@@ -116,17 +116,45 @@ class MeshComponentSelectionState {
 
     @Synchronized
     fun select(objectId: String, positions: FloatArray) {
-        val expected = when (currentMode) {
-            MeshSelectionMode.VERTEX -> 3
-            MeshSelectionMode.EDGE -> 6
-            MeshSelectionMode.FACE -> if (positions.size == 9 || positions.size == 12) positions.size else -1
+        val validSize = when (currentMode) {
+            // Vertex Mode supports one tapped vertex or any number of box-selected vertices.
+            MeshSelectionMode.VERTEX -> positions.size >= 3 && positions.size % 3 == 0
+            MeshSelectionMode.EDGE -> positions.size == 6
+            MeshSelectionMode.FACE -> positions.size == 9 || positions.size == 12
         }
-        if (objectId.isBlank() || positions.size != expected || positions.any { !it.isFinite() }) {
+        if (objectId.isBlank() || !validSize || positions.any { !it.isFinite() }) {
             current = null
         } else {
             current = MeshComponentSelection(objectId, currentMode, positions.copyOf())
         }
         revision++
+    }
+
+    /** Toggle one local-space vertex without disturbing the other locked vertices. */
+    @Synchronized
+    fun toggleVertex(objectId: String, position: FloatArray): MeshComponentSelection? {
+        if (currentMode != MeshSelectionMode.VERTEX || objectId.isBlank() ||
+            position.size != 3 || position.any { !it.isFinite() }
+        ) return current
+        val existing = current?.takeIf {
+            it.objectId == objectId && it.mode == MeshSelectionMode.VERTEX
+        }?.positions ?: FloatArray(0)
+        val key = position.map { kotlin.math.round(it * 100_000f).toLong() }
+        val match = (existing.indices step 3).firstOrNull { index ->
+            (0..2).all { axis ->
+                kotlin.math.round(existing[index + axis] * 100_000f).toLong() == key[axis]
+            }
+        }
+        val updated = if (match != null) {
+            FloatArray(existing.size - 3).also { out ->
+                existing.copyInto(out, 0, 0, match)
+                existing.copyInto(out, match, match + 3, existing.size)
+            }
+        } else existing + position
+        current = if (updated.isEmpty()) null
+            else MeshComponentSelection(objectId, MeshSelectionMode.VERTEX, updated)
+        revision++
+        return current
     }
 
     @Synchronized

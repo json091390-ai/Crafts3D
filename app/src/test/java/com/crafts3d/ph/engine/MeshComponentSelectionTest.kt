@@ -116,4 +116,60 @@ class MeshComponentSelectionTest {
         assertEquals(FacePairStage.FIRST_FACE_SELECTED, next.stage)
         assertEquals("other", next.objectId)
     }
+    @Test
+    fun vertexModeAcceptsMultipleBoxSelectedVertices() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+        val fourTopVertices = floatArrayOf(
+            -1f, 1f, -1f,
+             1f, 1f, -1f,
+             1f, 1f,  1f,
+            -1f, 1f,  1f
+        )
+
+        state.select("cube", fourTopVertices)
+
+        assertEquals(12, state.snapshot()!!.positions.size)
+        assertEquals(MeshSelectionMode.VERTEX, state.snapshot()!!.mode)
+    }
+
+    @Test
+    fun vertexModeRejectsIncompleteOrEmptyVertexPositionLists() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+
+        state.select("cube", floatArrayOf(0f, 1f))
+        assertNull(state.snapshot())
+
+        state.select("cube", floatArrayOf())
+        assertNull(state.snapshot())
+    }
+
+    @Test
+    fun manualVertexTapTogglesOnlyThatVertexAndPreservesOtherSelections() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+
+        state.toggleVertex("cube", floatArrayOf(0f, 0f, 0f))
+        state.toggleVertex("cube", floatArrayOf(1f, 0f, 0f))
+        assertEquals(
+            listOf(0f, 0f, 0f, 1f, 0f, 0f),
+            state.snapshot()!!.positions.toList()
+        )
+
+        state.toggleVertex("cube", floatArrayOf(0.000001f, 0f, 0f))
+        assertEquals(listOf(1f, 0f, 0f), state.snapshot()!!.positions.toList())
+    }
+
+    @Test
+    fun vertexSelectionIsClearedOnlyWhenComponentModeChanges() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+        state.toggleVertex("cube", floatArrayOf(0f, 0f, 0f))
+
+        assertNotNull(state.snapshot())
+        state.setMode(MeshSelectionMode.FACE)
+        assertNull(state.snapshot())
+    }
+
 }

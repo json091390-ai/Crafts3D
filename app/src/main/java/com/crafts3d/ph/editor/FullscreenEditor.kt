@@ -6,6 +6,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -40,6 +43,7 @@ import com.crafts3d.ph.engine.TopologyAwareLoopCut
 import com.crafts3d.ph.engine.TopologyAwareSmooth
 import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
+import com.crafts3d.ph.engine.VertexSelectionRect
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.animation.AnimationEngine
@@ -83,6 +87,7 @@ class FullscreenEditor(
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
+    private val vertexBoxOverlay = VertexBoxSelectionOverlay(context)
     private val cameraInput = CameraInputController(
         camera = camera,
         scene = scene,
@@ -101,7 +106,9 @@ class FullscreenEditor(
         },
         onObjectTransformCommitted = { objectId, transform ->
             recordAnimationTransform(objectId, transform)
-        }
+        },
+        onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
+        onVertexBoxPreviewChanged = { rect -> post { vertexBoxOverlay.setSelectionRect(rect) } }
     )
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
@@ -267,6 +274,8 @@ class FullscreenEditor(
             handled
         }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // A non-interactive overlay draws the live selection marquee above the GL viewport.
+        addView(vertexBoxOverlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         shapeLibrary = ShapeLibrary(context) { item ->
             val added = shapeLibraryManager.addShape(item)
             if (added != null) {
@@ -3369,4 +3378,39 @@ class FullscreenEditor(
     }
 
         private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}
+
+
+/** Lightweight Android overlay for the live Vertex Mode selection marquee. */
+private class VertexBoxSelectionOverlay(context: Context) : View(context) {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(64, 143, 175, 196)
+        style = Paint.Style.FILL
+    }
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(143, 175, 196)
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * resources.displayMetrics.density
+    }
+    @Volatile private var selectionRect: VertexSelectionRect? = null
+
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    fun setSelectionRect(rect: VertexSelectionRect?) {
+        selectionRect = rect
+        visibility = if (rect == null) GONE else VISIBLE
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val rect = selectionRect ?: return
+        val bounds = RectF(rect.left, rect.top, rect.right, rect.bottom)
+        canvas.drawRect(bounds, fillPaint)
+        canvas.drawRect(bounds, outlinePaint)
+    }
 }
