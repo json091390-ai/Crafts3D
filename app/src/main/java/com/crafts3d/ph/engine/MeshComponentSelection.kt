@@ -71,7 +71,7 @@ class MeshComponentSelectionState {
     fun historySnapshot(): MeshComponentSelectionHistorySnapshot =
         MeshComponentSelectionHistorySnapshot(
             mode = currentMode,
-            selection = current?.copy(positions = current!!.positions.copyOf()),
+            selection = current?.let { it.copy(positions = it.positions.copyOf()) },
             facePair = facePair.copy(
                 firstFace = facePair.firstFace?.copyOf(),
                 secondFace = facePair.secondFace?.copyOf()
@@ -81,7 +81,7 @@ class MeshComponentSelectionState {
     @Synchronized
     fun restoreHistorySnapshot(snapshot: MeshComponentSelectionHistorySnapshot) {
         currentMode = snapshot.mode
-        current = snapshot.selection?.copy(positions = snapshot.selection.positions.copyOf())
+        current = snapshot.selection?.let { it.copy(positions = it.positions.copyOf()) }
         facePair = snapshot.facePair.copy(
             firstFace = snapshot.facePair.firstFace?.copyOf(),
             secondFace = snapshot.facePair.secondFace?.copyOf()
