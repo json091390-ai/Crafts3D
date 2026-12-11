@@ -101,7 +101,7 @@ class SceneManager {
 
     /** Renames the project without changing its unique identity. */
     fun renameProject(name: String): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val clean = name.trim()
         if (clean.isEmpty()) return@synchronized false
         projectIdentity = projectIdentity.copy(name = clean)
@@ -110,7 +110,7 @@ class SceneManager {
 
     /** Assigns a project identity to the scene and links every registered object to it. */
     fun setProjectIdentity(identity: ProjectIdentity): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
         projectIdentity = identity.copy(name = identity.name.trim())
         objects.replaceAll { _, item -> item.copy(projectId = projectIdentity.id) }
@@ -118,7 +118,7 @@ class SceneManager {
     }
 
     fun addGroup(name: String = "Group"): SceneObject? = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val group = SceneObject(name = name, type = SceneObjectType.GROUP, selectable = true, projectId = projectIdentity.id)
         objects[group.id] = group
         group
@@ -126,7 +126,7 @@ class SceneManager {
 
     /** Ensures every live editor scene has its permanent Default Camera entry. */
     fun ensureDefaultCamera(): SceneObject = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val existing = objects[CameraPerspectiveState.DEFAULT_CAMERA_ID]
         if (existing != null) {
             require(existing.type == SceneObjectType.CAMERA) { "Reserved Default Camera ID is already in use" }
@@ -160,7 +160,7 @@ class SceneManager {
 
     /** Adds a new camera scene object without changing the current Active Camera. */
     fun addCamera(): SceneObject? = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         if (CameraPerspectiveState.DEFAULT_CAMERA_ID !in objects) ensureDefaultCamera()
         val existingNames = objects.values.map { it.name }.toSet()
         var number = 1
@@ -195,7 +195,7 @@ class SceneManager {
 
     /** Switches the viewport camera identity; selecting a row alone does not call this. */
     fun activateCamera(id: String): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         if (objects[id]?.type != SceneObjectType.CAMERA) return@synchronized false
         activeCameraId = id
         true
@@ -205,7 +205,7 @@ class SceneManager {
         id == CameraPerspectiveState.DEFAULT_CAMERA_ID
 
     fun updateCameraPerspective(id: String, state: CameraPerspectiveState): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         if (current.type != SceneObjectType.CAMERA || !state.isValid()) return@synchronized false
         objects[id] = current.copy(cameraPerspective = state)
@@ -213,7 +213,7 @@ class SceneManager {
     }
 
     fun addObject(sceneObject: SceneObject): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         if (objects.containsKey(sceneObject.id) ||
             sceneObject.parentId == sceneObject.id ||
             (sceneObject.parentId != null && !objects.containsKey(sceneObject.parentId)) ||
@@ -234,7 +234,7 @@ class SceneManager {
     }
 
     fun removeObject(id: String): SceneObject? = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val removed = objects[id] ?: return@synchronized null
         if (!removeSubtreeLocked(id)) return@synchronized null
         removed
@@ -288,7 +288,7 @@ class SceneManager {
 
     /** Replace an object's editable triangle-list geometry after validating the complete payload. */
     fun updateMeshPositions(id: String, positions: List<Float>): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions)) return@synchronized false
         objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = null)
@@ -297,7 +297,7 @@ class SceneManager {
 
     /** Atomically replace triangle geometry and its matching editable polygon topology. */
     fun updateMeshGeometry(id: String, positions: List<Float>, topology: MeshTopology, smoothSurface: Boolean = false): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions) || !topology.isValid()) return@synchronized false
         objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = topology, smoothSurface = smoothSurface)
@@ -305,7 +305,7 @@ class SceneManager {
     }
 
     fun updateTransform(id: String, transform: Transform3D): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidTransform(transform)) return@synchronized false
         objects[id] = current.copy(transform = transform)
@@ -313,7 +313,7 @@ class SceneManager {
     }
 
     fun toggleLock(id: String): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         objects[id] = current.copy(locked = !current.locked)
         if (objects[id]!!.locked && selectedObjectId == id) selectedObjectId = null
@@ -321,7 +321,7 @@ class SceneManager {
     }
 
     fun toggleVisibility(id: String): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         objects[id] = current.copy(visible = !current.visible)
         if (!objects[id]!!.visible && selectedObjectId == id) selectedObjectId = null
@@ -329,7 +329,7 @@ class SceneManager {
     }
 
     fun renameObject(id: String, name: String): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         val clean = name.trim()
         if (clean.isEmpty()) return@synchronized false
@@ -344,7 +344,7 @@ class SceneManager {
      * external parent, while the original subtree remains untouched.
      */
     fun duplicateObject(id: String): SceneObject? = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val root = objects[id] ?: return@synchronized null
         if (root.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) return@synchronized null
 
@@ -416,7 +416,7 @@ class SceneManager {
         updateWorldTrs(id) { it.copy(scale = scale) }
 
     private fun updateWorldTrs(id: String, update: (Transform3D) -> Transform3D): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         if (current.locked) return@synchronized false
         val currentWorldMatrix = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized false
@@ -453,7 +453,7 @@ class SceneManager {
 
     /** Apply a world-space position while keeping the object's local rotation and scale. */
     fun updateWorldPosition(id: String, worldPosition: Vector3): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isFiniteVector(worldPosition)) return@synchronized false
         val parentId = current.parentId
@@ -474,7 +474,7 @@ class SceneManager {
     }
 
     fun setParent(id: String, parentId: String?): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         if (!canSetParentLocked(id, parentId)) return@synchronized false
         val current = objects[id] ?: return@synchronized false
         if (current.parentId == parentId) return@synchronized true
@@ -585,7 +585,7 @@ class SceneManager {
     }
 
     fun removeSubtree(id: String): Boolean = synchronized(lock) {
-        shadowRevisionValue++
+        beginMutationLocked()
         removeSubtreeLocked(id)
     }
 
@@ -636,7 +636,7 @@ class SceneManager {
      */
     fun replaceScene(identity: ProjectIdentity, restoredObjects: List<SceneObject>, restoredActiveCameraId: String? = null): Boolean =
         synchronized(lock) {
-            shadowRevisionValue++
+            beginMutationLocked()
             if (identity.id.isBlank() || identity.name.isBlank()) return@synchronized false
             if (restoredObjects.map { it.id }.distinct().size != restoredObjects.size) return@synchronized false
             val incoming = restoredObjects.associateBy { it.id }
