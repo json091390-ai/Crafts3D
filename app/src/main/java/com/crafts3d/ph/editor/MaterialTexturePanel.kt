@@ -295,7 +295,7 @@ class MaterialTexturePanel(
                 propertyRow("Texture Tiling V", material.uvScaleV, 0.0001f, 100f) { value ->
                     updateMaterial(material.copy(uvScaleV = value))
                 }
-                addHint("PBR values and UV tiling are editable and saved. The current viewport shader still renders Base Color; full sampled PBR texture shading requires the renderer texture stage.")
+                addHint("Base Color images, built-in texture patterns, metallic/roughness, bump strength and UV transforms affect the viewport. Other PBR map channels are saved but need independent GPU samplers.")
             }
         }
         addSection("Face Assignment") {
