@@ -2962,7 +2962,9 @@ class Renderer3D(
             void main() {
                 vec3 baseColor = vColor;
                 float materialHeight = 0.0;
-                vec2 materialUv = vWorldPosition.xz * uMaterialUvScale;
+                float uvAngle = radians(uMaterialUvRotation);
+                mat2 uvRotation = mat2(cos(uvAngle), -sin(uvAngle), sin(uvAngle), cos(uvAngle));
+                vec2 materialUv = uvRotation * (vWorldPosition.xz * uMaterialUvScale) + uMaterialUvOffset;
                 float grain = 1.0;
                 if (uMaterialPattern == 1) {
                     grain = 0.86 + 0.14 * sin(materialUv.y * 82.0 + sin(materialUv.x * 13.0) * 3.0);
@@ -2990,8 +2992,6 @@ class Renderer3D(
                     vec3 blendWeights = abs(normalize(vWorldNormal));
                     blendWeights = max(blendWeights, vec3(0.0001));
                     blendWeights /= (blendWeights.x + blendWeights.y + blendWeights.z);
-                    float uvAngle = radians(uMaterialUvRotation);
-                    mat2 uvRotation = mat2(cos(uvAngle), -sin(uvAngle), sin(uvAngle), cos(uvAngle));
                     vec3 sampleX = texture(uMaterialTexture,
                         uvRotation * (vWorldPosition.yz * uMaterialUvScale) + uMaterialUvOffset).rgb;
                     vec3 sampleY = texture(uMaterialTexture,
