@@ -2339,6 +2339,7 @@ class FullscreenEditor(
 
     private fun performSceneUndo() {
         if (!scene.undo()) return
+        pruneDeletedObjectEditingState()
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
         if (::cameraListPanel.isInitialized) refreshCameraListPanel()
@@ -2349,6 +2350,7 @@ class FullscreenEditor(
 
     private fun performSceneRedo() {
         if (!scene.redo()) return
+        pruneDeletedObjectEditingState()
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
         if (::cameraListPanel.isInitialized) refreshCameraListPanel()
