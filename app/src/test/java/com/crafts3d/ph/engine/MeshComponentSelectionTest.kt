@@ -116,4 +116,33 @@ class MeshComponentSelectionTest {
         assertEquals(FacePairStage.FIRST_FACE_SELECTED, next.stage)
         assertEquals("other", next.objectId)
     }
+    @Test
+    fun vertexModeAcceptsMultipleBoxSelectedVertices() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+        val fourTopVertices = floatArrayOf(
+            -1f, 1f, -1f,
+             1f, 1f, -1f,
+             1f, 1f,  1f,
+            -1f, 1f,  1f
+        )
+
+        state.select("cube", fourTopVertices)
+
+        assertEquals(12, state.snapshot()!!.positions.size)
+        assertEquals(MeshSelectionMode.VERTEX, state.snapshot()!!.mode)
+    }
+
+    @Test
+    fun vertexModeRejectsIncompleteOrEmptyVertexPositionLists() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.VERTEX)
+
+        state.select("cube", floatArrayOf(0f, 1f))
+        assertNull(state.snapshot())
+
+        state.select("cube", floatArrayOf())
+        assertNull(state.snapshot())
+    }
+
 }
