@@ -66,6 +66,11 @@ import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
+import com.crafts3d.ph.rig.IkRigData
+import com.crafts3d.ph.rig.IkRigFactory
+import com.crafts3d.ph.rig.RiggingMode
+import com.crafts3d.ph.rig.RiggingTool
+import kotlin.math.abs
 
 class FullscreenEditor(
     context: Context,
@@ -85,6 +90,22 @@ class FullscreenEditor(
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
+    private lateinit var ikRiggingOverlay: IkRiggingOverlay
+    private var ikRiggingActive = false
+    private var ikPreviousCameraSnapshot: com.crafts3d.ph.engine.CameraSnapshot? = null
+    private var ikSavedVisibility: List<Pair<View, Int>>? = null
+    private var activeIkRig: IkRigData? = null
+    private var activeIkTarget = com.crafts3d.ph.scene.Vector3()
+    private var activeIkTool = RiggingTool.MOVE
+    private var activeIkMode = RiggingMode.EASY
+    private var nextIkMirrorDirection = com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT
+    private var selectedIkBoneId: String? = null
+    private var ikBoneDragging = false
+    private var ikBoneDragStartRig: IkRigData? = null
+    private val ikRigHistory = com.crafts3d.ph.rig.IkRigHistory()
+    private var ikLastX = 0f
+    private var ikLastY = 0f
+    private var ikLastPinchDistance = 0f
     private val cameraInput = CameraInputController(
         camera = camera,
         scene = scene,
@@ -243,7 +264,9 @@ class FullscreenEditor(
         }
         glView.setOnTouchListener { view, event ->
             cameraInput.setViewportSize(view.width, view.height)
-            val handled = if (cameraFpvCameraId != null) {
+            val handled = if (ikRiggingActive) {
+                handleIkViewportTouch(event)
+            } else if (cameraFpvCameraId != null) {
                 handleCameraFpvTouch(event)
             } else {
                 val pathHandled = pathViewportEditor.onTouch(event)
@@ -271,6 +294,30 @@ class FullscreenEditor(
             handled
         }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        ikRiggingOverlay = IkRiggingOverlay(
+            context = context,
+            onClose = { exitIkRiggingMode() },
+            onModeChanged = { mode ->
+                activeIkMode = mode
+                activeIkRig = activeIkRig?.copy(mode = mode)
+            },
+            onToolSelected = { tool -> handleIkToolSelected(tool) },
+            onAxisDragged = { axis, deltaPixels ->
+                val worldScale = scene.selectedObject()?.let { scene.worldTransform(it.id)?.scale }
+                    ?: com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)
+                val amount = deltaPixels * maxOf(abs(worldScale.x), abs(worldScale.y), abs(worldScale.z), 0.1f) * 0.004f
+                activeIkTarget = when (axis) {
+                    'X' -> activeIkTarget.copy(x = activeIkTarget.x + amount)
+                    'Y' -> activeIkTarget.copy(y = activeIkTarget.y + amount)
+                    else -> activeIkTarget.copy(z = activeIkTarget.z + amount)
+                }
+                updateIkArmFromTarget()
+                renderer.setIkTargetPosition(activeIkTarget)
+                ikRiggingOverlay.setStatus("IK Target " + axis + ": " + activeIkTarget.x + ", " + activeIkTarget.y + ", " + activeIkTarget.z)
+                glView.requestRender()
+            }
+        ).apply { visibility = View.GONE }
+        addView(ikRiggingOverlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         shapeLibrary = ShapeLibrary(context) { item ->
             val added = shapeLibraryManager.addShape(item)
             if (added != null) {
@@ -284,6 +331,7 @@ class FullscreenEditor(
         val topToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
+            addView(buildIkRiggingToggle(), LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(4) })
             addView(buildCameraPerspectiveToolbar())
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
@@ -421,10 +469,8 @@ class FullscreenEditor(
         }
         addView(redoButton, undoRedoIconParams(252))
         scene.setHistoryStateListener { canUndo, canRedo ->
-            undoButton.isEnabled = canUndo
-            undoButton.alpha = if (canUndo) 1f else 0.35f
-            redoButton.isEnabled = canRedo
-            redoButton.alpha = if (canRedo) 1f else 0.35f
+            if (ikRiggingActive) updateHistoryButtons()
+            else setHistoryButtonState(canUndo, canRedo)
         }
         selectionLabel = buildSelectionLabel().apply { visibility = View.GONE }
         meshSelectionState.setFacePairChangeListener {
@@ -3265,7 +3311,265 @@ class FullscreenEditor(
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
     }
 
+    private fun buildIkRiggingToggle(): View = ImageButton(context).apply {
+        setImageResource(R.drawable.ic_ik_rigging)
+        setColorFilter(Color.WHITE)
+        scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        contentDescription = "Open IK Rigging System"
+        background = roundedBackground(Color.argb(220, 35, 69, 100), 9)
+        elevation = dp(5).toFloat()
+        setOnClickListener { enterIkRiggingMode() }
+    }
+
+    private fun enterIkRiggingMode() {
+        if (ikRiggingActive) return
+        val selected = scene.selectedObject()
+        if (selected == null || selected.type == SceneObjectType.GROUP || selected.type == SceneObjectType.CAMERA) {
+            Toast.makeText(context, "Select a Character, Shape, or Object first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (selected.locked) {
+            Toast.makeText(context, "Unlock the selected item before rigging.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val world = scene.worldTransform(selected.id) ?: selected.transform
+        ikPreviousCameraSnapshot = camera.snapshot()
+        activeIkTarget = world.position
+        activeIkMode = RiggingMode.EASY
+        ikRigHistory.clear()
+        ikBoneDragStartRig = null
+        activeIkRig = IkRigFactory.humanoid(selected.id, com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)).copy(mode = activeIkMode)
+        selectedIkBoneId = null
+        renderer.setSelectedIkBoneId(null)
+        renderer.setIkRigData(activeIkRig)
+        activeIkTool = RiggingTool.IK_TARGET
+        setIkTargetToLeftHand(selected.id)
+        renderer.setIkTargetPosition(activeIkTarget)
+        camera.restore(camera.snapshot().copy(
+            yaw = 0f,
+            pitch = 0f,
+            distance = (maxOf(abs(world.scale.x), abs(world.scale.y), abs(world.scale.z)) * 3.2f).coerceIn(1.2f, 80f),
+            targetX = world.position.x,
+            targetY = world.position.y,
+            targetZ = world.position.z
+        ))
+        ikSavedVisibility = (0 until childCount)
+            .map { getChildAt(it) to getChildAt(it).visibility }
+            .filter { it.first !== glView && it.first !== ikRiggingOverlay }
+        ikSavedVisibility?.forEach { (view, _) -> view.visibility = View.GONE }
+        ikRiggingActive = true
+        updateHistoryButtons()
+        renderer.setIkRiggingMode(true)
+        ikRiggingOverlay.visibility = View.VISIBLE
+        ikRiggingOverlay.bringToFront()
+        val boneCount = activeIkRig?.bones?.size ?: 0
+        ikRiggingOverlay.setStatus("Front view  •  " + selected.name + "  •  " + boneCount + " template bones")
+        glView.requestRender()
+    }
+
+    private fun exitIkRiggingMode() {
+        if (!ikRiggingActive) return
+        ikRiggingActive = false
+        renderer.setIkRiggingMode(false)
+        ikPreviousCameraSnapshot?.let(camera::restore)
+        ikPreviousCameraSnapshot = null
+        ikSavedVisibility?.forEach { (view, visibility) ->
+            if (view.parent === this) view.visibility = visibility
+        }
+        ikSavedVisibility = null
+        ikRiggingOverlay.visibility = View.GONE
+        renderer.setIkRigData(null)
+        renderer.setSelectedIkBoneId(null)
+        selectedIkBoneId = null
+        ikBoneDragging = false
+        ikBoneDragStartRig = null
+        renderer.setIkTargetPosition(null)
+        activeIkRig = null
+        activeIkTool = RiggingTool.MOVE
+        activeIkMode = RiggingMode.EASY
+        glView.requestRender()
+    }
+
+    private fun setIkTargetToLeftHand(ownerId: String) {
+        val handTip = activeIkRig?.bones?.firstOrNull { it.id == "hand_l" }?.tail ?: return
+        val matrix = scene.worldMatrix(ownerId) ?: return
+        val out = FloatArray(4)
+        Matrix.multiplyMV(out, 0, matrix, 0, floatArrayOf(handTip.x, handTip.y, handTip.z, 1f), 0)
+        val w = if (abs(out[3]) > 0.000001f) out[3] else 1f
+        activeIkTarget = com.crafts3d.ph.scene.Vector3(out[0] / w, out[1] / w, out[2] / w)
+    }
+
+    private fun updateIkArmFromTarget() {
+        val rig = activeIkRig ?: return
+        val inverse = FloatArray(16)
+        val world = scene.worldMatrix(rig.ownerId) ?: return
+        if (!Matrix.invertM(inverse, 0, world, 0)) return
+        val local = FloatArray(4)
+        Matrix.multiplyMV(local, 0, inverse, 0, floatArrayOf(activeIkTarget.x, activeIkTarget.y, activeIkTarget.z, 1f), 0)
+        val w = if (abs(local[3]) > 0.000001f) local[3] else 1f
+        val localTarget = com.crafts3d.ph.scene.Vector3(local[0] / w, local[1] / w, local[2] / w)
+        activeIkRig = com.crafts3d.ph.rig.IkRigFactory.solveChain(rig, "upper_arm_l", "hand_l", localTarget)
+        renderer.setIkRigData(activeIkRig)
+    }
+    private fun handleIkToolSelected(tool: RiggingTool) {
+        activeIkTool = tool
+        val selected = scene.selectedObject() ?: return
+        when (tool) {
+            RiggingTool.AUTO_RIG -> {
+                val world = scene.worldTransform(selected.id) ?: selected.transform
+                activeIkRig = IkRigFactory.humanoid(selected.id, com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)).copy(mode = activeIkMode)
+                renderer.setIkRigData(activeIkRig)
+                setIkTargetToLeftHand(selected.id)
+                renderer.setIkTargetPosition(activeIkTarget)
+                val count = activeIkRig?.bones?.size ?: 0
+                ikRiggingOverlay.setStatus("Humanoid template created: " + count + " bones")
+            }
+            RiggingTool.BONE, RiggingTool.JOINT -> {
+                if (activeIkMode == RiggingMode.ADVANCED) {
+                    ikRiggingOverlay.setStatus("Tap a bone to select; drag to move it")
+                } else ikRiggingOverlay.setStatus("Switch to ADV mode to edit bones manually")
+            }
+            RiggingTool.IK_TARGET, RiggingTool.POLE -> ikRiggingOverlay.setStatus(tool.name.replace('_', ' ') + " control selected")
+            RiggingTool.MIRROR_BONES -> {
+                if (activeIkMode != RiggingMode.ADVANCED) {
+                    ikRiggingOverlay.setStatus("Switch to ADV to use Manual Mirror Bones")
+                } else {
+                    val direction = nextIkMirrorDirection
+                    activeIkRig = activeIkRig?.let { com.crafts3d.ph.rig.IkRigFactory.mirrorSide(it, direction) }
+                    renderer.setIkRigData(activeIkRig)
+                    nextIkMirrorDirection = if (direction == com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT)
+                        com.crafts3d.ph.rig.MirrorDirection.RIGHT_TO_LEFT else com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT
+                    ikRiggingOverlay.setStatus(if (direction == com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT)
+                        "Mirrored LEFT bones to RIGHT across X centerline" else "Mirrored RIGHT bones to LEFT across X centerline")
+                    glView.requestRender()
+                }
+            }
+            RiggingTool.LIVE_MIRROR -> {
+                if (activeIkMode != RiggingMode.ADVANCED) {
+                    ikRiggingOverlay.setStatus("Switch to ADV to enable Live Mirror")
+                } else {
+                    val enabled = !(activeIkRig?.liveMirror ?: false)
+                    activeIkRig = activeIkRig?.copy(liveMirror = enabled)
+                    renderer.setIkRigData(activeIkRig)
+                    ikRiggingOverlay.setStatus(if (enabled) "Live Mirror ON — paired bone edits will reflect across X" else "Live Mirror OFF")
+                }
+            }
+            RiggingTool.AUTO_WEIGHT -> ikRiggingOverlay.setStatus("Auto Weight is queued for the skinning implementation phase")
+            RiggingTool.TEST_POSE -> ikRiggingOverlay.setStatus("Test Pose selected — live bone deformation is the next integration stage")
+            RiggingTool.MOVE, RiggingTool.ROTATE -> ikRiggingOverlay.setStatus("IK " + tool.name.lowercase() + " control selected")
+        }
+    }
+
+    private fun handleIkViewportTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                ikLastX = event.x
+                ikLastY = event.y
+                ikLastPinchDistance = 0f
+                ikBoneDragging = false
+                if (activeIkMode == RiggingMode.ADVANCED &&
+                    (activeIkTool == RiggingTool.BONE || activeIkTool == RiggingTool.JOINT)
+                ) {
+                    val hit = renderer.pickIkBoneAtScreen(event.x, event.y)
+                    selectedIkBoneId = hit
+                    renderer.setSelectedIkBoneId(hit)
+                    ikBoneDragging = hit != null
+                    ikBoneDragStartRig = if (hit != null) activeIkRig else null
+                    ikRiggingOverlay.setStatus(
+                        hit?.let { "Selected bone: " + activeIkRig?.bones?.firstOrNull { bone -> bone.id == it }?.name.orEmpty() + " — drag to move" }
+                            ?: "No bone selected — tap closer to a bone"
+                    )
+                    glView.requestRender()
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                finishIkBoneEdit()
+                ikBoneDragging = false
+                if (event.pointerCount >= 2) ikLastPinchDistance = ikPointerDistance(event)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2) {
+                    val distance = ikPointerDistance(event)
+                    if (ikLastPinchDistance > 0f && distance > 0f) camera.zoom((ikLastPinchDistance - distance) * 0.0015f)
+                    ikLastPinchDistance = distance
+                } else if (ikBoneDragging && activeIkMode == RiggingMode.ADVANCED) {
+                    val rig = activeIkRig
+                    val boneId = selectedIkBoneId
+                    val bone = rig?.bones?.firstOrNull { it.id == boneId }
+                    if (rig != null && bone != null && !bone.locked) {
+                        val delta = renderer.ikScreenDeltaToLocal(rig.ownerId, event.x - ikLastX, event.y - ikLastY)
+                        val edited = bone.copy(
+                            head = bone.head.copy(x = bone.head.x + delta.x, y = bone.head.y + delta.y, z = bone.head.z + delta.z),
+                            tail = bone.tail.copy(x = bone.tail.x + delta.x, y = bone.tail.y + delta.y, z = bone.tail.z + delta.z)
+                        )
+                        activeIkRig = IkRigFactory.updateBone(rig, edited, rig.liveMirror)
+                        renderer.setIkRigData(activeIkRig)
+                    }
+                } else {
+                    camera.orbit(event.x - ikLastX, event.y - ikLastY)
+                }
+                ikLastX = event.x
+                ikLastY = event.y
+                glView.requestRender()
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                ikLastPinchDistance = 0f
+                finishIkBoneEdit()
+                ikBoneDragging = false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                ikLastPinchDistance = 0f
+                finishIkBoneEdit()
+                ikBoneDragging = false
+            }
+        }
+        return true
+    }
+
+    private fun ikPointerDistance(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        val dx = event.getX(0) - event.getX(1)
+        val dy = event.getY(0) - event.getY(1)
+        return kotlin.math.hypot(dx, dy)
+    }
+    private fun finishIkBoneEdit() {
+        val before = ikBoneDragStartRig
+        val after = activeIkRig
+        if (before != null && after != null && before != after) {
+            ikRigHistory.record(before, after)
+            updateHistoryButtons()
+        }
+        ikBoneDragStartRig = null
+    }
+
+    private fun setHistoryButtonState(canUndo: Boolean, canRedo: Boolean) {
+        if (::undoButton.isInitialized) {
+            undoButton.isEnabled = canUndo
+            undoButton.alpha = if (canUndo) 1f else 0.35f
+        }
+        if (::redoButton.isInitialized) {
+            redoButton.isEnabled = canRedo
+            redoButton.alpha = if (canRedo) 1f else 0.35f
+        }
+    }
+
+    private fun updateHistoryButtons() {
+        if (ikRiggingActive) setHistoryButtonState(ikRigHistory.canUndo, ikRigHistory.canRedo)
+    }
+
     private fun performHistoryAction(undo: Boolean) {
+        if (ikRiggingActive) {
+            val restored = if (undo) ikRigHistory.undo() else ikRigHistory.redo()
+            if (restored != null) {
+                activeIkRig = restored
+                renderer.setIkRigData(restored)
+                ikRiggingOverlay.setStatus(if (undo) "Bone edit undone" else "Bone edit redone")
+                glView.requestRender()
+            }
+            updateHistoryButtons()
+            return
+        }
         val previousAnimations = animationEngine.snapshots()
         val previousPathMotion = pathMotionStore.snapshot()
         val changed = if (undo) scene.undo() else scene.redo()

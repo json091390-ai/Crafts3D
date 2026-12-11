@@ -1,6 +1,7 @@
 package com.crafts3d.ph.scene
 
 import java.util.UUID
+import com.crafts3d.ph.rig.MeshSkinBinding
 
 /**
  * A transformable item in the 3D scene.
@@ -50,6 +51,8 @@ data class SceneObject(
     val meshPositions: List<Float>? = null,
     /** Explicit polygon connectivity; null for legacy triangle-only meshes. */
     val meshTopology: MeshTopology? = null,
+    /** Stable-index vertex skin data; null for unrigged meshes. */
+    val meshSkinBinding: MeshSkinBinding? = null,
     /** Optional per-object material color; null preserves legacy primitive palette. */
     val materialColor: Int? = null,
     /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
