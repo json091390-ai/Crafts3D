@@ -3283,8 +3283,7 @@ class FullscreenEditor(
         refreshMeshSelectionToolbar()
         refreshEditingModePanel()
 
-        if (::sceneTree.isInitialized) sceneTree.refresh()
-        if (::transformInspector.isInitialized) transformInspector.refresh()
+        if (::selectionLabel.isInitialized) refreshSelectionState()
         if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
 
         val restoredAnimations = animationEngine.snapshots()
