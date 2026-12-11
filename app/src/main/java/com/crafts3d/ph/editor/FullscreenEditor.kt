@@ -66,6 +66,11 @@ import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
+import com.crafts3d.ph.rig.IkRigData
+import com.crafts3d.ph.rig.IkRigFactory
+import com.crafts3d.ph.rig.RiggingMode
+import com.crafts3d.ph.rig.RiggingTool
+import kotlin.math.abs
 
 class FullscreenEditor(
     context: Context,
@@ -85,6 +90,16 @@ class FullscreenEditor(
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
+    private lateinit var ikRiggingOverlay: IkRiggingOverlay
+    private var ikRiggingActive = false
+    private var ikPreviousCameraSnapshot: com.crafts3d.ph.engine.CameraSnapshot? = null
+    private var ikSavedVisibility: List<Pair<View, Int>>? = null
+    private var activeIkRig: IkRigData? = null
+    private var activeIkTarget = com.crafts3d.ph.scene.Vector3()
+    private var activeIkTool = RiggingTool.MOVE
+    private var ikLastX = 0f
+    private var ikLastY = 0f
+    private var ikLastPinchDistance = 0f
     private val cameraInput = CameraInputController(
         camera = camera,
         scene = scene,
@@ -243,7 +258,9 @@ class FullscreenEditor(
         }
         glView.setOnTouchListener { view, event ->
             cameraInput.setViewportSize(view.width, view.height)
-            val handled = if (cameraFpvCameraId != null) {
+            val handled = if (ikRiggingActive) {
+                handleIkViewportTouch(event)
+            } else if (cameraFpvCameraId != null) {
                 handleCameraFpvTouch(event)
             } else {
                 val pathHandled = pathViewportEditor.onTouch(event)
@@ -271,6 +288,24 @@ class FullscreenEditor(
             handled
         }
         addView(glView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        ikRiggingOverlay = IkRiggingOverlay(
+            context = context,
+            onClose = { exitIkRiggingMode() },
+            onModeChanged = { mode -> activeIkRig = activeIkRig?.copy(mode = mode) },
+            onToolSelected = { tool -> handleIkToolSelected(tool) },
+            onAxisDragged = { axis, deltaPixels ->
+                val worldScale = scene.selectedObject()?.let { scene.worldTransform(it.id)?.scale }
+                    ?: com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)
+                val amount = deltaPixels * maxOf(abs(worldScale.x), abs(worldScale.y), abs(worldScale.z), 0.1f) * 0.004f
+                activeIkTarget = when (axis) {
+                    'X' -> activeIkTarget.copy(x = activeIkTarget.x + amount)
+                    'Y' -> activeIkTarget.copy(y = activeIkTarget.y + amount)
+                    else -> activeIkTarget.copy(z = activeIkTarget.z + amount)
+                }
+                ikRiggingOverlay.setStatus("IK Target " + axis + ": " + activeIkTarget.x + ", " + activeIkTarget.y + ", " + activeIkTarget.z)
+            }
+        ).apply { visibility = View.GONE }
+        addView(ikRiggingOverlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         shapeLibrary = ShapeLibrary(context) { item ->
             val added = shapeLibraryManager.addShape(item)
             if (added != null) {
@@ -284,6 +319,7 @@ class FullscreenEditor(
         val topToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
+            addView(buildIkRiggingToggle(), LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(4) })
             addView(buildCameraPerspectiveToolbar())
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
@@ -3265,6 +3301,123 @@ class FullscreenEditor(
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
     }
 
+    private fun buildIkRiggingToggle(): View = TextView(context).apply {
+        text = "IK"
+        textSize = 10f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        contentDescription = "Open IK Rigging System"
+        background = roundedBackground(Color.argb(220, 35, 69, 100), 9)
+        elevation = dp(5).toFloat()
+        setOnClickListener { enterIkRiggingMode() }
+    }
+
+    private fun enterIkRiggingMode() {
+        if (ikRiggingActive) return
+        val selected = scene.selectedObject()
+        if (selected == null || selected.type == SceneObjectType.GROUP || selected.type == SceneObjectType.CAMERA) {
+            Toast.makeText(context, "Select a Character, Shape, or Object first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (selected.locked) {
+            Toast.makeText(context, "Unlock the selected item before rigging.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val world = scene.worldTransform(selected.id) ?: selected.transform
+        ikPreviousCameraSnapshot = camera.snapshot()
+        activeIkTarget = world.position
+        activeIkRig = IkRigFactory.humanoid(selected.id, world.scale)
+        camera.restore(camera.snapshot().copy(
+            yaw = 0f,
+            pitch = 0f,
+            distance = (maxOf(abs(world.scale.x), abs(world.scale.y), abs(world.scale.z)) * 3.2f).coerceIn(1.2f, 80f),
+            targetX = world.position.x,
+            targetY = world.position.y,
+            targetZ = world.position.z
+        ))
+        ikSavedVisibility = (0 until childCount)
+            .map { getChildAt(it) to getChildAt(it).visibility }
+            .filter { it.first !== glView && it.first !== ikRiggingOverlay }
+        ikSavedVisibility?.forEach { (view, _) -> view.visibility = View.GONE }
+        ikRiggingActive = true
+        renderer.setIkRiggingMode(true)
+        ikRiggingOverlay.visibility = View.VISIBLE
+        ikRiggingOverlay.bringToFront()
+        val boneCount = activeIkRig?.bones?.size ?: 0
+        ikRiggingOverlay.setStatus("Front view  •  " + selected.name + "  •  " + boneCount + " template bones")
+        glView.requestRender()
+    }
+
+    private fun exitIkRiggingMode() {
+        if (!ikRiggingActive) return
+        ikRiggingActive = false
+        renderer.setIkRiggingMode(false)
+        ikPreviousCameraSnapshot?.let(camera::restore)
+        ikPreviousCameraSnapshot = null
+        ikSavedVisibility?.forEach { (view, visibility) ->
+            if (view.parent === this) view.visibility = visibility
+        }
+        ikSavedVisibility = null
+        ikRiggingOverlay.visibility = View.GONE
+        activeIkRig = null
+        activeIkTool = RiggingTool.MOVE
+        glView.requestRender()
+    }
+
+    private fun handleIkToolSelected(tool: RiggingTool) {
+        activeIkTool = tool
+        val selected = scene.selectedObject() ?: return
+        when (tool) {
+            RiggingTool.AUTO_RIG -> {
+                val world = scene.worldTransform(selected.id) ?: selected.transform
+                activeIkRig = IkRigFactory.humanoid(selected.id, world.scale).copy(mode = RiggingMode.EASY)
+                val count = activeIkRig?.bones?.size ?: 0
+                ikRiggingOverlay.setStatus("Humanoid template created: " + count + " bones")
+            }
+            RiggingTool.BONE, RiggingTool.JOINT -> ikRiggingOverlay.setStatus(
+                if (activeIkRig?.mode == RiggingMode.ADVANCED) "Advanced " + tool.name.lowercase() + " tool selected"
+                else "Switch to ADV mode to edit bones manually"
+            )
+            RiggingTool.IK_TARGET, RiggingTool.POLE -> ikRiggingOverlay.setStatus(tool.name.replace('_', ' ') + " control selected")
+            RiggingTool.AUTO_WEIGHT -> ikRiggingOverlay.setStatus("Auto Weight is queued for the skinning implementation phase")
+            RiggingTool.TEST_POSE -> ikRiggingOverlay.setStatus("Test Pose selected — live bone deformation is the next integration stage")
+            RiggingTool.MOVE, RiggingTool.ROTATE -> ikRiggingOverlay.setStatus("IK " + tool.name.lowercase() + " control selected")
+        }
+    }
+
+    private fun handleIkViewportTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                ikLastX = event.x
+                ikLastY = event.y
+                ikLastPinchDistance = 0f
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) ikLastPinchDistance = ikPointerDistance(event)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2) {
+                    val distance = ikPointerDistance(event)
+                    if (ikLastPinchDistance > 0f && distance > 0f) camera.zoom((ikLastPinchDistance - distance) * 0.0015f)
+                    ikLastPinchDistance = distance
+                } else {
+                    camera.orbit(event.x - ikLastX, event.y - ikLastY)
+                }
+                ikLastX = event.x
+                ikLastY = event.y
+                glView.requestRender()
+            }
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> ikLastPinchDistance = 0f
+        }
+        return true
+    }
+
+    private fun ikPointerDistance(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        val dx = event.getX(0) - event.getX(1)
+        val dy = event.getY(0) - event.getY(1)
+        return kotlin.math.hypot(dx, dy)
+    }
     private fun performHistoryAction(undo: Boolean) {
         val previousAnimations = animationEngine.snapshots()
         val previousPathMotion = pathMotionStore.snapshot()
