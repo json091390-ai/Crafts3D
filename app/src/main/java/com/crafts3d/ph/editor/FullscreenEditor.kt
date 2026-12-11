@@ -73,13 +73,15 @@ class FullscreenEditor(
     private val onLoadRequested: () -> Unit = {}
 ) : FrameLayout(context) {
     private val camera = Camera3D()
-    private val scene = SceneManager()
+    private val lightManager = LightManager()
+    private val scene = SceneManager(lightManager)
     private val animationEngine = AnimationEngine()
     private val pathMotionStore = PathMotionProjectStore()
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
-    private val lightManager = LightManager()
+    private lateinit var undoButton: GlossyIconView
+    private lateinit var redoButton: GlossyIconView
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -408,6 +410,20 @@ class FullscreenEditor(
                 transformInspector.visibility = View.GONE
             }
         }, shapeLibraryIconParams())
+        undoButton = GlossyIconView(context, GlossyIcon.UNDO, "Undo").apply {
+            setOnClickListener { scene.undo() }
+        }
+        addView(undoButton, undoRedoIconParams(204))
+        redoButton = GlossyIconView(context, GlossyIcon.REDO, "Redo").apply {
+            setOnClickListener { scene.redo() }
+        }
+        addView(redoButton, undoRedoIconParams(252))
+        scene.setHistoryStateListener { canUndo, canRedo ->
+            undoButton.isEnabled = canUndo
+            undoButton.alpha = if (canUndo) 1f else 0.35f
+            redoButton.isEnabled = canRedo
+            redoButton.alpha = if (canRedo) 1f else 0.35f
+        }
         selectionLabel = buildSelectionLabel().apply { visibility = View.GONE }
         meshSelectionState.setFacePairChangeListener {
             post {
@@ -3348,6 +3364,11 @@ class FullscreenEditor(
     private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(156), dp(12), 0, 0)
+    }
+
+    private fun undoRedoIconParams(leftMargin: Int) = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(leftMargin), dp(12), 0, 0)
     }
 
     private fun transformInspectorParams() =
