@@ -138,7 +138,8 @@ class CameraInputController(
                 gestureStartTransform = selectedAtDown?.transform
                 val selectedWorld = selectedAtDown?.let { scene.worldTransform(it.id) }
                 val selectedComponent = selectedAtDown?.let { item ->
-                    meshSelection.snapshot()?.takeIf { transformMode != TransformMode.SELECT && it.objectId == item.id }
+                    // The hit-test pivot must match the visible component Gizmo even in Select mode.
+                    meshSelection.snapshot()?.takeIf { it.objectId == item.id }
                 }
                 val gizmoPositions = if (selectedAtDown != null && selectedComponent != null)
                     componentTransformPositions(selectedAtDown.id, selectedComponent.positions)
@@ -195,6 +196,9 @@ class CameraInputController(
             MotionEvent.ACTION_POINTER_DOWN -> {
                 moved = true
                 multiTouchGesture = true
+                vertexBoxStart = null
+                vertexBoxObjectId = null
+                onVertexBoxPreviewChanged?.invoke(null)
                 if (event.pointerCount >= 2) {
                     lastPinchDistance = pointerDistance(event)
                     val midpoint = pointerMidpoint(event)
