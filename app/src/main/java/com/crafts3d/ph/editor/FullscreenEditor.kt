@@ -214,6 +214,7 @@ class FullscreenEditor(
     private var cameraFpvSavedVisibility: List<Pair<View, Int>>? = null
 
     init {
+        scene.setLightHistoryManager(lightManager)
         scene.setHistoryStateHooks(
             capture = { meshSelectionState.historySnapshot() },
             restore = { snapshot ->
