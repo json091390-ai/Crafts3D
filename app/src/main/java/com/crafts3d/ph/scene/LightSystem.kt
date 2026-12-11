@@ -453,6 +453,13 @@ class LightRegistry {
 
 /** Public façade used by editor tools; keeps UI code independent of storage details. */
 class LightManager(private val registry: LightRegistry = LightRegistry()) {
+    @Volatile private var beforeMutationListener: (() -> Unit)? = null
+
+    /** Connects light edits to the editor-wide history coordinator. */
+    fun setBeforeMutationListener(listener: (() -> Unit)?) {
+        beforeMutationListener = listener
+    }
+
     fun addLight(type: LightType, name: String? = null): SceneLight = registry.add(type, name)
     fun tryAddLight(type: LightType, name: String? = null): SceneLight? = registry.tryAdd(type, name)
     fun removeLight(id: String): SceneLight? = registry.remove(id)
