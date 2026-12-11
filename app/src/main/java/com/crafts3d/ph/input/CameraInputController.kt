@@ -191,6 +191,10 @@ class CameraInputController(
                         globalAxis = globalAxis
                     )
                 else null
+                // A Gizmo drag is one atomic Scene history entry, not one entry per frame.
+                if (activeAxis != null && selectedAtDown != null) {
+                    scene.beginHistoryTransaction()
+                }
                 // In Select mode the visible default gizmo is Move. Grabbing one of
                 // its axes promotes the interaction to Move without opening Gizmo Control.
                 if (activeAxis != null && transformMode == TransformMode.SELECT) {
@@ -206,6 +210,7 @@ class CameraInputController(
                 vertexBoxObjectId = if (vertexBoxStart != null) selectedAtDown?.id else null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                scene.endHistoryTransaction()
                 moved = true
                 multiTouchGesture = true
                 vertexBoxStart = null
@@ -451,10 +456,12 @@ class CameraInputController(
                     // Selection may focus the orbit target once; object transforms never re-anchor it.
                     syncOrbitTargetToSelection()
                 }
+                scene.endHistoryTransaction()
                 resetGesture()
             }
             MotionEvent.ACTION_CANCEL -> {
                 onVertexBoxPreviewChanged?.invoke(null)
+                scene.endHistoryTransaction()
                 resetGesture()
             }
         }
