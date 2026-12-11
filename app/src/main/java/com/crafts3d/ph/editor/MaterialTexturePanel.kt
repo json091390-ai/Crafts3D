@@ -192,10 +192,22 @@ class MaterialTexturePanel(
                     scene.applyActiveMaterialToObject(item.id)
                 } }
                 item.materialSlots.forEachIndexed { index, id ->
-                    val material = scene.getMaterial(id)
+                    val slotMaterial = scene.getMaterial(id)
+                    assetLibraryBox(
+                        "SLOT " + (index + 1) + " ASSETS",
+                        scene.allMaterials().map { it.id to it.name },
+                        id
+                    ) { materialId ->
+                        val ok = scene.assignMaterialToSlot(item.id, index, materialId)
+                        if (ok) {
+                            scene.setActiveMaterialSlot(item.id, index)
+                            scene.applyActiveMaterialToObject(item.id)
+                        }
+                        changed(ok, "Could not replace slot material")
+                    }
                     actionRow(
-                        (if (index == item.activeMaterialSlotIndex) "●  " else "○  ") +
-                            "Slot " + (index + 1) + ": " + (material?.name ?: "Missing material")
+                        (if (index == item.activeMaterialSlotIndex) "Active  •  " else "") +
+                            "Slot " + (index + 1) + ": " + (slotMaterial?.name ?: "Missing material")
                     ) {
                         val ok = scene.setActiveMaterialSlot(item.id, index)
                         if (ok) scene.applyActiveMaterialToObject(item.id)
@@ -268,7 +280,13 @@ class MaterialTexturePanel(
                 propertyRow("Opacity", material.opacity, 0f, 1f) { value ->
                     updateMaterial(material.copy(opacity = value))
                 }
-                addHint("Base Color updates the viewport immediately. Other PBR values are stored and saved; full shader response is a later renderer stage.")
+                propertyRow("Texture Tiling U", material.uvScaleU, 0.0001f, 100f) { value ->
+                    updateMaterial(material.copy(uvScaleU = value))
+                }
+                propertyRow("Texture Tiling V", material.uvScaleV, 0.0001f, 100f) { value ->
+                    updateMaterial(material.copy(uvScaleV = value))
+                }
+                addHint("PBR values and UV tiling are editable and saved. The current viewport shader still renders Base Color; full sampled PBR texture shading requires the renderer texture stage.")
             }
         }
         addSection("Face Assignment") {
