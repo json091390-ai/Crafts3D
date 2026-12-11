@@ -97,6 +97,7 @@ class FullscreenEditor(
     private var activeIkRig: IkRigData? = null
     private var activeIkTarget = com.crafts3d.ph.scene.Vector3()
     private var activeIkTool = RiggingTool.MOVE
+    private var activeIkMode = RiggingMode.EASY
     private var ikLastX = 0f
     private var ikLastY = 0f
     private var ikLastPinchDistance = 0f
@@ -291,7 +292,10 @@ class FullscreenEditor(
         ikRiggingOverlay = IkRiggingOverlay(
             context = context,
             onClose = { exitIkRiggingMode() },
-            onModeChanged = { mode -> activeIkRig = activeIkRig?.copy(mode = mode) },
+            onModeChanged = { mode ->
+                activeIkMode = mode
+                activeIkRig = activeIkRig?.copy(mode = mode)
+            },
             onToolSelected = { tool -> handleIkToolSelected(tool) },
             onAxisDragged = { axis, deltaPixels ->
                 val worldScale = scene.selectedObject()?.let { scene.worldTransform(it.id)?.scale }
@@ -3326,7 +3330,8 @@ class FullscreenEditor(
         val world = scene.worldTransform(selected.id) ?: selected.transform
         ikPreviousCameraSnapshot = camera.snapshot()
         activeIkTarget = world.position
-        activeIkRig = IkRigFactory.humanoid(selected.id, world.scale)
+        activeIkMode = RiggingMode.EASY
+        activeIkRig = IkRigFactory.humanoid(selected.id, world.scale).copy(mode = activeIkMode)
         camera.restore(camera.snapshot().copy(
             yaw = 0f,
             pitch = 0f,
@@ -3361,6 +3366,7 @@ class FullscreenEditor(
         ikRiggingOverlay.visibility = View.GONE
         activeIkRig = null
         activeIkTool = RiggingTool.MOVE
+        activeIkMode = RiggingMode.EASY
         glView.requestRender()
     }
 
@@ -3370,7 +3376,7 @@ class FullscreenEditor(
         when (tool) {
             RiggingTool.AUTO_RIG -> {
                 val world = scene.worldTransform(selected.id) ?: selected.transform
-                activeIkRig = IkRigFactory.humanoid(selected.id, world.scale).copy(mode = RiggingMode.EASY)
+                activeIkRig = IkRigFactory.humanoid(selected.id, world.scale).copy(mode = activeIkMode)
                 val count = activeIkRig?.bones?.size ?: 0
                 ikRiggingOverlay.setStatus("Humanoid template created: " + count + " bones")
             }
