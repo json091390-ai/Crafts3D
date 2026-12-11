@@ -1,5 +1,7 @@
 package com.crafts3d.ph.engine
 
+import com.crafts3d.ph.engine.VertexSelectionRect
+
 import android.graphics.Color
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
@@ -160,6 +162,52 @@ class Renderer3D(
     data class PathAnchorHit(val pathId: String, val pointIndex: Int)
     data class PathHandleHit(val pathId: String, val pointIndex: Int, val incoming: Boolean)
     data class PathCurveHit(val pathId: String, val segmentIndex: Int, val t: Float)
+
+    /**
+     * Projects the selected object's mesh vertices into the editor viewport and
+     * returns unique local-space vertices inside a normalized screen rectangle.
+     * Triangle-list duplicates are collapsed by VertexBoxSelection.
+     */
+    fun verticesInsideScreenRect(objectId: String, rect: VertexSelectionRect): FloatArray {
+        val item = scene.getObject(objectId) ?: return FloatArray(0)
+        if (!scene.isEffectivelyVisible(objectId) || !item.selectable || item.locked) return FloatArray(0)
+        val world = scene.worldMatrix(objectId) ?: return FloatArray(0)
+        val mesh = if (item.smoothSurface && item.meshTopology != null) {
+            PrimitiveMeshFactory.createFromTopology(item.meshTopology!!)
+        } else {
+            item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
+                ?: PrimitiveMeshFactory.create(item.primitive)
+        }
+        val buffer = mesh.positions.duplicate().apply { position(0) }
+        val projected = ArrayList<ProjectedMeshVertex>(buffer.remaining() / 3)
+        val local = FloatArray(4)
+        val worldPoint = FloatArray(4)
+        val clip = FloatArray(4)
+        val frame = interactionFrame
+        val frameWidth = frame[2].coerceAtLeast(1)
+        val frameHeight = frame[3].coerceAtLeast(1)
+        val frameLeft = frame[0]
+        val screenTop = viewportHeight - (frame[1] + frameHeight)
+        while (buffer.remaining() >= 3) {
+            local[0] = buffer.get()
+            local[1] = buffer.get()
+            local[2] = buffer.get()
+            local[3] = 1f
+            Matrix.multiplyMV(worldPoint, 0, world, 0, local, 0)
+            Matrix.multiplyMV(clip, 0, interactionViewProjection, 0, worldPoint, 0)
+            if (clip[3] <= 0.000001f || !clip.all { it.isFinite() }) continue
+            val ndcX = clip[0] / clip[3]
+            val ndcY = clip[1] / clip[3]
+            val ndcZ = clip[2] / clip[3]
+            projected += ProjectedMeshVertex(
+                localX = local[0], localY = local[1], localZ = local[2],
+                screenX = frameLeft + (ndcX + 1f) * 0.5f * frameWidth,
+                screenY = screenTop + (1f - ndcY) * 0.5f * frameHeight,
+                clipDepth = ndcZ
+            )
+        }
+        return VertexBoxSelection.select(projected, rect)
+    }
 
     /** Converts a screen touch into a world-space point on the editor floor (Y=0). */
     fun screenToFloor(screenX: Float, screenY: Float): com.crafts3d.ph.scene.Vector3? {
