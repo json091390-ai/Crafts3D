@@ -85,6 +85,14 @@ class CameraInputController(
 
     fun setComponentSelectionEnabled(enabled: Boolean) {
         componentSelectionEnabled = enabled
+        if (!enabled) {
+            // Closing Edit Mode is an explicit unlock boundary for component selections.
+            vertexBoxStart = null
+            vertexBoxObjectId = null
+            vertexBoxActive = false
+            meshSelection.clear()
+            onVertexBoxPreviewChanged?.invoke(null)
+        }
     }
 
     fun setPanHandEnabled(enabled: Boolean) {
@@ -432,7 +440,10 @@ class CameraInputController(
                     val rect = VertexSelectionRect.fromDrag(boxStart.first, boxStart.second, event.x, event.y)
                     if (rect != null) {
                         val selectedVertices = onVertexBoxSelection?.invoke(boxObjectId, rect) ?: FloatArray(0)
-                        meshSelection.select(boxObjectId, selectedVertices)
+                        // An empty box result must not erase an existing sticky Vertex selection.
+                        if (selectedVertices.size >= 3 && selectedVertices.size % 3 == 0) {
+                            meshSelection.select(boxObjectId, selectedVertices)
+                        }
                     }
                     onVertexBoxPreviewChanged?.invoke(null)
                 } else if (!moved) {
