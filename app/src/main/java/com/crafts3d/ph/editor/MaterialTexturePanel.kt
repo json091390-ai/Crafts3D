@@ -174,25 +174,8 @@ class MaterialTexturePanel(
         addSection("Material Library") {
             actionRow("Create Material") { createMaterial() }
             val materials = scene.allMaterials()
-            assetLibraryBox(
-                "MATERIAL ASSETS",
-                materials.map { it.id to (it.name + "  •  " + String.format("#%08X", it.baseColor)) },
-                selectedMaterialId ?: materials.firstOrNull()?.id
-            ) { id ->
-                selectedMaterialId = id
-                val item = scene.selectedObject()
-                if (item != null) {
-                    val current = scene.getObject(item.id) ?: item
-                    if (current.materialSlots.isEmpty()) scene.addMaterialSlot(item.id, id)
-                    else scene.assignMaterialToSlot(item.id, current.activeMaterialSlotIndex, id)
-                    scene.applyActiveMaterialToObject(item.id)
-                    onChanged()
-                }
-                refresh()
-            }
             if (materials.isEmpty()) addHint("No materials yet. Create one to begin.")
             textureAssetsPanel()
-            textureColorsPanel()
             val selected = selectedMaterial()
             if (selected != null) {
                 actionRow("Rename Selected") { renameMaterial(selected) }
@@ -1053,20 +1036,6 @@ class MaterialTexturePanel(
 
     private fun selectedMaterial(): PbrMaterial? =
         selectedMaterialId?.let { scene.getMaterial(it) } ?: scene.allMaterials().firstOrNull()
-
-    private fun textureColorsPanel() {
-        addHint("Texture Colors  •  choose a swatch to apply it to the selected material")
-        val body = activeBody ?: return
-        val colors = listOf(0xFF1E1E1E.toInt(), 0xFF777777.toInt(), 0xFFEEEEEE.toInt(),
-            0xFF8B4513.toInt(), 0xFFD2691E.toInt(), 0xFFFFD700.toInt(), 0xFFB0C4DE.toInt(),
-            0xFF4682B4.toInt(), 0xFF2E8B57.toInt(), 0xFF8B0000.toInt(), 0xFF800080.toInt(), 0xFFFF69B4.toInt(),
-            0xFF00BCD4.toInt(), 0xFF4CAF50.toInt(), 0xFFFF9800.toInt(), 0xFF3F51B5.toInt())
-        addColorGrid(body, "DEFAULT PALETTE", colors, false)
-        val custom = loadCustomColors()
-        if (custom.isNotEmpty()) addColorGrid(body, "SAVED CUSTOM COLORS", custom, true)
-        actionRow("Add Custom Color") { showCustomColorDialog() }
-        actionRow("Delete Selected Custom Color") { deleteSelectedCustomColor() }
-    }
 
     private fun activeMaterial(): PbrMaterial? {
         val item = scene.selectedObject()
