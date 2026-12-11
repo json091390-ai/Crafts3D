@@ -291,7 +291,9 @@ class AnimationEngine {
     @Synchronized
     fun undo(stateId: String): AnimationStateSnapshot? {
         val state = states[stateId] ?: return null
-        val previous = state.undo.removeLastOrNull() ?: return null
+        val previous = state.undo.lastOrNull() ?: return null
+        beforeMutationListener?.invoke()
+        state.undo.removeAt(state.undo.lastIndex)
         state.redo.add(snapshotOf(stateId, state))
         restoreState(state, previous)
         return snapshotOf(stateId, state)
@@ -301,7 +303,9 @@ class AnimationEngine {
     @Synchronized
     fun redo(stateId: String): AnimationStateSnapshot? {
         val state = states[stateId] ?: return null
-        val next = state.redo.removeLastOrNull() ?: return null
+        val next = state.redo.lastOrNull() ?: return null
+        beforeMutationListener?.invoke()
+        state.redo.removeAt(state.redo.lastIndex)
         state.undo.add(snapshotOf(stateId, state))
         restoreState(state, next)
         return snapshotOf(stateId, state)
