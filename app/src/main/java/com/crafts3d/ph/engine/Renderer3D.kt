@@ -166,6 +166,7 @@ class Renderer3D(
     private var currentMaterialMetallic = 0f
     private var currentMaterialRoughness = 0.7f
     private var currentMaterialNormalStrength = 1f
+    private var currentMaterialOpacity = 1f
     private var currentMaterialTextureUri: String? = null
     private var uploadedMaterialTextureUri: String? = null
     private var uploadedMaterialTextureId = 0
@@ -2368,6 +2369,7 @@ class Renderer3D(
         currentMaterialMetallic = material?.metallic ?: 0f
         currentMaterialRoughness = material?.roughness ?: 0.7f
         currentMaterialNormalStrength = material?.normalStrength ?: 1f
+        currentMaterialOpacity = material?.opacity ?: 1f
         currentMaterialTextureUri = reference?.takeIf { it.startsWith("content://") }
     }
 
@@ -2447,6 +2449,7 @@ class Renderer3D(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialMetallic"), currentMaterialMetallic)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialRoughness"), currentMaterialRoughness)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialNormalStrength"), currentMaterialNormalStrength)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialOpacity"), currentMaterialOpacity.coerceIn(0f, 1f))
         val importedMaterialTexture = ensureImportedMaterialTexture()
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uMaterialTexture"), 3)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasMaterialTexture"),
@@ -2512,6 +2515,12 @@ class Renderer3D(
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, importedMaterialTexture)
             if (spotShadowEnabled) GLES30.glUniformMatrix4fv(spotShadowMatrixLocation, 1, false, spotMatrix, 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            val transparentMaterial = currentMaterialOpacity < 0.999f
+            if (transparentMaterial) {
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                GLES30.glDepthMask(false)
+            }
             GLES30.glEnableVertexAttribArray(positionLocation)
             GLES30.glEnableVertexAttribArray(colorLocation)
             GLES30.glEnableVertexAttribArray(normalLocation)
@@ -2519,6 +2528,10 @@ class Renderer3D(
             GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.colors)
             GLES30.glVertexAttribPointer(normalLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
             GLES30.glDrawArrays(mode, 0, mesh.vertexCount)
+            if (transparentMaterial) {
+                GLES30.glDepthMask(true)
+                GLES30.glDisable(GLES30.GL_BLEND)
+            }
             GLES30.glDisableVertexAttribArray(positionLocation)
             GLES30.glDisableVertexAttribArray(colorLocation)
             GLES30.glDisableVertexAttribArray(normalLocation)
@@ -2881,6 +2894,7 @@ class Renderer3D(
             uniform float uMaterialMetallic;
             uniform float uMaterialRoughness;
             uniform float uMaterialNormalStrength;
+            uniform float uMaterialOpacity;
             uniform sampler2D uMaterialTexture;
             uniform int uHasMaterialTexture;
             uniform int uLightCount;
@@ -3051,7 +3065,7 @@ class Renderer3D(
                     }
                     baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
                 }
-                fragColor = vec4(baseColor, 1.0);
+                fragColor = vec4(baseColor, clamp(uMaterialOpacity, 0.0, 1.0));
             }
         """
     }
