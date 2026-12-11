@@ -230,7 +230,9 @@ class FullscreenEditor(
                         if (visible) bezierActionToolbar.bringToFront()
                     }
                 }
-            }
+            },
+            onEditGestureStarted = { scene.beginUndoBatch() },
+            onEditGestureFinished = { scene.endUndoBatch() }
         )
         renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
         glView.apply {
