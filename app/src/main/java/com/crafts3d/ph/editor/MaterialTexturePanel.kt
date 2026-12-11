@@ -120,9 +120,9 @@ class MaterialTexturePanel(
             Toast.makeText(context, "Create or select a material first", Toast.LENGTH_SHORT).show()
             return
         }
-        val ok = scene.updateMaterial(material.copy(
-            textures = material.textures + (selectedTextureChannel to uri.toString())))
-        changed(ok, "Could not attach imported texture")
+        updateMaterial(material.copy(
+            textures = material.textures + (selectedTextureChannel to uri.toString())
+        ))
     }
 
     fun refresh() {
