@@ -33,9 +33,9 @@ import com.crafts3d.ph.engine.MeshComponentSelectionState
 import com.crafts3d.ph.engine.MeshSelectionMode
 
 /**
- * Functional first MTS slice: project material library, per-object slots and
- * editable PBR scalar/base-color properties. Texture/UV/face workflows are
- * intentionally staged separately until their renderer and asset pipelines exist.
+ * MTS visual material workspace: each tool owns a compact bitmap swatch library,
+ * category filters and color row. Material assignment, SAF image references,
+ * PBR controls and UV transforms are connected to the project scene model.
  */
 class MaterialTexturePanel(
     context: Context,
@@ -51,6 +51,7 @@ class MaterialTexturePanel(
     private var selectedMaterialId: String? = null
     private var selectedTextureChannel: MaterialTextureChannel = MaterialTextureChannel.BASE_COLOR
     private val categoryByTool = mutableMapOf<String, String>()
+    private val swatchBitmapCache = mutableMapOf<String, Bitmap>()
 
     init {
         orientation = VERTICAL
@@ -577,6 +578,8 @@ class MaterialTexturePanel(
         Regex("#[0-9A-Fa-f]{6,8}").find(label)?.value?.let { runCatching { Color.parseColor(it) }.getOrNull() }
 
     private fun createTextureSwatch(name: String, baseColor: Int): Bitmap {
+        val cacheKey = name + ":" + baseColor
+        swatchBitmapCache[cacheKey]?.let { return it }
         val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -639,6 +642,7 @@ class MaterialTexturePanel(
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
         paint.color = 0x99FFFFFF.toInt()
         canvas.drawCircle(48f, 48f, 45f, paint)
+        swatchBitmapCache[cacheKey] = bitmap
         return bitmap
     }
 
@@ -648,6 +652,7 @@ class MaterialTexturePanel(
         } ?: return null
         val size = 96
         val scaled = Bitmap.createScaledBitmap(source, size, size, true)
+        if (scaled !== source) source.recycle()
         val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
