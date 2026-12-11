@@ -15,10 +15,17 @@ object TopologyAwareLoopCut {
     data class Result(
         val positions: FloatArray,
         val topology: MeshTopology,
-        val splitFaceCount: Int
+        val splitFaceCount: Int,
+        /** Newly created loop segments, separate from pre-existing permanent cut boundaries. */
+        val loopEdges: List<MeshEdge>
     )
 
-    private data class Pending(val faceIndex: Int, val incomingEdgeKey: Long?, val incomingVertex: Int?)
+    private data class Pending(
+        val faceIndex: Int,
+        val incomingEdgeKey: Long?,
+        val incomingVertex: Int?,
+        val initialEntryEdgeIndex: Int = 0
+    )
     private fun edgeKey(a: Int, b: Int): Long {
         val low = minOf(a, b)
         val high = maxOf(a, b)
@@ -32,13 +39,15 @@ object TopologyAwareLoopCut {
         source: FloatArray,
         topology: MeshTopology,
         selectedFace: FloatArray,
-        position: Float = 0.5f
+        position: Float = 0.5f,
+        entryEdgeIndex: Int = 0
     ): Result? {
         if (!topology.isValid() || topology.faces.isEmpty() ||
             topology.faces.any { it.vertices.size != 4 } ||
             source.size < 18 || source.size % 9 != 0 || source.any { !it.isFinite() } ||
             selectedFace.size != 12 || selectedFace.any { !it.isFinite() } ||
-            !position.isFinite() || position !in 0.05f..0.95f
+            !position.isFinite() || position !in 0.05f..0.95f ||
+            entryEdgeIndex !in 0..3
         ) return null
 
         val expectedRenderSize = topology.faces.size * 18
@@ -68,7 +77,7 @@ object TopologyAwareLoopCut {
         val splitVertices = HashMap<Long, Int>()
         val splitFaces = LinkedHashMap<Int, Pair<Int, Int>>()
         val pending = ArrayDeque<Pending>()
-        pending.addLast(Pending(selectedIndex, null, null))
+        pending.addLast(Pending(selectedIndex, null, null, entryEdgeIndex))
 
         fun pointOnEdge(aId: Int, bId: Int, t: Float): Vector3 {
             val a = vertices[aId]
@@ -107,7 +116,7 @@ object TopologyAwareLoopCut {
             val entryVertex: Int
             val entryT: Float
             if (task.incomingEdgeKey == null) {
-                entryIndex = 0
+                entryIndex = task.initialEntryEdgeIndex
                 entryT = position
                 entryVertex = getOrCreateSplit(ids[0], ids[1], entryT) ?: return null
             } else {
@@ -220,7 +229,10 @@ object TopologyAwareLoopCut {
                 }
             }
         }
-        return Result(render.toFloatArray(), updated, processedCount)
+        val loopEdges = splitFaces.values.map { (entry, exit) ->
+            MeshEdge(minOf(entry, exit), maxOf(entry, exit))
+        }
+        return Result(render.toFloatArray(), updated, processedCount, loopEdges)
     }
 
 }
