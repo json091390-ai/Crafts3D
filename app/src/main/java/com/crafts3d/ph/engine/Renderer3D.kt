@@ -33,6 +33,7 @@ class Renderer3D(
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
+    @Volatile private var ikRiggingMode = false
     private data class LoopCutPreview(val objectId: String, val edgePositions: FloatArray)
     @Volatile private var loopCutPreview: LoopCutPreview? = null
     @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
@@ -491,6 +492,7 @@ class Renderer3D(
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
+    fun setIkRiggingMode(enabled: Boolean) { ikRiggingMode = enabled }
 
     /** Sets or clears the non-destructive Loop Cut preview for one scene object. */
     fun setLoopCutPreview(objectId: String?, edgePositions: FloatArray? = null) {
@@ -902,7 +904,7 @@ class Renderer3D(
         drawLightGizmos()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
-        if (selected != null && selected.id != fpvId) drawGizmo(selected)
+        if (!ikRiggingMode && selected != null && selected.id != fpvId) drawGizmo(selected)
         if (fpvCameraId == null) {
             drawMeshComponentSelection()
             drawFacePairSelection()
