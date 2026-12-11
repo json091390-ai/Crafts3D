@@ -75,8 +75,8 @@ class FullscreenEditor(
     private val camera = Camera3D()
     private val animationEngine = AnimationEngine()
     private val lightManager = LightManager()
-    private val scene = SceneManager(lightManager, animationEngine)
     private val pathMotionStore = PathMotionProjectStore()
+    private val scene = SceneManager(lightManager, animationEngine, pathMotionStore)
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
@@ -718,7 +718,7 @@ class FullscreenEditor(
         val current = pathMotionStore.snapshot()
         val validIds = pathMotionTargetIds(scene.allObjects())
         val cleaned = current.copy(attachments = current.attachments.filter { it.targetId in validIds })
-        if (cleaned != current) pathMotionStore.restore(cleaned, validIds)
+        if (cleaned != current) pathMotionStore.restore(cleaned, validIds, recordHistory = false)
     }
 
     private fun togglePathMotionPanel() {
@@ -2165,7 +2165,7 @@ class FullscreenEditor(
                 val animationRestored = sceneReplaced &&
                     animationEngine.restoreSnapshots(document!!.animation.states)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
-                    pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
+                    pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds, recordHistory = false)
                 val lightsRestored = sceneReplaced &&
                     lightManager.restoreLights(document!!.lights, document.selectedLightId)
                 val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
@@ -2173,7 +2173,7 @@ class FullscreenEditor(
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
-                    pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
+                    pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds, recordHistory = false)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
