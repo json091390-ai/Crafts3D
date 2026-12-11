@@ -101,6 +101,8 @@ class FullscreenEditor(
     private var nextIkMirrorDirection = com.crafts3d.ph.rig.MirrorDirection.LEFT_TO_RIGHT
     private var selectedIkBoneId: String? = null
     private var ikBoneDragging = false
+    private var ikBoneDragStartRig: IkRigData? = null
+    private val ikRigHistory = com.crafts3d.ph.rig.IkRigHistory()
     private var ikLastX = 0f
     private var ikLastY = 0f
     private var ikLastPinchDistance = 0f
@@ -467,10 +469,8 @@ class FullscreenEditor(
         }
         addView(redoButton, undoRedoIconParams(252))
         scene.setHistoryStateListener { canUndo, canRedo ->
-            undoButton.isEnabled = canUndo
-            undoButton.alpha = if (canUndo) 1f else 0.35f
-            redoButton.isEnabled = canRedo
-            redoButton.alpha = if (canRedo) 1f else 0.35f
+            if (ikRiggingActive) updateHistoryButtons()
+            else setHistoryButtonState(canUndo, canRedo)
         }
         selectionLabel = buildSelectionLabel().apply { visibility = View.GONE }
         meshSelectionState.setFacePairChangeListener {
@@ -3337,6 +3337,8 @@ class FullscreenEditor(
         ikPreviousCameraSnapshot = camera.snapshot()
         activeIkTarget = world.position
         activeIkMode = RiggingMode.EASY
+        ikRigHistory.clear()
+        ikBoneDragStartRig = null
         activeIkRig = IkRigFactory.humanoid(selected.id, com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)).copy(mode = activeIkMode)
         selectedIkBoneId = null
         renderer.setSelectedIkBoneId(null)
@@ -3357,6 +3359,7 @@ class FullscreenEditor(
             .filter { it.first !== glView && it.first !== ikRiggingOverlay }
         ikSavedVisibility?.forEach { (view, _) -> view.visibility = View.GONE }
         ikRiggingActive = true
+        updateHistoryButtons()
         renderer.setIkRiggingMode(true)
         ikRiggingOverlay.visibility = View.VISIBLE
         ikRiggingOverlay.bringToFront()
@@ -3380,6 +3383,7 @@ class FullscreenEditor(
         renderer.setSelectedIkBoneId(null)
         selectedIkBoneId = null
         ikBoneDragging = false
+        ikBoneDragStartRig = null
         renderer.setIkTargetPosition(null)
         activeIkRig = null
         activeIkTool = RiggingTool.MOVE
@@ -3471,6 +3475,7 @@ class FullscreenEditor(
                     selectedIkBoneId = hit
                     renderer.setSelectedIkBoneId(hit)
                     ikBoneDragging = hit != null
+                    ikBoneDragStartRig = if (hit != null) activeIkRig else null
                     ikRiggingOverlay.setStatus(
                         hit?.let { "Selected bone: " + activeIkRig?.bones?.firstOrNull { bone -> bone.id == it }?.name.orEmpty() + " — drag to move" }
                             ?: "No bone selected — tap closer to a bone"
@@ -3479,6 +3484,7 @@ class FullscreenEditor(
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                finishIkBoneEdit()
                 ikBoneDragging = false
                 if (event.pointerCount >= 2) ikLastPinchDistance = ikPointerDistance(event)
             }
@@ -3509,10 +3515,12 @@ class FullscreenEditor(
             }
             MotionEvent.ACTION_POINTER_UP -> {
                 ikLastPinchDistance = 0f
+                finishIkBoneEdit()
                 ikBoneDragging = false
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 ikLastPinchDistance = 0f
+                finishIkBoneEdit()
                 ikBoneDragging = false
             }
         }
@@ -3525,7 +3533,43 @@ class FullscreenEditor(
         val dy = event.getY(0) - event.getY(1)
         return kotlin.math.hypot(dx, dy)
     }
+    private fun finishIkBoneEdit() {
+        val before = ikBoneDragStartRig
+        val after = activeIkRig
+        if (before != null && after != null && before != after) {
+            ikRigHistory.record(before, after)
+            updateHistoryButtons()
+        }
+        ikBoneDragStartRig = null
+    }
+
+    private fun setHistoryButtonState(canUndo: Boolean, canRedo: Boolean) {
+        if (::undoButton.isInitialized) {
+            undoButton.isEnabled = canUndo
+            undoButton.alpha = if (canUndo) 1f else 0.35f
+        }
+        if (::redoButton.isInitialized) {
+            redoButton.isEnabled = canRedo
+            redoButton.alpha = if (canRedo) 1f else 0.35f
+        }
+    }
+
+    private fun updateHistoryButtons() {
+        if (ikRiggingActive) setHistoryButtonState(ikRigHistory.canUndo, ikRigHistory.canRedo)
+    }
+
     private fun performHistoryAction(undo: Boolean) {
+        if (ikRiggingActive) {
+            val restored = if (undo) ikRigHistory.undo() else ikRigHistory.redo()
+            if (restored != null) {
+                activeIkRig = restored
+                renderer.setIkRigData(restored)
+                ikRiggingOverlay.setStatus(if (undo) "Bone edit undone" else "Bone edit redone")
+                glView.requestRender()
+            }
+            updateHistoryButtons()
+            return
+        }
         val previousAnimations = animationEngine.snapshots()
         val previousPathMotion = pathMotionStore.snapshot()
         val changed = if (undo) scene.undo() else scene.redo()
