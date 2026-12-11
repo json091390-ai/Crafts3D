@@ -390,7 +390,8 @@ class FullscreenEditor(
                 android.view.DragEvent.ACTION_DROP -> {
                     val draggedId = event.clipData?.takeIf { it.itemCount > 0 }
                         ?.getItemAt(0)?.text?.toString()
-                    val success = draggedId != null && scene.setParent(draggedId, null)
+                    val success = draggedId != null &&
+                        scene.performHistoryAction { scene.setParent(draggedId, null) }
                     android.widget.Toast.makeText(
                         context,
                         if (success) "Object unparented to Scene Tree root" else "Could not unparent object",
