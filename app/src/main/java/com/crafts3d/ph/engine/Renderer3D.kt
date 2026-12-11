@@ -12,6 +12,7 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
 import com.crafts3d.ph.scene.PrimitiveMesh
+import com.crafts3d.ph.rig.IkRigData
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -34,6 +35,8 @@ class Renderer3D(
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
     @Volatile private var ikRiggingMode = false
+    @Volatile private var ikRigData: IkRigData? = null
+    @Volatile private var ikTargetPosition: com.crafts3d.ph.scene.Vector3? = null
     private data class LoopCutPreview(val objectId: String, val edgePositions: FloatArray)
     @Volatile private var loopCutPreview: LoopCutPreview? = null
     @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
@@ -493,6 +496,8 @@ class Renderer3D(
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
     fun setIkRiggingMode(enabled: Boolean) { ikRiggingMode = enabled }
+    fun setIkRigData(data: IkRigData?) { ikRigData = data }
+    fun setIkTargetPosition(position: com.crafts3d.ph.scene.Vector3?) { ikTargetPosition = position }
 
     /** Sets or clears the non-destructive Loop Cut preview for one scene object. */
     fun setLoopCutPreview(objectId: String?, edgePositions: FloatArray? = null) {
@@ -898,6 +903,7 @@ class Renderer3D(
                 it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
+        if (ikRiggingMode) drawIkRig()
         drawPathMotionPaths()
         drawPathPreviewMarker()
         drawPathEndpointGizmo()
@@ -2160,6 +2166,51 @@ class Renderer3D(
         )
     }
 
+    /** Draws the active rig skeleton and IK target directly in the shared MainViewport. */
+    private fun drawIkRig() {
+        val rig = ikRigData ?: return
+        val ownerMatrix = scene.worldMatrix(rig.ownerId) ?: return
+        val positions = ArrayList<Float>()
+        val colors = ArrayList<Float>()
+        fun world(local: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3 {
+            val out = FloatArray(4)
+            Matrix.multiplyMV(out, 0, ownerMatrix, 0, floatArrayOf(local.x, local.y, local.z, 1f), 0)
+            val w = if (kotlin.math.abs(out[3]) > 0.000001f) out[3] else 1f
+            return com.crafts3d.ph.scene.Vector3(out[0] / w, out[1] / w, out[2] / w)
+        }
+        fun line(a: com.crafts3d.ph.scene.Vector3, b: com.crafts3d.ph.scene.Vector3, color: FloatArray) {
+            positions.addAll(listOf(a.x, a.y, a.z, b.x, b.y, b.z))
+            repeat(2) { colors.addAll(listOf(color[0], color[1], color[2])) }
+        }
+        val boneColor = floatArrayOf(0.22f, 0.88f, 0.98f)
+        val jointColor = floatArrayOf(0.95f, 0.78f, 0.30f)
+        rig.bones.forEach { bone ->
+            val head = world(bone.head)
+            val tail = world(bone.tail)
+            line(head, tail, if (bone.locked) floatArrayOf(0.95f, 0.45f, 0.30f) else boneColor)
+            val size = 0.035f
+            line(head.copy(x = head.x - size), head.copy(x = head.x + size), jointColor)
+            line(head.copy(y = head.y - size), head.copy(y = head.y + size), jointColor)
+        }
+        ikTargetPosition?.let { target ->
+            val size = (scene.worldTransform(rig.ownerId)?.scale?.let {
+                maxOf(kotlin.math.abs(it.x), kotlin.math.abs(it.y), kotlin.math.abs(it.z))
+            } ?: 1f).coerceAtLeast(0.1f) * 0.09f
+            val targetColor = floatArrayOf(1f, 0.82f, 0.20f)
+            line(target.copy(x = target.x - size), target.copy(x = target.x + size), targetColor)
+            line(target.copy(y = target.y - size), target.copy(y = target.y + size), targetColor)
+            line(target.copy(z = target.z - size), target.copy(z = target.z + size), targetColor)
+        }
+        if (positions.isEmpty()) return
+        GLES30.glUniform1i(lightingLocation, 0)
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glLineWidth(2f)
+        drawGeometry(floatBuffer(positions.toFloatArray()), floatBuffer(colors.toFloatArray()), positions.size / 3, GLES30.GL_LINES)
+        GLES30.glLineWidth(1f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
     private fun drawGizmo(item: SceneObject) {
         // A selected object always displays its Move gizmo until another transform mode is chosen.
         val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
