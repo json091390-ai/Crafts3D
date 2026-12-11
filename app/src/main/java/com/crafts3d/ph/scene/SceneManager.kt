@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import com.crafts3d.ph.animation.AnimationEngine
 import com.crafts3d.ph.animation.AnimationStateSnapshot
+import com.crafts3d.ph.animation.PathMotionProjectData
+import com.crafts3d.ph.animation.PathMotionProjectStore
 
 /**
  * Thread-safe scene registry and selection owner.
@@ -12,7 +14,8 @@ import com.crafts3d.ph.animation.AnimationStateSnapshot
  */
 class SceneManager(
     private val lightManager: LightManager? = null,
-    private val animationEngine: AnimationEngine? = null
+    private val animationEngine: AnimationEngine? = null,
+    private val pathMotionStore: PathMotionProjectStore? = null
 ) {
     private val lock = Any()
     private val objects = LinkedHashMap<String, SceneObject>()
@@ -33,7 +36,8 @@ class SceneManager(
         val activeCameraId: String?,
         val lights: List<SceneLight>,
         val selectedLightId: String?,
-        val animations: List<AnimationStateSnapshot>
+        val animations: List<AnimationStateSnapshot>,
+        val pathMotion: PathMotionProjectData?
     )
 
     private val undoHistory = ArrayDeque<SceneSnapshot>()
@@ -49,7 +53,8 @@ class SceneManager(
         activeCameraId = activeCameraId,
         lights = lightManager?.allLights().orEmpty(),
         selectedLightId = lightManager?.selectedLightId(),
-        animations = animationEngine?.snapshots().orEmpty()
+        animations = animationEngine?.snapshots().orEmpty(),
+        pathMotion = pathMotionStore?.snapshot()
     )
 
     private fun commitPendingHistoryLocked() {
@@ -97,6 +102,7 @@ class SceneManager(
         activeCameraId = snapshot.activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
         if (lightManager != null) lightManager.restoreLights(snapshot.lights, snapshot.selectedLightId)
         if (animationEngine != null) animationEngine.restoreSnapshots(snapshot.animations)
+        if (pathMotionStore != null && snapshot.pathMotion != null) pathMotionStore.restoreSnapshot(snapshot.pathMotion)
         shadowRevisionValue++
     }
 
@@ -107,6 +113,9 @@ class SceneManager(
             synchronized(lock) { beginMutationLocked() }
         }
         animationEngine?.setBeforeMutationListener {
+            synchronized(lock) { beginMutationLocked() }
+        }
+        pathMotionStore?.setBeforeMutationListener {
             synchronized(lock) { beginMutationLocked() }
         }
     }
