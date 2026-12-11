@@ -1,12 +1,14 @@
 package com.crafts3d.ph.scene
 
 import android.opengl.Matrix
+import android.os.Handler
+import android.os.Looper
 
 /**
  * Thread-safe scene registry and selection owner.
  * Rendering and input layers can observe snapshots without owning scene state.
  */
-class SceneManager {
+class SceneManager(private val lightManager: LightManager? = null) {
     private val lock = Any()
     private val objects = LinkedHashMap<String, SceneObject>()
     private var selectedObjectId: String? = null
@@ -23,7 +25,9 @@ class SceneManager {
         val objects: List<SceneObject>,
         val projectIdentity: ProjectIdentity,
         val selectedObjectId: String?,
-        val activeCameraId: String?
+        val activeCameraId: String?,
+        val lights: List<SceneLight>,
+        val selectedLightId: String?
     )
 
     private val undoHistory = ArrayDeque<SceneSnapshot>()
@@ -35,7 +39,9 @@ class SceneManager {
         objects = objects.values.toList(),
         projectIdentity = projectIdentity.copy(),
         selectedObjectId = selectedObjectId,
-        activeCameraId = activeCameraId
+        activeCameraId = activeCameraId,
+        lights = lightManager?.allLights().orEmpty(),
+        selectedLightId = lightManager?.selectedLightId()
     )
 
     private fun commitPendingHistoryLocked() {
@@ -50,6 +56,7 @@ class SceneManager {
     private fun beginMutationLocked() {
         commitPendingHistoryLocked()
         pendingHistorySnapshot = captureSnapshotLocked()
+        scheduleHistoryStateUpdateLocked()
     }
 
     private fun restoreSnapshotLocked(snapshot: SceneSnapshot) {
@@ -58,7 +65,29 @@ class SceneManager {
         projectIdentity = snapshot.projectIdentity.copy()
         selectedObjectId = snapshot.selectedObjectId?.takeIf { it in objects }
         activeCameraId = snapshot.activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
+        if (lightManager != null) lightManager.restoreLights(snapshot.lights, snapshot.selectedLightId)
         shadowRevisionValue++
+    }
+
+    private var historyStateListener: ((Boolean, Boolean) -> Unit)? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    init {
+        lightManager?.setBeforeMutationListener {
+            synchronized(lock) { beginMutationLocked() }
+        }
+    }
+
+    fun setHistoryStateListener(listener: ((canUndo: Boolean, canRedo: Boolean) -> Unit)?) {
+        synchronized(lock) {
+            historyStateListener = listener
+            scheduleHistoryStateUpdateLocked()
+        }
+    }
+
+    private fun scheduleHistoryStateUpdateLocked() {
+        val listener = historyStateListener ?: return
+        mainHandler.post { listener(canUndo(), canRedo()) }
     }
 
     /** True when an edit is waiting to be committed as one undoable step. */
@@ -79,6 +108,7 @@ class SceneManager {
         redoHistory.addLast(captureSnapshotLocked())
         restoreSnapshotLocked(undoHistory.removeLast())
         pendingHistorySnapshot = null
+        scheduleHistoryStateUpdateLocked()
         true
     }
 
@@ -89,6 +119,7 @@ class SceneManager {
         undoHistory.addLast(captureSnapshotLocked())
         restoreSnapshotLocked(redoHistory.removeLast())
         pendingHistorySnapshot = null
+        scheduleHistoryStateUpdateLocked()
         true
     }
 
