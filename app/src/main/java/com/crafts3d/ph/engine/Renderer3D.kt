@@ -151,6 +151,10 @@ class Renderer3D(
     private var componentColors: FloatBuffer? = null
     private var componentVertexCount = 0
     private var componentDrawMode = GLES30.GL_POINTS
+    /** Current scene material's procedural preview style for the main GLES shader. */
+    private var currentMaterialPattern = 0
+    private var currentMaterialUvScaleU = 1f
+    private var currentMaterialUvScaleV = 1f
 
     @Volatile private var interactionViewProjection = FloatArray(16)
     @Volatile private var interactionFrame = intArrayOf(0, 0, 1, 1)
@@ -1956,6 +1960,9 @@ class Renderer3D(
         GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glPolygonOffset(1f, 1f)
         val isSelected = scene.selectedObjectId() == item.id
+        val activeMaterialId = item.materialSlots.getOrNull(item.activeMaterialSlotIndex)
+        val activeMaterial = activeMaterialId?.let { scene.getMaterial(it) }
+        setMaterialTextureStyle(activeMaterial)
         val displayMesh = if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
             cameraMaterialMesh(item.id, mesh, isSelected)
         } else if (item.materialColor != null || isSelected) {
@@ -2291,6 +2298,7 @@ class Renderer3D(
         drawFaces(topology.faces.indices.filter { it !in assignedIndices }, item.materialColor, "default")
         assignments.entries.groupBy { it.value }.toSortedMap().forEach { (slot, entries) ->
             val material = scene.getMaterial(item.materialSlots[slot]) ?: return@forEach
+            setMaterialTextureStyle(material)
             drawFaces(entries.map { it.key }.sorted(), material.baseColor, "slot-$slot")
         }
         return true
@@ -2322,6 +2330,23 @@ class Renderer3D(
         return result
     }
 
+    private fun setMaterialTextureStyle(material: com.crafts3d.ph.scene.PbrMaterial?) {
+        val reference = material?.textures?.get(com.crafts3d.ph.scene.MaterialTextureChannel.BASE_COLOR)
+        val name = reference?.removePrefix("builtin://") ?: material?.name.orEmpty()
+        currentMaterialPattern = when {
+            name.contains("oak", true) || name.contains("walnut", true) -> 1
+            name.contains("steel", true) || name.contains("gold", true) -> 2
+            name.contains("canvas", true) -> 3
+            name.contains("granite", true) -> 4
+            name.contains("matte", true) -> 5
+            name.contains("gloss", true) -> 6
+            name.contains("glass", true) -> 7
+            else -> 0
+        }
+        currentMaterialUvScaleU = material?.uvScaleU ?: 1f
+        currentMaterialUvScaleV = material?.uvScaleV ?: 1f
+    }
+
     private fun drawLitGeometry(mesh: MeshData, mode: Int) {
         mesh.positions.position(0)
         mesh.colors.position(0)
@@ -2331,6 +2356,12 @@ class Renderer3D(
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
         GLES30.glUniformMatrix4fv(normalMatrixLocation, 1, false, normalMatrix, 0)
         GLES30.glUniform1i(lightingLocation, 1)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uMaterialPattern"), currentMaterialPattern)
+        GLES30.glUniform2f(
+            GLES30.glGetUniformLocation(program, "uMaterialUvScale"),
+            currentMaterialUvScaleU.coerceIn(0.0001f, 10000f),
+            currentMaterialUvScaleV.coerceIn(0.0001f, 10000f)
+        )
         val shadowMatrix = directionalShadowViewProjection
         val shadowTexture = directionalShadowTarget?.takeIf { it.isReady }?.depthTextureId ?: 0
         val shadowEnabled = shadowMatrix != null && shadowMatrix.size == 16 &&
@@ -2747,6 +2778,8 @@ class Renderer3D(
             in vec4 vShadowPosition;
             in vec4 vSpotShadowPosition;
             uniform int uUseLighting;
+            uniform int uMaterialPattern;
+            uniform vec2 uMaterialUvScale;
             uniform int uLightCount;
             uniform vec4 uLightColorIntensity[4];
             uniform vec4 uLightPositionRange[4];
@@ -2825,6 +2858,29 @@ class Renderer3D(
             }
             void main() {
                 vec3 baseColor = vColor;
+                vec2 materialUv = vWorldPosition.xz * uMaterialUvScale;
+                float grain = 1.0;
+                if (uMaterialPattern == 1) {
+                    grain = 0.86 + 0.14 * sin(materialUv.y * 82.0 + sin(materialUv.x * 13.0) * 3.0);
+                } else if (uMaterialPattern == 2) {
+                    grain = 0.92 + 0.08 * sin(materialUv.y * 210.0);
+                } else if (uMaterialPattern == 3) {
+                    float weaveA = step(0.48, fract(materialUv.x * 18.0));
+                    float weaveB = step(0.48, fract(materialUv.y * 18.0));
+                    grain = 0.88 + 0.12 * abs(weaveA - weaveB);
+                } else if (uMaterialPattern == 4) {
+                    float stoneNoise = fract(sin(dot(floor(materialUv * 34.0), vec2(12.9898, 78.233))) * 43758.5453);
+                    grain = 0.78 + stoneNoise * 0.30;
+                } else if (uMaterialPattern == 5) {
+                    float paintNoise = fract(sin(dot(floor(materialUv * 90.0), vec2(39.346, 11.135))) * 24634.6345);
+                    grain = 0.96 + paintNoise * 0.06;
+                } else if (uMaterialPattern == 6) {
+                    float glossLine = pow(max(0.0, sin(materialUv.x * 9.0 + materialUv.y * 5.0)), 18.0);
+                    grain = 0.92 + glossLine * 0.22;
+                } else if (uMaterialPattern == 7) {
+                    grain = 0.94 + 0.06 * sin(materialUv.x * 24.0) * sin(materialUv.y * 24.0);
+                }
+                baseColor *= grain;
                 if (uUseLighting == 1) {
                     vec3 normal = normalize(vWorldNormal);
                     vec3 illumination = vec3(0.20);
