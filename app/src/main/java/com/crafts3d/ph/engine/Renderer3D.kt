@@ -2367,18 +2367,22 @@ class Renderer3D(
             uploadedMaterialTextureId = 0
         }
         val resolver = context?.contentResolver ?: return 0
+        val bounds = runCatching {
+            resolver.openInputStream(Uri.parse(uriText))?.use { input ->
+                BitmapFactory.Options().apply { inJustDecodeBounds = true }.also {
+                    BitmapFactory.decodeStream(input, null, it)
+                }
+            }
+        }.getOrNull() ?: return 0
+        val largestSide = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+        var sampleSize = 1
+        while (largestSide / sampleSize > 1024) sampleSize *= 2
         val bitmap = runCatching {
             resolver.openInputStream(Uri.parse(uriText))?.use { input ->
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                input.mark(64 * 1024)
-                BitmapFactory.decodeStream(input, null, bounds)
-            }
-            resolver.openInputStream(Uri.parse(uriText))?.use { input ->
-                val options = BitmapFactory.Options().apply {
-                    inSampleSize = 1
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
                     inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-                }
-                BitmapFactory.decodeStream(input, null, options)
+                })
             }
         }.getOrNull() ?: return 0
         val texture = IntArray(1)
@@ -2387,6 +2391,11 @@ class Renderer3D(
             bitmap.recycle()
             return 0
         }
+        val previousActive = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_ACTIVE_TEXTURE, previousActive, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        val previousUnitBinding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousUnitBinding, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
@@ -2395,6 +2404,8 @@ class Renderer3D(
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
         bitmap.recycle()
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousUnitBinding[0])
+        GLES30.glActiveTexture(previousActive[0])
         uploadedMaterialTextureUri = uriText
         uploadedMaterialTextureId = texture[0]
         return uploadedMaterialTextureId
