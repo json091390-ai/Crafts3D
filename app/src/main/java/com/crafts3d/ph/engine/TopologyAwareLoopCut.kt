@@ -35,6 +35,48 @@ object TopologyAwareLoopCut {
     private fun samePoint(a: Vector3, b: Vector3, epsilon: Float = 0.0001f) =
         abs(a.x - b.x) <= epsilon && abs(a.y - b.y) <= epsilon && abs(a.z - b.z) <= epsilon
 
+    /**
+     * Resolve one selected editable edge to an incident quad face and that face's
+     * local edge index. The selected edge is the entry boundary for the loop cut.
+     * Non-quad-only edges and edges absent from explicit topology are rejected.
+     */
+    data class EdgeAnchor(val facePositions: FloatArray, val entryEdgeIndex: Int)
+
+    fun resolveSelectedEdge(topology: MeshTopology, selectedEdge: FloatArray): EdgeAnchor? {
+        if (!topology.isValid() || selectedEdge.size != 6 || selectedEdge.any { !it.isFinite() }) return null
+        val selectedA = Vector3(selectedEdge[0], selectedEdge[1], selectedEdge[2])
+        val selectedB = Vector3(selectedEdge[3], selectedEdge[4], selectedEdge[5])
+        if (samePoint(selectedA, selectedB)) return null
+
+        fun findVertex(point: Vector3): Int? =
+            topology.vertices.indices.firstOrNull { samePoint(topology.vertices[it], point) }
+
+        val a = findVertex(selectedA) ?: return null
+        val b = findVertex(selectedB) ?: return null
+        if (a == b || topology.edges.none {
+                (it.a == a && it.b == b) || (it.a == b && it.b == a)
+            }
+        ) return null
+
+        val candidate = topology.faces.withIndex().firstNotNullOfOrNull { (faceIndex, face) ->
+            if (face.vertices.size != 4) return@firstNotNullOfOrNull null
+            val edgeIndex = face.vertices.indices.firstOrNull { i ->
+                val start = face.vertices[i]
+                val end = face.vertices[(i + 1) % face.vertices.size]
+                (start == a && end == b) || (start == b && end == a)
+            } ?: return@firstNotNullOfOrNull null
+            val positions = FloatArray(12)
+            face.vertices.forEachIndexed { i, vertexId ->
+                val point = topology.vertices[vertexId]
+                positions[i * 3] = point.x
+                positions[i * 3 + 1] = point.y
+                positions[i * 3 + 2] = point.z
+            }
+            EdgeAnchor(positions, edgeIndex)
+        }
+        return candidate
+    }
+
     fun cut(
         source: FloatArray,
         topology: MeshTopology,
