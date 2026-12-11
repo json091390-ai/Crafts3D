@@ -49,6 +49,7 @@ internal class PathMotionViewportEditor(
     private var lastTouchY = 0f
 
     fun setEnabled(value: Boolean) {
+        if (!value) finishEditGesture()
         enabled = value
         captured = false
         dragKind = null
