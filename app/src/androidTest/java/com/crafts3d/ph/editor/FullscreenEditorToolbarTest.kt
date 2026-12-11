@@ -204,6 +204,13 @@ class FullscreenEditorToolbarTest {
 
             val scene = field("scene").get(editor) as com.crafts3d.ph.scene.SceneManager
             val selection = field("meshSelectionState").get(editor) as com.crafts3d.ph.engine.MeshComponentSelectionState
+            val cameraInput = field("cameraInput").get(editor)
+            val componentEnabled = cameraInput.javaClass.getDeclaredField("componentSelectionEnabled")
+                .apply { isAccessible = true }
+            val enableComponents = cameraInput.javaClass.getDeclaredMethod(
+                "setComponentSelectionEnabled", Boolean::class.javaPrimitiveType
+            ).apply { isAccessible = true }
+
             val shape = com.crafts3d.ph.scene.SceneObject(
                 name = "History Test Shape",
                 type = com.crafts3d.ph.scene.SceneObjectType.SHAPE
@@ -216,33 +223,44 @@ class FullscreenEditorToolbarTest {
                 )
             ))
 
-            // Simulate an active EditMode + Edge tool with a live component selection.
             field("editingModeExpanded").setBoolean(editor, true)
             field("faceSelectedSection").setBoolean(editor, true)
-            selection.setMode(com.crafts3d.ph.engine.MeshSelectionMode.EDGE)
-            selection.select(shape.id, floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f))
-            selection.recordFaceTap(shape.id, floatArrayOf(
-                -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f, 1f, -1f, 1f, 1f
-            ))
+            enableComponents.invoke(cameraInput, true)
 
             val historyAction = FullscreenEditor::class.java
                 .getDeclaredMethod("performHistoryAction", Boolean::class.javaPrimitiveType)
                 .apply { isAccessible = true }
+            val componentPositions = mapOf(
+                com.crafts3d.ph.engine.MeshSelectionMode.VERTEX to floatArrayOf(0f, 0f, 0f),
+                com.crafts3d.ph.engine.MeshSelectionMode.EDGE to floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f),
+                com.crafts3d.ph.engine.MeshSelectionMode.FACE to floatArrayOf(
+                    -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f, 1f
+                )
+            )
 
-            historyAction.invoke(editor, true)
-            assertEquals("Undo must not close EditMode", true, field("editingModeExpanded").getBoolean(editor))
-            assertEquals("Undo must not leave Face/Object mode", true, field("faceSelectedSection").getBoolean(editor))
-            assertEquals(com.crafts3d.ph.engine.MeshSelectionMode.EDGE, selection.mode())
-            assertEquals(shape.id, selection.snapshot()?.objectId)
-            assertEquals(com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED, selection.facePairSnapshot().stage)
+            for ((mode, positions) in componentPositions) {
+                selection.setMode(mode)
+                selection.select(shape.id, positions)
+                selection.recordFaceTap(shape.id, floatArrayOf(
+                    -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f, 1f, -1f, 1f, 1f
+                ))
 
-            historyAction.invoke(editor, false)
-            assertEquals("Redo must not close EditMode", true, field("editingModeExpanded").getBoolean(editor))
-            assertEquals("Redo must not leave Face/Object mode", true, field("faceSelectedSection").getBoolean(editor))
-            assertEquals(com.crafts3d.ph.engine.MeshSelectionMode.EDGE, selection.mode())
-            assertEquals(shape.id, selection.snapshot()?.objectId)
-            assertEquals(com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED, selection.facePairSnapshot().stage)
+                historyAction.invoke(editor, true)
+                assertEquals("Undo must not close EditMode", true, field("editingModeExpanded").getBoolean(editor))
+                assertEquals("Undo must not leave Face/Object mode", true, field("faceSelectedSection").getBoolean(editor))
+                assertEquals("Undo must preserve component mode", mode, selection.mode())
+                assertEquals("Undo must preserve component selection", shape.id, selection.snapshot()?.objectId)
+                assertEquals("Undo must preserve tool interaction enablement", true, componentEnabled.getBoolean(cameraInput))
+                assertEquals(com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED, selection.facePairSnapshot().stage)
+
+                historyAction.invoke(editor, false)
+                assertEquals("Redo must not close EditMode", true, field("editingModeExpanded").getBoolean(editor))
+                assertEquals("Redo must not leave Face/Object mode", true, field("faceSelectedSection").getBoolean(editor))
+                assertEquals("Redo must preserve component mode", mode, selection.mode())
+                assertEquals("Redo must preserve component selection", shape.id, selection.snapshot()?.objectId)
+                assertEquals("Redo must preserve tool interaction enablement", true, componentEnabled.getBoolean(cameraInput))
+                assertEquals(com.crafts3d.ph.engine.FacePairStage.FIRST_FACE_SELECTED, selection.facePairSnapshot().stage)
+            }
         }
     }
-
 }
