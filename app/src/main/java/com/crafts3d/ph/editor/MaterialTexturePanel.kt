@@ -830,12 +830,16 @@ class MaterialTexturePanel(
     }
 
     private fun assetCategory(name: String): String = when {
-        name.contains("oak", true) || name.contains("walnut", true) -> "Woods"
-        name.contains("steel", true) || name.contains("gold", true) -> "Metals"
-        name.contains("canvas", true) -> "Fabrics"
-        name.contains("granite", true) -> "Stones"
+        listOf("oak", "walnut", "pine", "mahogany").any { name.contains(it, true) } -> "Wood"
+        listOf("steel", "gold", "copper", "chrome").any { name.contains(it, true) } -> "Metal"
         name.contains("glass", true) -> "Glass"
-        else -> "Paints"
+        listOf("plastic", "acrylic", "nylon", "pvc").any { name.contains(it, true) } -> "Plastic"
+        listOf("canvas", "denim", "leather", "velvet").any { name.contains(it, true) } -> "Fabric"
+        listOf("granite", "marble", "slate", "concrete").any { name.contains(it, true) } -> "Stone"
+        listOf("paint", "enamel").any { name.contains(it, true) } -> "Paint"
+        listOf("rubber", "silicone", "epdm", "neoprene").any { name.contains(it, true) } -> "Rubber"
+        listOf("porcelain", "ceramic", "terracotta").any { name.contains(it, true) } -> "Ceramic"
+        else -> "Paint"
     }
 
     private fun stableAssetColor(name: String): Int = when {
