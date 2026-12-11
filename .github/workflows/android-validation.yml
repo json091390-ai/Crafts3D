@@ -7,9 +7,11 @@ on:
       - "audit/**"
       - "feature/**"
       - "fix/**"
+      - "ci/**"
   pull_request:
     branches:
       - baseline/build114
+      - feature/global-scene-undo-redo
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -44,3 +46,16 @@ jobs:
           set -euo pipefail
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest :app:lintDebug
+
+      - name: Run Android instrumentation tests on emulator
+        if: always() && !cancelled()
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: ./gradlew --no-daemon --stacktrace :app:connectedDebugAndroidTest
