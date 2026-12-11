@@ -623,7 +623,9 @@ class MaterialTexturePanel(
                     setOnClickListener {
                         selectedMaterialId = material.id
                         val target = scene.selectedObject()
-                        if (target != null) {
+                        val applied = if (target == null) {
+                            true
+                        } else {
                             val current = scene.getObject(target.id) ?: target
                             val ok = if (current.materialSlots.isEmpty()) {
                                 scene.addMaterialSlot(target.id, material.id)
@@ -631,8 +633,9 @@ class MaterialTexturePanel(
                                 scene.assignMaterialToSlot(target.id, current.activeMaterialSlotIndex, material.id)
                             }
                             if (ok) scene.applyActiveMaterialToObject(target.id)
+                            ok
                         }
-                        changed(true, "Could not select texture material")
+                        changed(applied, "Could not assign texture material")
                     }
                 }
                 tile.addView(ImageView(context).apply {
@@ -702,6 +705,30 @@ class MaterialTexturePanel(
             }, LayoutParams(0, dp(38), 1f))
             colorsBody.addView(actions, LayoutParams(-1, dp(40)))
             body.addView(colorsBody, LayoutParams(-1, -2))
+        }
+
+        // Keep the existing device-import and channel-selection workflow available.
+        val active = activeMaterial()
+        if (active == null) {
+            addHint("Select a material before importing a texture image.")
+        } else {
+            actionRow("Import Image from Device") { onRequestTextureImport() }
+            addHint("Texture channel: " + selectedTextureChannel.name.replace('_', ' '))
+            addHint("Assigned image: " + (active.textures[selectedTextureChannel]?.substringAfterLast('/') ?: "None"))
+            val channelRow = LinearLayout(context).apply { orientation = HORIZONTAL; isFocusable = true }
+            MaterialTextureChannel.values().forEach { channel ->
+                channelRow.addView(TextView(context).apply {
+                    text = channel.name.replace('_', ' ').take(5)
+                    textSize = 8f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (channel == selectedTextureChannel) Color.WHITE else Color.LTGRAY)
+                    setPadding(dp(5), dp(6), dp(5), dp(6))
+                    background = roundedBackground(
+                        if (channel == selectedTextureChannel) Color.rgb(36, 112, 177) else Color.rgb(30, 45, 65), 8)
+                    setOnClickListener { selectedTextureChannel = channel; refresh() }
+                }, LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(2) })
+            }
+            addViewToActiveBody(channelRow)
         }
     }
 
