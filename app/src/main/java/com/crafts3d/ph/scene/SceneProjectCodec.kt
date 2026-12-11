@@ -150,6 +150,21 @@ object SceneProjectCodec {
                         if (!it.isValid()) return null
                     } ?: return null
                 } else null,
+                meshSkinBinding = if (item.has("meshSkinBinding") && !item.isNull("meshSkinBinding")) {
+                    readSkinBinding(item.optJSONObject("meshSkinBinding") ?: return null)?.also { binding ->
+                        if (binding.ownerId != item.getString("id")) return null
+                        if (binding.bindVertices.size != binding.vertexWeights.size) return null
+                        if (binding.vertexWeights.any { !it.isValid() }) return null
+                        if (binding.inverseBindMatrices.isEmpty() ||
+                            binding.vertexWeights.any { weights -> weights.influences.any { it.boneId !in binding.inverseBindMatrices } }
+                        ) return null
+                        val topologyValue = item.optJSONObject("meshTopology")
+                        if (topologyValue != null && !item.isNull("meshTopology")) {
+                            val topology = readTopology(topologyValue) ?: return null
+                            if (binding.bindVertices != topology.vertices) return null
+                        }
+                    } ?: return null
+                } else null,
                 materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null,
                 smoothSurface = item.optBoolean("smoothSurface", false),
                 cameraPerspective = cameraPerspective
