@@ -2,6 +2,7 @@ package com.crafts3d.ph.editor
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -335,13 +336,19 @@ class MaterialTexturePanel(
             } else {
                 assetLibraryBox(
                     "TEXTURE ASSETS",
-                    scene.allMaterials().map { it.id to it.name },
-                    null
+                    scene.allMaterials().map { it.id to it.name } +
+                        listOfNotNull(material.textures[selectedTextureChannel]
+                            ?.takeIf { it.startsWith("content://") }
+                            ?.let { it to "Imported Texture" }),
+                    material.textures[selectedTextureChannel]
+                        ?.takeIf { it.startsWith("content://") }
                 ) { assetId ->
-                    val asset = scene.getMaterial(assetId) ?: return@assetLibraryBox
+                    val asset = scene.getMaterial(assetId)
+                    val textureRef = if (assetId.startsWith("content://")) assetId
+                        else "builtin://" + (asset?.name ?: "Oak")
                     updateMaterial(material.copy(
-                        textures = material.textures + (selectedTextureChannel to "builtin://" + asset.name),
-                        baseColor = asset.baseColor
+                        textures = material.textures + (selectedTextureChannel to textureRef),
+                        baseColor = asset?.baseColor ?: material.baseColor
                     ))
                 }
                 actionRow("Import Image from Device") { onRequestTextureImport() }
@@ -367,10 +374,19 @@ class MaterialTexturePanel(
             if (material == null) {
                 addHint("Select a material to inspect its UV texture assets.")
             } else {
-                assetLibraryBox("UV TEXTURE ASSETS", scene.allMaterials().map { it.id to it.name }, null) { assetId ->
-                    val asset = scene.getMaterial(assetId) ?: return@assetLibraryBox
-                    updateMaterial(material.copy(
-                        textures = material.textures + (selectedTextureChannel to "builtin://" + asset.name)))
+                assetLibraryBox(
+                    "UV TEXTURE ASSETS",
+                    scene.allMaterials().map { it.id to it.name } +
+                        listOfNotNull(material.textures[selectedTextureChannel]
+                            ?.takeIf { it.startsWith("content://") }
+                            ?.let { it to "Imported Texture" }),
+                    material.textures[selectedTextureChannel]?.takeIf { it.startsWith("content://") }
+                ) { assetId ->
+                    val asset = scene.getMaterial(assetId)
+                    val textureRef = if (assetId.startsWith("content://")) assetId
+                        else "builtin://" + (asset?.name ?: "Oak")
+                    updateMaterial(material.copy(textures = material.textures +
+                        (selectedTextureChannel to textureRef)))
                 }
                 propertyRow("UV Scale U", material.uvScaleU, 0.0001f, 100f) { updateMaterial(material.copy(uvScaleU = it)) }
                 propertyRow("UV Scale V", material.uvScaleV, 0.0001f, 100f) { updateMaterial(material.copy(uvScaleV = it)) }
@@ -437,7 +453,10 @@ class MaterialTexturePanel(
                 setOnClickListener { onSelect(id) }
             }
             tile.addView(ImageView(context).apply {
-                setImageBitmap(createTextureSwatch(name, color))
+                setImageBitmap(
+                    if (id.startsWith("content://")) loadImportedTextureSwatch(id) ?: createTextureSwatch(name, color)
+                    else createTextureSwatch(name, color)
+                )
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = name + " texture preview"
             }, LayoutParams(dp(44), dp(44)))
@@ -596,6 +615,27 @@ class MaterialTexturePanel(
         canvas.drawCircle(48f, 48f, 45f, paint)
         return bitmap
     }
+
+    private fun loadImportedTextureSwatch(uriText: String): Bitmap? = runCatching {
+        val source = context.contentResolver.openInputStream(Uri.parse(uriText))?.use {
+            BitmapFactory.decodeStream(it)
+        } ?: return null
+        val size = 96
+        val scaled = Bitmap.createScaledBitmap(source, size, size, true)
+        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.BitmapShader(scaled,
+                android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+        }
+        canvas.drawCircle(48f, 48f, 45f, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = 0x99FFFFFF.toInt()
+        canvas.drawCircle(48f, 48f, 45f, paint)
+        output
+    }.getOrNull()
 
     private fun shadeColor(color: Int, factor: Float): Int = Color.argb(
         Color.alpha(color),
