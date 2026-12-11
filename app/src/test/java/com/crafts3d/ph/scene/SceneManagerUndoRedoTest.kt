@@ -81,10 +81,12 @@ class SceneManagerUndoRedoTest {
         assertTrue(scene.addObject(item))
         assertTrue(scene.updateTransform(item.id, Transform3D(position = Vector3(1f, 0f, 0f))))
 
+        val revisionBeforePlayback = scene.shadowRevision()
         scene.withoutHistoryRecording {
             assertTrue(scene.updateTransform(item.id, Transform3D(position = Vector3(8f, 0f, 0f))))
         }
 
+        assertTrue(scene.shadowRevision() > revisionBeforePlayback)
         assertEquals(Vector3(8f, 0f, 0f), scene.getObject(item.id)?.transform?.position)
         assertTrue(scene.undo())
         assertEquals(Transform3D(), scene.getObject(item.id)?.transform)
