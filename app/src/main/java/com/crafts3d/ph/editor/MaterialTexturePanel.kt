@@ -253,7 +253,15 @@ class MaterialTexturePanel(
                     material.id
                 ) { id ->
                     selectedMaterialId = id
+                    val target = scene.selectedObject()
+                    if (target != null) {
+                        val current = scene.getObject(target.id) ?: target
+                        if (current.materialSlots.isEmpty()) scene.addMaterialSlot(target.id, id)
+                        else scene.assignMaterialToSlot(target.id, current.activeMaterialSlotIndex, id)
+                        scene.applyActiveMaterialToObject(target.id)
+                    }
                     refresh()
+                    onChanged()
                 }
                 addHint("Editing: " + material.name)
                 actionRow("Base Color  •  " + String.format("#%08X", material.baseColor)) {
