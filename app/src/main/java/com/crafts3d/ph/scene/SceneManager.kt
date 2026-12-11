@@ -14,6 +14,85 @@ class SceneManager {
     private var projectIdentity = ProjectIdentity()
     private var shadowRevisionValue = 0L
 
+    /**
+     * History is captured lazily at mutation boundaries. This coalesces all
+     * pointer-move updates between editor actions into one undo step: the
+     * previous snapshot is committed when the next edit starts or Undo is used.
+     */
+    private data class SceneSnapshot(
+        val objects: List<SceneObject>,
+        val projectIdentity: ProjectIdentity,
+        val selectedObjectId: String?,
+        val activeCameraId: String?
+    )
+
+    private val undoHistory = ArrayDeque<SceneSnapshot>()
+    private val redoHistory = ArrayDeque<SceneSnapshot>()
+    private var pendingHistorySnapshot: SceneSnapshot? = null
+    private val historyLimit = 100
+
+    private fun captureSnapshotLocked() = SceneSnapshot(
+        objects = objects.values.toList(),
+        projectIdentity = projectIdentity.copy(),
+        selectedObjectId = selectedObjectId,
+        activeCameraId = activeCameraId
+    )
+
+    private fun commitPendingHistoryLocked() {
+        val before = pendingHistorySnapshot ?: return
+        pendingHistorySnapshot = null
+        if (before == captureSnapshotLocked()) return
+        undoHistory.addLast(before)
+        while (undoHistory.size > historyLimit) undoHistory.removeFirst()
+        redoHistory.clear()
+    }
+
+    private fun beginMutationLocked() {
+        commitPendingHistoryLocked()
+        pendingHistorySnapshot = captureSnapshotLocked()
+    }
+
+    private fun restoreSnapshotLocked(snapshot: SceneSnapshot) {
+        objects.clear()
+        snapshot.objects.forEach { objects[it.id] = it }
+        projectIdentity = snapshot.projectIdentity.copy()
+        selectedObjectId = snapshot.selectedObjectId?.takeIf { it in objects }
+        activeCameraId = snapshot.activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
+        shadowRevisionValue++
+    }
+
+    /** True when an edit is waiting to be committed as one undoable step. */
+    fun canUndo(): Boolean = synchronized(lock) {
+        val pending = pendingHistorySnapshot
+        undoHistory.isNotEmpty() || (pending != null && pending != captureSnapshotLocked())
+    }
+
+    fun canRedo(): Boolean = synchronized(lock) {
+        val pending = pendingHistorySnapshot
+        redoHistory.isNotEmpty() && !(pending != null && pending != captureSnapshotLocked())
+    }
+
+    /** Restores the complete prior scene state, including hierarchy and selection. */
+    fun undo(): Boolean = synchronized(lock) {
+        commitPendingHistoryLocked()
+        if (undoHistory.isEmpty()) return@synchronized false
+        redoHistory.addLast(captureSnapshotLocked())
+        restoreSnapshotLocked(undoHistory.removeLast())
+        pendingHistorySnapshot = null
+        true
+    }
+
+    /** Reapplies the scene state most recently undone. */
+    fun redo(): Boolean = synchronized(lock) {
+        commitPendingHistoryLocked()
+        if (redoHistory.isEmpty()) return@synchronized false
+        undoHistory.addLast(captureSnapshotLocked())
+        restoreSnapshotLocked(redoHistory.removeLast())
+        pendingHistorySnapshot = null
+        true
+    }
+
+
     /** Monotonic revision for changes that can affect cached shadow maps. */
     fun shadowRevision(): Long = synchronized(lock) { shadowRevisionValue }
 
@@ -196,6 +275,7 @@ class SceneManager {
     }
 
     fun selectObject(id: String?): Boolean = synchronized(lock) {
+        beginMutationLocked()
         if (id == null) {
             selectedObjectId = null
             return@synchronized true
@@ -595,6 +675,7 @@ class SceneManager {
         }
 
     fun clearSelection() = synchronized(lock) {
+        beginMutationLocked()
         selectedObjectId = null
     }
 }
