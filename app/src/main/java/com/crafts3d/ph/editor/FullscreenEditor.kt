@@ -2335,6 +2335,7 @@ class FullscreenEditor(
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
         if (::cameraListPanel.isInitialized) refreshCameraListPanel()
+        if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
         refreshSelectionState()
         glView.requestRender()
     }
@@ -2344,6 +2345,7 @@ class FullscreenEditor(
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
         if (::cameraListPanel.isInitialized) refreshCameraListPanel()
+        if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
         refreshSelectionState()
         glView.requestRender()
     }
