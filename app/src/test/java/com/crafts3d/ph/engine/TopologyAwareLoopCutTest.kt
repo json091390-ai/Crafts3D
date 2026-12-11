@@ -103,4 +103,34 @@ class TopologyAwareLoopCutTest {
             })
         }
     }
+    @Test
+    fun selectedEdgeResolvesToIncidentQuadFaceAndEntryBoundary() {
+        topology.edges.forEach { edge ->
+            val a = topology.vertices[edge.a]
+            val b = topology.vertices[edge.b]
+            val selected = floatArrayOf(a.x, a.y, a.z, b.x, b.y, b.z)
+            val anchor = TopologyAwareLoopCut.resolveSelectedEdge(topology, selected)
+            assertNotNull("Every cube edge belongs to a quad face", anchor)
+            anchor!!
+            assertEquals(12, anchor.facePositions.size)
+            assertTrue(anchor.entryEdgeIndex in 0..3)
+            val resolved = TopologyAwareLoopCut.cut(
+                source, topology, anchor.facePositions, 0.5f, anchor.entryEdgeIndex
+            )
+            assertNotNull("Resolved edge should produce a valid preview", resolved)
+            assertTrue(resolved!!.topology.isValid())
+        }
+    }
+
+    @Test
+    fun selectedEdgeResolutionRejectsInvalidOrNonTopologyEdges() {
+        assertNull(TopologyAwareLoopCut.resolveSelectedEdge(topology, FloatArray(3)))
+        assertNull(TopologyAwareLoopCut.resolveSelectedEdge(topology, FloatArray(6) { Float.NaN }))
+        assertNull(
+            TopologyAwareLoopCut.resolveSelectedEdge(
+                topology, floatArrayOf(99f, 99f, 99f, 100f, 100f, 100f)
+            )
+        )
+    }
+
 }
