@@ -118,7 +118,9 @@ object TopologyAwareLoopCut {
             if (task.incomingEdgeKey == null) {
                 entryIndex = task.initialEntryEdgeIndex
                 entryT = position
-                entryVertex = getOrCreateSplit(ids[0], ids[1], entryT) ?: return null
+                val entryStart = ids[entryIndex]
+                val entryEnd = ids[(entryIndex + 1) % 4]
+                entryVertex = getOrCreateSplit(entryStart, entryEnd, entryT) ?: return null
             } else {
                 entryIndex = ids.indices.firstOrNull { i ->
                     edgeKey(ids[i], ids[(i + 1) % 4]) == task.incomingEdgeKey
