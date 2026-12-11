@@ -19,8 +19,12 @@ class SceneManagerHistoryTest {
         val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
         assertTrue(scene.performHistoryAction { scene.addObject(cube) })
         assertTrue(scene.selectObject(cube.id))
+        val intermediate = Transform3D(position = Vector3(1f, 0f, 0f))
         val moved = Transform3D(position = Vector3(3f, 2f, -1f))
-        scene.performHistoryAction { assertTrue(scene.updateTransform(cube.id, moved)) }
+        scene.beginHistoryTransaction()
+        assertTrue(scene.updateTransform(cube.id, intermediate))
+        assertTrue(scene.updateTransform(cube.id, moved))
+        scene.endHistoryTransaction()
         assertEquals(moved, scene.getObject(cube.id)?.transform)
         assertTrue(scene.undo())
         assertEquals(Transform3D(), scene.getObject(cube.id)?.transform)
