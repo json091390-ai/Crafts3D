@@ -54,6 +54,9 @@ class MaterialTexturePanel(
     private val swatchBitmapCache = mutableMapOf<String, Bitmap>()
     private var selectedCustomColor: Int? = null
     private var textureColorsExpanded = true
+    private var pbrEditOriginal: PbrMaterial? = null
+    private var pbrEditMaterialId: String? = null
+    private var pbrWorkingMaterial: PbrMaterial? = null
 
     init {
         orientation = VERTICAL
@@ -102,10 +105,12 @@ class MaterialTexturePanel(
             Triple("Walnut", 0xFF593522.toInt(), 0.78f),
             Triple("Pine", 0xFFC99A62.toInt(), 0.68f),
             Triple("Mahogany", 0xFF713D32.toInt(), 0.74f),
+            Triple("Birch", 0xFFD7B987.toInt(), 0.70f),
             Triple("Steel", 0xFF87939D.toInt(), 0.24f),
             Triple("Gold", 0xFFD6AE45.toInt(), 0.20f),
             Triple("Copper", 0xFFB87333.toInt(), 0.28f),
-            Triple("Chrome", 0xFFDCE3E8.toInt(), 0.12f),
+            Triple("Iron", 0xFF59636C.toInt(), 0.62f),
+            Triple("Aluminum", 0xFFB9C2C9.toInt(), 0.30f),
             Triple("Clear Glass", 0xFF9BCBD8.toInt(), 0.08f),
             Triple("Frosted Glass", 0xFFB9D0D7.toInt(), 0.38f),
             Triple("Blue Glass", 0xFF4C91B5.toInt(), 0.10f),
@@ -113,7 +118,11 @@ class MaterialTexturePanel(
             Triple("ABS Plastic", 0xFF3E6688.toInt(), 0.42f),
             Triple("Acrylic", 0xFF9BC4D5.toInt(), 0.18f),
             Triple("Nylon", 0xFFB9B9B0.toInt(), 0.62f),
+            Triple("Wool", 0xFF9A8877.toInt(), 0.94f),
+            Triple("Cotton", 0xFFE1D9C8.toInt(), 0.90f),
             Triple("PVC", 0xFF6E7F91.toInt(), 0.48f),
+            Triple("Polycarbonate", 0xFF9BB9C8.toInt(), 0.22f),
+            Triple("Rubberized Plastic", 0xFF343A40.toInt(), 0.88f),
             Triple("Canvas", 0xFFB9A98B.toInt(), 0.92f),
             Triple("Denim", 0xFF344E70.toInt(), 0.88f),
             Triple("Leather", 0xFF70432E.toInt(), 0.66f),
@@ -122,10 +131,12 @@ class MaterialTexturePanel(
             Triple("Marble", 0xFFD1D0CA.toInt(), 0.56f),
             Triple("Slate", 0xFF59636B.toInt(), 0.86f),
             Triple("Concrete", 0xFF92918B.toInt(), 0.90f),
+            Triple("Brick", 0xFF9A5545.toInt(), 0.92f),
             Triple("Matte Paint", 0xFF477B9C.toInt(), 0.86f),
-            Triple("Gloss Paint", 0xFFB64D54.toInt(), 0.16f),
+            Triple("Glossy Paint", 0xFFB64D54.toInt(), 0.16f),
             Triple("Metallic Paint", 0xFF8A6B42.toInt(), 0.24f),
             Triple("Satin Paint", 0xFF527B69.toInt(), 0.42f),
+            Triple("Enamel", 0xFFB6C7D2.toInt(), 0.12f),
             Triple("Natural Rubber", 0xFF282B2D.toInt(), 0.94f),
             Triple("Silicone", 0xFFB5B8B8.toInt(), 0.72f),
             Triple("EPDM Rubber", 0xFF41464A.toInt(), 0.88f),
@@ -138,7 +149,7 @@ class MaterialTexturePanel(
         presets.forEach { (name, color, roughness) ->
             if (scene.allMaterials().none { it.name.equals(name, true) }) {
                 scene.addMaterial(PbrMaterial(name = name, baseColor = color,
-                    metallic = if (name in setOf("Steel", "Gold", "Copper", "Chrome") || name == "Metallic Paint") 0.82f else 0f,
+                    metallic = if (name in setOf("Iron", "Steel", "Aluminum", "Gold", "Copper") || name == "Metallic Paint") 0.82f else 0f,
                     roughness = roughness, opacity = if (name.contains("Glass")) 0.42f else 1f))
             }
         }
@@ -177,6 +188,8 @@ class MaterialTexturePanel(
                 refresh()
             }
             if (materials.isEmpty()) addHint("No materials yet. Create one to begin.")
+            textureAssetsPanel()
+            textureColorsPanel()
             val selected = selectedMaterial()
             if (selected != null) {
                 actionRow("Rename Selected") { renameMaterial(selected) }
@@ -273,65 +286,52 @@ class MaterialTexturePanel(
             }
         }
         addSection("PBR Properties") {
-            val material = activeMaterial()
+            val active = activeMaterial()
+            val material = active?.let { candidate ->
+                pbrWorkingMaterial?.takeIf { pbrEditMaterialId == candidate.id } ?: candidate
+            }
             if (material == null) {
                 addHint("Select a material in Material Library or activate an object material slot.")
             } else {
-                assetLibraryBox(
-                    "PBR MATERIAL ASSETS",
-                    scene.allMaterials().map { it.id to it.name },
-                    material.id
-                ) { id ->
-                    selectedMaterialId = id
-                    val target = scene.selectedObject()
-                    if (target != null) {
-                        val current = scene.getObject(target.id) ?: target
-                        if (current.materialSlots.isEmpty()) scene.addMaterialSlot(target.id, id)
-                        else scene.assignMaterialToSlot(target.id, current.activeMaterialSlotIndex, id)
-                        scene.applyActiveMaterialToObject(target.id)
-                    }
-                    refresh()
-                    onChanged()
-                }
-                addHint("Editing: " + material.name)
+                addHint("Selected texture: " + material.name)
                 pbrMaterialPreviewRow(material)
                 actionRow("Base Color  •  " + String.format("#%08X", material.baseColor)) {
                     editColor(material)
                 }
-                propertyRow("Metallic", material.metallic, 0f, 1f) { value ->
-                    updateMaterial(material.copy(metallic = value))
+                val category = assetCategory(material.name)
+                addHint("Dynamic controls: $category")
+                when (category) {
+                    "Glass" -> {
+                        pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
+                        pbrPropertyRow("Opacity", material.opacity, 0f, 1f) { previewPbr(material.copy(opacity = it)) }
+                        pbrPropertyRow("Normal Strength", material.normalStrength, 0f, 4f) { previewPbr(material.copy(normalStrength = it)) }
+                        pbrPropertyRow("Texture Scale", material.uvScaleU, 0.1f, 20f) { previewPbr(material.copy(uvScaleU = it, uvScaleV = it)) }
+                    }
+                    "Metals" -> {
+                        pbrPropertyRow("Metallic", material.metallic, 0f, 1f) { previewPbr(material.copy(metallic = it)) }
+                        pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
+                        pbrPropertyRow("Normal Strength", material.normalStrength, 0f, 4f) { previewPbr(material.copy(normalStrength = it)) }
+                    }
+                    "Plastics" -> {
+                        pbrPropertyRow("Metallic", material.metallic, 0f, 1f) { previewPbr(material.copy(metallic = it)) }
+                        pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
+                        pbrPropertyRow("Normal Strength", material.normalStrength, 0f, 4f) { previewPbr(material.copy(normalStrength = it)) }
+                        pbrPropertyRow("Ambient Occlusion", material.ambientOcclusionStrength, 0f, 1f) { previewPbr(material.copy(ambientOcclusionStrength = it)) }
+                    }
+                    "Woods", "Fabric", "Stones" -> {
+                        pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
+                        pbrPropertyRow("Normal Strength", material.normalStrength, 0f, 4f) { previewPbr(material.copy(normalStrength = it)) }
+                        pbrPropertyRow("Texture Scale", material.uvScaleU, 0.1f, 20f) { previewPbr(material.copy(uvScaleU = it, uvScaleV = it)) }
+                    }
+                    "Paints" -> {
+                        pbrPropertyRow("Roughness", material.roughness, 0.04f, 1f) { previewPbr(material.copy(roughness = it)) }
+                        pbrPropertyRow("Metallic", material.metallic, 0f, 1f) { previewPbr(material.copy(metallic = it)) }
+                        pbrPropertyRow("Emission Strength", material.emissionStrength, 0f, 10f) { previewPbr(material.copy(emissionStrength = it)) }
+                    }
                 }
-                propertyRow("Roughness", material.roughness, 0.04f, 1f) { value ->
-                    updateMaterial(material.copy(roughness = value))
-                }
-                propertyRow("Normal Strength", material.normalStrength, 0f, 4f) { value ->
-                    updateMaterial(material.copy(normalStrength = value))
-                }
-                propertyRow("Ambient Occlusion", material.ambientOcclusionStrength, 0f, 1f) { value ->
-                    updateMaterial(material.copy(ambientOcclusionStrength = value))
-                }
-                propertyRow("Height Scale", material.heightScale, -1f, 1f) { value ->
-                    updateMaterial(material.copy(heightScale = value))
-                }
-                propertyRow("Emission Strength", material.emissionStrength, 0f, 100f) { value ->
-                    updateMaterial(material.copy(emissionStrength = value))
-                }
-                propertyRow("Opacity", material.opacity, 0f, 1f) { value ->
-                    updateMaterial(material.copy(opacity = value))
-                }
-                propertyRow("Texture Tiling U", material.uvScaleU, 0.0001f, 100f) { value ->
-                    updateMaterial(material.copy(uvScaleU = value))
-                }
-                propertyRow("Texture Tiling V", material.uvScaleV, 0.0001f, 100f) { value ->
-                    updateMaterial(material.copy(uvScaleV = value))
-                }
-                actionRow("Reset Adjustments") {
-                    updateMaterial(material.copy(
-                        roughness = 0.7f, metallic = 0f, normalStrength = 1f,
-                        uvScaleU = 1f, uvScaleV = 1f
-                    ))
-                }
-                addHint("PBR sliders update the selected material and its assigned object in the live viewport.")
+                actionRow("Apply  ✓") { applyPbrChanges() }
+                actionRow("Cancel  ✕") { cancelPbrChanges() }
+                addHint("Adjustments preview live on the selected object. Apply commits; Cancel restores the saved values.")
             }
         }
         addSection("Face Assignment") {
@@ -391,9 +391,6 @@ class MaterialTexturePanel(
                     ?.let { scene.getMaterial(it)?.name } ?: "Object default"
                 addHint("Current face material: " + assignedName)
             }
-        }
-        addSection("Texture Materials") {
-            textureAssetsPanel()
         }
         addSection("UV Mapping") {
             val material = activeMaterial()
@@ -572,9 +569,9 @@ class MaterialTexturePanel(
 
     private fun textureAssetsPanel() {
         val body = activeBody ?: return
-        val categories = listOf("All", "Wood", "Metal", "Glass", "Plastic", "Fabric", "Stone", "Paint", "Rubber", "Ceramic")
+        val categories = listOf("All", "Woods", "Metals", "Fabric", "Stones", "Paints", "Glass", "Plastics")
         val selectedCategory = categoryByTool["TEXTURE MATERIALS"] ?: "All"
-        addHint("Texture Materials  •  36 built-in sphere previews")
+        addHint("Texture Materials  •  35 core built-in materials")
         val categoryScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val categoryRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         categories.forEach { category ->
@@ -597,12 +594,13 @@ class MaterialTexturePanel(
         body.addView(categoryScroll, LayoutParams(-1, dp(36)))
 
         val builtInNames = listOf(
-            "Oak", "Walnut", "Pine", "Mahogany", "Steel", "Gold", "Copper", "Chrome",
-            "Clear Glass", "Frosted Glass", "Blue Glass", "Tinted Glass",
-            "ABS Plastic", "Acrylic", "Nylon", "PVC", "Canvas", "Denim", "Leather", "Velvet",
-            "Granite", "Marble", "Slate", "Concrete", "Matte Paint", "Gloss Paint",
-            "Metallic Paint", "Satin Paint", "Natural Rubber", "Silicone", "EPDM Rubber",
-            "Neoprene", "Porcelain", "Glazed Ceramic", "Terracotta", "Enamel"
+            "Oak", "Pine", "Walnut", "Mahogany", "Birch",
+            "Iron", "Steel", "Aluminum", "Gold", "Copper",
+            "Cotton", "Denim", "Leather", "Wool", "Canvas",
+            "Concrete", "Marble", "Granite", "Slate", "Brick",
+            "Matte Paint", "Glossy Paint", "Satin Paint", "Metallic Paint", "Enamel",
+            "Clear Glass", "Frosted Glass", "Tinted Glass", "Blue Glass", "Reflective Glass",
+            "ABS Plastic", "PVC", "Acrylic", "Polycarbonate", "Rubberized Plastic"
         )
         val materials = builtInNames.mapNotNull { name ->
             scene.allMaterials().firstOrNull { it.name.equals(name, true) }
@@ -860,16 +858,14 @@ class MaterialTexturePanel(
     }
 
     private fun assetCategory(name: String): String = when {
-        listOf("oak", "walnut", "pine", "mahogany").any { name.contains(it, true) } -> "Wood"
-        listOf("steel", "gold", "copper", "chrome").any { name.contains(it, true) } -> "Metal"
+        listOf("oak", "walnut", "pine", "mahogany", "birch").any { name.contains(it, true) } -> "Woods"
+        listOf("iron", "steel", "aluminum", "gold", "copper", "chrome").any { name.contains(it, true) } -> "Metals"
         name.contains("glass", true) -> "Glass"
-        listOf("plastic", "acrylic", "nylon", "pvc").any { name.contains(it, true) } -> "Plastic"
-        listOf("canvas", "denim", "leather", "velvet").any { name.contains(it, true) } -> "Fabric"
-        listOf("granite", "marble", "slate", "concrete").any { name.contains(it, true) } -> "Stone"
-        listOf("rubber", "silicone", "epdm", "neoprene").any { name.contains(it, true) } -> "Rubber"
-        listOf("porcelain", "ceramic", "terracotta", "enamel").any { name.contains(it, true) } -> "Ceramic"
-        name.contains("paint", true) -> "Paint"
-        else -> "Paint"
+        listOf("plastic", "acrylic", "nylon", "pvc", "polycarbonate").any { name.contains(it, true) } -> "Plastics"
+        listOf("cotton", "canvas", "denim", "leather", "velvet", "wool").any { name.contains(it, true) } -> "Fabric"
+        listOf("granite", "marble", "slate", "concrete", "brick").any { name.contains(it, true) } -> "Stones"
+        name.contains("paint", true) || name.contains("enamel", true) -> "Paints"
+        else -> "Paints"
     }
 
     private fun stableAssetColor(name: String): Int = when {
@@ -988,6 +984,20 @@ class MaterialTexturePanel(
     private fun selectedMaterial(): PbrMaterial? =
         selectedMaterialId?.let { scene.getMaterial(it) } ?: scene.allMaterials().firstOrNull()
 
+    private fun textureColorsPanel() {
+        addHint("Texture Colors  •  choose a swatch to apply it to the selected material")
+        val body = activeBody ?: return
+        val colors = listOf(0xFF1E1E1E.toInt(), 0xFF777777.toInt(), 0xFFEEEEEE.toInt(),
+            0xFF8B4513.toInt(), 0xFFD2691E.toInt(), 0xFFFFD700.toInt(), 0xFFB0C4DE.toInt(),
+            0xFF4682B4.toInt(), 0xFF2E8B57.toInt(), 0xFF8B0000.toInt(), 0xFF800080.toInt(), 0xFFFF69B4.toInt(),
+            0xFF00BCD4.toInt(), 0xFF4CAF50.toInt(), 0xFFFF9800.toInt(), 0xFF3F51B5.toInt())
+        addColorGrid(body, "DEFAULT PALETTE", colors, false)
+        val custom = loadCustomColors()
+        if (custom.isNotEmpty()) addColorGrid(body, "SAVED CUSTOM COLORS", custom, true)
+        actionRow("Add Custom Color") { showCustomColorDialog() }
+        actionRow("Delete Selected Custom Color") { deleteSelectedCustomColor() }
+    }
+
     private fun activeMaterial(): PbrMaterial? {
         val item = scene.selectedObject()
         val id = item?.materialSlots?.getOrNull(item.activeMaterialSlotIndex)
@@ -1049,6 +1059,81 @@ class MaterialTexturePanel(
                     Toast.makeText(context, "Invalid color value", Toast.LENGTH_SHORT).show()
                 } else updateMaterial(material.copy(baseColor = color))
             }.show()
+    }
+
+    private fun pbrPropertyRow(label: String, value: Float, min: Float, max: Float, onValue: (Float) -> Unit) {
+        val body = activeBody ?: return
+        val valueLabel = TextView(context).apply {
+            text = label + "  •  " + String.format("%.2f", value)
+            setTextColor(Color.rgb(205, 216, 232))
+            textSize = 9f
+            setPadding(dp(4), dp(4), dp(4), 0)
+        }
+        body.addView(valueLabel, LayoutParams(-1, dp(18)))
+        body.addView(SeekBar(context).apply {
+            this.max = 1000
+            progress = (((value - min) / (max - min)) * 1000f).toInt().coerceIn(0, 1000)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val next = min + (max - min) * (progress / 1000f)
+                    valueLabel.text = label + "  •  " + String.format("%.2f", next)
+                    onValue(next)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }, LayoutParams(-1, dp(32)))
+    }
+
+    private fun previewPbr(material: PbrMaterial) {
+        if (pbrEditMaterialId != material.id) {
+            pbrEditOriginal = scene.getMaterial(material.id) ?: material
+            pbrEditMaterialId = material.id
+        }
+        pbrWorkingMaterial = material
+        if (scene.updateMaterial(material)) {
+            scene.refreshMaterialColorForMaterial(material.id)
+            val target = scene.selectedObject()
+            if (target != null) {
+                val current = scene.getObject(target.id) ?: target
+                if (current.materialSlots.isEmpty()) scene.addMaterialSlot(target.id, material.id)
+                else if (current.materialSlots.getOrNull(current.activeMaterialSlotIndex) == material.id) {
+                    scene.applyActiveMaterialToObject(target.id)
+                }
+            }
+            onChanged()
+        }
+    }
+
+    private fun applyPbrChanges() {
+        val working = pbrWorkingMaterial
+        if (working != null) {
+            scene.updateMaterial(working)
+            scene.refreshMaterialColorForMaterial(working.id)
+        }
+        pbrEditOriginal = null
+        pbrEditMaterialId = null
+        pbrWorkingMaterial = null
+        refresh()
+        onChanged()
+    }
+
+    private fun cancelPbrChanges() {
+        val original = pbrEditOriginal
+        if (original != null) {
+            scene.updateMaterial(original)
+            scene.refreshMaterialColorForMaterial(original.id)
+            val target = scene.selectedObject()
+            if (target != null && target.materialSlots.getOrNull(target.activeMaterialSlotIndex) == original.id) {
+                scene.applyActiveMaterialToObject(target.id)
+            }
+        }
+        pbrEditOriginal = null
+        pbrEditMaterialId = null
+        pbrWorkingMaterial = null
+        refresh()
+        onChanged()
     }
 
     private fun propertyRow(
