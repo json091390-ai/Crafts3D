@@ -157,9 +157,9 @@ private class AxisGizmoView(
         val cy = height * 0.5f
         paint.color = Color.argb(205, 12, 18, 30)
         canvas.drawCircle(cx, cy, 43f * density, paint)
-        drawAxis(canvas, cx, cy, 35f * density, -8f * density, Color.rgb(239, 83, 80), 'X')
-        drawAxis(canvas, cx, cy, 0f, -40f * density, Color.rgb(102, 187, 106), 'Y')
-        drawAxis(canvas, cx, cy, -25f * density, 26f * density, Color.rgb(66, 165, 245), 'Z')
+        drawAxis(canvas, cx, cy, 35f * density, -8f * density, Color.rgb(239, 83, 80), "X")
+        drawAxis(canvas, cx, cy, 0f, -40f * density, Color.rgb(102, 187, 106), "Y")
+        drawAxis(canvas, cx, cy, -25f * density, 26f * density, Color.rgb(66, 165, 245), "Z")
         paint.color = Color.WHITE
         paint.textSize = 9f * density
         paint.textAlign = Paint.Align.CENTER
