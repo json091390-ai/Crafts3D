@@ -1752,10 +1752,11 @@ class FullscreenEditor(
         if (!::cameraListPanel.isInitialized) return
         while (cameraListPanel.childCount > 1) cameraListPanel.removeViewAt(1)
         val addCameraAction = {
-            val added = scene.addCamera()
+            val added = scene.performHistoryAction {
+                scene.addCamera()?.also { scene.selectObject(it.id) }
+            }
             if (added != null) {
                 // The new Camera is a real Scene object and becomes selected for placement.
-                scene.selectObject(added.id)
                 sceneTree.refresh()
                 refreshSelectionState()
                 refreshCameraListPanel()
@@ -1823,7 +1824,7 @@ class FullscreenEditor(
                 ).apply {
                     setOnClickListener {
                         if (cameraFpvCameraId == item.id && item.visible) exitCameraFpv()
-                        if (scene.toggleVisibility(item.id)) {
+                        if (scene.performHistoryAction { scene.toggleVisibility(item.id) }) {
                             sceneTree.refresh()
                             refreshSelectionState()
                             refreshCameraListPanel()
@@ -1845,7 +1846,7 @@ class FullscreenEditor(
                             .setNegativeButton("Cancel", null)
                             .setPositiveButton("Delete") { _, _ ->
                                 if (cameraFpvCameraId == item.id) exitCameraFpv()
-                                if (scene.removeObject(item.id) != null) {
+                                if (scene.performHistoryAction { scene.removeObject(item.id) } != null) {
                                     animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
                                     lastActiveCameraId = scene.activeCameraId()
                                     sceneTree.refresh()
