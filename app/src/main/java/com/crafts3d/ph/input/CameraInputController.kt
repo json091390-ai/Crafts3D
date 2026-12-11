@@ -43,6 +43,8 @@ class CameraInputController(
     private var lastY = 0f
     private var downX = 0f
     private var downY = 0f
+    private var downEventTime = 0L
+    private var vertexBoxActive = false
     private var lastPinchDistance = 0f
     private var lastMidX = 0f
     private var lastMidY = 0f
@@ -125,6 +127,8 @@ class CameraInputController(
                 lastY = event.y
                 downX = event.x
                 downY = event.y
+                downEventTime = event.eventTime
+                vertexBoxActive = false
                 moved = false
                 multiTouchGesture = false
                 objectTransformed = false
@@ -229,14 +233,30 @@ class CameraInputController(
                     lastMidX = midpoint.first
                     lastMidY = midpoint.second
                 } else if (!multiTouchGesture) {
-                    val boxStart = vertexBoxStart
-                    if (boxStart != null) {
-                        if (abs(event.x - boxStart.first) > TAP_SLOP || abs(event.y - boxStart.second) > TAP_SLOP) {
+                    var boxStart = vertexBoxStart
+                    val beyondSlop = abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP
+                    if (boxStart != null && vertexBoxActive) {
+                        if (beyondSlop) {
                             moved = true
                             val rect = VertexSelectionRect.fromDrag(boxStart.first, boxStart.second, event.x, event.y)
                             onVertexBoxPreviewChanged?.invoke(rect)
                         }
                     } else {
+                        if (boxStart != null && beyondSlop) {
+                            if (event.eventTime - downEventTime >= VERTEX_BOX_LONG_PRESS_MS) {
+                                vertexBoxActive = true
+                                moved = true
+                                val rect = VertexSelectionRect.fromDrag(boxStart.first, boxStart.second, event.x, event.y)
+                                onVertexBoxPreviewChanged?.invoke(rect)
+                            } else {
+                                // A normal one-finger drag remains camera orbit. Hold first to box-select.
+                                vertexBoxStart = null
+                                vertexBoxObjectId = null
+                                boxStart = null
+                            }
+                        }
+                    }
+                    if (!vertexBoxActive) {
                     val dx = event.x - lastX
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
@@ -408,7 +428,7 @@ class CameraInputController(
                 }
                 val boxStart = vertexBoxStart
                 val boxObjectId = vertexBoxObjectId
-                if (boxStart != null && moved && boxObjectId != null) {
+                if (boxStart != null && vertexBoxActive && moved && boxObjectId != null) {
                     val rect = VertexSelectionRect.fromDrag(boxStart.first, boxStart.second, event.x, event.y)
                     if (rect != null) {
                         val selectedVertices = onVertexBoxSelection?.invoke(boxObjectId, rect) ?: FloatArray(0)
@@ -494,6 +514,12 @@ class CameraInputController(
             }
         }
         val selectedHitId = hitId
+        val lockedVertexSelection = meshSelection.snapshot()?.takeIf {
+            meshSelection.mode() == MeshSelectionMode.VERTEX && it.mode == MeshSelectionMode.VERTEX
+        }
+        // Vertex selection is sticky: empty taps and taps on another object cannot silently unlock it.
+        if (lockedVertexSelection != null && selectedHitId != lockedVertexSelection.objectId) return
+        if (selectedHitId == null && meshSelection.mode() == MeshSelectionMode.VERTEX) return
         scene.selectObject(selectedHitId)
         if (selectedHitId == null || !componentSelectionEnabled) {
             // Object Mode selects the whole object; component picking is Face/Vertex/Edge Mode only.
@@ -551,7 +577,10 @@ class CameraInputController(
         }
         val tri = nearestTriangle
         val hit = nearestHit
-        if (tri == null || hit == null) { meshSelection.clear(); return }
+        if (tri == null || hit == null) {
+            if (meshSelection.mode() != MeshSelectionMode.VERTEX) meshSelection.clear()
+            return
+        }
         val a = tri.copyOfRange(0, 3)
         val b = tri.copyOfRange(3, 6)
         val c = tri.copyOfRange(6, 9)
@@ -604,7 +633,11 @@ class CameraInputController(
                 }
             }
         }
-        meshSelection.select(objectId, chosen)
+        if (meshSelection.mode() == MeshSelectionMode.VERTEX) {
+            meshSelection.toggleVertex(objectId, chosen)
+        } else {
+            meshSelection.select(objectId, chosen)
+        }
         if (meshSelection.mode() == MeshSelectionMode.FACE) {
             meshSelection.recordFaceTap(objectId, chosen)
         }
@@ -929,5 +962,6 @@ class CameraInputController(
         const val ZOOM_SENSITIVITY = 0.0055f
         const val PAN_AXIS_LOCK_THRESHOLD_PX = 9f
         const val TAP_SLOP = 12f
+        const val VERTEX_BOX_LONG_PRESS_MS = 400L
     }
 }
