@@ -70,7 +70,8 @@ import com.crafts3d.ph.ui.GlossyIconView
 class FullscreenEditor(
     context: Context,
     private val onSaveRequested: (String) -> Unit = {},
-    private val onLoadRequested: () -> Unit = {}
+    private val onLoadRequested: () -> Unit = {},
+    private val onTextureImportRequested: () -> Unit = {}
 ) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
@@ -457,7 +458,13 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), dp(8), dp(8), 0)
         })
-        mtsPanel = MaterialTexturePanel(context, scene, meshSelectionState) { glView.requestRender() }.apply { visibility = View.GONE }
+        mtsPanel = MaterialTexturePanel(
+            context = context,
+            scene = scene,
+            meshSelection = meshSelectionState,
+            onChanged = { glView.requestRender() },
+            onRequestTextureImport = onTextureImportRequested
+        ).apply { visibility = View.GONE }
         meshSelectionState.setSelectionChangeListener {
             post { if (::mtsPanel.isInitialized) mtsPanel.refresh() }
         }
@@ -672,6 +679,14 @@ class FullscreenEditor(
 
     /** Ask the Activity to launch Android's SAF open-document picker. */
     fun requestLoadProject() = onLoadRequested()
+
+    /** Attach an Android Storage Access Framework image URI to the active PBR texture channel. */
+    fun importTexture(uri: Uri) {
+        if (::mtsPanel.isInitialized) {
+            mtsPanel.importTexture(uri)
+            glView.requestRender()
+        }
+    }
 
     /** Current project Path Motion data, exposed for the upcoming editor controls. */
     fun pathMotionProjectSnapshot(): PathMotionProjectData = pathMotionStore.snapshot()
