@@ -866,7 +866,7 @@ class MaterialTexturePanel(
         }
         AlertDialog.Builder(context)
             .setTitle("Custom Color Picker")
-            .setView(picker, dp(12), dp(8), dp(12), dp(4))
+            .setView(picker)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save Color") { _, _ ->
                 val color = picker.selectedColor
