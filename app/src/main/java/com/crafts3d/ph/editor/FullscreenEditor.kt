@@ -73,9 +73,9 @@ class FullscreenEditor(
     private val onLoadRequested: () -> Unit = {}
 ) : FrameLayout(context) {
     private val camera = Camera3D()
-    private val lightManager = LightManager()
-    private val scene = SceneManager(lightManager)
     private val animationEngine = AnimationEngine()
+    private val lightManager = LightManager()
+    private val scene = SceneManager(lightManager, animationEngine)
     private val pathMotionStore = PathMotionProjectStore()
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
