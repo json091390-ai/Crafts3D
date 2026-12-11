@@ -165,6 +165,7 @@ class Renderer3D(
     private var currentMaterialUvRotation = 0f
     private var currentMaterialMetallic = 0f
     private var currentMaterialRoughness = 0.7f
+    private var currentMaterialNormalStrength = 1f
     private var currentMaterialTextureUri: String? = null
     private var uploadedMaterialTextureUri: String? = null
     private var uploadedMaterialTextureId = 0
@@ -2363,6 +2364,7 @@ class Renderer3D(
         currentMaterialUvRotation = material?.uvRotationDegrees ?: 0f
         currentMaterialMetallic = material?.metallic ?: 0f
         currentMaterialRoughness = material?.roughness ?: 0.7f
+        currentMaterialNormalStrength = material?.normalStrength ?: 1f
         currentMaterialTextureUri = reference?.takeIf { it.startsWith("content://") }
     }
 
@@ -2441,6 +2443,7 @@ class Renderer3D(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialUvRotation"), currentMaterialUvRotation)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialMetallic"), currentMaterialMetallic)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialRoughness"), currentMaterialRoughness)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uMaterialNormalStrength"), currentMaterialNormalStrength)
         val importedMaterialTexture = ensureImportedMaterialTexture()
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uMaterialTexture"), 3)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasMaterialTexture"),
@@ -2874,6 +2877,7 @@ class Renderer3D(
             uniform float uMaterialUvRotation;
             uniform float uMaterialMetallic;
             uniform float uMaterialRoughness;
+            uniform float uMaterialNormalStrength;
             uniform sampler2D uMaterialTexture;
             uniform int uHasMaterialTexture;
             uniform int uLightCount;
@@ -2954,6 +2958,7 @@ class Renderer3D(
             }
             void main() {
                 vec3 baseColor = vColor;
+                float materialHeight = 0.0;
                 vec2 materialUv = vWorldPosition.xz * uMaterialUvScale;
                 float grain = 1.0;
                 if (uMaterialPattern == 1) {
@@ -2977,6 +2982,7 @@ class Renderer3D(
                     grain = 0.94 + 0.06 * sin(materialUv.x * 24.0) * sin(materialUv.y * 24.0);
                 }
                 baseColor *= grain;
+                materialHeight = grain;
                 if (uHasMaterialTexture == 1) {
                     vec3 blendWeights = abs(normalize(vWorldNormal));
                     blendWeights = max(blendWeights, vec3(0.0001));
@@ -2992,9 +2998,12 @@ class Renderer3D(
                     vec3 sampledTexture = sampleX * blendWeights.x +
                         sampleY * blendWeights.y + sampleZ * blendWeights.z;
                     baseColor *= sampledTexture;
+                    materialHeight = dot(sampledTexture, vec3(0.299, 0.587, 0.114));
                 }
                 if (uUseLighting == 1) {
                     vec3 normal = normalize(vWorldNormal);
+                    normal = normalize(normal - vec3(dFdx(materialHeight), dFdy(materialHeight), 0.0) *
+                        uMaterialNormalStrength * 0.12);
                     vec3 illumination = vec3(0.20);
                     if (uLightCount == 0) {
                         vec3 defaultDirection = normalize(vec3(-0.45, 0.8, 0.55));
