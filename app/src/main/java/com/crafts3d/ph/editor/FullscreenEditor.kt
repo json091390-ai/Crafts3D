@@ -49,6 +49,7 @@ import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.animation.AnimationEngine
 import com.crafts3d.ph.animation.ShapeAnimationSession
+import com.crafts3d.ph.animation.GlobalAnimationClockSnapshot
 import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.animation.AnimationRecorder
@@ -129,6 +130,7 @@ class FullscreenEditor(
     private lateinit var cameraSettingsPanel: LinearLayout
     private lateinit var cameraSettingsScroll: ScrollView
     private lateinit var animationPanel: AnimationPanel
+    private lateinit var shapeAnimationTimelinePanel: ShapeAnimationTimelinePanel
     private lateinit var interpolationPanel: InterpolationPanel
     private lateinit var pathMotionPanel: PathMotionPanel
     private lateinit var pathViewportEditor: PathMotionViewportEditor
@@ -310,6 +312,18 @@ class FullscreenEditor(
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 if (animationPanel.visibility != View.VISIBLE && ::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                marginEnd = dp(4)
+            })
+            addView(iconButton("◷", "Shape Timeline") {
+                if (::shapeAnimationTimelinePanel.isInitialized) {
+                    val opening = shapeAnimationTimelinePanel.visibility != View.VISIBLE
+                    shapeAnimationTimelinePanel.visibility = if (opening) View.VISIBLE else View.GONE
+                    if (opening) {
+                        animationPanel.visibility = View.GONE
+                        shapeAnimationTimelinePanel.refresh()
+                    }
+                }
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
@@ -553,6 +567,35 @@ class FullscreenEditor(
         ).apply { visibility = View.GONE }
         addView(
             animationPanel,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+            }
+        )
+        shapeAnimationTimelinePanel = ShapeAnimationTimelinePanel(
+            context = context,
+            session = shapeAnimationSession,
+            transformProvider = { shapeId -> scene.getObject(shapeId)?.transform },
+            onPlayheadChanged = { timeMs ->
+                val project = shapeAnimationSession.projectData()
+                val active = project.states.filter { state ->
+                    shapeAnimationSession.activeStateForShape(state.shapeId) == state.stateId
+                }
+                val sceneDuration = active.maxOfOrNull { it.durationMs } ?: 1L
+                val evaluated = shapeAnimationSession.evaluateScene(
+                    GlobalAnimationClockSnapshot(
+                        currentTimeMs = timeMs,
+                        durationMs = sceneDuration,
+                        isPlaying = false
+                    )
+                )
+                evaluated.forEach { (shapeId, transform) ->
+                    scene.updateTransform(shapeId, transform)
+                }
+                glView.requestRender()
+            }
+        ).apply { visibility = View.GONE }
+        addView(
+            shapeAnimationTimelinePanel,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM or Gravity.START
             }
@@ -2550,6 +2593,7 @@ class FullscreenEditor(
             }
         } else ""
         selectionLabel.text = selected?.let { "Selected: ${it.name}$pairStatus" } ?: ""
+        if (::shapeAnimationTimelinePanel.isInitialized) shapeAnimationTimelinePanel.refresh()
         // Scene View and SCList share SceneManager.selectedObjectId.
         // Refresh the list after viewport taps without changing camera focus.
         if (::sceneTree.isInitialized) sceneTree.refresh()
