@@ -24,6 +24,17 @@ data class AnimationDuration(
 
 enum class FrameFpsMode { INHERIT_GLOBAL, AUTO_DISPLAY, MANUAL }
 
+/** Runtime viewport cadence. A null target follows the device display refresh rate. */
+object PlaybackFrameRate {
+    fun resolveFps(targetFps: Int?, displayRefreshRate: Float): Int {
+        val requested = targetFps ?: displayRefreshRate.toInt().takeIf { it > 0 } ?: 60
+        return requested.coerceIn(FrameFpsSettings.MIN_FPS, FrameFpsSettings.MAX_FPS)
+    }
+
+    fun frameIntervalMs(targetFps: Int?, displayRefreshRate: Float): Long =
+        (1_000L / resolveFps(targetFps, displayRefreshRate)).coerceAtLeast(1L)
+}
+
 data class FrameFpsSettings(
     val mode: FrameFpsMode = FrameFpsMode.INHERIT_GLOBAL,
     val manualFps: Int? = null
