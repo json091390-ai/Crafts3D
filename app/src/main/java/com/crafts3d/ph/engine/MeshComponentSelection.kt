@@ -18,6 +18,7 @@ class MeshComponentSelectionState {
     @Volatile private var currentMode: MeshSelectionMode = MeshSelectionMode.VERTEX
     @Volatile private var revision: Long = 0L
     @Volatile private var facePair: FacePairSnapshot = FacePairSnapshot("", FacePairStage.EMPTY, null, null)
+    @Volatile private var faceSelections: FaceSelectionSet? = null
     @Volatile private var facePairListener: (() -> Unit)? = null
 
     fun mode(): MeshSelectionMode = currentMode
@@ -75,7 +76,8 @@ class MeshComponentSelectionState {
             facePair = facePair.copy(
                 firstFace = facePair.firstFace?.copyOf(),
                 secondFace = facePair.secondFace?.copyOf()
-            )
+            ),
+            faceSelection = faceSelections?.let { FaceSelectionSet.of(it.objectId, it.faces) }
         )
 
     @Synchronized
@@ -86,6 +88,7 @@ class MeshComponentSelectionState {
             firstFace = snapshot.facePair.firstFace?.copyOf(),
             secondFace = snapshot.facePair.secondFace?.copyOf()
         )
+        faceSelections = snapshot.faceSelection?.let { FaceSelectionSet.of(it.objectId, it.faces) }
         revision++
         facePairListener?.invoke()
     }
@@ -134,6 +137,7 @@ class MeshComponentSelectionState {
         if (currentMode != mode) {
             currentMode = mode
             current = null
+            faceSelections = null
             revision++
         }
     }
@@ -144,14 +148,33 @@ class MeshComponentSelectionState {
             // Vertex Mode supports one tapped vertex or any number of box-selected vertices.
             MeshSelectionMode.VERTEX -> positions.size >= 3 && positions.size % 3 == 0
             MeshSelectionMode.EDGE -> positions.size == 6
-            MeshSelectionMode.FACE -> positions.size == 9 || positions.size == 12
+            MeshSelectionMode.FACE -> positions.size >= 9 && positions.size % 3 == 0
         }
         if (objectId.isBlank() || !validSize || positions.any { !it.isFinite() }) {
             current = null
+            faceSelections = null
         } else {
             current = MeshComponentSelection(objectId, currentMode, positions.copyOf())
+            if (currentMode == MeshSelectionMode.FACE) faceSelections = null
         }
         revision++
+    }
+
+    /** Additively stores independently bounded faces; shared vertices are deduplicated for Gizmo transforms. */
+    @Synchronized
+    fun selectFaces(objectId: String, faces: Iterable<FloatArray>): FaceSelectionSet? {
+        if (currentMode != MeshSelectionMode.FACE || objectId.isBlank()) return faceSelections
+        var selected = faceSelections?.takeIf { it.objectId == objectId } ?: FaceSelectionSet.empty(objectId)
+        faces.forEach { selected = selected.add(it) }
+        if (selected.faces.isEmpty()) return faceSelections
+        faceSelections = selected
+        current = MeshComponentSelection(objectId, MeshSelectionMode.FACE, selected.uniqueVertices)
+        revision++
+        return FaceSelectionSet.of(selected.objectId, selected.faces)
+    }
+
+    fun faceSelectionSnapshot(): FaceSelectionSet? = faceSelections?.let {
+        FaceSelectionSet.of(it.objectId, it.faces)
     }
 
     /** Toggle one local-space vertex without disturbing the other locked vertices. */
@@ -198,8 +221,9 @@ class MeshComponentSelectionState {
 
     @Synchronized
     fun clear() {
-        if (current != null) {
+        if (current != null || faceSelections != null) {
             current = null
+            faceSelections = null
             revision++
         }
     }
@@ -224,7 +248,8 @@ data class FacePairSnapshot(
 data class MeshComponentSelectionHistorySnapshot(
     val mode: MeshSelectionMode,
     val selection: MeshComponentSelection?,
-    val facePair: FacePairSnapshot
+    val facePair: FacePairSnapshot,
+    val faceSelection: FaceSelectionSet? = null
 )
 
 
