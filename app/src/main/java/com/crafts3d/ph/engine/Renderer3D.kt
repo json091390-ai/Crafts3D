@@ -1992,28 +1992,42 @@ class Renderer3D(
         val selection = meshSelection.snapshot() ?: return
         val item = scene.getObject(selection.objectId) ?: return
         if (!scene.isEffectivelyVisible(item.id) || scene.selectedObjectId() != item.id) return
-        val version = meshSelection.version()
-        if (version != cachedSelectionVersion) {
-            componentPositions = floatBuffer(selection.positions)
-            componentVertexCount = selection.positions.size / 3
-            componentDrawMode = when (selection.mode) {
-                MeshSelectionMode.VERTEX -> GLES30.GL_POINTS
-                MeshSelectionMode.EDGE -> GLES30.GL_LINES
-                MeshSelectionMode.FACE -> GLES30.GL_LINE_LOOP
-            }
-            // Keep one consistent light-pink selection color across Vertex, Edge and Face.
-            val color = floatArrayOf(1f, 0.72f, 0.84f)
-            componentColors = floatBuffer(FloatArray(componentVertexCount * 3) { index -> color[index % 3] })
-            cachedSelectionVersion = version
-        }
-        val buffer = componentPositions ?: return
-        val colors = componentColors ?: return
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glLineWidth(4f)
-        drawGeometry(buffer, colors, componentVertexCount, componentDrawMode)
+        if (selection.mode == MeshSelectionMode.FACE) {
+            // Keep each polygon loop independent; joining loops would draw false
+            // connecting edges between unrelated selected faces.
+            val faceSet = meshSelection.faceSelectionSnapshot()
+            val loops = faceSet?.faces ?: listOf(selection.positions)
+            loops.forEach { face ->
+                if (face.size >= 9 && face.size % 3 == 0) {
+                    val count = face.size / 3
+                    val color = floatArrayOf(1f, 0.72f, 0.84f)
+                    drawGeometry(
+                        floatBuffer(face),
+                        floatBuffer(FloatArray(count * 3) { index -> color[index % 3] }),
+                        count,
+                        GLES30.GL_LINE_LOOP
+                    )
+                }
+            }
+        } else {
+            val version = meshSelection.version()
+            if (version != cachedSelectionVersion) {
+                componentPositions = floatBuffer(selection.positions)
+                componentVertexCount = selection.positions.size / 3
+                componentDrawMode = if (selection.mode == MeshSelectionMode.VERTEX) GLES30.GL_POINTS else GLES30.GL_LINES
+                val color = floatArrayOf(1f, 0.72f, 0.84f)
+                componentColors = floatBuffer(FloatArray(componentVertexCount * 3) { index -> color[index % 3] })
+                cachedSelectionVersion = version
+            }
+            val buffer = componentPositions ?: return
+            val colors = componentColors ?: return
+            drawGeometry(buffer, colors, componentVertexCount, componentDrawMode)
+        }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
