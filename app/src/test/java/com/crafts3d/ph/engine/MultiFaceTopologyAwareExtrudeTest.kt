@@ -75,4 +75,39 @@ class MultiFaceTopologyAwareExtrudeTest {
         assertEquals(1, result!!.extrudedFaces.size)
         assertTrue(result.topology.isValid())
     }
+
+    @Test
+    fun negativeDistanceExtrudesSelectedFacesInward() {
+        val source = cubePositions()
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val originalFace = facePositions(topology, 0)
+        val result = MultiFaceTopologyAwareExtrude.extrude(
+            source, topology, listOf(originalFace), -0.25f
+        )
+
+        assertNotNull(result)
+        val movedFace = result!!.extrudedFaces.single()
+        val originalCenter = FloatArray(3) { axis ->
+            (0 until 4).sumOf { originalFace[it * 3 + axis].toDouble() }.toFloat() / 4f
+        }
+        val movedCenter = FloatArray(3) { axis ->
+            (0 until 4).sumOf { movedFace[it * 3 + axis].toDouble() }.toFloat() / 4f
+        }
+        val ax = originalFace[3] - originalFace[0]
+        val ay = originalFace[4] - originalFace[1]
+        val az = originalFace[5] - originalFace[2]
+        val bx = originalFace[6] - originalFace[0]
+        val by = originalFace[7] - originalFace[1]
+        val bz = originalFace[8] - originalFace[2]
+        val nx = ay * bz - az * by
+        val ny = az * bx - ax * bz
+        val nz = ax * by - ay * bx
+        val dot = (movedCenter[0] - originalCenter[0]) * nx +
+            (movedCenter[1] - originalCenter[1]) * ny +
+            (movedCenter[2] - originalCenter[2]) * nz
+
+        assertTrue("Negative distance must move the cap opposite its normal", dot < 0f)
+        assertTrue(result.topology.isValid())
+    }
+
 }
