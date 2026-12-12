@@ -67,6 +67,66 @@ class SceneProjectCodecAnimationTest {
         assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
     }
 
+
+    @Test
+    fun roundTripsIndependentShapeStatesAndFrameTiming() {
+        val identity = ProjectIdentity.create("Shape Animation Persistence")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val sphere = SceneObject(name = "Sphere", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val framePair = listOf(
+            AnimationFrameSegment(1, 0L, 30_000L),
+            AnimationFrameSegment(2, 30_000L, 60_000L)
+        )
+        val cubeState = ShapeAnimationStateSnapshot(
+            cube.id, "A", "State A", framePair,
+            listOf(
+                TimedTransformKeyframe(0L, Transform3D()),
+                TimedTransformKeyframe(60_000L, Transform3D(position = Vector3(5f, 0f, 0f)))
+            )
+        )
+        val sphereState = ShapeAnimationStateSnapshot(
+            sphere.id, "A", "State A",
+            listOf(
+                AnimationFrameSegment(1, 0L, 20_000L),
+                AnimationFrameSegment(2, 20_000L, 40_000L),
+                AnimationFrameSegment(3, 40_000L, 60_000L)
+            ),
+            listOf(
+                TimedTransformKeyframe(0L, Transform3D()),
+                TimedTransformKeyframe(60_000L, Transform3D(position = Vector3(0f, 5f, 0f)))
+            )
+        )
+        val shapeAnimation = ShapeAnimationProjectData(
+            states = listOf(cubeState, sphereState),
+            activeStateByShape = mapOf(cube.id to "A", sphere.id to "A"),
+            globalFps = 60
+        )
+
+        val encoded = SceneProjectCodec.encode(
+            identity, listOf(cube, sphere), shapeAnimation = shapeAnimation
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        assertEquals(shapeAnimation, decoded!!.shapeAnimation)
+        assertEquals(11, JSONObject(encoded).getInt("schemaVersion"))
+    }
+
+    @Test
+    fun rejectsShapeAnimationStateOwnedByMissingSceneObject() {
+        val identity = ProjectIdentity.create("Invalid Shape Animation")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val orphan = ShapeAnimationStateSnapshot(
+            "missing-shape", "A", "State A",
+            listOf(AnimationFrameSegment(1, 0L, 1_000L))
+        )
+        val encoded = SceneProjectCodec.encode(
+            identity, listOf(cube),
+            shapeAnimation = ShapeAnimationProjectData(states = listOf(orphan))
+        )
+        assertNull(SceneProjectCodec.decode(encoded))
+    }
+
     @Test
     fun roundTripsPathMotionAssignmentsForShapesAndCharacters() {
         val identity = ProjectIdentity.create("Generic Path Motion")
