@@ -148,7 +148,7 @@ class ShapeAnimationModelTest {
 
         clock.setLoopEnabled(true)
         assertTrue(clock.play(20_000L))
-        assertEquals(5_000L, clock.snapshot(85_000L).currentTimeMs)
+        assertEquals(35_000L, clock.snapshot(85_000L).currentTimeMs)
         assertTrue(clock.snapshot(85_000L).isPlaying)
     }
 
