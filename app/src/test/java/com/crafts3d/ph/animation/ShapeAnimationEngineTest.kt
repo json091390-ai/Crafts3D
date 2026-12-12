@@ -60,6 +60,31 @@ class ShapeAnimationEngineTest {
     }
 
     @Test
+    fun sharedSceneClockEvaluatesIndependentTracksAndHoldsShorterTrack() {
+        val engine = ShapeAnimationEngine()
+        val shortFrames = listOf(AnimationFrameSegment(1, 0L, 30_000L))
+        assertTrue(engine.ensureState("cube", "A", "State A", frames))
+        assertTrue(engine.ensureState("sphere", "A", "State A", shortFrames))
+        assertTrue(engine.addKeyframe("cube", "A", 0L, Transform3D()))
+        assertTrue(engine.addKeyframe("cube", "A", 60_000L, Transform3D(position = Vector3(10f, 0f, 0f))))
+        assertTrue(engine.addKeyframe("sphere", "A", 0L, Transform3D()))
+        assertTrue(engine.addKeyframe("sphere", "A", 30_000L, Transform3D(position = Vector3(0f, 10f, 0f))))
+
+        val active = mapOf("cube" to "A", "sphere" to "A")
+        val halfway = engine.evaluateScene(
+            GlobalAnimationClockSnapshot(15_000L, 60_000L, true), active
+        )
+        assertEquals(2.5f, halfway.getValue("cube").position.x, 0.01f)
+        assertEquals(5f, halfway.getValue("sphere").position.y, 0.01f)
+
+        val later = engine.evaluateScene(
+            GlobalAnimationClockSnapshot(45_000L, 60_000L, true), active
+        )
+        assertEquals(7.5f, later.getValue("cube").position.x, 0.01f)
+        assertEquals(10f, later.getValue("sphere").position.y, 0.01f)
+    }
+
+    @Test
     fun invalidRestoreDoesNotEraseExistingAnimation() {
         val engine = ShapeAnimationEngine()
         assertTrue(engine.ensureState("cube", "A", "State A", frames))
