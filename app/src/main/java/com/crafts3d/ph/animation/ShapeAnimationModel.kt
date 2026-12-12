@@ -29,7 +29,7 @@ data class FrameFpsSettings(
     val manualFps: Int? = null
 ) {
     fun isValid(): Boolean = when (mode) {
-        FrameFpsMode.MANUAL -> manualFps in MIN_FPS..MAX_FPS
+        FrameFpsMode.MANUAL -> manualFps != null && manualFps in MIN_FPS..MAX_FPS
         FrameFpsMode.INHERIT_GLOBAL, FrameFpsMode.AUTO_DISPLAY -> manualFps == null
     }
 
