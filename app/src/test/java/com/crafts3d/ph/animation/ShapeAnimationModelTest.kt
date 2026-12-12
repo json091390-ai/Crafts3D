@@ -125,6 +125,24 @@ class ShapeAnimationModelTest {
     }
 
     @Test
+    fun changingSceneDurationWhilePlayingPreservesElapsedTimeAndClampsWhenShortened() {
+        val clock = GlobalAnimationClock()
+        clock.setDuration(60_000L)
+        assertTrue(clock.play(1_000L))
+
+        // Extending the scene at 11 seconds must preserve the current 10-second playhead.
+        clock.setDuration(120_000L, 11_000L)
+        assertEquals(15_000L, clock.snapshot(16_000L).currentTimeMs)
+        assertTrue(clock.snapshot(16_000L).isPlaying)
+
+        // Shortening below the current playhead clamps to the new end and stops cleanly.
+        clock.setDuration(12_000L, 16_000L)
+        val shortened = clock.snapshot(20_000L)
+        assertEquals(12_000L, shortened.currentTimeMs)
+        assertFalse(shortened.isPlaying)
+    }
+
+    @Test
     fun globalClockFinishesAtLongestTrackDurationAndCanRestart() {
         val clock = GlobalAnimationClock()
         clock.setDuration(60_000L)
