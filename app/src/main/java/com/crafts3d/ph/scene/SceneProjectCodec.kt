@@ -20,6 +20,8 @@ import com.crafts3d.ph.animation.FrameFpsSettings
 import com.crafts3d.ph.animation.ShapeAnimationProjectData
 import com.crafts3d.ph.animation.ShapeAnimationStateSnapshot
 import com.crafts3d.ph.animation.TimedTransformKeyframe
+import com.crafts3d.ph.animation.PathMotionTimelineSettings
+import com.crafts3d.ph.animation.ShapeStatePathMotionTrack
 
 /** Versioned, deterministic JSON representation of a complete Crafts3D scene. */
 data class SceneProjectDocument(
@@ -48,6 +50,10 @@ object SceneProjectCodec {
         require(selectedLightId == null || lights.any { it.id == selectedLightId })
         require(shapeAnimation.isValid())
         require(shapeAnimation.states.all { state -> objects.any { it.id == state.shapeId } })
+        require(shapeAnimation.pathMotionTracks.all { track ->
+            objects.any { it.id == track.shapeId } &&
+                (track.path.parentObjectId == null || objects.any { it.id == track.path.parentObjectId })
+        })
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -177,6 +183,9 @@ object SceneProjectCodec {
         }
         val objectIds = restored.map { it.id }.toSet()
         if (shapeAnimation.states.any { it.shapeId !in objectIds }) return null
+        if (shapeAnimation.pathMotionTracks.any { track ->
+                track.shapeId !in objectIds || (track.path.parentObjectId != null && track.path.parentObjectId !in objectIds)
+            }) return null
         if (lights.any { it.parentObjectId != null && it.parentObjectId !in objectIds }) return null
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
         val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
@@ -420,10 +429,47 @@ object SceneProjectCodec {
         data.activeStateByShape.toSortedMap().forEach { (shapeId, stateId) ->
             active.put(JSONObject().put("shapeId", shapeId).put("stateId", stateId))
         }
+        val pathTracks = JSONArray()
+        data.pathMotionTracks.forEach { track ->
+            pathTracks.put(JSONObject()
+                .put("shapeId", track.shapeId)
+                .put("stateId", track.stateId)
+                .put("path", JSONObject()
+                    .put("id", track.path.id)
+                    .put("name", track.path.name)
+                    .put("parentObjectId", track.path.parentObjectId ?: JSONObject.NULL)
+                    .put("points", JSONArray().apply {
+                        track.path.points.forEach { point ->
+                            put(JSONObject()
+                                .put("position", vectorJson(point.position))
+                                .put("incomingHandle", vectorJson(point.incomingHandle))
+                                .put("outgoingHandle", vectorJson(point.outgoingHandle)))
+                        }
+                    }))
+                .put("attachment", JSONObject()
+                    .put("targetId", track.attachment.targetId)
+                    .put("pathId", track.attachment.pathId)
+                    .put("startFrame", track.attachment.startFrame)
+                    .put("endFrame", track.attachment.endFrame)
+                    .put("speed", track.attachment.speed.toDouble())
+                    .put("loop", track.attachment.loop)
+                    .put("reverse", track.attachment.reverse)
+                    .put("lookAhead", track.attachment.lookAhead)
+                    .put("lookAheadDistance", track.attachment.lookAheadDistance.toDouble())
+                    .put("rotationOffset", vectorJson(track.attachment.rotationOffset))
+                    .put("groundContactOffset", track.attachment.groundContactOffset.toDouble()))
+                .put("settings", JSONObject()
+                    .put("durationMs", track.settings.durationMs)
+                    .put("fpsMode", track.settings.fps.mode.name)
+                    .put("manualFps", track.settings.fps.manualFps ?: JSONObject.NULL)
+                    .put("smoothness", track.settings.smoothness.toDouble()))
+                .put("followOrientation", track.followOrientation))
+        }
         return JSONObject()
             .put("globalFps", data.globalFps)
             .put("activeStates", active)
             .put("states", states)
+            .put("pathMotionTracks", pathTracks)
     }
 
     private fun readShapeAnimation(value: JSONObject): ShapeAnimationProjectData? {
@@ -499,7 +545,60 @@ object SceneProjectCodec {
                 val stateId = item.getString("stateId")
                 if (active.put(shapeId, stateId) != null) return null
             }
-            val result = ShapeAnimationProjectData(states, active, globalFps)
+            val pathTracksJson = value.optJSONArray("pathMotionTracks") ?: JSONArray()
+            if (pathTracksJson.length() > ShapeAnimationProjectData.MAX_PROJECT_PATH_TRACKS) return null
+            val pathTracks = ArrayList<ShapeStatePathMotionTrack>(pathTracksJson.length())
+            for (index in 0 until pathTracksJson.length()) {
+                val item = pathTracksJson.getJSONObject(index)
+                val pathJson = item.getJSONObject("path")
+                val pointsJson = pathJson.getJSONArray("points")
+                if (pointsJson.length() !in 2..BezierMotionPath.MAX_PATH_POINTS) return null
+                val points = ArrayList<BezierPathPoint>(pointsJson.length())
+                for (pointIndex in 0 until pointsJson.length()) {
+                    val point = pointsJson.getJSONObject(pointIndex)
+                    points += BezierPathPoint(
+                        readVector(point.getJSONObject("position")),
+                        readVector(point.getJSONObject("incomingHandle")),
+                        readVector(point.getJSONObject("outgoingHandle"))
+                    )
+                }
+                val parentValue = pathJson.opt("parentObjectId")
+                val parentObjectId = if (parentValue == null || parentValue === JSONObject.NULL) null else parentValue as String
+                val path = BezierMotionPath(pathJson.getString("id"), pathJson.getString("name"), points, parentObjectId)
+                if (!path.isValid()) return null
+                val attachmentJson = item.getJSONObject("attachment")
+                val attachment = PathMotionAttachment(
+                    attachmentJson.getString("targetId"),
+                    attachmentJson.getString("pathId"),
+                    attachmentJson.getInt("startFrame"),
+                    attachmentJson.getInt("endFrame"),
+                    attachmentJson.getDouble("speed").toFloat(),
+                    attachmentJson.getBoolean("loop"),
+                    attachmentJson.getBoolean("reverse"),
+                    attachmentJson.getBoolean("lookAhead"),
+                    attachmentJson.getDouble("lookAheadDistance").toFloat(),
+                    readVector(attachmentJson.getJSONObject("rotationOffset")),
+                    attachmentJson.optDouble("groundContactOffset", 0.0).toFloat()
+                )
+                val settingsJson = item.getJSONObject("settings")
+                val fpsMode = try {
+                    FrameFpsMode.valueOf(settingsJson.optString("fpsMode", "INHERIT_GLOBAL"))
+                } catch (_: IllegalArgumentException) { return null }
+                val manualValue = settingsJson.opt("manualFps")
+                val manualFps = if (manualValue == null || manualValue === JSONObject.NULL) null else (manualValue as Number).toInt()
+                val settings = PathMotionTimelineSettings(
+                    settingsJson.getLong("durationMs"),
+                    FrameFpsSettings(fpsMode, manualFps),
+                    settingsJson.optDouble("smoothness", 1.0).toFloat()
+                )
+                val track = ShapeStatePathMotionTrack(
+                    item.getString("shapeId"), item.getString("stateId"),
+                    path, attachment, settings, item.optBoolean("followOrientation", true)
+                )
+                if (!track.isValid()) return null
+                pathTracks += track
+            }
+            val result = ShapeAnimationProjectData(states, active, globalFps, pathTracks)
             if (!result.isValid()) null else result
         } catch (_: Exception) {
             null
