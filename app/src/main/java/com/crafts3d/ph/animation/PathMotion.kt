@@ -5,6 +5,7 @@ import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.Vector3
 import java.util.UUID
 import kotlin.math.sqrt
+import kotlin.math.pow
 
 /**
  * A cubic-Bezier anchor. Handles are offsets from the anchor in local scene space.
@@ -122,12 +123,43 @@ object PathMotionEvaluator {
         path: BezierMotionPath,
         attachment: PathMotionAttachment,
         frame: Int
+    ): PathMotionSample? = evaluateAtFrame(path, attachment, frame.toDouble())
+
+    /**
+     * Evaluates a path on the scene's millisecond clock. Duration controls elapsed
+     * time; FPS is deliberately not used here because it only controls render cadence.
+     * Smoothness 1.0 is linear; values below/above 1 bias acceleration/deceleration.
+     */
+    fun evaluateAtTime(
+        path: BezierMotionPath,
+        attachment: PathMotionAttachment,
+        timeMs: Long,
+        settings: PathMotionTimelineSettings
+    ): PathMotionSample? {
+        if (!settings.isValid()) return null
+        val elapsedMs = timeMs.coerceAtLeast(0L)
+        val normalized = if (attachment.loop) {
+            (elapsedMs.toDouble() / settings.durationMs.toDouble()) % 1.0
+        } else {
+            (elapsedMs.toDouble() / settings.durationMs.toDouble()).coerceIn(0.0, 1.0)
+        }
+        val exponent = 2.0.pow((1f - settings.smoothness).toDouble())
+        val eased = normalized.pow(exponent)
+        val frameSpan = (attachment.endFrame - attachment.startFrame).toDouble()
+        val frame = attachment.startFrame.toDouble() + eased * frameSpan
+        return evaluateAtFrame(path, attachment, frame)
+    }
+
+    private fun evaluateAtFrame(
+        path: BezierMotionPath,
+        attachment: PathMotionAttachment,
+        frame: Double
     ): PathMotionSample? {
         if (!path.isValid() || !attachment.isValid() || attachment.pathId != path.id) return null
         val table = buildArcTable(path)
         if (table.length <= EPSILON) return null
 
-        val elapsedFrames = (frame.toDouble() - attachment.startFrame.toDouble()).coerceAtLeast(0.0)
+        val elapsedFrames = (frame - attachment.startFrame.toDouble()).coerceAtLeast(0.0)
         val duration = (attachment.endFrame - attachment.startFrame).toDouble()
         val rawProgress = elapsedFrames * attachment.speed.toDouble() / duration
         val timedProgress = if (attachment.loop) {
