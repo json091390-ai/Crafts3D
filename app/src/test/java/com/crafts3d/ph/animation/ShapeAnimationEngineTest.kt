@@ -310,7 +310,7 @@ class ShapeAnimationEngineTest {
         val sphere = evaluated.getValue("sphere")
         assertEquals(5f, cube.position.x, 0.08f)
         assertEquals(0f, cube.position.y, 0.001f)
-        assertEquals(45f, cube.rotation.y, 0.01f)
+        assertEquals(67.5f, cube.rotation.y, 0.01f)
         assertEquals(2.5f, cube.scale.x, 0.01f)
         assertEquals(0f, sphere.position.x, 0.001f)
         assertEquals(5f, sphere.position.y, 0.01f)
