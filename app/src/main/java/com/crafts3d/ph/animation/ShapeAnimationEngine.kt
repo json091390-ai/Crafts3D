@@ -191,3 +191,79 @@ class ShapeAnimationEngine {
         return true
     }
 }
+
+
+/**
+ * Editor-facing session state for Shape-owned animation.
+ *
+ * Shape selection changes only the editing context. It never mutates SceneManager,
+ * removes scene objects, or clears another Shape's active State. Every Shape keeps
+ * its own active State while one shared clock evaluates all active tracks.
+ */
+class ShapeAnimationSession(
+    private val engine: ShapeAnimationEngine = ShapeAnimationEngine()
+) {
+    private var selectedShapeId: String? = null
+    private val activeStateByShape = linkedMapOf<String, String>()
+
+    @Synchronized
+    fun selectShape(shapeId: String?): Boolean {
+        if (shapeId != null && shapeId.isBlank()) return false
+        selectedShapeId = shapeId
+        return true
+    }
+
+    @Synchronized
+    fun selectedShape(): String? = selectedShapeId
+
+    @Synchronized
+    fun statesForSelectedShape(): List<ShapeAnimationStateSnapshot> {
+        val shapeId = selectedShapeId ?: return emptyList()
+        return engine.statesForShape(shapeId)
+    }
+
+    @Synchronized
+    fun activeStateForShape(shapeId: String): String? =
+        activeStateByShape[shapeId]
+
+    @Synchronized
+    fun createState(
+        shapeId: String,
+        stateId: String,
+        displayName: String,
+        frames: List<AnimationFrameSegment>
+    ): Boolean {
+        if (!engine.ensureState(shapeId, stateId, displayName, frames)) return false
+        activeStateByShape[shapeId] = stateId
+        return true
+    }
+
+    @Synchronized
+    fun selectState(shapeId: String, stateId: String): Boolean {
+        if (engine.stateSnapshot(shapeId, stateId) == null) return false
+        activeStateByShape[shapeId] = stateId
+        return true
+    }
+
+    @Synchronized
+    fun activeStatesSnapshot(): Map<String, String> = activeStateByShape.toMap()
+
+    @Synchronized
+    fun evaluateScene(clock: GlobalAnimationClockSnapshot): Map<String, Transform3D> =
+        engine.evaluateScene(clock, activeStateByShape)
+
+    @Synchronized
+    fun projectData(globalFps: Int = 60): ShapeAnimationProjectData =
+        engine.projectData(activeStateByShape, globalFps)
+
+    @Synchronized
+    fun restore(data: ShapeAnimationProjectData): Boolean {
+        if (!engine.restore(data)) return false
+        activeStateByShape.clear()
+        activeStateByShape.putAll(data.activeStateByShape)
+        selectedShapeId = selectedShapeId?.takeIf { shapeId ->
+            data.states.any { it.shapeId == shapeId }
+        }
+        return true
+    }
+}
