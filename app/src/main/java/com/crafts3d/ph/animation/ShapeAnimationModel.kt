@@ -250,6 +250,8 @@ class GlobalAnimationClock {
     fun snapshot(nowElapsedMs: Long): GlobalAnimationClockSnapshot {
         if (playing) {
             currentTimeMs = currentTimeAt(nowElapsedMs)
+            // Re-anchor after every sample so subsequent samples do not count prior elapsed time twice.
+            startedAtElapsedMs = nowElapsedMs
             if (!loopEnabled && currentTimeMs >= durationMs) playing = false
         }
         return snapshotInternal()
