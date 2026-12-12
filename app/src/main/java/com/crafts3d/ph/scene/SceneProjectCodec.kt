@@ -14,6 +14,12 @@ import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.BezierPathPoint
 import com.crafts3d.ph.animation.PathMotionAttachment
 import com.crafts3d.ph.animation.PathMotionProjectData
+import com.crafts3d.ph.animation.AnimationFrameSegment
+import com.crafts3d.ph.animation.FrameFpsMode
+import com.crafts3d.ph.animation.FrameFpsSettings
+import com.crafts3d.ph.animation.ShapeAnimationProjectData
+import com.crafts3d.ph.animation.ShapeAnimationStateSnapshot
+import com.crafts3d.ph.animation.TimedTransformKeyframe
 
 /** Versioned, deterministic JSON representation of a complete Crafts3D scene. */
 data class SceneProjectDocument(
@@ -23,15 +29,16 @@ data class SceneProjectDocument(
     val animation: AnimationProjectData = AnimationProjectData(),
     val pathMotion: PathMotionProjectData = PathMotionProjectData(),
     val lights: List<SceneLight> = emptyList(),
-    val selectedLightId: String? = null
+    val selectedLightId: String? = null,
+    val shapeAnimation: ShapeAnimationProjectData = ShapeAnimationProjectData()
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 10
+    const val CURRENT_SCHEMA_VERSION = 11
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData(), lights: List<SceneLight> = emptyList(), selectedLightId: String? = null): String {
+    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData(), lights: List<SceneLight> = emptyList(), selectedLightId: String? = null, shapeAnimation: ShapeAnimationProjectData = ShapeAnimationProjectData()): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         require(lights.size <= LightRegistry.MAX_PROJECT_LIGHTS)
@@ -39,6 +46,8 @@ object SceneProjectCodec {
         require(lights.map { it.name.trim() }.distinct().size == lights.size)
         require(lights.all(::isValidSceneLight))
         require(selectedLightId == null || lights.any { it.id == selectedLightId })
+        require(shapeAnimation.isValid())
+        require(shapeAnimation.states.all { state -> objects.any { it.id == state.shapeId } })
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -50,6 +59,7 @@ object SceneProjectCodec {
             .put("pathMotion", pathMotionJson(pathMotion, objects))
             .put("lights", lightsJson(lights))
             .put("selectedLightId", selectedLightId ?: JSONObject.NULL)
+            .put("shapeAnimation", shapeAnimationJson(shapeAnimation))
         val items = JSONArray()
         objects.forEach { item ->
             val transform = item.transform
@@ -97,6 +107,9 @@ object SceneProjectCodec {
         val animation = if (root.has("animation") && !root.isNull("animation")) {
             readAnimation(root.optJSONObject("animation") ?: return null) ?: return null
         } else AnimationProjectData()
+        val shapeAnimation = if (root.has("shapeAnimation") && !root.isNull("shapeAnimation")) {
+            readShapeAnimation(root.optJSONObject("shapeAnimation") ?: return null) ?: return null
+        } else ShapeAnimationProjectData()
         val pathMotion = if (root.has("pathMotion") && !root.isNull("pathMotion")) {
             readPathMotion(root.optJSONObject("pathMotion") ?: return null) ?: return null
         } else PathMotionProjectData()
@@ -163,6 +176,7 @@ object SceneProjectCodec {
             }
         }
         val objectIds = restored.map { it.id }.toSet()
+        if (shapeAnimation.states.any { it.shapeId !in objectIds }) return null
         if (lights.any { it.parentObjectId != null && it.parentObjectId !in objectIds }) return null
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
         val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
@@ -171,7 +185,7 @@ object SceneProjectCodec {
             val activeState = animation.states.firstOrNull { it.stateId == animation.activeStateId } ?: return null
             if (animation.activeFrame != null && animation.activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
         } else if (animation.activeFrame != null) return null
-        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion, lights, selectedLightId)
+        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion, lights, selectedLightId, shapeAnimation)
         } catch (_: Exception) {
             null
         }
@@ -359,6 +373,134 @@ object SceneProjectCodec {
                 if (activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
             }
             AnimationProjectData(states, activeStateId, activeFrame)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+
+    /** Shape-owned animation data is optional so pre-v11 projects remain loadable. */
+    private fun shapeAnimationJson(data: ShapeAnimationProjectData): JSONObject {
+        require(data.isValid())
+        val states = JSONArray()
+        var totalKeyframes = 0
+        data.states.forEach { state ->
+            val frames = JSONArray()
+            state.frames.forEach { frame ->
+                frames.put(JSONObject()
+                    .put("frameNumber", frame.frameNumber)
+                    .put("startTimeMs", frame.startTimeMs)
+                    .put("endTimeMs", frame.endTimeMs)
+                    .put("fpsMode", frame.fps.mode.name)
+                    .put("manualFps", frame.fps.manualFps ?: JSONObject.NULL)
+                    .put("smoothness", frame.smoothness.toDouble()))
+            }
+            val keyframes = JSONArray()
+            state.keyframes.sortedBy { it.timeMs }.forEach { keyframe ->
+                keyframes.put(JSONObject()
+                    .put("timeMs", keyframe.timeMs)
+                    .put("transform", transformJson(keyframe.transform))
+                    .put("interpolation", JSONObject()
+                        .put("mode", keyframe.interpolation.mode.name)
+                        .put("x1", keyframe.interpolation.curve.x1.toDouble())
+                        .put("y1", keyframe.interpolation.curve.y1.toDouble())
+                        .put("x2", keyframe.interpolation.curve.x2.toDouble())
+                        .put("y2", keyframe.interpolation.curve.y2.toDouble())))
+                totalKeyframes++
+                require(totalKeyframes <= com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_KEYFRAMES)
+            }
+            states.put(JSONObject()
+                .put("shapeId", state.shapeId)
+                .put("stateId", state.stateId)
+                .put("displayName", state.displayName)
+                .put("frames", frames)
+                .put("keyframes", keyframes))
+        }
+        val active = JSONArray()
+        data.activeStateByShape.toSortedMap().forEach { (shapeId, stateId) ->
+            active.put(JSONObject().put("shapeId", shapeId).put("stateId", stateId))
+        }
+        return JSONObject()
+            .put("globalFps", data.globalFps)
+            .put("activeStates", active)
+            .put("states", states)
+    }
+
+    private fun readShapeAnimation(value: JSONObject): ShapeAnimationProjectData? {
+        return try {
+            val globalFps = value.optInt("globalFps", 60)
+            val statesJson = value.getJSONArray("states")
+            if (statesJson.length() > ShapeAnimationProjectData.MAX_PROJECT_STATES) return null
+            val states = ArrayList<ShapeAnimationStateSnapshot>(statesJson.length())
+            var totalKeyframes = 0
+            for (stateIndex in 0 until statesJson.length()) {
+                val item = statesJson.getJSONObject(stateIndex)
+                val shapeId = item.getString("shapeId")
+                val stateId = item.getString("stateId")
+                val displayName = item.getString("displayName")
+                if (shapeId.isBlank() || stateId.isBlank() || displayName.isBlank() ||
+                    states.any { it.shapeId == shapeId && it.stateId == stateId }) return null
+                val framesJson = item.getJSONArray("frames")
+                if (framesJson.length() !in 1..ShapeAnimationStateSnapshot.MAX_FRAMES_PER_STATE) return null
+                val frames = ArrayList<AnimationFrameSegment>(framesJson.length())
+                for (frameIndex in 0 until framesJson.length()) {
+                    val frame = framesJson.getJSONObject(frameIndex)
+                    val mode = try {
+                        FrameFpsMode.valueOf(frame.optString("fpsMode", "INHERIT_GLOBAL"))
+                    } catch (_: IllegalArgumentException) { return null }
+                    val manualValue = frame.opt("manualFps")
+                    val manualFps = if (manualValue == null || manualValue === JSONObject.NULL) null
+                        else (manualValue as Number).toInt()
+                    frames += AnimationFrameSegment(
+                        frame.getInt("frameNumber"),
+                        frame.getLong("startTimeMs"),
+                        frame.getLong("endTimeMs"),
+                        FrameFpsSettings(mode, manualFps),
+                        frame.optDouble("smoothness", 1.0).toFloat()
+                    )
+                }
+                val keyframesJson = item.getJSONArray("keyframes")
+                if (keyframesJson.length() > com.crafts3d.ph.animation.AnimationEngine.MAX_PROJECT_KEYFRAMES - totalKeyframes) return null
+                val keyframes = ArrayList<TimedTransformKeyframe>(keyframesJson.length())
+                val seenTimes = mutableSetOf<Long>()
+                for (keyIndex in 0 until keyframesJson.length()) {
+                    val keyframe = keyframesJson.getJSONObject(keyIndex)
+                    val timeMs = keyframe.getLong("timeMs")
+                    if (!seenTimes.add(timeMs)) return null
+                    val transform = readTransform(keyframe.getJSONObject("transform")) ?: return null
+                    val interpolationJson = keyframe.optJSONObject("interpolation")
+                    val interpolation = if (interpolationJson == null) InterpolationSettings() else {
+                        val mode = try {
+                            InterpolationMode.valueOf(interpolationJson.optString("mode", "LINEAR"))
+                        } catch (_: IllegalArgumentException) { return null }
+                        val curve = InterpolationCurve(
+                            interpolationJson.optDouble("x1", 0.25).toFloat(),
+                            interpolationJson.optDouble("y1", 0.10).toFloat(),
+                            interpolationJson.optDouble("x2", 0.25).toFloat(),
+                            interpolationJson.optDouble("y2", 1.0).toFloat()
+                        )
+                        if (!curve.isValid()) return null
+                        InterpolationSettings(mode, curve)
+                    }
+                    keyframes += TimedTransformKeyframe(timeMs, transform, interpolation)
+                    totalKeyframes++
+                }
+                val snapshot = ShapeAnimationStateSnapshot(
+                    shapeId, stateId, displayName, frames, keyframes.sortedBy { it.timeMs }
+                )
+                if (!snapshot.isValid()) return null
+                states += snapshot
+            }
+            val activeJson = value.optJSONArray("activeStates") ?: JSONArray()
+            val active = linkedMapOf<String, String>()
+            for (index in 0 until activeJson.length()) {
+                val item = activeJson.getJSONObject(index)
+                val shapeId = item.getString("shapeId")
+                val stateId = item.getString("stateId")
+                if (active.put(shapeId, stateId) != null) return null
+            }
+            val result = ShapeAnimationProjectData(states, active, globalFps)
+            if (!result.isValid()) null else result
         } catch (_: Exception) {
             null
         }
