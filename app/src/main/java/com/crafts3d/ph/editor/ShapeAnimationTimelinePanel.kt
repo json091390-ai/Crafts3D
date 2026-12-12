@@ -10,6 +10,11 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
+import android.widget.HorizontalScrollView
+import com.crafts3d.ph.animation.FrameFpsMode
+import com.crafts3d.ph.animation.FrameFpsSettings
 import com.crafts3d.ph.animation.ShapeAnimationSession
 import com.crafts3d.ph.scene.Transform3D
 
@@ -32,6 +37,7 @@ class ShapeAnimationTimelinePanel(
     private val timeLabel = TextView(context)
     private val seekBar = SeekBar(context)
     private val frameLabel = TextView(context)
+    private val frameSettingsRow = LinearLayout(context)
     private val stateButtons = mutableListOf<Button>()
     private var currentTimeMs = 0L
     private var sceneDurationMs = 1_000L
@@ -102,6 +108,12 @@ class ShapeAnimationTimelinePanel(
         frameLabel.setTextColor(Color.LTGRAY)
         frameLabel.textSize = 10f
         addView(frameLabel, LayoutParams(LayoutParams.MATCH_PARENT, dp(18)))
+        frameSettingsRow.orientation = HORIZONTAL
+        val frameScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = true
+            addView(frameSettingsRow, LayoutParams(LayoutParams.WRAP_CONTENT, dp(42)))
+        }
+        addView(frameScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
         refresh()
     }
 
@@ -137,13 +149,13 @@ class ShapeAnimationTimelinePanel(
         if (active != null) {
             currentTimeMs = currentTimeMs.coerceIn(0L, sceneDurationMs)
             seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
-            frameLabel.text = active.frames.joinToString("   ") {
-                "FRAME [${it.frameNumber}] ${formatTime(it.startTimeMs)}–${formatTime(it.endTimeMs)}"
-            }
+            frameLabel.text = "Tap a Frame segment to edit its FPS and Smoothness."
+            renderFrameSettings(shapeId!!, active)
         } else {
             currentTimeMs = currentTimeMs.coerceIn(0L, sceneDurationMs)
             seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
             frameLabel.text = "No State yet — create one for this Shape."
+            frameSettingsRow.removeAllViews()
         }
         updateTimeLabel()
     }
@@ -153,6 +165,86 @@ class ShapeAnimationTimelinePanel(
         currentTimeMs = timeMs.coerceIn(0L, sceneDurationMs)
         seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
         updateTimeLabel()
+    }
+
+    private fun renderFrameSettings(shapeId: String, state: com.crafts3d.ph.animation.ShapeAnimationStateSnapshot) {
+        frameSettingsRow.removeAllViews()
+        state.frames.forEach { frame ->
+            val fpsText = when (frame.fps.mode) {
+                FrameFpsMode.INHERIT_GLOBAL -> "Global"
+                FrameFpsMode.AUTO_DISPLAY -> "Auto"
+                FrameFpsMode.MANUAL -> "${frame.fps.manualFps} FPS"
+            }
+            val button = Button(context).apply {
+                isAllCaps = false
+                text = "F${frame.frameNumber} • $fpsText • S ${"%.2f".format(java.util.Locale.US, frame.smoothness)}"
+                setOnClickListener { showFrameSettingsDialog(shapeId, state.stateId, frame) }
+            }
+            frameSettingsRow.addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, dp(40)).apply {
+                marginEnd = dp(4)
+            })
+        }
+    }
+
+    private fun showFrameSettingsDialog(
+        shapeId: String,
+        stateId: String,
+        frame: com.crafts3d.ph.animation.AnimationFrameSegment
+    ) {
+        val fields = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val modeSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("INHERIT_GLOBAL", "AUTO_DISPLAY", "MANUAL")
+            )
+            setSelection(when (frame.fps.mode) {
+                FrameFpsMode.INHERIT_GLOBAL -> 0
+                FrameFpsMode.AUTO_DISPLAY -> 1
+                FrameFpsMode.MANUAL -> 2
+            })
+        }
+        val manualFps = EditText(context).apply {
+            hint = "Manual FPS (1–240)"
+            inputType = 2
+            setText((frame.fps.manualFps ?: 60).toString())
+        }
+        val smoothness = EditText(context).apply {
+            hint = "Smoothness (0.0–2.0)"
+            inputType = 8194
+            setText(frame.smoothness.toString())
+        }
+        fields.addView(TextView(context).apply { text = "Frame FPS mode" })
+        fields.addView(modeSpinner)
+        fields.addView(manualFps)
+        fields.addView(TextView(context).apply { text = "Smoothness multiplier" })
+        fields.addView(smoothness)
+        AlertDialog.Builder(context)
+            .setTitle("FRAME [${frame.frameNumber}] Settings")
+            .setView(fields)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply") { _, _ ->
+                val mode = when (modeSpinner.selectedItemPosition) {
+                    1 -> FrameFpsMode.AUTO_DISPLAY
+                    2 -> FrameFpsMode.MANUAL
+                    else -> FrameFpsMode.INHERIT_GLOBAL
+                }
+                val fpsValue = if (mode == FrameFpsMode.MANUAL) {
+                    manualFps.text.toString().toIntOrNull()
+                } else null
+                val smoothnessValue = smoothness.text.toString().toFloatOrNull() ?: Float.NaN
+                val settings = FrameFpsSettings(mode, fpsValue)
+                if (session.updateFrameSettings(shapeId, stateId, frame.frameNumber, settings, smoothnessValue)) {
+                    refresh()
+                    onPlayheadChanged(currentTimeMs)
+                } else {
+                    Toast.makeText(context, "Invalid Frame settings. FPS must be 1–240 and Smoothness 0.0–2.0.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
     }
 
     private fun cycleGlobalFps() {
