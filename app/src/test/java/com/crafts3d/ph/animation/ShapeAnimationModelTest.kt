@@ -1,0 +1,106 @@
+package com.crafts3d.ph.animation
+
+import com.crafts3d.ph.scene.Transform3D
+import com.crafts3d.ph.scene.Vector3
+import org.junit.Assert.*
+import org.junit.Test
+
+class ShapeAnimationModelTest {
+    private fun state(
+        shapeId: String,
+        stateId: String = "A",
+        frames: List<AnimationFrameSegment> = listOf(
+            AnimationFrameSegment(1, 0L, 30_000L),
+            AnimationFrameSegment(2, 30_000L, 60_000L)
+        )
+    ) = ShapeAnimationStateSnapshot(shapeId, stateId, "State $stateId", frames)
+
+    @Test
+    fun secondsAndMinutesConvertToTheSameCanonicalMilliseconds() {
+        assertEquals(30_000L, AnimationDuration(30.0, AnimationTimeUnit.SECONDS).toMillis())
+        assertEquals(60_000L, AnimationDuration(1.0, AnimationTimeUnit.MINUTES).toMillis())
+        assertNull(AnimationDuration(0.0).toMillis())
+        assertNull(AnimationDuration(Double.NaN).toMillis())
+    }
+
+    @Test
+    fun twoDifferentShapesMayEachOwnTheirOwnStateA() {
+        val cube = state("cube")
+        val sphere = state("sphere", frames = listOf(
+            AnimationFrameSegment(1, 0L, 20_000L),
+            AnimationFrameSegment(2, 20_000L, 40_000L),
+            AnimationFrameSegment(3, 40_000L, 60_000L)
+        ))
+        val project = ShapeAnimationProjectData(
+            states = listOf(cube, sphere),
+            activeStateByShape = mapOf("cube" to "A", "sphere" to "A")
+        )
+
+        assertTrue(project.isValid())
+        assertEquals("A", project.activeState("cube")?.stateId)
+        assertEquals(2, project.activeState("cube")?.frames?.size)
+        assertEquals(3, project.activeState("sphere")?.frames?.size)
+    }
+
+    @Test
+    fun frameSegmentsMustBeContiguousAndNumberedFromOne() {
+        val gap = state("cube", frames = listOf(
+            AnimationFrameSegment(1, 0L, 10_000L),
+            AnimationFrameSegment(2, 11_000L, 20_000L)
+        ))
+        val wrongNumber = state("sphere", frames = listOf(
+            AnimationFrameSegment(1, 0L, 10_000L),
+            AnimationFrameSegment(3, 10_000L, 20_000L)
+        ))
+
+        assertFalse(gap.isValid())
+        assertFalse(wrongNumber.isValid())
+    }
+
+    @Test
+    fun keyframesCanBePlacedAtAnyTimeInsideTheCombinedFrameRange() {
+        val value = state("cube").copy(
+            keyframes = listOf(
+                TimedTransformKeyframe(0L, Transform3D()),
+                TimedTransformKeyframe(12_500L, Transform3D(position = Vector3(2f, 0f, 0f))),
+                TimedTransformKeyframe(60_000L, Transform3D(position = Vector3(8f, 0f, 0f)))
+            )
+        )
+
+        assertTrue(value.isValid())
+        assertEquals(1, value.frameAt(12_500L)?.frameNumber)
+        assertEquals(2, value.frameAt(30_000L)?.frameNumber)
+    }
+
+    @Test
+    fun frameFpsSupportsGlobalAutoAndManualOverrides() {
+        assertEquals(60, FrameFpsSettings().resolve(60, 120f))
+        assertEquals(120, FrameFpsSettings(FrameFpsMode.AUTO_DISPLAY).resolve(60, 120f))
+        assertEquals(30, FrameFpsSettings(FrameFpsMode.MANUAL, 30).resolve(60, 120f))
+        assertFalse(FrameFpsSettings(FrameFpsMode.MANUAL, null).isValid())
+        assertFalse(FrameFpsSettings(FrameFpsMode.INHERIT_GLOBAL, 30).isValid())
+    }
+
+    @Test
+    fun oneGlobalClockKeepsDifferentShapeTracksSynchronized() {
+        val cube = state("cube")
+        val sphere = state("sphere", frames = listOf(
+            AnimationFrameSegment(1, 0L, 15_000L),
+            AnimationFrameSegment(2, 15_000L, 30_000L)
+        ))
+        val clock = GlobalAnimationClockSnapshot(20_000L, 60_000L, true)
+
+        assertEquals(20_000L, clock.timeFor(cube))
+        assertEquals(30_000L, clock.timeFor(sphere))
+        assertEquals(35_000L, clock.advance(15_000L).currentTimeMs)
+        assertEquals(60_000L, clock.advance(50_000L).currentTimeMs)
+        assertFalse(clock.advance(50_000L).isPlaying)
+    }
+
+    @Test
+    fun globalLoopResetsAllTracksThroughOneClock() {
+        val clock = GlobalAnimationClockSnapshot(55_000L, 60_000L, true, loopEnabled = true)
+        assertEquals(5_000L, clock.advance(10_000L).currentTimeMs)
+        assertTrue(clock.advance(10_000L).isPlaying)
+    }
+}
