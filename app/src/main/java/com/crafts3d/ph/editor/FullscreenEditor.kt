@@ -214,6 +214,14 @@ class FullscreenEditor(
     private var cameraFpvSavedVisibility: List<Pair<View, Int>>? = null
 
     init {
+        scene.setLightHistoryManager(lightManager)
+        scene.setHistoryStateHooks(
+            capture = { meshSelectionState.historySnapshot() },
+            restore = { snapshot ->
+                (snapshot as? com.crafts3d.ph.engine.MeshComponentSelectionHistorySnapshot)
+                    ?.let(meshSelectionState::restoreHistorySnapshot)
+            }
+        )
         setBackgroundColor(Color.rgb(9, 13, 22))
         // A fresh editor opens with an empty user scene. The internal Default Camera
         // remains available for MainViewport rendering but is hidden from the SCList.
@@ -384,7 +392,8 @@ class FullscreenEditor(
                 android.view.DragEvent.ACTION_DROP -> {
                     val draggedId = event.clipData?.takeIf { it.itemCount > 0 }
                         ?.getItemAt(0)?.text?.toString()
-                    val success = draggedId != null && scene.setParent(draggedId, null)
+                    val success = draggedId != null &&
+                        scene.performHistoryAction { scene.setParent(draggedId, null) }
                     android.widget.Toast.makeText(
                         context,
                         if (success) "Object unparented to Scene Tree root" else "Could not unparent object",
@@ -417,6 +426,13 @@ class FullscreenEditor(
                 transformInspector.visibility = View.GONE
             }
         }, shapeLibraryIconParams())
+        // Keep Scene History controls beside Shape Library in the floating left icon row.
+        addView(iconButton("↶", "Undo") {
+            performSceneUndo()
+        }, floatingHistoryIconParams(204))
+        addView(iconButton("↷", "Redo") {
+            performSceneRedo()
+        }, floatingHistoryIconParams(252))
         selectionLabel = buildSelectionLabel().apply { visibility = View.GONE }
         meshSelectionState.setFacePairChangeListener {
             post {
@@ -1377,8 +1393,13 @@ class FullscreenEditor(
                             valueInput.setText(String.format(java.util.Locale.US, "%.2f", next))
                             glView.requestRender()
                         }
-                        override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                        override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshLightsPanel() }
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                            scene.beginHistoryTransaction()
+                        }
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                            scene.endHistoryTransaction()
+                            refreshLightsPanel()
+                        }
                     })
                     content.addView(LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -1746,10 +1767,11 @@ class FullscreenEditor(
         if (!::cameraListPanel.isInitialized) return
         while (cameraListPanel.childCount > 1) cameraListPanel.removeViewAt(1)
         val addCameraAction = {
-            val added = scene.addCamera()
+            val added = scene.performHistoryAction {
+                scene.addCamera()?.also { scene.selectObject(it.id) }
+            }
             if (added != null) {
                 // The new Camera is a real Scene object and becomes selected for placement.
-                scene.selectObject(added.id)
                 sceneTree.refresh()
                 refreshSelectionState()
                 refreshCameraListPanel()
@@ -1817,7 +1839,7 @@ class FullscreenEditor(
                 ).apply {
                     setOnClickListener {
                         if (cameraFpvCameraId == item.id && item.visible) exitCameraFpv()
-                        if (scene.toggleVisibility(item.id)) {
+                        if (scene.performHistoryAction { scene.toggleVisibility(item.id) }) {
                             sceneTree.refresh()
                             refreshSelectionState()
                             refreshCameraListPanel()
@@ -1839,7 +1861,7 @@ class FullscreenEditor(
                             .setNegativeButton("Cancel", null)
                             .setPositiveButton("Delete") { _, _ ->
                                 if (cameraFpvCameraId == item.id) exitCameraFpv()
-                                if (scene.removeObject(item.id) != null) {
+                                if (scene.performHistoryAction { scene.removeObject(item.id) } != null) {
                                     animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
                                     lastActiveCameraId = scene.activeCameraId()
                                     sceneTree.refresh()
@@ -2322,6 +2344,28 @@ class FullscreenEditor(
         return wrapper
     }
 
+    private fun performSceneUndo() {
+        if (!scene.undo()) return
+        pruneDeletedObjectEditingState()
+        if (::sceneTree.isInitialized) sceneTree.refresh()
+        if (::transformInspector.isInitialized) transformInspector.refresh()
+        if (::cameraListPanel.isInitialized) refreshCameraListPanel()
+        if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+        refreshSelectionState()
+        glView.requestRender()
+    }
+
+    private fun performSceneRedo() {
+        if (!scene.redo()) return
+        pruneDeletedObjectEditingState()
+        if (::sceneTree.isInitialized) sceneTree.refresh()
+        if (::transformInspector.isInitialized) transformInspector.refresh()
+        if (::cameraListPanel.isInitialized) refreshCameraListPanel()
+        if (::editingModePanel.isInitialized && ::editingToolsRow.isInitialized) refreshEditingModePanel()
+        refreshSelectionState()
+        glView.requestRender()
+    }
+
     private fun setAxisMode(global: Boolean) {
         globalAxis = global
         renderer.setGlobalAxis(global)
@@ -2679,6 +2723,8 @@ class FullscreenEditor(
 
     /** Apply one topology-preserving vertex-smoothing pass to the whole selected object. */
     private fun performObjectSmooth() {
+        scene.beginHistoryTransaction()
+        try {
         val item = scene.selectedObject()
         if (item == null) {
             Toast.makeText(context, "Select an object first", Toast.LENGTH_SHORT).show()
@@ -2700,10 +2746,16 @@ class FullscreenEditor(
         }
         meshSelectionState.clear()
         Toast.makeText(context, "Smooth applied — one vertex-smoothing pass", Toast.LENGTH_SHORT).show()
+    
+        } finally {
+            scene.endHistoryTransaction()
+        }
     }
 
     /** Subdivide the complete selected object without requiring component selection. */
     private fun performObjectSubdivide() {
+        scene.beginHistoryTransaction()
+        try {
         if (inwardPreview != null) {
             Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
             return
@@ -2740,6 +2792,10 @@ class FullscreenEditor(
         meshSelectionState.clear()
         subdivideSelectAllObjectId = null
         Toast.makeText(context, "Object subdivided — 2 × 2 per face", Toast.LENGTH_SHORT).show()
+    
+        } finally {
+            scene.endHistoryTransaction()
+        }
     }
 
     /** Open a non-destructive position preview from one selected edge in Edge Mode. */
@@ -2875,6 +2931,8 @@ class FullscreenEditor(
 
     /** Commit exactly the topology that produced the currently visible preview. */
     private fun applyLoopCutPreview() {
+        scene.beginHistoryTransaction()
+        try {
         val state = loopCutEditState ?: return
         val result = state.previewResult
         val selection = meshSelectionState.snapshot()
@@ -2927,6 +2985,10 @@ class FullscreenEditor(
             "Loop Cut applied — ${result.splitFaceCount} connected quad faces split",
             Toast.LENGTH_SHORT
         ).show()
+    
+        } finally {
+            scene.endHistoryTransaction()
+        }
     }
 
     private fun closeLoopCutPanel() {
@@ -2942,6 +3004,8 @@ class FullscreenEditor(
 
     /** Extrude a selected quad only when render geometry and explicit topology agree. */
     private fun performFaceExtrude() {
+        scene.beginHistoryTransaction()
+        try {
         if (inwardPreview != null) {
             Toast.makeText(context, "Confirm or cancel the inward preview first", Toast.LENGTH_SHORT).show()
             return
@@ -3107,6 +3171,10 @@ class FullscreenEditor(
         }
         meshSelectionState.select(item.id, result.extrudedFace)
         Toast.makeText(context, "Face extruded", Toast.LENGTH_SHORT).show()
+    
+        } finally {
+            scene.endHistoryTransaction()
+        }
     }
 
     private fun faceCenterForCut(face: FloatArray): FloatArray {
@@ -3122,6 +3190,8 @@ class FullscreenEditor(
 
     /** Delete one selected quad face when no locked dual-face tunnel is active. */
     private fun performSingleFaceDelete() {
+        scene.beginHistoryTransaction()
+        try {
         val selection = meshSelectionState.snapshot()
         if (selection == null || selection.mode != MeshSelectionMode.FACE) {
             Toast.makeText(context, "Select one face first", Toast.LENGTH_SHORT).show()
@@ -3156,6 +3226,10 @@ class FullscreenEditor(
         meshSelectionState.clear()
         refreshEditingModePanel()
         Toast.makeText(context, "Face Delete completed — selected face opened", Toast.LENGTH_SHORT).show()
+    
+        } finally {
+            scene.endHistoryTransaction()
+        }
     }
 
     /**
@@ -3165,6 +3239,8 @@ class FullscreenEditor(
      * every aligned first-stage Side Wall.
      */
     private fun performSingleFaceThroughCut() {
+        scene.beginHistoryTransaction()
+        try {
         val state = singleFaceExtrudeState?.takeIf { it.stage == 2 }
         if (state == null || state.frozenStageOnePositions == null ||
             state.frozenStageOneTopology == null || state.frozenCapFace == null
@@ -3198,10 +3274,16 @@ class FullscreenEditor(
         singleFaceExtrudeState = null
         refreshEditingModePanel()
         Toast.makeText(context, "Face Delete completed — through-hole committed; frozen Side Walls preserved", Toast.LENGTH_LONG).show()
+    
+        } finally {
+            scene.endHistoryTransaction()
+        }
     }
 
     /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
     private fun performThroughCut() {
+        scene.beginHistoryTransaction()
+        try {
         val pair = meshSelectionState.facePairSnapshot()
         val baseline = pairedTunnelReady
         if (pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED ||
@@ -3249,6 +3331,10 @@ class FullscreenEditor(
         subdivideSelectAllObjectId = null
         refreshEditingModePanel()
         Toast.makeText(context, "Face Delete completed — clean through-tunnel created", Toast.LENGTH_SHORT).show()
+    
+        } finally {
+            scene.endHistoryTransaction()
+        }
     }
 
     private fun refreshMeshSelectionToolbar() {
@@ -3282,6 +3368,8 @@ class FullscreenEditor(
             "Rotate tool" -> GlossyIcon.ROTATE
             "Scale tool" -> GlossyIcon.SCALE
             "Animation Panel" -> GlossyIcon.ANIMATION_PANEL
+            "Undo" -> GlossyIcon.UNDO
+            "Redo" -> GlossyIcon.REDO
             else -> GlossyIcon.TRANSFORM
         }
         return GlossyIconView(context, icon, description).apply {
@@ -3357,6 +3445,11 @@ class FullscreenEditor(
     private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(156), dp(12), 0, 0)
+    }
+
+    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(leftDp), dp(12), 0, 0)
     }
 
     private fun transformInspectorParams() =

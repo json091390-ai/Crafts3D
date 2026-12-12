@@ -17,7 +17,7 @@ enum class GlossyIcon {
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
-    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND
+    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -283,6 +283,22 @@ class GlossyIconView(
                     }
                     canvas.drawCircle(markerX, laneY, u*.10f, paint)
                 }
+            }
+            GlossyIcon.UNDO -> {
+                canvas.drawArc(RectF(x-u*.62f, y-u*.62f, x+u*.62f, y+u*.62f), 205f, 245f, false, paint)
+                path.reset()
+                path.moveTo(x-u*.82f, y-u*.12f)
+                path.lineTo(x-u*.82f, y-u*.72f)
+                path.lineTo(x-u*.22f, y-u*.72f)
+                canvas.drawPath(path, paint)
+            }
+            GlossyIcon.REDO -> {
+                canvas.drawArc(RectF(x-u*.62f, y-u*.62f, x+u*.62f, y+u*.62f), -70f, 245f, false, paint)
+                path.reset()
+                path.moveTo(x+u*.82f, y-u*.12f)
+                path.lineTo(x+u*.82f, y-u*.72f)
+                path.lineTo(x+u*.22f, y-u*.72f)
+                canvas.drawPath(path, paint)
             }
             GlossyIcon.PAN_HAND -> {
                 path.reset()

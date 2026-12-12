@@ -64,6 +64,7 @@ class LightInputController(
                     scaleMode = gestureMode == TransformMode.SCALE,
                     globalAxis = globalAxis
                 )
+                if (activeAxis != null) scene.beginHistoryTransaction()
                 return true
             }
 
@@ -103,6 +104,7 @@ class LightInputController(
                     // on a light marker/gizmo still zooms and pans the viewport.
                     // CameraInputController initializes its multi-touch baseline from
                     // this POINTER_DOWN event; it then owns the rest of this gesture.
+                    scene.endHistoryTransaction()
                     resetGesture()
                     return false
                 }
@@ -117,6 +119,7 @@ class LightInputController(
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!active) return false
+                scene.endHistoryTransaction()
                 resetGesture()
                 return true
             }

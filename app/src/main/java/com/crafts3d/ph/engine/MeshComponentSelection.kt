@@ -66,6 +66,30 @@ class MeshComponentSelectionState {
         secondFace = facePair.secondFace?.copyOf()
     )
 
+    /** Deep snapshot used by Scene Undo/Redo so component selection follows restored mesh geometry. */
+    @Synchronized
+    fun historySnapshot(): MeshComponentSelectionHistorySnapshot =
+        MeshComponentSelectionHistorySnapshot(
+            mode = currentMode,
+            selection = current?.let { it.copy(positions = it.positions.copyOf()) },
+            facePair = facePair.copy(
+                firstFace = facePair.firstFace?.copyOf(),
+                secondFace = facePair.secondFace?.copyOf()
+            )
+        )
+
+    @Synchronized
+    fun restoreHistorySnapshot(snapshot: MeshComponentSelectionHistorySnapshot) {
+        currentMode = snapshot.mode
+        current = snapshot.selection?.let { it.copy(positions = it.positions.copyOf()) }
+        facePair = snapshot.facePair.copy(
+            firstFace = snapshot.facePair.firstFace?.copyOf(),
+            secondFace = snapshot.facePair.secondFace?.copyOf()
+        )
+        revision++
+        facePairListener?.invoke()
+    }
+
     /** Refreshes the persistent single-face lock after its selected cap is transformed. */
     @Synchronized
     fun updateSingleLockedFaceGeometry(face: FloatArray): Boolean {
@@ -196,6 +220,13 @@ data class FacePairSnapshot(
     val secondFace: FloatArray?,
     val message: String? = null
 )
+
+data class MeshComponentSelectionHistorySnapshot(
+    val mode: MeshSelectionMode,
+    val selection: MeshComponentSelection?,
+    val facePair: FacePairSnapshot
+)
+
 
 private data class FaceVector(val x: Double, val y: Double, val z: Double) {
     operator fun minus(other: FaceVector) = FaceVector(x - other.x, y - other.y, z - other.z)

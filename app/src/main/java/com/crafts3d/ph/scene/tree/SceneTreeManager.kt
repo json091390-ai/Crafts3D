@@ -96,8 +96,8 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
         }
     }
 
-    fun addGroup() = scene.addGroup()
-    fun addCube() = scene.addObject(SceneObject(name = "Cube", type = com.crafts3d.ph.scene.SceneObjectType.SHAPE))
+    fun addGroup() = scene.performHistoryAction { scene.addGroup() }
+    fun addCube() = scene.performHistoryAction { scene.addObject(SceneObject(name = "Cube", type = com.crafts3d.ph.scene.SceneObjectType.SHAPE)) }
     fun select(id: String): Boolean {
         val light = lights?.allLights()?.firstOrNull { it.id == id }
         return if (light != null) {
@@ -108,18 +108,18 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
             scene.selectObject(id)
         }
     }
-    fun toggleVisibility(id: String): Boolean {
+    fun toggleVisibility(id: String): Boolean = scene.performHistoryAction {
         val manager = lights
-        return if (manager != null && manager.allLights().any { it.id == id })
+        if (manager != null && manager.allLights().any { it.id == id })
             manager.toggleLightVisibility(id) else scene.toggleVisibility(id)
     }
-    fun toggleLock(id: String): Boolean {
+    fun toggleLock(id: String): Boolean = scene.performHistoryAction {
         val manager = lights
-        return if (manager != null && manager.allLights().any { it.id == id })
+        if (manager != null && manager.allLights().any { it.id == id })
             manager.toggleLightLock(id) else scene.toggleLock(id)
     }
     fun canSetParent(id: String, parentId: String?) = scene.canSetParent(id, parentId)
-    fun setParent(id: String, parentId: String?) = scene.setParent(id, parentId)
+    fun setParent(id: String, parentId: String?) = scene.performHistoryAction { scene.setParent(id, parentId) }
     fun rename(id: String, name: String): Boolean {
         val light = lights?.allLights()?.firstOrNull { it.id == id }
         if (light != null) {
@@ -127,9 +127,9 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
             if (name.isBlank() || manager.allLights().any { it.id != id && it.name.equals(name.trim(), true) }) return false
             return manager.updateLight(light.copy(name = name.trim()))
         }
-        return scene.renameObject(id, name)
+        return scene.performHistoryAction { scene.renameObject(id, name) }
     }
-    fun duplicate(id: String): SceneObject? = scene.duplicateObject(id)
+    fun duplicate(id: String): SceneObject? = scene.performHistoryAction { scene.duplicateObject(id) }
     fun duplicateLight(id: String): com.crafts3d.ph.scene.SceneLight? {
         val duplicate = lights?.duplicateLight(id)
         if (duplicate != null) scene.clearSelection()
@@ -139,7 +139,7 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
     fun delete(id: String): Boolean {
         val manager = lights
         return if (manager != null && manager.allLights().any { it.id == id })
-            manager.removeLight(id) != null else scene.removeSubtree(id)
+            manager.removeLight(id) != null else scene.performHistoryAction { scene.removeSubtree(id) }
     }
     fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
 }

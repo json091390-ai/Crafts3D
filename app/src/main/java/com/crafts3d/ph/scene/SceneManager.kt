@@ -14,6 +14,128 @@ class SceneManager {
     private var projectIdentity = ProjectIdentity()
     private var shadowRevisionValue = 0L
 
+    private data class SceneHistorySnapshot(
+        val projectIdentity: ProjectIdentity,
+        val objects: List<SceneObject>,
+        val selectedObjectId: String?,
+        val activeCameraId: String?,
+        val externalState: Any?,
+        val lights: List<SceneLight>,
+        val selectedLightId: String?
+    )
+
+    private val undoHistory = java.util.ArrayDeque<SceneHistorySnapshot>()
+    private val redoHistory = java.util.ArrayDeque<SceneHistorySnapshot>()
+    private var historyTransactionStart: SceneHistorySnapshot? = null
+    private var captureExternalHistoryState: (() -> Any?)? = null
+    private var restoreExternalHistoryState: ((Any?) -> Unit)? = null
+    private var historyLightManager: LightManager? = null
+    private val maxHistoryEntries = 20
+
+    /** Attach the scene's canonical light registry so Light edits share this history. */
+    fun setLightHistoryManager(manager: LightManager) = synchronized(lock) {
+        historyLightManager = manager
+        manager.attachHistory(this)
+    }
+
+    /** Register editor-owned selection state that must travel with Scene history. */
+    fun setHistoryStateHooks(capture: () -> Any?, restore: (Any?) -> Unit) = synchronized(lock) {
+        captureExternalHistoryState = capture
+        restoreExternalHistoryState = restore
+    }
+
+    private fun copyForHistory(item: SceneObject): SceneObject = item.copy(
+        meshPositions = item.meshPositions?.toList(),
+        meshTopology = item.meshTopology?.let { topology ->
+            topology.copy(
+                vertices = topology.vertices.toList(),
+                edges = topology.edges.toList(),
+                faces = topology.faces.map { it.copy(vertices = it.vertices.toList()) },
+                cutEdges = topology.cutEdges.toList(),
+                subdivisionEdges = topology.subdivisionEdges.toList()
+            )
+        }
+    )
+
+    private fun historySnapshotLocked() = SceneHistorySnapshot(
+        projectIdentity = projectIdentity.copy(),
+        objects = objects.values.map(::copyForHistory),
+        selectedObjectId = selectedObjectId,
+        activeCameraId = activeCameraId,
+        externalState = captureExternalHistoryState?.invoke(),
+        lights = historyLightManager?.allLights().orEmpty(),
+        selectedLightId = historyLightManager?.selectedLightId()
+    )
+
+    private fun hasSameSceneState(first: SceneHistorySnapshot, second: SceneHistorySnapshot): Boolean =
+        first.projectIdentity == second.projectIdentity &&
+            first.objects == second.objects &&
+            first.selectedObjectId == second.selectedObjectId &&
+            first.activeCameraId == second.activeCameraId &&
+            first.lights == second.lights &&
+            first.selectedLightId == second.selectedLightId
+
+    private fun finishHistoryTransactionLocked() {
+        val before = historyTransactionStart ?: return
+        historyTransactionStart = null
+        val after = historySnapshotLocked()
+        if (hasSameSceneState(before, after)) return
+        undoHistory.addLast(before)
+        while (undoHistory.size > maxHistoryEntries) undoHistory.removeFirst()
+        redoHistory.clear()
+    }
+
+    /** Group a completed user operation into one Scene Undo/Redo step. */
+    fun <T> performHistoryAction(action: () -> T): T = synchronized(lock) {
+        val ownsTransaction = historyTransactionStart == null
+        if (ownsTransaction) historyTransactionStart = historySnapshotLocked()
+        try {
+            action()
+        } finally {
+            if (ownsTransaction) finishHistoryTransactionLocked()
+        }
+    }
+
+    /** Begin one multi-frame edit, such as a Gizmo drag. */
+    fun beginHistoryTransaction() = synchronized(lock) {
+        if (historyTransactionStart == null) historyTransactionStart = historySnapshotLocked()
+    }
+
+    /** Finish one multi-frame edit and store it as a single history entry. */
+    fun endHistoryTransaction() = synchronized(lock) {
+        finishHistoryTransactionLocked()
+    }
+
+    fun canUndo(): Boolean = synchronized(lock) { undoHistory.isNotEmpty() }
+    fun canRedo(): Boolean = synchronized(lock) { redoHistory.isNotEmpty() }
+
+    fun undo(): Boolean = synchronized(lock) {
+        finishHistoryTransactionLocked()
+        val previous = undoHistory.pollLast() ?: return@synchronized false
+        redoHistory.addLast(historySnapshotLocked())
+        restoreHistorySnapshotLocked(previous)
+        true
+    }
+
+    fun redo(): Boolean = synchronized(lock) {
+        finishHistoryTransactionLocked()
+        val next = redoHistory.pollLast() ?: return@synchronized false
+        undoHistory.addLast(historySnapshotLocked())
+        restoreHistorySnapshotLocked(next)
+        true
+    }
+
+    private fun restoreHistorySnapshotLocked(snapshot: SceneHistorySnapshot) {
+        objects.clear()
+        snapshot.objects.forEach { item -> objects[item.id] = copyForHistory(item) }
+        projectIdentity = snapshot.projectIdentity.copy()
+        selectedObjectId = snapshot.selectedObjectId?.takeIf { it in objects }
+        activeCameraId = snapshot.activeCameraId?.takeIf { objects[it]?.type == SceneObjectType.CAMERA }
+        restoreExternalHistoryState?.invoke(snapshot.externalState)
+        historyLightManager?.restoreLights(snapshot.lights, snapshot.selectedLightId)
+        shadowRevisionValue++
+    }
+
     /** Monotonic revision for changes that can affect cached shadow maps. */
     fun shadowRevision(): Long = synchronized(lock) { shadowRevisionValue }
 
@@ -591,6 +713,10 @@ class SceneManager {
             selectedObjectId = null
             activeCameraId = restoredActiveCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
                 ?: CameraPerspectiveState.DEFAULT_CAMERA_ID.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
+            // Loading/replacing a project starts a fresh history boundary.
+            undoHistory.clear()
+            redoHistory.clear()
+            historyTransactionStart = null
             true
         }
 

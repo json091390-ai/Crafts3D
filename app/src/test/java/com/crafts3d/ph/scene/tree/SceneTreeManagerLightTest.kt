@@ -80,4 +80,58 @@ class SceneTreeManagerLightTest {
         assertTrue(tree.delete(duplicate.id))
         assertNull(lights.allLights().firstOrNull { it.id == duplicate.id })
     }
+
+    @Test
+    fun lightAddUpdateAndDeleteParticipateInUndoRedoHistory() {
+        val scene = SceneManager()
+        val lights = LightManager()
+        scene.setLightHistoryManager(lights)
+
+        val point = lights.addLight(LightType.POINT, "History Point")
+        assertEquals(1, lights.lightCount())
+        assertEquals(point.id, lights.selectedLightId())
+
+        assertTrue(scene.undo())
+        assertEquals(0, lights.lightCount())
+        assertTrue(scene.redo())
+        assertEquals(point.id, lights.selectedLightId())
+
+        val edited = point.copy(properties = point.properties.copy(intensity = 7f))
+        assertTrue(lights.updateLight(edited))
+        assertEquals(7f, lights.allLights().single().properties.intensity, 0f)
+        assertTrue(scene.undo())
+        assertEquals(1f, lights.allLights().single().properties.intensity, 0f)
+        assertTrue(scene.redo())
+        assertEquals(7f, lights.allLights().single().properties.intensity, 0f)
+
+        assertNotNull(lights.removeLight(point.id))
+        assertEquals(0, lights.lightCount())
+        assertTrue(scene.undo())
+        assertEquals(point.id, lights.allLights().single().id)
+    }
+
+    @Test
+    fun geometryAndLightActionsShareOneOrderedHistory() {
+        val scene = SceneManager()
+        val lights = LightManager()
+        scene.setLightHistoryManager(lights)
+        val cube = SceneObject(name = "History Cube", type = SceneObjectType.SHAPE)
+
+        assertTrue(scene.performHistoryAction { scene.addObject(cube) })
+        val light = lights.addLight(LightType.SPOT, "History Spot")
+        assertNotNull(light)
+        assertEquals(1, scene.allObjects().count { it.id == cube.id })
+        assertEquals(1, lights.lightCount())
+
+        assertTrue(scene.undo())
+        assertEquals(0, lights.lightCount())
+        assertEquals(1, scene.allObjects().count { it.id == cube.id })
+        assertTrue(scene.undo())
+        assertNull(scene.getObject(cube.id))
+
+        assertTrue(scene.redo())
+        assertNotNull(scene.getObject(cube.id))
+        assertTrue(scene.redo())
+        assertEquals(light.id, lights.allLights().single().id)
+    }
 }

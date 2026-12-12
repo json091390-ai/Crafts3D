@@ -1,0 +1,140 @@
+package com.crafts3d.ph.scene
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import com.crafts3d.ph.scene.tree.SceneTreeManager
+import com.crafts3d.ph.engine.MeshComponentSelectionHistorySnapshot
+import com.crafts3d.ph.engine.MeshComponentSelectionState
+
+class SceneManagerHistoryTest {
+    @Test
+    fun gizmoTransformUndoRedoRestoresObjectTransform() {
+        val scene = SceneManager()
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.performHistoryAction { scene.addObject(cube) })
+        assertTrue(scene.selectObject(cube.id))
+        val intermediate = Transform3D(position = Vector3(1f, 0f, 0f))
+        val moved = Transform3D(position = Vector3(3f, 2f, -1f))
+        scene.beginHistoryTransaction()
+        assertTrue(scene.updateTransform(cube.id, intermediate))
+        assertTrue(scene.updateTransform(cube.id, moved))
+        scene.endHistoryTransaction()
+        assertEquals(moved, scene.getObject(cube.id)?.transform)
+        assertTrue(scene.undo())
+        assertEquals(Transform3D(), scene.getObject(cube.id)?.transform)
+        assertTrue(scene.redo())
+        assertEquals(moved, scene.getObject(cube.id)?.transform)
+    }
+
+    @Test
+    fun deleteUndoRedoRestoresSceneObjectAndSelection() {
+        val scene = SceneManager()
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        scene.performHistoryAction {
+            assertTrue(scene.addObject(cube))
+            assertTrue(scene.selectObject(cube.id))
+        }
+        scene.performHistoryAction { assertTrue(scene.removeSubtree(cube.id)) }
+        assertNull(scene.getObject(cube.id))
+        assertTrue(scene.undo())
+        assertEquals(cube.id, scene.selectedObjectId())
+        assertEquals("Cube", scene.getObject(cube.id)?.name)
+        assertTrue(scene.redo())
+        assertNull(scene.getObject(cube.id))
+    }
+
+    @Test
+    fun meshGeometryAndObjectPropertiesAreRestoredTogether() {
+        val scene = SceneManager()
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        scene.performHistoryAction { assertTrue(scene.addObject(cube)) }
+        val topology = MeshTopology(
+            vertices = listOf(Vector3(0f, 0f, 0f), Vector3(1f, 0f, 0f), Vector3(0f, 1f, 0f)),
+            edges = listOf(MeshEdge(0, 1), MeshEdge(1, 2), MeshEdge(2, 0)),
+            faces = listOf(MeshFace(listOf(0, 1, 2)))
+        )
+        val positions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        scene.performHistoryAction {
+            assertTrue(scene.updateMeshGeometry(cube.id, positions, topology))
+            assertTrue(scene.renameObject(cube.id, "Triangle"))
+            assertTrue(scene.toggleVisibility(cube.id))
+        }
+        assertEquals("Triangle", scene.getObject(cube.id)?.name)
+        assertEquals(positions, scene.getObject(cube.id)?.meshPositions)
+        assertFalse(scene.getObject(cube.id)?.visible ?: true)
+        assertTrue(scene.undo())
+        val restored = scene.getObject(cube.id)
+        assertEquals("Cube", restored?.name)
+        assertNull(restored?.meshPositions)
+        assertTrue(restored?.visible ?: false)
+        assertTrue(scene.redo())
+        val redone = scene.getObject(cube.id)
+        assertEquals("Triangle", redone?.name)
+        assertEquals(positions, redone?.meshPositions)
+        assertFalse(redone?.visible ?: true)
+    }
+
+    @Test
+    fun componentSelectionRestoresWithGeometryUndoAndRedo() {
+        val scene = SceneManager()
+        val selection = MeshComponentSelectionState()
+        scene.setHistoryStateHooks(
+            capture = { selection.historySnapshot() },
+            restore = { snapshot ->
+                (snapshot as? MeshComponentSelectionHistorySnapshot)
+                    ?.let(selection::restoreHistorySnapshot)
+            }
+        )
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        scene.performHistoryAction { assertTrue(scene.addObject(cube)) }
+
+        val originalSelection = floatArrayOf(0f, 0f, 0f)
+        val movedSelection = floatArrayOf(1f, 0f, 0f)
+        selection.select(cube.id, originalSelection)
+        scene.beginHistoryTransaction()
+        assertTrue(scene.updateMeshPositions(
+            cube.id,
+            listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        ))
+        selection.select(cube.id, movedSelection)
+        scene.endHistoryTransaction()
+
+        assertTrue(selection.snapshot()!!.positions.contentEquals(movedSelection))
+        assertTrue(scene.undo())
+        assertTrue(selection.snapshot()!!.positions.contentEquals(originalSelection))
+        assertNull(scene.getObject(cube.id)?.meshPositions)
+        assertTrue(scene.redo())
+        assertTrue(selection.snapshot()!!.positions.contentEquals(movedSelection))
+    }
+
+    @Test
+    fun sceneTreeListStaysSynchronizedAcrossUndoAndRedo() {
+        val scene = SceneManager()
+        val sceneTree = SceneTreeManager(scene)
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+
+        scene.performHistoryAction { assertTrue(scene.addObject(cube)) }
+        assertTrue(sceneTree.items().any { it.id == cube.id })
+
+        assertTrue(scene.undo())
+        assertFalse(sceneTree.items().any { it.id == cube.id })
+
+        assertTrue(scene.redo())
+        assertTrue(sceneTree.items().any { it.id == cube.id })
+    }
+
+    @Test
+    fun newEditAfterUndoClearsRedoBranch() {
+        val scene = SceneManager()
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        scene.performHistoryAction { assertTrue(scene.addObject(cube)) }
+        assertTrue(scene.undo())
+        assertTrue(scene.canRedo())
+        val sphere = SceneObject(name = "Sphere", type = SceneObjectType.SHAPE)
+        scene.performHistoryAction { assertTrue(scene.addObject(sphere)) }
+        assertFalse(scene.canRedo())
+    }
+}
