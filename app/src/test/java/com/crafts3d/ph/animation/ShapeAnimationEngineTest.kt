@@ -90,6 +90,31 @@ class ShapeAnimationEngineTest {
     }
 
     @Test
+    fun shapeOwnedBezierInterpolationChangesOnlySelectedShapesKeyframeTrack() {
+        val session = ShapeAnimationSession()
+        val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
+        assertTrue(session.createState("cube", "A", "State A", oneMinute))
+        assertTrue(session.createState("sphere", "A", "State A", oneMinute))
+        assertTrue(session.addKeyframe("cube", "A", 0L, Transform3D()))
+        assertTrue(session.addKeyframe("cube", "A", 60_000L, Transform3D(position = Vector3(10f, 0f, 0f))))
+        assertTrue(session.addKeyframe("sphere", "A", 0L, Transform3D()))
+        assertTrue(session.addKeyframe("sphere", "A", 60_000L, Transform3D(position = Vector3(0f, 10f, 0f))))
+
+        val custom = InterpolationSettings(
+            InterpolationMode.CUSTOM,
+            InterpolationCurve(0.2f, 0.0f, 0.8f, 1.0f)
+        )
+        assertTrue(session.setInterpolation("cube", "A", 0L, custom))
+        assertEquals(custom, session.interpolationSettings("cube", "A", 0L))
+        assertTrue(session.hasExplicitInterpolation("cube", "A", 0L))
+        assertFalse(session.hasExplicitInterpolation("sphere", "A", 0L))
+        assertFalse(session.setInterpolation("cube", "A", 1_000L, custom))
+        assertFalse(session.setInterpolation("cube", "A", 0L, custom.copy(
+            curve = InterpolationCurve(2f, 0f, 0.5f, 1f)
+        )))
+    }
+
+    @Test
     fun frameSmoothnessShapesMotionTimingWithoutChangingFrameDuration() {
         val engine = ShapeAnimationEngine()
         val tunedFrames = listOf(
