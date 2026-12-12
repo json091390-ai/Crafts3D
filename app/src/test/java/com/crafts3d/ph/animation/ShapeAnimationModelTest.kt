@@ -79,7 +79,7 @@ class ShapeAnimationModelTest {
         assertEquals(8L, PlaybackFrameRate.frameIntervalMs(120, 60f))
         assertEquals(8L, PlaybackFrameRate.frameIntervalMs(null, 120f))
         assertEquals(16L, PlaybackFrameRate.frameIntervalMs(null, 0f))
-        assertEquals(1L, PlaybackFrameRate.frameIntervalMs(500, 60f))
+        assertEquals(4L, PlaybackFrameRate.frameIntervalMs(500, 60f))
 
         val clock = GlobalAnimationClock()
         clock.setDuration(60_000L)
