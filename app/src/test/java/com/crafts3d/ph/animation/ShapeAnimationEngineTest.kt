@@ -167,4 +167,29 @@ class ShapeAnimationEngineTest {
         assertEquals("A", session.activeStateForShape("sphere"))
         assertEquals(mapOf("cube" to "B", "sphere" to "A"), session.activeStatesSnapshot())
     }
+
+    @Test
+    fun selectedShapeCreatesIndependentStateIdsAndRequestedFrameSegments() {
+        val session = ShapeAnimationSession()
+
+        assertNull(session.createNextState(frameCount = 2, durationMs = 60_000L))
+        assertTrue(session.selectShape("cube"))
+        val cubeA = session.createNextState(frameCount = 2, durationMs = 60_000L)!!
+        assertEquals("A", cubeA.stateId)
+        assertEquals(listOf(1, 2), cubeA.frames.map { it.frameNumber })
+        assertEquals(listOf(0L to 30_000L, 30_000L to 60_000L), cubeA.frames.map { it.startTimeMs to it.endTimeMs })
+
+        val cubeB = session.createNextState(frameCount = 3, durationMs = 90_000L)!!
+        assertEquals("B", cubeB.stateId)
+        assertEquals(listOf(30_000L, 30_000L, 30_000L), cubeB.frames.map { it.durationMs })
+
+        assertTrue(session.selectShape("sphere"))
+        val sphereA = session.createNextState(frameCount = 1, durationMs = 60_000L)!!
+        assertEquals("A", sphereA.stateId)
+        assertEquals("A", session.activeStateForShape("sphere"))
+        assertEquals("B", session.activeStateForShape("cube"))
+        assertFalse(session.createNextState(frameCount = 0, durationMs = 60_000L) != null)
+        assertFalse(session.createNextState(frameCount = 2, durationMs = 1L) != null)
+    }
+
 }
