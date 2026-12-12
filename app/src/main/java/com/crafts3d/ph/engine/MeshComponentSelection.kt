@@ -164,7 +164,10 @@ class MeshComponentSelectionState {
     @Synchronized
     fun selectFaces(objectId: String, faces: Iterable<FloatArray>): FaceSelectionSet? {
         if (currentMode != MeshSelectionMode.FACE || objectId.isBlank()) return faceSelections
-        var selected = faceSelections?.takeIf { it.objectId == objectId } ?: FaceSelectionSet.empty(objectId)
+        var selected = faceSelections?.takeIf { it.objectId == objectId }
+            ?: current?.takeIf { it.objectId == objectId && it.mode == MeshSelectionMode.FACE }
+                ?.let { FaceSelectionSet.of(objectId, listOf(it.positions)) }
+            ?: FaceSelectionSet.empty(objectId)
         faces.forEach { selected = selected.add(it) }
         if (selected.faces.isEmpty()) return faceSelections
         faceSelections = selected
