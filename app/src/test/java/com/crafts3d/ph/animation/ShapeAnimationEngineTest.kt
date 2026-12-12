@@ -317,6 +317,41 @@ class ShapeAnimationEngineTest {
     }
 
     @Test
+    fun projectSnapshotAndRestoreKeepIndependentShapeStatePathMotionTracks() {
+        val session = ShapeAnimationSession()
+        val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
+        assertTrue(session.createState("cube", "A", "Cube A", oneMinute))
+        assertTrue(session.createState("sphere", "A", "Sphere A", oneMinute))
+        val cubePath = BezierMotionPath(
+            "cube-path", "Cube Path",
+            listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(8f, 0f, 0f)))
+        )
+        val spherePath = BezierMotionPath(
+            "sphere-path", "Sphere Path",
+            listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(0f, 6f, 0f)))
+        )
+        val cubeTrack = ShapeStatePathMotionTrack(
+            "cube", "A", cubePath, PathMotionAttachment("cube", cubePath.id),
+            PathMotionTimelineSettings(60_000L, FrameFpsSettings(FrameFpsMode.MANUAL, 30), 0.8f),
+            followOrientation = false
+        )
+        val sphereTrack = ShapeStatePathMotionTrack(
+            "sphere", "A", spherePath, PathMotionAttachment("sphere", spherePath.id),
+            PathMotionTimelineSettings(45_000L, FrameFpsSettings(FrameFpsMode.MANUAL, 24), 1.2f),
+            followOrientation = true
+        )
+        assertTrue(session.setPathMotionTrack(cubeTrack))
+        assertTrue(session.setPathMotionTrack(sphereTrack))
+        val saved = session.projectData(globalFps = 60)
+
+        val restored = ShapeAnimationSession()
+        assertTrue(restored.restore(saved))
+        assertEquals(cubeTrack, restored.pathMotionTrack("cube", "A"))
+        assertEquals(sphereTrack, restored.pathMotionTrack("sphere", "A"))
+        assertEquals(mapOf("cube" to "A", "sphere" to "A"), restored.activeStatesSnapshot())
+    }
+
+    @Test
     fun removingShapeStateAlsoRemovesItsPathMotionTrack() {
         val engine = ShapeAnimationEngine()
         val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
