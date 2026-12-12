@@ -55,7 +55,7 @@ class ShapeAnimationEngineTest {
         val restored = ShapeAnimationEngine()
         assertTrue(restored.restore(payload))
         assertEquals(payload.states, restored.snapshots())
-        assertEquals(2, restored.statesForShape("cube").size.coerceAtLeast(1))
+        assertEquals(1, restored.statesForShape("cube").size)
         assertEquals(5f, restored.evaluate("sphere", "A", 60_000L)!!.position.y, 0.001f)
     }
 
