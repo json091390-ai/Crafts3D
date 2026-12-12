@@ -21,7 +21,10 @@ class ShapeAnimationTimelinePanel(
     context: Context,
     private val session: ShapeAnimationSession,
     private val transformProvider: (String) -> Transform3D?,
-    private val onPlayheadChanged: (Long) -> Unit
+    private val onPlayheadChanged: (Long) -> Unit,
+    private val onPlayRequested: () -> Unit,
+    private val onPauseRequested: () -> Unit,
+    private val onStopRequested: () -> Unit
 ) : LinearLayout(context) {
     private val title = TextView(context)
     private val stateRow = LinearLayout(context)
@@ -30,7 +33,7 @@ class ShapeAnimationTimelinePanel(
     private val frameLabel = TextView(context)
     private val stateButtons = mutableListOf<Button>()
     private var currentTimeMs = 0L
-    private var selectedDurationMs = 1_000L
+    private var sceneDurationMs = 1_000L
 
     init {
         orientation = VERTICAL
@@ -56,8 +59,21 @@ class ShapeAnimationTimelinePanel(
             text = "+ Key"
             setOnClickListener { captureKeyframe() }
         }
-        controls.addView(addState, LayoutParams(0, dp(40), 1f))
-        controls.addView(addKey, LayoutParams(0, dp(40), 1f))
+        val play = Button(context).apply {
+            text = "Play"
+            setOnClickListener { onPlayRequested() }
+        }
+        val pause = Button(context).apply {
+            text = "Pause"
+            setOnClickListener { onPauseRequested() }
+        }
+        val stop = Button(context).apply {
+            text = "Stop"
+            setOnClickListener { onStopRequested() }
+        }
+        listOf(addState, addKey, play, pause, stop).forEach {
+            controls.addView(it, LayoutParams(0, dp(40), 1f))
+        }
         addView(controls, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
         timeLabel.setTextColor(Color.LTGRAY)
@@ -67,7 +83,7 @@ class ShapeAnimationTimelinePanel(
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
-                currentTimeMs = selectedDurationMs * progress / 1_000L
+                currentTimeMs = sceneDurationMs * progress / 1_000L
                 updateTimeLabel()
                 onPlayheadChanged(currentTimeMs)
             }
@@ -93,9 +109,9 @@ class ShapeAnimationTimelinePanel(
                 isAllCaps = false
                 setOnClickListener {
                     session.selectState(state.shapeId, state.stateId)
-                    selectedDurationMs = state.durationMs.coerceAtLeast(1L)
-                    currentTimeMs = currentTimeMs.coerceIn(0L, selectedDurationMs)
-                    seekBar.progress = (currentTimeMs * 1_000L / selectedDurationMs).toInt()
+                    refresh()
+                    currentTimeMs = currentTimeMs.coerceIn(0L, sceneDurationMs)
+                    seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
                     refresh()
                     onPlayheadChanged(currentTimeMs)
                 }
@@ -107,20 +123,30 @@ class ShapeAnimationTimelinePanel(
         states.forEachIndexed { index, state ->
             stateButtons.getOrNull(index)?.alpha = if (state.stateId == activeId) 1f else 0.55f
         }
+        val project = session.projectData()
+        val activeStates = project.states.filter { state ->
+            project.activeStateByShape[state.shapeId] == state.stateId
+        }
+        sceneDurationMs = (activeStates.maxOfOrNull { it.durationMs } ?: 1_000L).coerceAtLeast(1L)
         val active = states.firstOrNull { it.stateId == activeId }
         if (active != null) {
-            selectedDurationMs = active.durationMs.coerceAtLeast(1L)
-            currentTimeMs = currentTimeMs.coerceIn(0L, selectedDurationMs)
-            seekBar.progress = (currentTimeMs * 1_000L / selectedDurationMs).toInt()
+            currentTimeMs = currentTimeMs.coerceIn(0L, sceneDurationMs)
+            seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
             frameLabel.text = active.frames.joinToString("   ") {
                 "FRAME [${it.frameNumber}] ${formatTime(it.startTimeMs)}–${formatTime(it.endTimeMs)}"
             }
         } else {
-            selectedDurationMs = 1_000L
-            currentTimeMs = 0L
-            seekBar.progress = 0
+            currentTimeMs = currentTimeMs.coerceIn(0L, sceneDurationMs)
+            seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
             frameLabel.text = "No State yet — create one for this Shape."
         }
+        updateTimeLabel()
+    }
+
+    /** Updates the shared scene playhead without generating a user-seek callback. */
+    fun setPlaybackTime(timeMs: Long) {
+        currentTimeMs = timeMs.coerceIn(0L, sceneDurationMs)
+        seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
         updateTimeLabel()
     }
 
@@ -157,7 +183,7 @@ class ShapeAnimationTimelinePanel(
                 val created = session.createNextState(count, millis)
                 if (created != null) {
                     currentTimeMs = 0L
-                    selectedDurationMs = created.durationMs
+                    refresh()
                     refresh()
                     onPlayheadChanged(0L)
                 }
@@ -174,7 +200,7 @@ class ShapeAnimationTimelinePanel(
     }
 
     private fun updateTimeLabel() {
-        timeLabel.text = "PLAYHEAD  ${formatTime(currentTimeMs)} / ${formatTime(selectedDurationMs)}"
+        timeLabel.text = "GLOBAL PLAYHEAD  ${formatTime(currentTimeMs)} / ${formatTime(sceneDurationMs)}"
     }
 
     private fun formatTime(ms: Long): String = String.format(
