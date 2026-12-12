@@ -48,6 +48,7 @@ import com.crafts3d.ph.engine.VertexSelectionRect
 import com.crafts3d.ph.engine.Renderer3D
 import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.animation.AnimationEngine
+import com.crafts3d.ph.animation.ShapeAnimationEngine
 import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.animation.AnimationRecorder
@@ -80,6 +81,7 @@ class FullscreenEditor(
     private val camera = Camera3D()
     private val scene = SceneManager()
     private val animationEngine = AnimationEngine()
+    private val shapeAnimationEngine = ShapeAnimationEngine()
     private val pathMotionStore = PathMotionProjectStore()
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
@@ -2132,7 +2134,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId())
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId(), shapeAnimationEngine.projectData())
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -2168,19 +2170,22 @@ class FullscreenEditor(
                 val previousObjects = scene.allObjects()
                 val previousActiveCameraId = scene.activeCameraId()
                 val previousAnimation = animationEngine.snapshots()
+                val previousShapeAnimation = shapeAnimationEngine.projectData()
                 val previousPathMotion = pathMotionStore.snapshot()
                 val previousLights = lightManager.allLights()
                 val previousSelectedLightId = lightManager.selectedLightId()
                 val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
                 val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
-                    animationEngine.canRestoreSnapshots(document.animation.states)
+                    animationEngine.canRestoreSnapshots(document.animation.states) &&
+                    shapeAnimationEngine.canRestore(document.shapeAnimation)
                 val pathMotionPayloadValid = document != null &&
                     pathMotionStore.canRestore(document.pathMotion, incomingPathMotionTargetIds)
                 val sceneReplaced = animationPayloadValid && pathMotionPayloadValid &&
                     scene.replaceScene(document!!.identity, document.objects, document.activeCameraId)
                 val animationRestored = sceneReplaced &&
-                    animationEngine.restoreSnapshots(document!!.animation.states)
+                    animationEngine.restoreSnapshots(document!!.animation.states) &&
+                    shapeAnimationEngine.restore(document.shapeAnimation)
                 val pathMotionRestored = sceneReplaced && animationRestored &&
                     pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
                 val lightsRestored = sceneReplaced &&
@@ -2190,6 +2195,7 @@ class FullscreenEditor(
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
+                    shapeAnimationEngine.restore(previousShapeAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
                 }
