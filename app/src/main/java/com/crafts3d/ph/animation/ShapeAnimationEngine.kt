@@ -216,6 +216,48 @@ class ShapeAnimationSession(
     @Synchronized
     fun selectedShape(): String? = selectedShapeId
 
+    /**
+     * Creates the next State for the currently selected Shape.
+     * State names are scoped per Shape, so Cube and Sphere may both start at A.
+     * Frame segments divide the requested total duration evenly and remain contiguous.
+     */
+    @Synchronized
+    fun createNextState(frameCount: Int, durationMs: Long): ShapeAnimationStateSnapshot? {
+        val shapeId = selectedShapeId ?: return null
+        if (frameCount !in 1..ShapeAnimationStateSnapshot.MAX_FRAMES_PER_STATE ||
+            durationMs < frameCount.toLong() ||
+            durationMs > AnimationDuration.MAX_DURATION_MILLIS
+        ) return null
+
+        val existingIds = engine.statesForShape(shapeId).map { it.stateId }.toSet()
+        var index = 0
+        var stateId = stateLabel(index)
+        while (stateId in existingIds) {
+            index += 1
+            stateId = stateLabel(index)
+        }
+
+        val segments = (0 until frameCount).map { segmentIndex ->
+            val start = durationMs * segmentIndex / frameCount
+            val end = durationMs * (segmentIndex + 1) / frameCount
+            AnimationFrameSegment(segmentIndex + 1, start, end)
+        }
+        val displayName = "State $stateId"
+        if (!createState(shapeId, stateId, displayName, segments)) return null
+        return engine.stateSnapshot(shapeId, stateId)
+    }
+
+    private fun stateLabel(index: Int): String {
+        var value = index + 1
+        val result = StringBuilder()
+        while (value > 0) {
+            value -= 1
+            result.insert(0, ('A'.code + value % 26).toChar())
+            value /= 26
+        }
+        return result.toString()
+    }
+
     @Synchronized
     fun statesForSelectedShape(): List<ShapeAnimationStateSnapshot> {
         val shapeId = selectedShapeId ?: return emptyList()
