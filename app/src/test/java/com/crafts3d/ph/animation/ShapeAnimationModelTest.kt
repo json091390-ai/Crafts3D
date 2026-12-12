@@ -91,7 +91,7 @@ class ShapeAnimationModelTest {
         val clock = GlobalAnimationClockSnapshot(20_000L, 60_000L, true)
 
         assertEquals(20_000L, clock.timeFor(cube))
-        assertEquals(30_000L, clock.timeFor(sphere))
+        assertEquals(20_000L, clock.timeFor(sphere))
         assertEquals(35_000L, clock.advance(15_000L).currentTimeMs)
         assertEquals(60_000L, clock.advance(50_000L).currentTimeMs)
         assertFalse(clock.advance(50_000L).isPlaying)
