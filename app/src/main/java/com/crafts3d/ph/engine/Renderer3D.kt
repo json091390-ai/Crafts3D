@@ -207,6 +207,68 @@ class Renderer3D(
         return VertexBoxSelection.select(projected, rect)
     }
 
+    /**
+     * Projects authoritative editable topology faces into screen space and returns
+     * every polygon intersecting the drag rectangle. Unlike vertex selection, this
+     * keeps each polygon loop intact and never selects render-triangle diagonals.
+     */
+    fun facesInsideScreenRect(objectId: String, rect: VertexSelectionRect): List<FloatArray> {
+        val item = scene.getObject(objectId) ?: return emptyList()
+        if (!scene.isEffectivelyVisible(objectId) || !item.selectable || item.locked) return emptyList()
+        val world = scene.worldMatrix(objectId) ?: return emptyList()
+        val topology = item.meshTopology ?: if (item.meshPositions == null) {
+            MeshTopologyFactory.create(item.primitive)
+        } else {
+            return emptyList()
+        }
+        if (!topology.isValid()) return emptyList()
+
+        val frame = interactionFrame
+        val width = frame[2].coerceAtLeast(1)
+        val height = frame[3].coerceAtLeast(1)
+        val left = frame[0]
+        val screenTop = viewportHeight - (frame[1] + height)
+        val projectedFaces = ArrayList<ProjectedMeshFace>(topology.faces.size)
+        val worldPoint = FloatArray(4)
+        val clip = FloatArray(4)
+
+        for (face in topology.faces) {
+            val localPositions = FloatArray(face.vertices.size * 3)
+            val screenPositions = FloatArray(face.vertices.size * 2)
+            val clipDepths = FloatArray(face.vertices.size)
+            var visible = true
+            face.vertices.forEachIndexed { index, vertexIndex ->
+                val vertex = topology.vertices[vertexIndex]
+                val x = vertex.x
+                val y = vertex.y
+                val z = vertex.z
+                localPositions[index * 3] = x
+                localPositions[index * 3 + 1] = y
+                localPositions[index * 3 + 2] = z
+                Matrix.multiplyMV(worldPoint, 0, world, 0, floatArrayOf(x, y, z, 1f), 0)
+                Matrix.multiplyMV(clip, 0, interactionViewProjection, 0, worldPoint, 0)
+                if (!clip.all { it.isFinite() } || clip[3] <= 0.000001f) {
+                    visible = false
+                } else {
+                    val ndcX = clip[0] / clip[3]
+                    val ndcY = clip[1] / clip[3]
+                    val ndcZ = clip[2] / clip[3]
+                    if (!ndcX.isFinite() || !ndcY.isFinite() || !ndcZ.isFinite() ||
+                        ndcZ < -1f || ndcZ > 1f
+                    ) {
+                        visible = false
+                    } else {
+                        screenPositions[index * 2] = left + (ndcX + 1f) * 0.5f * width
+                        screenPositions[index * 2 + 1] = screenTop + (1f - ndcY) * 0.5f * height
+                        clipDepths[index] = ndcZ
+                    }
+                }
+            }
+            if (visible) projectedFaces += ProjectedMeshFace(localPositions, screenPositions, clipDepths)
+        }
+        return FaceBoxSelection.select(projectedFaces, rect)
+    }
+
     /** Converts a screen touch into a world-space point on the editor floor (Y=0). */
     fun screenToFloor(screenX: Float, screenY: Float): com.crafts3d.ph.scene.Vector3? {
         val frame = interactionFrame
