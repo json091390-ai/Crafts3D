@@ -185,3 +185,87 @@ data class GlobalAnimationClockSnapshot(
         }
     }
 }
+
+
+/**
+ * Runtime controller for the single scene-wide animation clock.
+ * Callers supply monotonic elapsed-realtime milliseconds (never wall-clock time).
+ * FPS controls how often the viewport is refreshed; it does not affect elapsed time.
+ */
+class GlobalAnimationClock {
+    private var durationMs: Long = 0L
+    private var currentTimeMs: Long = 0L
+    private var startedAtElapsedMs: Long = 0L
+    private var playing: Boolean = false
+    private var loopEnabled: Boolean = false
+
+    @Synchronized
+    fun setDuration(durationMs: Long) {
+        this.durationMs = durationMs.coerceAtLeast(0L)
+        currentTimeMs = currentTimeMs.coerceAtMost(this.durationMs)
+        if (this.durationMs == 0L || (!loopEnabled && currentTimeMs >= this.durationMs)) {
+            playing = false
+        }
+    }
+
+    @Synchronized
+    fun setLoopEnabled(enabled: Boolean) {
+        loopEnabled = enabled
+    }
+
+    /** Starts or resumes. Starting from the end begins a fresh scene pass at zero. */
+    @Synchronized
+    fun play(nowElapsedMs: Long): Boolean {
+        if (durationMs <= 0L) return false
+        if (currentTimeMs >= durationMs) currentTimeMs = 0L
+        startedAtElapsedMs = nowElapsedMs
+        playing = true
+        return true
+    }
+
+    @Synchronized
+    fun pause(nowElapsedMs: Long): GlobalAnimationClockSnapshot {
+        if (playing) currentTimeMs = currentTimeAt(nowElapsedMs)
+        playing = false
+        return snapshotInternal()
+    }
+
+    @Synchronized
+    fun stop(): GlobalAnimationClockSnapshot {
+        playing = false
+        currentTimeMs = 0L
+        return snapshotInternal()
+    }
+
+    /** Seeking while playing re-anchors elapsed time without interrupting playback. */
+    @Synchronized
+    fun seek(timeMs: Long, nowElapsedMs: Long): GlobalAnimationClockSnapshot {
+        currentTimeMs = timeMs.coerceIn(0L, durationMs)
+        if (playing) startedAtElapsedMs = nowElapsedMs
+        if (!loopEnabled && currentTimeMs >= durationMs) playing = false
+        return snapshotInternal()
+    }
+
+    @Synchronized
+    fun snapshot(nowElapsedMs: Long): GlobalAnimationClockSnapshot {
+        if (playing) {
+            currentTimeMs = currentTimeAt(nowElapsedMs)
+            if (!loopEnabled && currentTimeMs >= durationMs) playing = false
+        }
+        return snapshotInternal()
+    }
+
+    private fun currentTimeAt(nowElapsedMs: Long): Long {
+        val elapsed = (nowElapsedMs - startedAtElapsedMs).coerceAtLeast(0L)
+        val total = if (Long.MAX_VALUE - currentTimeMs < elapsed) Long.MAX_VALUE else currentTimeMs + elapsed
+        if (durationMs <= 0L) return 0L
+        return if (loopEnabled) total % durationMs else total.coerceAtMost(durationMs)
+    }
+
+    private fun snapshotInternal() = GlobalAnimationClockSnapshot(
+        currentTimeMs = currentTimeMs,
+        durationMs = durationMs,
+        isPlaying = playing,
+        loopEnabled = loopEnabled
+    )
+}
