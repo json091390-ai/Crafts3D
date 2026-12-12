@@ -12,6 +12,10 @@ import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.BezierPathPoint
 import com.crafts3d.ph.animation.PathMotionAttachment
 import com.crafts3d.ph.animation.PathMotionProjectData
+import com.crafts3d.ph.animation.AnimationFrameSegment
+import com.crafts3d.ph.animation.ShapeAnimationStateSnapshot
+import com.crafts3d.ph.animation.TimedTransformKeyframe
+import com.crafts3d.ph.animation.ShapeAnimationProjectData
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
