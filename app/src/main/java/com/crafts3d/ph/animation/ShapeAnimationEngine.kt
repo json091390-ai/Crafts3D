@@ -2,6 +2,7 @@ package com.crafts3d.ph.animation
 
 import com.crafts3d.ph.scene.Transform3D
 import java.util.LinkedHashMap
+import kotlin.math.pow
 
 /**
  * Shape-scoped animation engine.
@@ -126,7 +127,15 @@ class ShapeAnimationEngine {
     fun evaluate(shapeId: String, stateId: String, timeMs: Long): Transform3D? {
         val owned = statesByShape[shapeId]?.get(stateId) ?: return null
         val clamped = timeMs.coerceIn(0L, owned.frames.last().endTimeMs)
-        return enginesByShape[shapeId]?.evaluate(stateId, shapeId, clamped.toInt())
+        val frame = owned.frames.firstOrNull { clamped < it.endTimeMs } ?: owned.frames.last()
+        // Smoothness biases the time curve inside this Frame; 1.0 is neutral.
+        // It reshapes interpolation timing without changing Frame or State duration.
+        val progress = ((clamped - frame.startTimeMs).toDouble() / frame.durationMs.toDouble())
+            .coerceIn(0.0, 1.0)
+        val exponent = 2.0.pow((frame.smoothness - 1f).toDouble())
+        val shapedProgress = progress.pow(exponent)
+        val shapedTime = frame.startTimeMs + (shapedProgress * frame.durationMs).toLong()
+        return enginesByShape[shapeId]?.evaluate(stateId, shapeId, shapedTime.toInt())
     }
 
     @Synchronized
