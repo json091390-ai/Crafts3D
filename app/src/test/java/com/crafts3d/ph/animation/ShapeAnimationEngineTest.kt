@@ -133,6 +133,28 @@ class ShapeAnimationEngineTest {
     }
 
     @Test
+    fun sessionProjectRoundTripPreservesEveryShapesActiveState() {
+        val source = ShapeAnimationSession()
+        val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
+        assertTrue(source.createState("cube", "A", "State A", oneMinute))
+        assertTrue(source.createState("cube", "B", "State B", oneMinute))
+        assertTrue(source.createState("sphere", "A", "State A", oneMinute))
+        assertTrue(source.selectState("cube", "B"))
+        assertTrue(source.selectShape("sphere"))
+
+        val payload = source.projectData(globalFps = 60)
+        val restored = ShapeAnimationSession()
+        assertTrue(restored.canRestore(payload))
+        assertTrue(restored.restore(payload))
+
+        assertEquals(mapOf("cube" to "B", "sphere" to "A"), restored.activeStatesSnapshot())
+        assertTrue(restored.selectShape("cube"))
+        assertEquals(listOf("A", "B"), restored.statesForSelectedShape().map { it.stateId })
+        assertEquals("B", restored.activeStateForShape("cube"))
+        assertEquals("A", restored.activeStateForShape("sphere"))
+    }
+
+    @Test
     fun selectingAnotherStateChangesOnlyThatShapesAnimationContext() {
         val session = ShapeAnimationSession()
         val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
