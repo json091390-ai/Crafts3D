@@ -37,7 +37,8 @@ class CameraInputController(
     private val onPairedScaleDrag: ((Float) -> Unit)? = null,
     private val onObjectTransformCommitted: ((String, Transform3D) -> Unit)? = null,
     private val onVertexBoxSelection: ((String, VertexSelectionRect) -> FloatArray)? = null,
-    private val onVertexBoxPreviewChanged: ((VertexSelectionRect?) -> Unit)? = null
+    private val onVertexBoxPreviewChanged: ((VertexSelectionRect?) -> Unit)? = null,
+    private val onFaceBoxSelection: ((String, VertexSelectionRect) -> List<FloatArray>)? = null
 ) {
     private var lastX = 0f
     private var lastY = 0f
@@ -45,6 +46,7 @@ class CameraInputController(
     private var downY = 0f
     private var downEventTime = 0L
     private var vertexBoxActive = false
+    private var faceBoxActive = false
     private var lastPinchDistance = 0f
     private var lastMidX = 0f
     private var lastMidY = 0f
@@ -74,6 +76,8 @@ class CameraInputController(
     private var panHandEnabled = false
     private var vertexBoxStart: Pair<Float, Float>? = null
     private var vertexBoxObjectId: String? = null
+    private var faceBoxStart: Pair<Float, Float>? = null
+    private var faceBoxObjectId: String? = null
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
 
@@ -90,6 +94,9 @@ class CameraInputController(
             vertexBoxStart = null
             vertexBoxObjectId = null
             vertexBoxActive = false
+            faceBoxStart = null
+            faceBoxObjectId = null
+            faceBoxActive = false
             meshSelection.clear()
             onVertexBoxPreviewChanged?.invoke(null)
         }
@@ -137,6 +144,7 @@ class CameraInputController(
                 downY = event.y
                 downEventTime = event.eventTime
                 vertexBoxActive = false
+                faceBoxActive = false
                 moved = false
                 multiTouchGesture = false
                 objectTransformed = false
@@ -208,6 +216,12 @@ class CameraInputController(
                     event.y >= frameTop && event.y <= frameTop + frameHeight
                 ) event.x to event.y else null
                 vertexBoxObjectId = if (vertexBoxStart != null) selectedAtDown?.id else null
+                faceBoxStart = if (componentSelectionEnabled &&
+                    meshSelection.mode() == MeshSelectionMode.FACE && activeAxis == null &&
+                    selectedAtDown != null && event.x >= frameLeft && event.x <= frameLeft + frameWidth &&
+                    event.y >= frameTop && event.y <= frameTop + frameHeight
+                ) event.x to event.y else null
+                faceBoxObjectId = if (faceBoxStart != null) selectedAtDown?.id else null
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 scene.endHistoryTransaction()
@@ -215,6 +229,9 @@ class CameraInputController(
                 multiTouchGesture = true
                 vertexBoxStart = null
                 vertexBoxObjectId = null
+                faceBoxStart = null
+                faceBoxObjectId = null
+                faceBoxActive = false
                 onVertexBoxPreviewChanged?.invoke(null)
                 if (event.pointerCount >= 2) {
                     lastPinchDistance = pointerDistance(event)
@@ -269,7 +286,24 @@ class CameraInputController(
                             }
                         }
                     }
-                    if (!vertexBoxActive) {
+                    var faceStart = faceBoxStart
+                    if (faceStart != null && faceBoxActive) {
+                        if (beyondSlop) {
+                            moved = true
+                            onVertexBoxPreviewChanged?.invoke(VertexSelectionRect.fromDrag(faceStart.first, faceStart.second, event.x, event.y))
+                        }
+                    } else if (faceStart != null && beyondSlop) {
+                        if (event.eventTime - downEventTime >= VERTEX_BOX_LONG_PRESS_MS) {
+                            faceBoxActive = true
+                            moved = true
+                            onVertexBoxPreviewChanged?.invoke(VertexSelectionRect.fromDrag(faceStart.first, faceStart.second, event.x, event.y))
+                        } else {
+                            faceBoxStart = null
+                            faceBoxObjectId = null
+                            faceStart = null
+                        }
+                    }
+                    if (!vertexBoxActive && !faceBoxActive) {
                     val dx = event.x - lastX
                     val dy = event.y - lastY
                     if (abs(event.x - downX) > TAP_SLOP || abs(event.y - downY) > TAP_SLOP) moved = true
@@ -439,9 +473,18 @@ class CameraInputController(
                         onObjectTransformCommitted?.invoke(transformedId, finalTransform)
                     }
                 }
+                val faceStart = faceBoxStart
+                val faceObjectId = faceBoxObjectId
                 val boxStart = vertexBoxStart
                 val boxObjectId = vertexBoxObjectId
-                if (boxStart != null && vertexBoxActive && moved && boxObjectId != null) {
+                if (faceStart != null && faceBoxActive && moved && faceObjectId != null) {
+                    val rect = VertexSelectionRect.fromDrag(faceStart.first, faceStart.second, event.x, event.y)
+                    if (rect != null) {
+                        val selectedFaces = onFaceBoxSelection?.invoke(faceObjectId, rect).orEmpty()
+                        if (selectedFaces.isNotEmpty()) meshSelection.selectFaces(faceObjectId, selectedFaces)
+                    }
+                    onVertexBoxPreviewChanged?.invoke(null)
+                } else if (boxStart != null && vertexBoxActive && moved && boxObjectId != null) {
                     val rect = VertexSelectionRect.fromDrag(boxStart.first, boxStart.second, event.x, event.y)
                     if (rect != null) {
                         val selectedVertices = onVertexBoxSelection?.invoke(boxObjectId, rect) ?: FloatArray(0)
@@ -972,6 +1015,9 @@ class CameraInputController(
         pairedScaleDragAccumulation = 0f
         vertexBoxStart = null
         vertexBoxObjectId = null
+        faceBoxStart = null
+        faceBoxObjectId = null
+        faceBoxActive = false
     }
 
     private enum class PanAxis { HORIZONTAL, VERTICAL }
