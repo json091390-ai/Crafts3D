@@ -246,6 +246,10 @@ class ShapeAnimationSession(
     }
 
     @Synchronized
+    fun addKeyframe(shapeId: String, stateId: String, timeMs: Long, transform: Transform3D): Boolean =
+        engine.addKeyframe(shapeId, stateId, timeMs, transform)
+
+    @Synchronized
     fun activeStatesSnapshot(): Map<String, String> = activeStateByShape.toMap()
 
     @Synchronized
