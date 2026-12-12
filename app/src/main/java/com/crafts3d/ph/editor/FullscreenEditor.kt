@@ -2233,20 +2233,66 @@ class FullscreenEditor(
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = roundedBackground(Color.argb(235, 17, 24, 38), 12)
         }
-        val header = LinearLayout(context).apply {
+
+        val settingsHeader = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(TextView(context).apply {
-            text = "Save & Load Project"
+        settingsHeader.addView(TextView(context).apply {
+            text = "Settings"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        settingsHeader.addView(projectActionButton("×", "Close Settings") {
+            panel.visibility = View.GONE
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
+        panel.addView(settingsHeader)
+
+        val sectionHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        sectionHeader.addView(TextView(context).apply {
+            text = "Save & Import"
             setTextColor(Color.WHITE)
             textSize = 13f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        header.addView(projectActionButton("⌄", "Collapse project menu") {
-            panel.visibility = View.GONE
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        panel.addView(header)
+        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        val saveLoadContent = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val collapseButton = TextView(context).apply {
+            text = "⌄"
+            contentDescription = "Collapse Save & Import"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setPadding(dp(5), 0, dp(5), 0)
+            minWidth = dp(28)
+            minHeight = dp(28)
+            background = roundedBackground(Color.argb(205, 28, 39, 58), 7)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val expanded = saveLoadContent.visibility != View.VISIBLE
+                saveLoadContent.visibility = if (expanded) View.VISIBLE else View.GONE
+                text = if (expanded) "⌄" else "⌃"
+                contentDescription = if (expanded) "Collapse Save & Import" else "Expand Save & Import"
+            }
+        }
+        sectionHeader.addView(collapseButton, LinearLayout.LayoutParams(
+            LayoutParams.WRAP_CONTENT, dp(28)
+        ))
+        panel.addView(sectionHeader)
+
+        saveLoadContent.addView(TextView(context).apply {
+            text = "Save or Create Project"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(6))
+        })
 
         val saveRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2262,24 +2308,36 @@ class FullscreenEditor(
             setPadding(dp(8), 0, dp(8), 0)
             background = roundedBackground(Color.argb(180, 9, 13, 22), 8)
         }
-        saveRow.addView(projectNameInput, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+        saveRow.addView(projectNameInput, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
             marginEnd = dp(6)
         })
         saveRow.addView(projectActionButton("↓", "Save project") {
             requestSaveProject(projectNameInput.text?.toString().orEmpty())
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        panel.addView(saveRow)
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        saveLoadContent.addView(saveRow)
 
-        panel.addView(projectActionButton("LOAD PROJECT", "Load project") {
-            requestLoadProject()
-        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
-            topMargin = dp(6)
-        })
+        val importLabel = TextView(context).apply {
+            text = "Import Project"
+            contentDescription = "Import Project"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = roundedBackground(Color.argb(205, 28, 39, 58), 8)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { requestLoadProject() }
+        }
+        saveLoadContent.addView(importLabel, LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+        panel.addView(saveLoadContent)
         return panel
     }
 
     private fun projectMenuIcon(): View =
-        GlossyIconView(context, GlossyIcon.MENU, "Project Menu").apply {
+        GlossyIconView(context, GlossyIcon.SETTINGS, "Settings").apply {
             setOnClickListener {
                 val opening = projectMenu.visibility != View.VISIBLE
                 projectMenu.visibility = if (opening) View.VISIBLE else View.GONE
@@ -3552,7 +3610,7 @@ class FullscreenEditor(
         }
     }
 
-    private fun projectMenuParams() = responsivePanelParams(12, 252, 64)
+    private fun projectMenuParams() = responsivePanelParams(12, 300, 64)
 
     private fun projectMenuIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
