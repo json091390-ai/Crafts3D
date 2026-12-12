@@ -103,4 +103,53 @@ class ShapeAnimationModelTest {
         assertEquals(5_000L, clock.advance(10_000L).currentTimeMs)
         assertTrue(clock.advance(10_000L).isPlaying)
     }
+
+    @Test
+    fun globalClockPlayPauseResumeAndStopUseMonotonicElapsedTime() {
+        val clock = GlobalAnimationClock()
+        clock.setDuration(60_000L)
+
+        assertTrue(clock.play(1_000L))
+        assertEquals(10_000L, clock.snapshot(11_000L).currentTimeMs)
+
+        val paused = clock.pause(16_000L)
+        assertEquals(15_000L, paused.currentTimeMs)
+        assertFalse(paused.isPlaying)
+
+        assertTrue(clock.play(50_000L))
+        assertEquals(20_000L, clock.snapshot(55_000L).currentTimeMs)
+
+        val stopped = clock.stop()
+        assertEquals(0L, stopped.currentTimeMs)
+        assertFalse(stopped.isPlaying)
+    }
+
+    @Test
+    fun globalClockFinishesAtLongestTrackDurationAndCanRestart() {
+        val clock = GlobalAnimationClock()
+        clock.setDuration(60_000L)
+        assertTrue(clock.play(0L))
+
+        val finished = clock.snapshot(60_000L)
+        assertEquals(60_000L, finished.currentTimeMs)
+        assertFalse(finished.isPlaying)
+
+        assertTrue(clock.play(70_000L))
+        assertEquals(0L, clock.snapshot(70_000L).currentTimeMs)
+    }
+
+    @Test
+    fun globalClockSeekKeepsPlaybackAnchoredAndLoopWrapsWholeScene() {
+        val clock = GlobalAnimationClock()
+        clock.setDuration(60_000L)
+        assertTrue(clock.play(1_000L))
+        clock.seek(25_000L, 5_000L)
+        assertEquals(30_000L, clock.snapshot(10_000L).currentTimeMs)
+
+        clock.setLoopEnabled(true)
+        assertTrue(clock.play(20_000L))
+        assertEquals(5_000L, clock.snapshot(85_000L).currentTimeMs)
+        assertTrue(clock.snapshot(85_000L).isPlaying)
+    }
+
 }
