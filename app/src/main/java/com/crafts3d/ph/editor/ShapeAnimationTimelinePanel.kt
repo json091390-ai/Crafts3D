@@ -31,7 +31,8 @@ class ShapeAnimationTimelinePanel(
     private val onPlayRequested: () -> Unit,
     private val onPauseRequested: () -> Unit,
     private val onStopRequested: () -> Unit,
-    private val onGlobalFpsChanged: (Int?) -> Unit
+    private val onGlobalFpsChanged: (Int?) -> Unit,
+    private val onCurveEditRequested: (String, String, Long) -> Unit
 ) : LinearLayout(context) {
     private val title = TextView(context)
     private val stateRow = LinearLayout(context)
@@ -81,11 +82,15 @@ class ShapeAnimationTimelinePanel(
             text = "Stop"
             setOnClickListener { onStopRequested() }
         }
+        val curve = Button(context).apply {
+            text = "Curve"
+            setOnClickListener { editNearestKeyframeCurve() }
+        }
         fpsButton.apply {
             isAllCaps = false
             setOnClickListener { cycleGlobalFps() }
         }
-        listOf(addState, addKey, play, pause, stop, fpsButton).forEach {
+        listOf(addState, addKey, curve, play, pause, stop, fpsButton).forEach {
             controls.addView(it, LayoutParams(0, dp(40), 1f))
         }
         updateFpsButton()
@@ -166,6 +171,18 @@ class ShapeAnimationTimelinePanel(
         currentTimeMs = timeMs.coerceIn(0L, sceneDurationMs)
         seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
         updateTimeLabel()
+    }
+
+    private fun editNearestKeyframeCurve() {
+        val shapeId = session.selectedShape() ?: return
+        val stateId = session.activeStateForShape(shapeId) ?: return
+        val state = session.statesForSelectedShape().firstOrNull { it.stateId == stateId } ?: return
+        val keyframe = state.keyframes.minByOrNull { kotlin.math.abs(it.timeMs - currentTimeMs) }
+        if (keyframe == null) {
+            Toast.makeText(context, "Add a keyframe first, then select its time.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        onCurveEditRequested(shapeId, stateId, keyframe.timeMs)
     }
 
     private fun renderFrameSettings(shapeId: String, state: com.crafts3d.ph.animation.ShapeAnimationStateSnapshot) {
