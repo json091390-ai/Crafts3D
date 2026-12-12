@@ -43,19 +43,6 @@ class ShapeAnimationEngine {
         return true
     }
 
-    /** Updates FPS/smoothness for one numbered Frame without changing its time range. */
-    @Synchronized
-    fun setInterpolation(shapeId: String, stateId: String, timeMs: Long, settings: InterpolationSettings): Boolean =
-        engine.setInterpolation(shapeId, stateId, timeMs, settings)
-
-    @Synchronized
-    fun interpolationSettings(shapeId: String, stateId: String, timeMs: Long): InterpolationSettings? =
-        engine.interpolationSettings(shapeId, stateId, timeMs)
-
-    @Synchronized
-    fun hasExplicitInterpolation(shapeId: String, stateId: String, timeMs: Long): Boolean =
-        engine.hasExplicitInterpolation(shapeId, stateId, timeMs)
-
     @Synchronized
     fun updateFrameSettings(
         shapeId: String,
@@ -123,17 +110,6 @@ class ShapeAnimationEngine {
         return enginesByShape[shapeId]?.deleteKeyframe(stateId, shapeId, timeMs.toInt())
     }
 
-    @Synchronized
-    fun setInterpolation(
-        shapeId: String,
-        stateId: String,
-        timeMs: Long,
-        settings: InterpolationSettings
-    ): Boolean {
-        if (timeMs !in 0L..Int.MAX_VALUE.toLong()) return false
-        return enginesByShape[shapeId]?.setInterpolation(stateId, shapeId, timeMs.toInt(), settings) == true
-    }
-
     /** Evaluate a Shape's transform at an arbitrary millisecond on its own State timeline. */
     @Synchronized
     fun evaluate(shapeId: String, stateId: String, timeMs: Long): Transform3D? {
@@ -164,12 +140,18 @@ class ShapeAnimationEngine {
     }
 
     @Synchronized
-    fun interpolationSettings(shapeId: String, stateId: String, timeMs: Long): InterpolationSettings? =
-        enginesByShape[shapeId]?.interpolationSettings(stateId, shapeId, timeMs.toInt())
+    fun interpolationSettings(shapeId: String, stateId: String, timeMs: Long): InterpolationSettings? {
+        val state = statesByShape[shapeId]?.get(stateId) ?: return null
+        if (timeMs !in 0L..state.frames.last().endTimeMs || timeMs > Int.MAX_VALUE) return null
+        return enginesByShape[shapeId]?.interpolationSettings(stateId, shapeId, timeMs.toInt())
+    }
 
     @Synchronized
-    fun hasExplicitInterpolation(shapeId: String, stateId: String, timeMs: Long): Boolean =
-        enginesByShape[shapeId]?.hasExplicitInterpolation(stateId, shapeId, timeMs.toInt()) == true
+    fun hasExplicitInterpolation(shapeId: String, stateId: String, timeMs: Long): Boolean {
+        val state = statesByShape[shapeId]?.get(stateId) ?: return false
+        if (timeMs !in 0L..state.frames.last().endTimeMs || timeMs > Int.MAX_VALUE) return false
+        return enginesByShape[shapeId]?.hasExplicitInterpolation(stateId, shapeId, timeMs.toInt()) == true
+    }
 
     @Synchronized
     fun stateSnapshot(shapeId: String, stateId: String): ShapeAnimationStateSnapshot? {
