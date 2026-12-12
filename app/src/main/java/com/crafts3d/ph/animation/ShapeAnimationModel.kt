@@ -200,7 +200,13 @@ class GlobalAnimationClock {
     private var loopEnabled: Boolean = false
 
     @Synchronized
-    fun setDuration(durationMs: Long) {
+    fun setDuration(durationMs: Long, nowElapsedMs: Long = startedAtElapsedMs) {
+        // Sample against the old duration before changing the scene range, then re-anchor.
+        // This prevents elapsed time between duration updates from being counted twice.
+        if (playing) {
+            currentTimeMs = currentTimeAt(nowElapsedMs)
+            startedAtElapsedMs = nowElapsedMs
+        }
         this.durationMs = durationMs.coerceAtLeast(0L)
         currentTimeMs = currentTimeMs.coerceAtMost(this.durationMs)
         if (this.durationMs == 0L || (!loopEnabled && currentTimeMs >= this.durationMs)) {
