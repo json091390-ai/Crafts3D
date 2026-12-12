@@ -137,6 +137,9 @@ class ShapeAnimationEngine {
         return result
     }
 
+    @Synchronized
+    fun canRestore(data: ShapeAnimationProjectData): Boolean = data.isValid()
+
     /** Restores a complete Shape-owned payload atomically; invalid data leaves live data untouched. */
     @Synchronized
     fun restore(data: ShapeAnimationProjectData): Boolean {
