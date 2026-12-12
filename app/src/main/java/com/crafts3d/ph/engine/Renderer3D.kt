@@ -216,11 +216,11 @@ class Renderer3D(
         val item = scene.getObject(objectId) ?: return emptyList()
         if (!scene.isEffectivelyVisible(objectId) || !item.selectable || item.locked) return emptyList()
         val world = scene.worldMatrix(objectId) ?: return emptyList()
-        val topology = item.meshTopology ?: if (item.meshPositions == null) {
+        val topology = (item.meshTopology ?: if (item.meshPositions == null) {
             MeshTopologyFactory.create(item.primitive)
         } else {
-            return emptyList()
-        }
+            null
+        }) ?: return emptyList()
         if (!topology.isValid()) return emptyList()
 
         val frame = interactionFrame
