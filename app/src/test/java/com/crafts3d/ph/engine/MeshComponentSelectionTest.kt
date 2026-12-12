@@ -117,6 +117,42 @@ class MeshComponentSelectionTest {
         assertEquals("other", next.objectId)
     }
     @Test
+    fun faceBoxSelectionAddsDistinctFacesAndDeduplicatesSharedVertices() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.FACE)
+        val left = floatArrayOf(
+            -1f, -1f, 1f, 0f, -1f, 1f, 0f, 1f, 1f, -1f, 1f, 1f
+        )
+        val right = floatArrayOf(
+            0f, -1f, 1f, 1f, -1f, 1f, 1f, 1f, 1f, 0f, 1f, 1f
+        )
+
+        state.selectFaces("cube", listOf(left))
+        state.selectFaces("cube", listOf(right, left.copyOf()))
+
+        val selected = state.faceSelectionSnapshot()!!
+        assertEquals(2, selected.faces.size)
+        // The two adjacent quads share two vertices, so six unique vertices remain.
+        assertEquals(18, selected.uniqueVertices.size)
+        assertEquals(selected.uniqueVertices.toList(), state.snapshot()!!.positions.toList())
+    }
+
+    @Test
+    fun faceBoxSelectionIsIncludedInUndoHistorySnapshot() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.FACE)
+        state.selectFaces("cube", listOf(front))
+        val history = state.historySnapshot()
+
+        state.clear()
+        assertNull(state.snapshot())
+
+        state.restoreHistorySnapshot(history)
+        assertEquals(1, state.faceSelectionSnapshot()!!.faces.size)
+        assertEquals(front.toList(), state.faceSelectionSnapshot()!!.faces.single().toList())
+    }
+
+    @Test
     fun vertexModeAcceptsMultipleBoxSelectedVertices() {
         val state = MeshComponentSelectionState()
         state.setMode(MeshSelectionMode.VERTEX)
