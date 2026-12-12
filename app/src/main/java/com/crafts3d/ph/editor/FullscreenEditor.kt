@@ -3360,8 +3360,11 @@ class FullscreenEditor(
                 val currentObject = scene.getObject(objectId)
                 if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
                     currentObject == null || currentObject.locked ||
-                    currentSelection?.objectId != objectId ||
-                    currentSelection.faces.size != selectedFaces.size
+                    currentSelection == null || currentSelection.objectId != objectId ||
+                    currentSelection.faces.size != selectedFaces.size ||
+                    currentSelection.faces.indices.any { index ->
+                        !currentSelection.faces[index].contentEquals(selectedFaces[index])
+                    }
                 ) {
                     Toast.makeText(context, "Face selection changed — select the faces again", Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
