@@ -301,12 +301,6 @@ class FullscreenEditor(
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
             })
-            addView(iconButton("↶", "Undo") {
-                performSceneUndo()
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(2) })
-            addView(iconButton("↷", "Redo") {
-                performSceneRedo()
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(4) })
             // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
@@ -432,6 +426,13 @@ class FullscreenEditor(
                 transformInspector.visibility = View.GONE
             }
         }, shapeLibraryIconParams())
+        // Keep Scene History controls beside Shape Library in the floating left icon row.
+        addView(iconButton("↶", "Undo") {
+            performSceneUndo()
+        }, floatingHistoryIconParams(204))
+        addView(iconButton("↷", "Redo") {
+            performSceneRedo()
+        }, floatingHistoryIconParams(252))
         selectionLabel = buildSelectionLabel().apply { visibility = View.GONE }
         meshSelectionState.setFacePairChangeListener {
             post {
@@ -3444,6 +3445,11 @@ class FullscreenEditor(
     private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(156), dp(12), 0, 0)
+    }
+
+    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(44), dp(44)).apply {
+        gravity = Gravity.TOP or Gravity.START
+        setMargins(dp(leftDp), dp(12), 0, 0)
     }
 
     private fun transformInspectorParams() =
