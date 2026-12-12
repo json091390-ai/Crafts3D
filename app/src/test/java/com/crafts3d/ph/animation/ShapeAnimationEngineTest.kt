@@ -100,4 +100,49 @@ class ShapeAnimationEngineTest {
         assertFalse(engine.restore(invalid))
         assertEquals(before, engine.snapshots())
     }
+
+
+    @Test
+    fun changingSelectedShapeKeepsEveryShapesActiveStateAndSceneTrack() {
+        val session = ShapeAnimationSession()
+        val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
+
+        assertTrue(session.createState("cube", "A", "State A", oneMinute))
+        assertTrue(session.createState("sphere", "A", "State A", oneMinute))
+        assertTrue(session.addKeyframe("cube", "A", 0L, Transform3D()))
+        assertTrue(session.addKeyframe(
+            "cube", "A", 60_000L, Transform3D(position = Vector3(10f, 0f, 0f))
+        ))
+        assertTrue(session.addKeyframe("sphere", "A", 0L, Transform3D()))
+        assertTrue(session.addKeyframe(
+            "sphere", "A", 60_000L, Transform3D(position = Vector3(0f, 10f, 0f))
+        ))
+
+        assertTrue(session.selectShape("cube"))
+        assertEquals(listOf("A"), session.statesForSelectedShape().map { it.stateId })
+        assertTrue(session.selectShape("sphere"))
+        assertEquals(listOf("A"), session.statesForSelectedShape().map { it.stateId })
+
+        // Changing the editing target does not clear the Cube's active State.
+        assertEquals(mapOf("cube" to "A", "sphere" to "A"), session.activeStatesSnapshot())
+        val evaluated = session.evaluateScene(
+            GlobalAnimationClockSnapshot(30_000L, 60_000L, true)
+        )
+        assertEquals(5f, evaluated.getValue("cube").position.x, 0.001f)
+        assertEquals(5f, evaluated.getValue("sphere").position.y, 0.001f)
+    }
+
+    @Test
+    fun selectingAnotherStateChangesOnlyThatShapesAnimationContext() {
+        val session = ShapeAnimationSession()
+        val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
+        assertTrue(session.createState("cube", "A", "State A", oneMinute))
+        assertTrue(session.createState("cube", "B", "State B", oneMinute))
+        assertTrue(session.createState("sphere", "A", "State A", oneMinute))
+
+        assertTrue(session.selectState("cube", "B"))
+        assertEquals("B", session.activeStateForShape("cube"))
+        assertEquals("A", session.activeStateForShape("sphere"))
+        assertEquals(mapOf("cube" to "B", "sphere" to "A"), session.activeStatesSnapshot())
+    }
 }
