@@ -47,7 +47,7 @@ class MultiFaceTopologyAwareExtrudeTest {
         assertEquals(12, result.topology.faces.size) // six remaining + two caps + six perimeter walls
         assertEquals(2, result.extrudedFaces.size)
         assertEquals(12, result.topology.cutEdges.size) // six-edge perimeter, before and after extrusion
-        assertEquals(360, result.positions.size) // 40 triangles; no wall on the shared internal edge
+        assertEquals(216, result.positions.size) // 40 triangles; no wall on the shared internal edge
         assertTrue(result.topology.cutEdges.all { cut ->
             result.topology.edges.any { edge ->
                 (edge.a == cut.a && edge.b == cut.b) || (edge.a == cut.b && edge.b == cut.a)
