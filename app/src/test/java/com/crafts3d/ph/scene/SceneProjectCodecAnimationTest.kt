@@ -120,15 +120,21 @@ class SceneProjectCodecAnimationTest {
     fun rejectsShapeAnimationStateOwnedByMissingSceneObject() {
         val identity = ProjectIdentity.create("Invalid Shape Animation")
         val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
-        val orphan = ShapeAnimationStateSnapshot(
-            "missing-shape", "A", "State A",
+        val validState = ShapeAnimationStateSnapshot(
+            cube.id, "A", "State A",
             listOf(AnimationFrameSegment(1, 0L, 1_000L))
         )
         val encoded = SceneProjectCodec.encode(
             identity, listOf(cube),
-            shapeAnimation = ShapeAnimationProjectData(states = listOf(orphan))
+            shapeAnimation = ShapeAnimationProjectData(states = listOf(validState))
         )
-        assertNull(SceneProjectCodec.decode(encoded))
+        val malformed = JSONObject(encoded)
+        malformed.getJSONObject("shapeAnimation")
+            .getJSONArray("states")
+            .getJSONObject(0)
+            .put("shapeId", "missing-shape")
+
+        assertNull(SceneProjectCodec.decode(malformed.toString()))
     }
 
     @Test
