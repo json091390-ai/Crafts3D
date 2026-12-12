@@ -31,6 +31,7 @@ import com.crafts3d.ph.engine.FaceExtrudeGeometry
 import com.crafts3d.ph.engine.PrimitiveMeshFactory
 import com.crafts3d.ph.engine.MeshTopologyFactory
 import com.crafts3d.ph.engine.TopologyAwareFaceExtrude
+import com.crafts3d.ph.engine.MultiFaceTopologyAwareExtrude
 import com.crafts3d.ph.engine.TopologyAwareSingleFaceSecondStage
 import com.crafts3d.ph.engine.TopologyAwareSingleFaceThroughCut
 import com.crafts3d.ph.engine.TopologyAwareTwoSidedExtrude
@@ -3034,6 +3035,29 @@ class FullscreenEditor(
             return
         }
         val pair = meshSelectionState.facePairSnapshot()
+        val multiFaceSelection = meshSelectionState.faceSelectionSnapshot()
+        if (multiFaceSelection != null && multiFaceSelection.objectId == item.id &&
+            multiFaceSelection.faces.size > 1 &&
+            pair.stage != com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED &&
+            pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED
+        ) {
+            val result = MultiFaceTopologyAwareExtrude.extrude(
+                source, topology, multiFaceSelection.faces, 0.5f
+            )
+            if (result == null || !scene.updateMeshGeometry(
+                    item.id, result.positions.toList(), result.topology, smoothSurface = item.smoothSurface
+                )
+            ) {
+                Toast.makeText(context, "Multi-face Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                return
+            }
+            meshSelectionState.select(item.id, result.extrudedFaces.first())
+            if (result.extrudedFaces.size > 1) {
+                meshSelectionState.selectFaces(item.id, result.extrudedFaces.drop(1))
+            }
+            Toast.makeText(context, result.extrudedFaces.size.toString() + " faces extruded together", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED && pair.objectId == item.id) {
             val currentState = singleFaceExtrudeState?.takeIf { state ->
                 state.objectId == item.id && state.capFace.contentEquals(selection.positions)
