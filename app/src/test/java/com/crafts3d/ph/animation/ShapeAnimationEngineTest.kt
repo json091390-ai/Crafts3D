@@ -63,6 +63,7 @@ class ShapeAnimationEngineTest {
     fun perFrameFpsAndSmoothnessAreEditableAndPersistInShapeSnapshots() {
         val session = ShapeAnimationSession()
         assertTrue(session.createState("cube", "A", "State A", frames))
+        assertTrue(session.selectShape("cube"))
 
         assertTrue(session.updateFrameSettings(
             "cube", "A", 1, FrameFpsSettings(FrameFpsMode.MANUAL, 30), 2f
