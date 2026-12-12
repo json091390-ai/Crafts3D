@@ -110,4 +110,29 @@ class MultiFaceTopologyAwareExtrudeTest {
         assertTrue(result.topology.isValid())
     }
 
+
+    @Test
+    fun extrudesDisjointFacesAsSeparateRegions() {
+        val source = cubePositions()
+        val topology = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
+        val first = facePositions(topology, 0)
+        val oppositeIndex = topology.faces.indices.first { index ->
+            index != 0 && topology.faces[index].vertices.intersect(topology.faces[0].vertices.toSet()).isEmpty()
+        }
+        val opposite = facePositions(topology, oppositeIndex)
+
+        val result = MultiFaceTopologyAwareExtrude.extrude(
+            source, topology, listOf(first, opposite), 0.25f
+        )
+
+        assertNotNull(result)
+        result!!
+        assertTrue(result.topology.isValid())
+        assertEquals(16, result.topology.vertices.size)
+        assertEquals(14, result.topology.faces.size)
+        assertEquals(2, result.extrudedFaces.size)
+        assertEquals(16, result.topology.cutEdges.size)
+        assertEquals(252, result.positions.size)
+    }
+
 }
