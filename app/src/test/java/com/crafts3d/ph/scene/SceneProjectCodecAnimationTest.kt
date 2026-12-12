@@ -16,6 +16,9 @@ import com.crafts3d.ph.animation.AnimationFrameSegment
 import com.crafts3d.ph.animation.ShapeAnimationStateSnapshot
 import com.crafts3d.ph.animation.TimedTransformKeyframe
 import com.crafts3d.ph.animation.ShapeAnimationProjectData
+import com.crafts3d.ph.animation.PathMotionTimelineSettings
+import com.crafts3d.ph.animation.FrameFpsSettings
+import com.crafts3d.ph.animation.ShapeStatePathMotionTrack
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -164,6 +167,67 @@ class SceneProjectCodecAnimationTest {
 
         assertNotNull(decoded)
         assertEquals(pathMotion, decoded!!.pathMotion)
+    }
+
+    @Test
+    fun roundTripsIndependentShapeStatePathMotionTracksAndSettings() {
+        val identity = ProjectIdentity.create("Shape State Path Motion")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val sphere = SceneObject(name = "Sphere", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val cubeState = ShapeAnimationStateSnapshot(cube.id, "A", "Cube State A", listOf(AnimationFrameSegment(1, 0L, 60_000L)))
+        val sphereState = ShapeAnimationStateSnapshot(sphere.id, "A", "Sphere State A", listOf(AnimationFrameSegment(1, 0L, 30_000L)))
+        fun track(shapeId: String, stateId: String, pathId: String, duration: Long, smoothness: Float) =
+            ShapeStatePathMotionTrack(
+                shapeId, stateId,
+                BezierMotionPath(pathId, pathId, listOf(
+                    BezierPathPoint(Vector3(), outgoingHandle = Vector3(1f, 0f, 0f)),
+                    BezierPathPoint(Vector3(0f, 0f, -5f), incomingHandle = Vector3(-1f, 0f, 0f))
+                )),
+                PathMotionAttachment(shapeId, pathId, loop = true, groundContactOffset = 0.25f),
+                PathMotionTimelineSettings(duration, FrameFpsSettings(FrameFpsMode.MANUAL, 30), smoothness),
+                followOrientation = false
+            )
+        val cubeTrack = track(cube.id, "A", "cube-path", 60_000L, 0.8f)
+        val sphereTrack = track(sphere.id, "A", "sphere-path", 30_000L, 1.2f)
+        val payload = ShapeAnimationProjectData(
+            states = listOf(cubeState, sphereState),
+            activeStateByShape = mapOf(cube.id to "A", sphere.id to "A"),
+            globalFps = 60,
+            pathMotionTracks = listOf(cubeTrack, sphereTrack)
+        )
+        val encoded = SceneProjectCodec.encode(identity, listOf(cube, sphere), shapeAnimation = payload)
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(payload, decoded!!.shapeAnimation)
+    }
+
+    @Test
+    fun legacyShapeAnimationWithoutPathMotionTracksLoadsWithEmptyTrackList() {
+        val identity = ProjectIdentity.create("Legacy Shape Animation")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val root = JSONObject(SceneProjectCodec.encode(identity, listOf(cube)))
+        root.getJSONObject("shapeAnimation").remove("pathMotionTracks")
+        val decoded = SceneProjectCodec.decode(root.toString())
+        assertNotNull(decoded)
+        assertTrue(decoded!!.shapeAnimation.pathMotionTracks.isEmpty())
+    }
+
+    @Test
+    fun rejectsPathMotionTrackWhoseStateDoesNotExist() {
+        val identity = ProjectIdentity.create("Orphan Shape Path Track")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val state = ShapeAnimationStateSnapshot(cube.id, "A", "State A", listOf(AnimationFrameSegment(1, 0L, 1_000L)))
+        val track = ShapeStatePathMotionTrack(
+            cube.id, "missing-state",
+            BezierMotionPath("path", "Path", listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(0f, 0f, -1f)))),
+            PathMotionAttachment(cube.id, "path"),
+            PathMotionTimelineSettings(1_000L)
+        )
+        val encoded = SceneProjectCodec.encode(
+            identity, listOf(cube),
+            shapeAnimation = ShapeAnimationProjectData(states = listOf(state), pathMotionTracks = listOf(track))
+        )
+        assertNull(SceneProjectCodec.decode(encoded))
     }
 
     @Test
