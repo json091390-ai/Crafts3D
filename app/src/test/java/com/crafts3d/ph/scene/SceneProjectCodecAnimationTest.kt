@@ -218,16 +218,20 @@ class SceneProjectCodecAnimationTest {
         val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
         val state = ShapeAnimationStateSnapshot(cube.id, "A", "State A", listOf(AnimationFrameSegment(1, 0L, 1_000L)))
         val track = ShapeStatePathMotionTrack(
-            cube.id, "missing-state",
+            cube.id, "A",
             BezierMotionPath("path", "Path", listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(0f, 0f, -1f)))),
             PathMotionAttachment(cube.id, "path"),
             PathMotionTimelineSettings(1_000L)
         )
-        val encoded = SceneProjectCodec.encode(
+        val malformed = JSONObject(SceneProjectCodec.encode(
             identity, listOf(cube),
             shapeAnimation = ShapeAnimationProjectData(states = listOf(state), pathMotionTracks = listOf(track))
-        )
-        assertNull(SceneProjectCodec.decode(encoded))
+        ))
+        malformed.getJSONObject("shapeAnimation")
+            .getJSONArray("pathMotionTracks")
+            .getJSONObject(0)
+            .put("stateId", "missing-state")
+        assertNull(SceneProjectCodec.decode(malformed.toString()))
     }
 
     @Test
