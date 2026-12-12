@@ -97,7 +97,7 @@ class FullscreenEditor(
             applyShapeAnimationSnapshot(snapshot)
             if (snapshot.isPlaying) {
                 val refreshRate = display?.refreshRate ?: 60f
-                val frameIntervalMs = PlaybackFrameRate.frameIntervalMs(globalPlaybackFps, refreshRate)
+                val frameIntervalMs = scenePlaybackFrameIntervalMs(snapshot.currentTimeMs, refreshRate)
                 globalPlaybackHandler.postDelayed(this, frameIntervalMs)
             }
         }
@@ -745,6 +745,19 @@ class FullscreenEditor(
         pauseGlobalAnimationPlayback()
         if (::animationPanel.isInitialized) animationPanel.stopPlayback()
         glView.onPause()
+    }
+
+    /** One viewport cadence services all active Shapes; the highest active per-Frame FPS wins. */
+    private fun scenePlaybackFrameIntervalMs(timeMs: Long, refreshRate: Float): Long {
+        val project = shapeAnimationSession.projectData(globalPlaybackFps ?: 60)
+        val activeFps = project.activeStateByShape.mapNotNull { (shapeId, stateId) ->
+            project.states.firstOrNull { it.shapeId == shapeId && it.stateId == stateId }
+                ?.frameAt(timeMs)
+                ?.fps
+                ?.resolve(globalPlaybackFps, refreshRate)
+        }.maxOrNull()
+        val resolved = activeFps ?: PlaybackFrameRate.resolveFps(globalPlaybackFps, refreshRate)
+        return (1_000L / resolved).coerceAtLeast(1L)
     }
 
     private fun activeShapeAnimationDurationMs(): Long {
