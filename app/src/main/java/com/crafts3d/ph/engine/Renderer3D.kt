@@ -95,6 +95,7 @@ class Renderer3D(
     private var modelLocation = 0
     private var normalMatrixLocation = 0
     private var lightingLocation = 0
+    private var opacityLocation = 0
     private var lightCountLocation = 0
     private var lightColorIntensityLocation = 0
     private var lightPositionRangeLocation = 0
@@ -762,6 +763,7 @@ class Renderer3D(
         modelLocation = GLES30.glGetUniformLocation(program, "uModel")
         normalMatrixLocation = GLES30.glGetUniformLocation(program, "uNormalMatrix")
         lightingLocation = GLES30.glGetUniformLocation(program, "uUseLighting")
+        opacityLocation = GLES30.glGetUniformLocation(program, "uOpacity")
         lightCountLocation = GLES30.glGetUniformLocation(program, "uLightCount")
         lightColorIntensityLocation = GLES30.glGetUniformLocation(program, "uLightColorIntensity[0]")
         lightPositionRangeLocation = GLES30.glGetUniformLocation(program, "uLightPositionRange[0]")
@@ -812,6 +814,7 @@ class Renderer3D(
             "uModel" to modelLocation,
             "uNormalMatrix" to normalMatrixLocation,
             "uUseLighting" to lightingLocation,
+            "uOpacity" to opacityLocation,
             "uLightCount" to lightCountLocation,
             "uLightColorIntensity[0]" to lightColorIntensityLocation,
             "uLightPositionRange[0]" to lightPositionRangeLocation,
@@ -2002,10 +2005,30 @@ class Renderer3D(
             // connecting edges between unrelated selected faces.
             val faceSet = meshSelection.faceSelectionSnapshot()
             val loops = faceSet?.faces ?: listOf(selection.positions)
+            val color = floatArrayOf(1f, 0.72f, 0.84f)
+            // Face fill is a subtle 25% overlay; restore every GL state after the pass.
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            GLES30.glUniform1f(opacityLocation, 0.25f)
             loops.forEach { face ->
                 if (face.size >= 9 && face.size % 3 == 0) {
                     val count = face.size / 3
-                    val color = floatArrayOf(1f, 0.72f, 0.84f)
+                    drawGeometry(
+                        floatBuffer(face),
+                        floatBuffer(FloatArray(count * 3) { index -> color[index % 3] }),
+                        count,
+                        GLES30.GL_TRIANGLE_FAN
+                    )
+                }
+            }
+            GLES30.glUniform1f(opacityLocation, 1f)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glEnable(GLES30.GL_CULL_FACE)
+            // Crisp outline is drawn at full opacity on top of the transparent fill.
+            loops.forEach { face ->
+                if (face.size >= 9 && face.size % 3 == 0) {
+                    val count = face.size / 3
                     drawGeometry(
                         floatBuffer(face),
                         floatBuffer(FloatArray(count * 3) { index -> color[index % 3] }),
@@ -2865,6 +2888,7 @@ class Renderer3D(
             uniform int uSpotShadowEnabled;
             uniform int uSpotShadowLightIndex;
             uniform vec2 uSpotShadowParams;
+            uniform float uOpacity;
             out vec4 fragColor;
             float directionalShadow(vec3 normal, vec3 toLight) {
                 if (uShadowEnabled == 0) return 1.0;
@@ -2963,7 +2987,7 @@ class Renderer3D(
                     }
                     baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
                 }
-                fragColor = vec4(baseColor, 1.0);
+                fragColor = vec4(baseColor, uOpacity);
             }
         """
     }
