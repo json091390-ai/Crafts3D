@@ -1,0 +1,170 @@
+package com.crafts3d.ph.animation
+
+import com.crafts3d.ph.scene.Transform3D
+import java.util.LinkedHashMap
+
+/**
+ * Shape-scoped animation engine.
+ *
+ * Each scene object owns a separate legacy AnimationEngine instance. This preserves
+ * the mature interpolation/undo implementation while allowing Cube/State A and
+ * Sphere/State A to coexist without sharing state IDs or transform tracks.
+ * Timeline time is represented as integer milliseconds internally.
+ */
+class ShapeAnimationEngine {
+    private data class OwnedState(
+        val displayName: String,
+        var frames: List<AnimationFrameSegment>
+    )
+
+    private val enginesByShape = linkedMapOf<String, AnimationEngine>()
+    private val statesByShape = linkedMapOf<String, LinkedHashMap<String, OwnedState>>()
+
+    @Synchronized
+    fun ensureState(
+        shapeId: String,
+        stateId: String,
+        displayName: String,
+        frames: List<AnimationFrameSegment>
+    ): Boolean {
+        if (shapeId.isBlank() || stateId.isBlank() || displayName.isBlank()) return false
+        val candidate = ShapeAnimationStateSnapshot(shapeId, stateId, displayName, frames)
+        if (!candidate.isValid()) return false
+        val shapeStates = statesByShape.getOrPut(shapeId) { linkedMapOf() }
+        val existing = shapeStates[stateId]
+        if (existing != null) return existing.frames == frames && existing.displayName == displayName
+
+        val duration = candidate.durationMs
+        if (duration > Int.MAX_VALUE) return false
+        val engine = enginesByShape.getOrPut(shapeId) { AnimationEngine() }
+        if (!engine.ensureState(stateId, AnimationFrameRange(0, duration.toInt()))) return false
+        shapeStates[stateId] = OwnedState(displayName, frames.toList())
+        return true
+    }
+
+    @Synchronized
+    fun removeState(shapeId: String, stateId: String): Boolean {
+        val states = statesByShape[shapeId] ?: return false
+        if (states.remove(stateId) == null) return false
+        enginesByShape[shapeId]?.removeState(stateId)
+        if (states.isEmpty()) {
+            statesByShape.remove(shapeId)
+            enginesByShape.remove(shapeId)
+        }
+        return true
+    }
+
+    @Synchronized
+    fun removeShape(shapeId: String): Boolean {
+        val removedStates = statesByShape.remove(shapeId) != null
+        val removedEngine = enginesByShape.remove(shapeId) != null
+        return removedStates || removedEngine
+    }
+
+    @Synchronized
+    fun addKeyframe(
+        shapeId: String,
+        stateId: String,
+        timeMs: Long,
+        transform: Transform3D
+    ): Boolean {
+        val owned = statesByShape[shapeId]?.get(stateId) ?: return false
+        if (timeMs !in 0L..owned.frames.last().endTimeMs || timeMs > Int.MAX_VALUE) return false
+        return enginesByShape[shapeId]?.addKeyframe(stateId, shapeId, timeMs.toInt(), transform) == true
+    }
+
+    @Synchronized
+    fun putKeyframe(
+        shapeId: String,
+        stateId: String,
+        timeMs: Long,
+        transform: Transform3D
+    ): Boolean {
+        val owned = statesByShape[shapeId]?.get(stateId) ?: return false
+        if (timeMs !in 0L..owned.frames.last().endTimeMs || timeMs > Int.MAX_VALUE) return false
+        return enginesByShape[shapeId]?.putKeyframe(stateId, shapeId, timeMs.toInt(), transform) == true
+    }
+
+    @Synchronized
+    fun deleteKeyframe(shapeId: String, stateId: String, timeMs: Long): Transform3D? {
+        if (timeMs !in 0L..Int.MAX_VALUE.toLong()) return null
+        return enginesByShape[shapeId]?.deleteKeyframe(stateId, shapeId, timeMs.toInt())
+    }
+
+    @Synchronized
+    fun setInterpolation(
+        shapeId: String,
+        stateId: String,
+        timeMs: Long,
+        settings: InterpolationSettings
+    ): Boolean {
+        if (timeMs !in 0L..Int.MAX_VALUE.toLong()) return false
+        return enginesByShape[shapeId]?.setInterpolation(stateId, shapeId, timeMs.toInt(), settings) == true
+    }
+
+    /** Evaluate a Shape's transform at an arbitrary millisecond on its own State timeline. */
+    @Synchronized
+    fun evaluate(shapeId: String, stateId: String, timeMs: Long): Transform3D? {
+        val owned = statesByShape[shapeId]?.get(stateId) ?: return null
+        val clamped = timeMs.coerceIn(0L, owned.frames.last().endTimeMs)
+        return enginesByShape[shapeId]?.evaluate(stateId, shapeId, clamped.toInt())
+    }
+
+    @Synchronized
+    fun stateSnapshot(shapeId: String, stateId: String): ShapeAnimationStateSnapshot? {
+        val owned = statesByShape[shapeId]?.get(stateId) ?: return null
+        val legacy = enginesByShape[shapeId]?.snapshot(stateId)
+        val timed = legacy?.tracks?.firstOrNull { it.objectId == shapeId }?.keyframes.orEmpty()
+            .map { TimedTransformKeyframe(it.frame.toLong(), it.transform, it.interpolation) }
+        return ShapeAnimationStateSnapshot(shapeId, stateId, owned.displayName, owned.frames.toList(), timed)
+    }
+
+    @Synchronized
+    fun statesForShape(shapeId: String): List<ShapeAnimationStateSnapshot> =
+        statesByShape[shapeId]?.keys?.mapNotNull { stateSnapshot(shapeId, it) }.orEmpty()
+
+    @Synchronized
+    fun snapshots(): List<ShapeAnimationStateSnapshot> =
+        statesByShape.keys.flatMap(::statesForShape)
+
+    @Synchronized
+    fun projectData(
+        activeStateByShape: Map<String, String> = emptyMap(),
+        globalFps: Int = 60
+    ): ShapeAnimationProjectData {
+        val result = ShapeAnimationProjectData(snapshots(), activeStateByShape, globalFps)
+        require(result.isValid())
+        return result
+    }
+
+    /** Restores a complete Shape-owned payload atomically; invalid data leaves live data untouched. */
+    @Synchronized
+    fun restore(data: ShapeAnimationProjectData): Boolean {
+        if (!data.isValid()) return false
+        val newEngines = linkedMapOf<String, AnimationEngine>()
+        val newStates = linkedMapOf<String, LinkedHashMap<String, OwnedState>>()
+        for (snapshot in data.states) {
+            val engine = newEngines.getOrPut(snapshot.shapeId) { AnimationEngine() }
+            val stateMap = newStates.getOrPut(snapshot.shapeId) { linkedMapOf() }
+            if (!engine.ensureState(
+                    snapshot.stateId,
+                    AnimationFrameRange(0, snapshot.durationMs.toInt())
+                )
+            ) return false
+            snapshot.keyframes.forEach { keyframe ->
+                if (!engine.addKeyframe(snapshot.stateId, snapshot.shapeId, keyframe.timeMs.toInt(), keyframe.transform)) {
+                    return false
+                }
+                if (keyframe.interpolation != InterpolationSettings() &&
+                    !engine.setInterpolation(snapshot.stateId, snapshot.shapeId, keyframe.timeMs.toInt(), keyframe.interpolation)
+                ) return false
+            }
+            stateMap[snapshot.stateId] = OwnedState(snapshot.displayName, snapshot.frames.toList())
+        }
+        enginesByShape.clear()
+        enginesByShape.putAll(newEngines)
+        statesByShape.clear()
+        statesByShape.putAll(newStates)
+        return true
+    }
+}
