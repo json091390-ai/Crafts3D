@@ -24,7 +24,8 @@ class ShapeAnimationTimelinePanel(
     private val onPlayheadChanged: (Long) -> Unit,
     private val onPlayRequested: () -> Unit,
     private val onPauseRequested: () -> Unit,
-    private val onStopRequested: () -> Unit
+    private val onStopRequested: () -> Unit,
+    private val onGlobalFpsChanged: (Int?) -> Unit
 ) : LinearLayout(context) {
     private val title = TextView(context)
     private val stateRow = LinearLayout(context)
@@ -34,6 +35,8 @@ class ShapeAnimationTimelinePanel(
     private val stateButtons = mutableListOf<Button>()
     private var currentTimeMs = 0L
     private var sceneDurationMs = 1_000L
+    private var globalFps: Int? = 60
+    private val fpsButton = Button(context)
 
     init {
         orientation = VERTICAL
@@ -71,9 +74,14 @@ class ShapeAnimationTimelinePanel(
             text = "Stop"
             setOnClickListener { onStopRequested() }
         }
-        listOf(addState, addKey, play, pause, stop).forEach {
+        fpsButton.apply {
+            isAllCaps = false
+            setOnClickListener { cycleGlobalFps() }
+        }
+        listOf(addState, addKey, play, pause, stop, fpsButton).forEach {
             controls.addView(it, LayoutParams(0, dp(40), 1f))
         }
+        updateFpsButton()
         addView(controls, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
         timeLabel.setTextColor(Color.LTGRAY)
@@ -145,6 +153,23 @@ class ShapeAnimationTimelinePanel(
         currentTimeMs = timeMs.coerceIn(0L, sceneDurationMs)
         seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
         updateTimeLabel()
+    }
+
+    private fun cycleGlobalFps() {
+        globalFps = when (globalFps) {
+            24 -> 30
+            30 -> 60
+            60 -> 90
+            90 -> 120
+            120 -> null
+            else -> 24
+        }
+        updateFpsButton()
+        onGlobalFpsChanged(globalFps)
+    }
+
+    private fun updateFpsButton() {
+        fpsButton.text = if (globalFps == null) "FPS: Auto" else "FPS: $globalFps"
     }
 
     private fun showCreateStateDialog() {
