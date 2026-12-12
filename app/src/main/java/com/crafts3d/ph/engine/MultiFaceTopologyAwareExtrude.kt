@@ -8,6 +8,7 @@ import kotlin.math.sqrt
 
 /**
  * Extrudes a connected or disjoint set of selected quad faces as one operation.
+ * Positive distance moves along the face normals; negative distance moves inward.
  * Shared selected vertices are moved once; only perimeter edges receive side walls.
  */
 object MultiFaceTopologyAwareExtrude {
@@ -57,7 +58,7 @@ object MultiFaceTopologyAwareExtrude {
     ): Result? {
         if (!topology.isValid() || source.size < 18 || source.size % 9 != 0 ||
             source.any { !it.isFinite() } || selectedFaces.isEmpty() ||
-            !distance.isFinite() || distance <= 0f
+            !distance.isFinite() || kotlin.math.abs(distance) <= 0.000001f
         ) return null
 
         val selectedFaceIndices = linkedSetOf<Int>()
@@ -74,7 +75,6 @@ object MultiFaceTopologyAwareExtrude {
 
         val selectedTopologyFaces = selectedFaceIndices.map { topology.faces[it] }
         val selectedVertexIds = selectedTopologyFaces.flatMap { it.vertices }.toSortedSet()
-        val selectedVertexSet = selectedVertexIds.toSet()
         val selectedFaceKeys = selectedTopologyFaces.map { face ->
             face.vertices.map { key(topology.vertices[it]) }.toSet()
         }
