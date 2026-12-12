@@ -90,7 +90,7 @@ class FullscreenEditor(
     private val globalPlaybackTick = object : Runnable {
         override fun run() {
             val duration = activeShapeAnimationDurationMs()
-            globalAnimationClock.setDuration(duration)
+            globalAnimationClock.setDuration(duration, SystemClock.elapsedRealtime())
             val snapshot = globalAnimationClock.snapshot(SystemClock.elapsedRealtime())
             applyShapeAnimationSnapshot(snapshot)
             if (snapshot.isPlaying) {
@@ -591,7 +591,7 @@ class FullscreenEditor(
             session = shapeAnimationSession,
             transformProvider = { shapeId -> scene.getObject(shapeId)?.transform },
             onPlayheadChanged = { timeMs ->
-                globalAnimationClock.setDuration(activeShapeAnimationDurationMs())
+                globalAnimationClock.setDuration(activeShapeAnimationDurationMs(), SystemClock.elapsedRealtime())
                 val snapshot = globalAnimationClock.seek(timeMs, SystemClock.elapsedRealtime())
                 applyShapeAnimationSnapshot(snapshot)
             },
@@ -768,7 +768,7 @@ class FullscreenEditor(
             return
         }
         globalPlaybackHandler.removeCallbacks(globalPlaybackTick)
-        globalAnimationClock.setDuration(duration)
+        globalAnimationClock.setDuration(duration, SystemClock.elapsedRealtime())
         if (!globalAnimationClock.play(SystemClock.elapsedRealtime())) return
         applyShapeAnimationSnapshot(globalAnimationClock.snapshot(SystemClock.elapsedRealtime()))
         globalPlaybackHandler.post(globalPlaybackTick)
