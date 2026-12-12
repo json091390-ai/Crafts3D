@@ -44,11 +44,11 @@ data class FrameFpsSettings(
         FrameFpsMode.INHERIT_GLOBAL, FrameFpsMode.AUTO_DISPLAY -> manualFps == null
     }
 
-    fun resolve(globalFps: Int, displayRefreshRate: Float): Int {
+    fun resolve(globalFps: Int?, displayRefreshRate: Float): Int {
         require(isValid())
         return when (mode) {
-            FrameFpsMode.INHERIT_GLOBAL -> globalFps.coerceIn(MIN_FPS, MAX_FPS)
-            FrameFpsMode.AUTO_DISPLAY -> displayRefreshRate.toInt().coerceIn(MIN_FPS, MAX_FPS)
+            FrameFpsMode.INHERIT_GLOBAL -> PlaybackFrameRate.resolveFps(globalFps, displayRefreshRate)
+            FrameFpsMode.AUTO_DISPLAY -> PlaybackFrameRate.resolveFps(null, displayRefreshRate)
             FrameFpsMode.MANUAL -> manualFps!!
         }
     }
