@@ -1,5 +1,7 @@
 package com.crafts3d.ph.animation
 
+import com.crafts3d.ph.scene.Vector3
+
 /**
  * Path Motion owned by one Shape's one animation State.
  *
@@ -43,17 +45,17 @@ data class ShapeStatePathMotionTrack(
         transform: com.crafts3d.ph.scene.Transform3D,
         sample: PathMotionSample
     ): com.crafts3d.ph.scene.Transform3D {
-        val position = sample.position + com.crafts3d.ph.scene.Vector3(
-            0f,
-            attachment.groundContactOffset,
-            0f
+        val position = Vector3(
+            sample.position.x,
+            sample.position.y + attachment.groundContactOffset,
+            sample.position.z
         )
         if (!followOrientation) return transform.copy(position = position)
 
         val direction = sample.direction
         val yaw = Math.toDegrees(kotlin.math.atan2(direction.x.toDouble(), -direction.z.toDouble())).toFloat()
         val pitch = Math.toDegrees(kotlin.math.asin(direction.y.coerceIn(-1f, 1f).toDouble())).toFloat()
-        val rotation = com.crafts3d.ph.scene.Vector3(
+        val rotation = Vector3(
             pitch + attachment.rotationOffset.x,
             yaw + attachment.rotationOffset.y,
             transform.rotation.z + attachment.rotationOffset.z
