@@ -20,6 +20,7 @@ class ShapeAnimationEngine {
 
     private val enginesByShape = linkedMapOf<String, AnimationEngine>()
     private val statesByShape = linkedMapOf<String, LinkedHashMap<String, OwnedState>>()
+    private val pathTracksByShapeState = linkedMapOf<Pair<String, String>, ShapeStatePathMotionTrack>()
 
     @Synchronized
     fun ensureState(
@@ -61,10 +62,27 @@ class ShapeAnimationEngine {
         return true
     }
 
+    /** Attach or replace Path Motion for exactly one existing Shape State. */
+    @Synchronized
+    fun setPathMotionTrack(track: ShapeStatePathMotionTrack): Boolean {
+        if (!track.isValid() || statesByShape[track.shapeId]?.containsKey(track.stateId) != true) return false
+        pathTracksByShapeState[track.shapeId to track.stateId] = track
+        return true
+    }
+
+    @Synchronized
+    fun pathMotionTrack(shapeId: String, stateId: String): ShapeStatePathMotionTrack? =
+        pathTracksByShapeState[shapeId to stateId]
+
+    @Synchronized
+    fun removePathMotionTrack(shapeId: String, stateId: String): Boolean =
+        pathTracksByShapeState.remove(shapeId to stateId) != null
+
     @Synchronized
     fun removeState(shapeId: String, stateId: String): Boolean {
         val states = statesByShape[shapeId] ?: return false
         if (states.remove(stateId) == null) return false
+        pathTracksByShapeState.remove(shapeId to stateId)
         enginesByShape[shapeId]?.removeState(stateId)
         if (states.isEmpty()) {
             statesByShape.remove(shapeId)
@@ -77,6 +95,7 @@ class ShapeAnimationEngine {
     fun removeShape(shapeId: String): Boolean {
         val removedStates = statesByShape.remove(shapeId) != null
         val removedEngine = enginesByShape.remove(shapeId) != null
+        pathTracksByShapeState.keys.removeAll { it.first == shapeId }
         return removedStates || removedEngine
     }
 
@@ -179,9 +198,13 @@ class ShapeAnimationEngine {
         val evaluated = linkedMapOf<String, Transform3D>()
         activeStateByShape.forEach { (shapeId, stateId) ->
             val state = stateSnapshot(shapeId, stateId) ?: return@forEach
-            val transform = evaluate(shapeId, stateId, clock.timeFor(state))
+            val baseTransform = evaluate(shapeId, stateId, clock.timeFor(state))
                 ?: return@forEach
-            evaluated[shapeId] = transform
+            val pathTrack = pathTracksByShapeState[shapeId to stateId]
+            val pathSample = pathTrack?.evaluate(state, clock)
+            evaluated[shapeId] = if (pathTrack != null && pathSample != null) {
+                pathTrack.blendTransform(baseTransform, pathSample)
+            } else baseTransform
         }
         return evaluated
     }
