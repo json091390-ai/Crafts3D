@@ -42,6 +42,25 @@ class ShapeAnimationEngine {
         return true
     }
 
+    /** Updates FPS/smoothness for one numbered Frame without changing its time range. */
+    @Synchronized
+    fun updateFrameSettings(
+        shapeId: String,
+        stateId: String,
+        frameNumber: Int,
+        fps: FrameFpsSettings,
+        smoothness: Float
+    ): Boolean {
+        val owned = statesByShape[shapeId]?.get(stateId) ?: return false
+        if (!fps.isValid() || !smoothness.isFinite() || smoothness !in 0f..2f) return false
+        val index = owned.frames.indexOfFirst { it.frameNumber == frameNumber }
+        if (index < 0) return false
+        owned.frames = owned.frames.toMutableList().also { frames ->
+            frames[index] = frames[index].copy(fps = fps, smoothness = smoothness)
+        }
+        return true
+    }
+
     @Synchronized
     fun removeState(shapeId: String, stateId: String): Boolean {
         val states = statesByShape[shapeId] ?: return false
@@ -290,6 +309,15 @@ class ShapeAnimationSession(
     @Synchronized
     fun addKeyframe(shapeId: String, stateId: String, timeMs: Long, transform: Transform3D): Boolean =
         engine.addKeyframe(shapeId, stateId, timeMs, transform)
+
+    @Synchronized
+    fun updateFrameSettings(
+        shapeId: String,
+        stateId: String,
+        frameNumber: Int,
+        fps: FrameFpsSettings,
+        smoothness: Float
+    ): Boolean = engine.updateFrameSettings(shapeId, stateId, frameNumber, fps, smoothness)
 
     @Synchronized
     fun activeStatesSnapshot(): Map<String, String> = activeStateByShape.toMap()
