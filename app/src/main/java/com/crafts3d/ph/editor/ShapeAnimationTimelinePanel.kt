@@ -110,9 +110,6 @@ class ShapeAnimationTimelinePanel(
                 setOnClickListener {
                     session.selectState(state.shapeId, state.stateId)
                     refresh()
-                    currentTimeMs = currentTimeMs.coerceIn(0L, sceneDurationMs)
-                    seekBar.progress = (currentTimeMs * 1_000L / sceneDurationMs).toInt()
-                    refresh()
                     onPlayheadChanged(currentTimeMs)
                 }
             }
@@ -183,7 +180,6 @@ class ShapeAnimationTimelinePanel(
                 val created = session.createNextState(count, millis)
                 if (created != null) {
                     currentTimeMs = 0L
-                    refresh()
                     refresh()
                     onPlayheadChanged(0L)
                 }
