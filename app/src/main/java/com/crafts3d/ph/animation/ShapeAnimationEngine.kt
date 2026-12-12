@@ -261,6 +261,9 @@ class ShapeAnimationSession(
         engine.projectData(activeStateByShape, globalFps)
 
     @Synchronized
+    fun canRestore(data: ShapeAnimationProjectData): Boolean = engine.canRestore(data)
+
+    @Synchronized
     fun restore(data: ShapeAnimationProjectData): Boolean {
         if (!engine.restore(data)) return false
         activeStateByShape.clear()
