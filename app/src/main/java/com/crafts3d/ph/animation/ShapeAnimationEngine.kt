@@ -358,6 +358,18 @@ class ShapeAnimationSession(
         engine.addKeyframe(shapeId, stateId, timeMs, transform)
 
     @Synchronized
+    fun setPathMotionTrack(track: ShapeStatePathMotionTrack): Boolean =
+        engine.setPathMotionTrack(track)
+
+    @Synchronized
+    fun pathMotionTrack(shapeId: String, stateId: String): ShapeStatePathMotionTrack? =
+        engine.pathMotionTrack(shapeId, stateId)
+
+    @Synchronized
+    fun removePathMotionTrack(shapeId: String, stateId: String): Boolean =
+        engine.removePathMotionTrack(shapeId, stateId)
+
+    @Synchronized
     fun setInterpolation(
         shapeId: String,
         stateId: String,
