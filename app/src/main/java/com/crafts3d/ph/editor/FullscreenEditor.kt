@@ -108,7 +108,8 @@ class FullscreenEditor(
             recordAnimationTransform(objectId, transform)
         },
         onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
-        onVertexBoxPreviewChanged = { rect -> post { vertexBoxOverlay.setSelectionRect(rect) } }
+        onVertexBoxPreviewChanged = { rect -> post { vertexBoxOverlay.setSelectionRect(rect) } },
+        onFaceBoxSelection = { objectId, rect -> renderer.facesInsideScreenRect(objectId, rect) }
     )
     private val shapeLibraryManager = ShapeLibraryManager(scene)
     private lateinit var shapeLibrary: ShapeLibrary
