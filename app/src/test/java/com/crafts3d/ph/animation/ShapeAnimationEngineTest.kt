@@ -60,6 +60,52 @@ class ShapeAnimationEngineTest {
     }
 
     @Test
+    fun perFrameFpsAndSmoothnessAreEditableAndPersistInShapeSnapshots() {
+        val session = ShapeAnimationSession()
+        assertTrue(session.createState("cube", "A", "State A", frames))
+
+        assertTrue(session.updateFrameSettings(
+            "cube", "A", 1, FrameFpsSettings(FrameFpsMode.MANUAL, 30), 2f
+        ))
+        assertFalse(session.updateFrameSettings(
+            "cube", "A", 2, FrameFpsSettings(FrameFpsMode.MANUAL, 241), 1f
+        ))
+        assertFalse(session.updateFrameSettings(
+            "cube", "A", 2, FrameFpsSettings(), 2.1f
+        ))
+
+        val snapshot = session.statesForSelectedShape().first()
+        assertEquals(FrameFpsMode.MANUAL, snapshot.frames[0].fps.mode)
+        assertEquals(30, snapshot.frames[0].fps.manualFps)
+        assertEquals(2f, snapshot.frames[0].smoothness, 0f)
+        assertEquals(FrameFpsMode.INHERIT_GLOBAL, snapshot.frames[1].fps.mode)
+
+        val restored = ShapeAnimationSession()
+        assertTrue(restored.restore(session.projectData()))
+        assertEquals(snapshot, restored.run {
+            selectShape("cube")
+            statesForSelectedShape().first()
+        })
+    }
+
+    @Test
+    fun frameSmoothnessShapesMotionTimingWithoutChangingFrameDuration() {
+        val engine = ShapeAnimationEngine()
+        val tunedFrames = listOf(
+            AnimationFrameSegment(1, 0L, 30_000L, smoothness = 2f),
+            AnimationFrameSegment(2, 30_000L, 60_000L)
+        )
+        assertTrue(engine.ensureState("cube", "A", "State A", tunedFrames))
+        assertTrue(engine.addKeyframe("cube", "A", 0L, Transform3D()))
+        assertTrue(engine.addKeyframe("cube", "A", 60_000L, Transform3D(position = Vector3(10f, 0f, 0f))))
+
+        // At 15s, Frame 1's 2x smoothness bias maps its local 50% time to 25%.
+        assertEquals(1.25f, engine.evaluate("cube", "A", 15_000L)!!.position.x, 0.001f)
+        assertEquals(30_000L, engine.stateSnapshot("cube", "A")!!.frames[0].durationMs)
+        assertEquals(60_000L, engine.stateSnapshot("cube", "A")!!.durationMs)
+    }
+
+    @Test
     fun sharedSceneClockEvaluatesIndependentTracksAndHoldsShorterTrack() {
         val engine = ShapeAnimationEngine()
         val shortFrames = listOf(AnimationFrameSegment(1, 0L, 30_000L))
