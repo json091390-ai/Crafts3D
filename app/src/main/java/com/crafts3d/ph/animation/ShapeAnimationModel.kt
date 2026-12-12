@@ -147,12 +147,17 @@ data class ShapeAnimationStateSnapshot(
 data class ShapeAnimationProjectData(
     val states: List<ShapeAnimationStateSnapshot> = emptyList(),
     val activeStateByShape: Map<String, String> = emptyMap(),
-    val globalFps: Int = 60
+    val globalFps: Int = 60,
+    /** Path Motion is owned by a specific Shape + State, not by the whole Scene. */
+    val pathMotionTracks: List<ShapeStatePathMotionTrack> = emptyList()
 ) {
     fun isValid(): Boolean {
         if (globalFps !in FrameFpsSettings.MIN_FPS..FrameFpsSettings.MAX_FPS) return false
         if (states.size > MAX_PROJECT_STATES || states.any { !it.isValid() }) return false
         if (states.map { it.shapeId to it.stateId }.distinct().size != states.size) return false
+        if (pathMotionTracks.size > MAX_PROJECT_PATH_TRACKS || pathMotionTracks.any { !it.isValid() }) return false
+        if (pathMotionTracks.map { it.shapeId to it.stateId }.distinct().size != pathMotionTracks.size) return false
+        if (pathMotionTracks.any { track -> states.none { it.shapeId == track.shapeId && it.stateId == track.stateId } }) return false
         return activeStateByShape.all { (shapeId, stateId) ->
             states.any { it.shapeId == shapeId && it.stateId == stateId }
         }
@@ -168,6 +173,7 @@ data class ShapeAnimationProjectData(
 
     companion object {
         const val MAX_PROJECT_STATES = 10_000
+        const val MAX_PROJECT_PATH_TRACKS = 10_000
     }
 }
 
