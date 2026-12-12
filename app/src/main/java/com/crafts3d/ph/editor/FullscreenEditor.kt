@@ -52,6 +52,7 @@ import com.crafts3d.ph.animation.AnimationEngine
 import com.crafts3d.ph.animation.ShapeAnimationSession
 import com.crafts3d.ph.animation.GlobalAnimationClockSnapshot
 import com.crafts3d.ph.animation.GlobalAnimationClock
+import com.crafts3d.ph.animation.PlaybackFrameRate
 import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.animation.AnimationRecorder
@@ -86,6 +87,7 @@ class FullscreenEditor(
     private val animationEngine = AnimationEngine()
     private val shapeAnimationSession = ShapeAnimationSession()
     private val globalAnimationClock = GlobalAnimationClock()
+    private var globalPlaybackFps: Int? = 60
     private val globalPlaybackHandler = Handler(Looper.getMainLooper())
     private val globalPlaybackTick = object : Runnable {
         override fun run() {
@@ -94,7 +96,9 @@ class FullscreenEditor(
             val snapshot = globalAnimationClock.snapshot(SystemClock.elapsedRealtime())
             applyShapeAnimationSnapshot(snapshot)
             if (snapshot.isPlaying) {
-                globalPlaybackHandler.postDelayed(this, 16L)
+                val refreshRate = display?.refreshRate ?: 60f
+                val frameIntervalMs = PlaybackFrameRate.frameIntervalMs(globalPlaybackFps, refreshRate)
+                globalPlaybackHandler.postDelayed(this, frameIntervalMs)
             }
         }
     }
@@ -597,7 +601,8 @@ class FullscreenEditor(
             },
             onPlayRequested = { startGlobalAnimationPlayback() },
             onPauseRequested = { pauseGlobalAnimationPlayback() },
-            onStopRequested = { stopGlobalAnimationPlayback() }
+            onStopRequested = { stopGlobalAnimationPlayback() },
+            onGlobalFpsChanged = { fps -> globalPlaybackFps = fps }
         ).apply { visibility = View.GONE }
         addView(
             shapeAnimationTimelinePanel,
