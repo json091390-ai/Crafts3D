@@ -123,6 +123,26 @@ class ShapeAnimationEngine {
     fun statesForShape(shapeId: String): List<ShapeAnimationStateSnapshot> =
         statesByShape[shapeId]?.keys?.mapNotNull { stateSnapshot(shapeId, it) }.orEmpty()
 
+    /**
+     * Evaluates every Shape's selected State against one shared scene clock.
+     * Each Shape keeps its own State ID and duration; shorter tracks hold their
+     * final pose while longer tracks continue.
+     */
+    @Synchronized
+    fun evaluateScene(
+        clock: GlobalAnimationClockSnapshot,
+        activeStateByShape: Map<String, String>
+    ): Map<String, Transform3D> {
+        val evaluated = linkedMapOf<String, Transform3D>()
+        activeStateByShape.forEach { (shapeId, stateId) ->
+            val state = stateSnapshot(shapeId, stateId) ?: return@forEach
+            val transform = evaluate(shapeId, stateId, clock.timeFor(state))
+                ?: return@forEach
+            evaluated[shapeId] = transform
+        }
+        return evaluated
+    }
+
     @Synchronized
     fun snapshots(): List<ShapeAnimationStateSnapshot> =
         statesByShape.keys.flatMap(::statesForShape)
