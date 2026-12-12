@@ -151,6 +151,7 @@ class FullscreenEditor(
     private lateinit var animationPanel: AnimationPanel
     private lateinit var shapeAnimationTimelinePanel: ShapeAnimationTimelinePanel
     private lateinit var interpolationPanel: InterpolationPanel
+    private var shapeInterpolationTarget: Triple<String, String, Long>? = null
     private lateinit var pathMotionPanel: PathMotionPanel
     private lateinit var pathViewportEditor: PathMotionViewportEditor
     private lateinit var bezierActionToolbar: LinearLayout
@@ -602,7 +603,11 @@ class FullscreenEditor(
             onPlayRequested = { startGlobalAnimationPlayback() },
             onPauseRequested = { pauseGlobalAnimationPlayback() },
             onStopRequested = { stopGlobalAnimationPlayback() },
-            onGlobalFpsChanged = { fps -> globalPlaybackFps = fps }
+            onGlobalFpsChanged = { fps -> globalPlaybackFps = fps },
+            onCurveEditRequested = { shapeId, stateId, timeMs ->
+                shapeInterpolationTarget = Triple(shapeId, stateId, timeMs)
+                showInterpolationPanel()
+            }
         ).apply { visibility = View.GONE }
         addView(
             shapeAnimationTimelinePanel,
@@ -613,19 +618,34 @@ class FullscreenEditor(
         interpolationPanel = InterpolationPanel(
             context = context,
             onSettingsChanged = { settings ->
-                val target = animationPanel.activeInterpolationTarget()
-                val objectId = scene.selectedObject()?.id
-                if (target != null && objectId != null &&
-                    animationEngine.setInterpolation(target.first, objectId, target.second, settings)
-                ) {
-                    glView.requestRender()
-                    true
+                val shapeTarget = shapeInterpolationTarget
+                if (shapeTarget != null) {
+                    val applied = shapeAnimationSession.setInterpolation(
+                        shapeTarget.first, shapeTarget.second, shapeTarget.third, settings
+                    )
+                    if (applied) {
+                        applyShapeAnimationSnapshot(globalAnimationClock.snapshot(SystemClock.elapsedRealtime()))
+                        glView.requestRender()
+                    }
+                    applied
                 } else {
-                    Toast.makeText(context, "Select a keyframe for the selected object first.", Toast.LENGTH_SHORT).show()
-                    false
+                    val target = animationPanel.activeInterpolationTarget()
+                    val objectId = scene.selectedObject()?.id
+                    if (target != null && objectId != null &&
+                        animationEngine.setInterpolation(target.first, objectId, target.second, settings)
+                    ) {
+                        glView.requestRender()
+                        true
+                    } else {
+                        Toast.makeText(context, "Select a keyframe for the selected object first.", Toast.LENGTH_SHORT).show()
+                        false
+                    }
                 }
             },
-            onClose = { interpolationPanel.visibility = View.GONE }
+            onClose = {
+                interpolationPanel.visibility = View.GONE
+                shapeInterpolationTarget = null
+            }
         ).apply { visibility = View.GONE }
         addView(interpolationPanel, LayoutParams(dp(252), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.END
@@ -723,6 +743,24 @@ class FullscreenEditor(
     }
 
     private fun showInterpolationPanel() {
+        val shapeTarget = shapeInterpolationTarget
+        if (shapeTarget != null) {
+            val current = shapeAnimationSession.interpolationSettings(
+                shapeTarget.first, shapeTarget.second, shapeTarget.third
+            )
+            if (current == null) {
+                Toast.makeText(context, "Select an existing Shape keyframe first.", Toast.LENGTH_SHORT).show()
+                shapeInterpolationTarget = null
+                return
+            }
+            val applied = shapeAnimationSession.hasExplicitInterpolation(
+                shapeTarget.first, shapeTarget.second, shapeTarget.third
+            )
+            interpolationPanel.setInterpolation(current, applied)
+            interpolationPanel.visibility = View.VISIBLE
+            interpolationPanel.bringToFront()
+            return
+        }
         val target = animationPanel.activeInterpolationTarget()
         val objectId = scene.selectedObject()?.id
         if (target == null || objectId == null) {
