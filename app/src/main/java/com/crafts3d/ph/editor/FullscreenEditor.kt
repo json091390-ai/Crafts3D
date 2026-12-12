@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -50,6 +51,7 @@ import com.crafts3d.ph.engine.TransformMode
 import com.crafts3d.ph.animation.AnimationEngine
 import com.crafts3d.ph.animation.ShapeAnimationSession
 import com.crafts3d.ph.animation.GlobalAnimationClockSnapshot
+import com.crafts3d.ph.animation.GlobalAnimationClock
 import com.crafts3d.ph.animation.AnimationProjectData
 import com.crafts3d.ph.animation.AnimationFrameRange
 import com.crafts3d.ph.animation.AnimationRecorder
@@ -83,6 +85,19 @@ class FullscreenEditor(
     private val scene = SceneManager()
     private val animationEngine = AnimationEngine()
     private val shapeAnimationSession = ShapeAnimationSession()
+    private val globalAnimationClock = GlobalAnimationClock()
+    private val globalPlaybackHandler = Handler(Looper.getMainLooper())
+    private val globalPlaybackTick = object : Runnable {
+        override fun run() {
+            val duration = activeShapeAnimationDurationMs()
+            globalAnimationClock.setDuration(duration)
+            val snapshot = globalAnimationClock.snapshot(SystemClock.elapsedRealtime())
+            applyShapeAnimationSnapshot(snapshot)
+            if (snapshot.isPlaying) {
+                globalPlaybackHandler.postDelayed(this, 16L)
+            }
+        }
+    }
     private val pathMotionStore = PathMotionProjectStore()
     private val pathMotionRuntime = PathMotionRuntime(scene, pathMotionStore)
     private val animationRecorder = AnimationRecorder(animationEngine)
@@ -576,23 +591,13 @@ class FullscreenEditor(
             session = shapeAnimationSession,
             transformProvider = { shapeId -> scene.getObject(shapeId)?.transform },
             onPlayheadChanged = { timeMs ->
-                val project = shapeAnimationSession.projectData()
-                val active = project.states.filter { state ->
-                    shapeAnimationSession.activeStateForShape(state.shapeId) == state.stateId
-                }
-                val sceneDuration = active.maxOfOrNull { it.durationMs } ?: 1L
-                val evaluated = shapeAnimationSession.evaluateScene(
-                    GlobalAnimationClockSnapshot(
-                        currentTimeMs = timeMs,
-                        durationMs = sceneDuration,
-                        isPlaying = false
-                    )
-                )
-                evaluated.forEach { (shapeId, transform) ->
-                    scene.updateTransform(shapeId, transform)
-                }
-                glView.requestRender()
-            }
+                globalAnimationClock.setDuration(activeShapeAnimationDurationMs())
+                val snapshot = globalAnimationClock.seek(timeMs, SystemClock.elapsedRealtime())
+                applyShapeAnimationSnapshot(snapshot)
+            },
+            onPlayRequested = { startGlobalAnimationPlayback() },
+            onPauseRequested = { pauseGlobalAnimationPlayback() },
+            onStopRequested = { stopGlobalAnimationPlayback() }
         ).apply { visibility = View.GONE }
         addView(
             shapeAnimationTimelinePanel,
@@ -732,8 +737,53 @@ class FullscreenEditor(
 
     fun onResume() = glView.onResume()
     fun onPause() {
+        pauseGlobalAnimationPlayback()
         if (::animationPanel.isInitialized) animationPanel.stopPlayback()
         glView.onPause()
+    }
+
+    private fun activeShapeAnimationDurationMs(): Long {
+        val project = shapeAnimationSession.projectData()
+        return project.states
+            .filter { state -> project.activeStateByShape[state.shapeId] == state.stateId }
+            .maxOfOrNull { it.durationMs } ?: 0L
+    }
+
+    private fun applyShapeAnimationSnapshot(snapshot: GlobalAnimationClockSnapshot) {
+        val evaluated = shapeAnimationSession.evaluateScene(snapshot)
+        evaluated.forEach { (shapeId, transform) ->
+            // Only update existing objects: animation never changes Scene membership or visibility.
+            if (scene.getObject(shapeId) != null) scene.updateTransform(shapeId, transform)
+        }
+        if (::shapeAnimationTimelinePanel.isInitialized) {
+            shapeAnimationTimelinePanel.setPlaybackTime(snapshot.currentTimeMs)
+        }
+        glView.requestRender()
+    }
+
+    private fun startGlobalAnimationPlayback() {
+        val duration = activeShapeAnimationDurationMs()
+        if (duration <= 0L) {
+            Toast.makeText(context, "Create a State and add Keyframes first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        globalPlaybackHandler.removeCallbacks(globalPlaybackTick)
+        globalAnimationClock.setDuration(duration)
+        if (!globalAnimationClock.play(SystemClock.elapsedRealtime())) return
+        applyShapeAnimationSnapshot(globalAnimationClock.snapshot(SystemClock.elapsedRealtime()))
+        globalPlaybackHandler.post(globalPlaybackTick)
+    }
+
+    private fun pauseGlobalAnimationPlayback() {
+        globalPlaybackHandler.removeCallbacks(globalPlaybackTick)
+        val snapshot = globalAnimationClock.pause(SystemClock.elapsedRealtime())
+        applyShapeAnimationSnapshot(snapshot)
+    }
+
+    private fun stopGlobalAnimationPlayback() {
+        globalPlaybackHandler.removeCallbacks(globalPlaybackTick)
+        val snapshot = globalAnimationClock.stop()
+        applyShapeAnimationSnapshot(snapshot)
     }
 
     /** Ask the Activity to launch Android's SAF create-document picker. */
