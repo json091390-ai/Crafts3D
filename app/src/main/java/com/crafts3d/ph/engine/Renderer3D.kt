@@ -789,6 +789,7 @@ class Renderer3D(
         // Each shadow sampler has a distinct unit: directional 2D=0, point cube=1,
         // and Spot perspective 2D=2. Three units are within GLES 3 minimum limits.
         GLES30.glUseProgram(program)
+        GLES30.glUniform1f(opacityLocation, 1f)
         GLES30.glUniform1i(shadowMapLocation, 0)
         GLES30.glUniform1i(pointShadowMapLocation, 1)
         GLES30.glUniform1i(spotShadowMapLocation, 2)
