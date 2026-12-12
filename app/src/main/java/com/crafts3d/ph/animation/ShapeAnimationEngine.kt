@@ -335,6 +335,22 @@ class ShapeAnimationSession(
         engine.addKeyframe(shapeId, stateId, timeMs, transform)
 
     @Synchronized
+    fun setInterpolation(
+        shapeId: String,
+        stateId: String,
+        timeMs: Long,
+        settings: InterpolationSettings
+    ): Boolean = engine.setInterpolation(shapeId, stateId, timeMs, settings)
+
+    @Synchronized
+    fun interpolationSettings(shapeId: String, stateId: String, timeMs: Long): InterpolationSettings? =
+        engine.interpolationSettings(shapeId, stateId, timeMs)
+
+    @Synchronized
+    fun hasExplicitInterpolation(shapeId: String, stateId: String, timeMs: Long): Boolean =
+        engine.hasExplicitInterpolation(shapeId, stateId, timeMs)
+
+    @Synchronized
     fun updateFrameSettings(
         shapeId: String,
         stateId: String,
