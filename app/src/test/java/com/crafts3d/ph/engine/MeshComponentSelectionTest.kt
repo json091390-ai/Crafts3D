@@ -138,6 +138,20 @@ class MeshComponentSelectionTest {
     }
 
     @Test
+    fun faceBoxSelectionAddsToPreviouslyTappedFace() {
+        val state = MeshComponentSelectionState()
+        state.setMode(MeshSelectionMode.FACE)
+        val side = floatArrayOf(
+            1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f, -1f, 1f, 1f, 1f
+        )
+
+        state.select("cube", front)
+        state.selectFaces("cube", listOf(side))
+
+        assertEquals(2, state.faceSelectionSnapshot()!!.faces.size)
+    }
+
+    @Test
     fun faceBoxSelectionIsIncludedInUndoHistorySnapshot() {
         val state = MeshComponentSelectionState()
         state.setMode(MeshSelectionMode.FACE)
