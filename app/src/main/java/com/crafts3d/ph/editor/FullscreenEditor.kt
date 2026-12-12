@@ -3041,21 +3041,9 @@ class FullscreenEditor(
             pair.stage != com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED &&
             pair.stage != com.crafts3d.ph.engine.FacePairStage.PAIR_LOCKED
         ) {
-            val result = MultiFaceTopologyAwareExtrude.extrude(
-                source, topology, multiFaceSelection.faces, 0.5f
-            )
-            if (result == null || !scene.updateMeshGeometry(
-                    item.id, result.positions.toList(), result.topology, smoothSurface = item.smoothSurface
-                )
-            ) {
-                Toast.makeText(context, "Multi-face Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
-                return
-            }
-            meshSelectionState.select(item.id, result.extrudedFaces.first())
-            if (result.extrudedFaces.size > 1) {
-                meshSelectionState.selectFaces(item.id, result.extrudedFaces.drop(1))
-            }
-            Toast.makeText(context, result.extrudedFaces.size.toString() + " faces extruded together", Toast.LENGTH_SHORT).show()
+            // The Extrude Tools icon opens this explicit settings step. No geometry
+            // changes until the user confirms Apply in the dialog.
+            showMultiFaceExtrudeDialog(item.id, multiFaceSelection.faces.map { it.copyOf() })
             return
         }
         if (pair.stage == com.crafts3d.ph.engine.FacePairStage.SINGLE_FACE_LOCKED && pair.objectId == item.id) {
@@ -3303,6 +3291,116 @@ class FullscreenEditor(
         } finally {
             scene.endHistoryTransaction()
         }
+    }
+
+    /**
+     * Configure multi-face extrusion after the user explicitly taps Extrude Tools.
+     * Positive distance moves outward; negative distance moves inward.
+     */
+    private fun showMultiFaceExtrudeDialog(objectId: String, selectedFaces: List<FloatArray>) {
+        if (selectedFaces.size < 2) return
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 12, 24, 4)
+        }
+        val directionLabel = TextView(context).apply {
+            text = "Direction: Outward"
+            textSize = 14f
+        }
+        panel.addView(directionLabel)
+        val directionGroup = android.widget.RadioGroup(context).apply {
+            orientation = android.widget.RadioGroup.HORIZONTAL
+        }
+        val outward = android.widget.RadioButton(context).apply {
+            text = "Outward"
+            id = View.generateViewId()
+            isChecked = true
+        }
+        val inward = android.widget.RadioButton(context).apply {
+            text = "Inward"
+            id = View.generateViewId()
+        }
+        directionGroup.addView(outward)
+        directionGroup.addView(inward)
+        panel.addView(directionGroup)
+        val distanceLabel = TextView(context).apply {
+            text = "Distance: 0.50"
+            textSize = 14f
+            setPadding(0, 12, 0, 4)
+        }
+        panel.addView(distanceLabel)
+        val distanceSlider = SeekBar(context).apply {
+            max = 199
+            progress = 49
+        }
+        panel.addView(distanceSlider)
+        distanceSlider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val magnitude = (progress + 1) * 0.01f
+                distanceLabel.text = "Distance: " + String.format(java.util.Locale.US, "%.2f", magnitude)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        directionGroup.setOnCheckedChangeListener { _, checkedId ->
+            directionLabel.text = if (checkedId == inward.id) "Direction: Inward" else "Direction: Outward"
+        }
+        val dialog = android.app.AlertDialog.Builder(context)
+            .setTitle("Multi-Face Extrude")
+            .setMessage("${selectedFaces.size} faces selected")
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val magnitude = (distanceSlider.progress + 1) * 0.01f
+                val distance = if (inward.isChecked) -magnitude else magnitude
+                val currentSelection = meshSelectionState.faceSelectionSnapshot()
+                val currentObject = scene.getObject(objectId)
+                if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
+                    currentObject == null || currentObject.locked ||
+                    currentSelection?.objectId != objectId ||
+                    currentSelection.faces.size != selectedFaces.size
+                ) {
+                    Toast.makeText(context, "Face selection changed — select the faces again", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                val source = currentObject.meshPositions?.toFloatArray() ?: run {
+                    val generated = PrimitiveMeshFactory.create(currentObject.primitive)
+                    val buffer = generated.positions.duplicate()
+                    FloatArray(buffer.remaining()).also { buffer.get(it) }
+                }
+                val topology = currentObject.meshTopology ?: MeshTopologyFactory.create(currentObject.primitive)
+                if (topology == null) {
+                    Toast.makeText(context, "Extrude requires supported polygon topology", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                scene.beginHistoryTransaction()
+                try {
+                    val result = MultiFaceTopologyAwareExtrude.extrude(source, topology, selectedFaces, distance)
+                    if (result == null || !scene.updateMeshGeometry(
+                            objectId, result.positions.toList(), result.topology,
+                            smoothSurface = currentObject.smoothSurface
+                        )
+                    ) {
+                        Toast.makeText(context, "Multi-face Extrude failed — mesh was not changed", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    meshSelectionState.select(objectId, result.extrudedFaces.first())
+                    if (result.extrudedFaces.size > 1) {
+                        meshSelectionState.selectFaces(objectId, result.extrudedFaces.drop(1))
+                    }
+                    val direction = if (distance < 0f) "inward" else "outward"
+                    Toast.makeText(context, "${result.extrudedFaces.size} faces extruded $direction", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                } finally {
+                    scene.endHistoryTransaction()
+                }
+            }
+        }
+        dialog.show()
     }
 
     /** Remove both locked caps and connect their boundary loops with real tunnel walls. */
