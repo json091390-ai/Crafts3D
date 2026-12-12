@@ -218,7 +218,10 @@ class ShapeAnimationEngine {
         activeStateByShape: Map<String, String> = emptyMap(),
         globalFps: Int = 60
     ): ShapeAnimationProjectData {
-        val result = ShapeAnimationProjectData(snapshots(), activeStateByShape, globalFps)
+        val result = ShapeAnimationProjectData(
+            snapshots(), activeStateByShape, globalFps,
+            pathTracksByShapeState.values.toList()
+        )
         require(result.isValid())
         return result
     }
@@ -232,6 +235,7 @@ class ShapeAnimationEngine {
         if (!data.isValid()) return false
         val newEngines = linkedMapOf<String, AnimationEngine>()
         val newStates = linkedMapOf<String, LinkedHashMap<String, OwnedState>>()
+        val newPathTracks = linkedMapOf<Pair<String, String>, ShapeStatePathMotionTrack>()
         for (snapshot in data.states) {
             val engine = newEngines.getOrPut(snapshot.shapeId) { AnimationEngine() }
             val stateMap = newStates.getOrPut(snapshot.shapeId) { linkedMapOf() }
@@ -250,10 +254,15 @@ class ShapeAnimationEngine {
             }
             stateMap[snapshot.stateId] = OwnedState(snapshot.displayName, snapshot.frames.toList())
         }
+        data.pathMotionTracks.forEach { track ->
+            newPathTracks[track.shapeId to track.stateId] = track
+        }
         enginesByShape.clear()
         enginesByShape.putAll(newEngines)
         statesByShape.clear()
         statesByShape.putAll(newStates)
+        pathTracksByShapeState.clear()
+        pathTracksByShapeState.putAll(newPathTracks)
         return true
     }
 }
