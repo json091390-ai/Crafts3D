@@ -73,6 +73,21 @@ class ShapeAnimationModelTest {
     }
 
     @Test
+    fun globalPlaybackFpsControlsViewportCadenceWithoutChangingDuration() {
+        assertEquals(41L, PlaybackFrameRate.frameIntervalMs(24, 120f))
+        assertEquals(16L, PlaybackFrameRate.frameIntervalMs(60, 120f))
+        assertEquals(8L, PlaybackFrameRate.frameIntervalMs(120, 60f))
+        assertEquals(8L, PlaybackFrameRate.frameIntervalMs(null, 120f))
+        assertEquals(16L, PlaybackFrameRate.frameIntervalMs(null, 0f))
+        assertEquals(1L, PlaybackFrameRate.frameIntervalMs(500, 60f))
+
+        val clock = GlobalAnimationClock()
+        clock.setDuration(60_000L)
+        assertTrue(clock.play(0L))
+        assertEquals(10_000L, clock.snapshot(10_000L).currentTimeMs)
+    }
+
+    @Test
     fun frameFpsSupportsGlobalAutoAndManualOverrides() {
         assertEquals(60, FrameFpsSettings().resolve(60, 120f))
         assertEquals(120, FrameFpsSettings(FrameFpsMode.AUTO_DISPLAY).resolve(60, 120f))
