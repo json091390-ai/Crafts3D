@@ -102,4 +102,54 @@ class PathMotionEvaluatorTest {
         )
         assertNull(PathMotionEvaluator.evaluate(degenerate, attachment(pathId = "flat"), 10))
     }
+    @Test
+    fun millisecondTimelineEvaluatesStartMiddleAndEndWithoutFrameQuantization() {
+        val path = straightPath()
+        val config = PathMotionTimelineSettings(durationMs = 60_000L)
+        val start = PathMotionEvaluator.evaluateAtTime(path, attachment(), 0L, config)!!
+        val middle = PathMotionEvaluator.evaluateAtTime(path, attachment(), 30_000L, config)!!
+        val end = PathMotionEvaluator.evaluateAtTime(path, attachment(), 60_000L, config)!!
+
+        assertEquals(0f, start.position.x, 0.03f)
+        assertEquals(5f, middle.position.x, 0.08f)
+        assertEquals(10f, end.position.x, 0.03f)
+    }
+
+    @Test
+    fun timelineSmoothnessChangesProgressButNotConfiguredDuration() {
+        val path = straightPath()
+        val linear = PathMotionTimelineSettings(durationMs = 10_000L, smoothness = 1f)
+        val eased = linear.copy(smoothness = 0f)
+        val linearMid = PathMotionEvaluator.evaluateAtTime(path, attachment(), 5_000L, linear)!!
+        val easedMid = PathMotionEvaluator.evaluateAtTime(path, attachment(), 5_000L, eased)!!
+
+        assertEquals(5f, linearMid.position.x, 0.08f)
+        assertTrue(easedMid.position.x > linearMid.position.x)
+        assertEquals(10_000L, eased.durationMs)
+    }
+
+    @Test
+    fun timelineLoopUsesElapsedMillisecondsAndManualFpsDoesNotChangeDuration() {
+        val path = straightPath()
+        val loop = attachment(loop = true)
+        val settings = PathMotionTimelineSettings(
+            durationMs = 2_000L,
+            fps = FrameFpsSettings(FrameFpsMode.MANUAL, 120)
+        )
+        val beforeWrap = PathMotionEvaluator.evaluateAtTime(path, loop, 1_999L, settings)!!
+        val afterWrap = PathMotionEvaluator.evaluateAtTime(path, loop, 2_001L, settings)!!
+
+        assertTrue(beforeWrap.position.x > 9.5f)
+        assertTrue(afterWrap.position.x < 0.2f)
+        assertEquals(120, settings.resolveFps(60, 60f))
+        assertEquals(2_000L, settings.durationMs)
+    }
+
+    @Test
+    fun timelineRejectsInvalidDurationAndSmoothness() {
+        assertFalse(PathMotionTimelineSettings(0L).isValid())
+        assertFalse(PathMotionTimelineSettings(1_000L, smoothness = Float.NaN).isValid())
+        assertFalse(PathMotionTimelineSettings(1_000L, smoothness = 2.1f).isValid())
+    }
+
 }
