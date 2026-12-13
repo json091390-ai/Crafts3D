@@ -1139,16 +1139,17 @@ class FullscreenEditor(
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(5), 0, dp(5), 0)
                 background = roundedBackground(Color.rgb(34, 47, 64), 6)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { onToggle() }
                 addView(TextView(context).apply {
                     text = title
                     textSize = 11f
                     setTextColor(Color.WHITE)
                 }, LinearLayout.LayoutParams(0, dp(32), 1f))
-                addView(GlossyIconView(context, if (expanded) GlossyIcon.CHEVRON_DOWN else GlossyIcon.COLLAPSE, title),
-                    LinearLayout.LayoutParams(dp(28), dp(28)))
+                addView(GlossyIconView(
+                    context,
+                    if (expanded) GlossyIcon.CHEVRON_DOWN else GlossyIcon.COLLAPSE,
+                    if (expanded) "Collapse $title" else "Expand $title"
+                ).apply { setOnClickListener { onToggle() } },
+                    LinearLayout.LayoutParams(dp(32), dp(32)))
             }, LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
         }
 
@@ -1177,13 +1178,8 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        fun addLightButton(label: String, type: LightType) {
-            addRow.addView(TextView(context).apply {
-                text = "+ $label"
-                textSize = 10f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(42, 91, 132), 6)
+        fun addLightButton(icon: GlossyIcon, description: String, type: LightType) {
+            addRow.addView(GlossyIconView(context, icon, description).apply {
                 setOnClickListener {
                     val added = lightManager.tryAddLight(type)
                     if (added == null) {
@@ -1195,12 +1191,12 @@ class FullscreenEditor(
                     }
                     refreshLightsPanel()
                 }
-            }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(4) })
         }
-        addLightButton("Directional", LightType.DIRECTIONAL)
-        addLightButton("Point", LightType.POINT)
-        addLightButton("Spot", LightType.SPOT)
-        content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+        addLightButton(GlossyIcon.LIGHT_DIRECTIONAL, "Add Directional Light", LightType.DIRECTIONAL)
+        addLightButton(GlossyIcon.LIGHT_POINT, "Add Point Light", LightType.POINT)
+        addLightButton(GlossyIcon.LIGHT_SPOT, "Add Spot Light", LightType.SPOT)
+        content.addView(addRow, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(4) })
 
         section("Light Properties", lightPropertiesSectionExpanded) {
             lightPropertiesSectionExpanded = !lightPropertiesSectionExpanded
@@ -1223,18 +1219,11 @@ class FullscreenEditor(
                     setPadding(dp(4), dp(6), dp(4), 0)
                 })
 
-                content.addView(TextView(context).apply {
-                    text = "Edit Transform  ·  Position / Rotation / Scale"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "Edit selected light transform"
+                content.addView(GlossyIconView(
+                    context, GlossyIcon.TRANSFORM, "Edit selected light transform"
+                ).apply {
                     setOnClickListener { showLightTransformDialog(selected) }
-                }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+                }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { topMargin = dp(3) })
 
                 val parentObject = selected.parentObjectId?.let { id -> scene.getObject(id) }
                 content.addView(TextView(context).apply {
@@ -1247,15 +1236,10 @@ class FullscreenEditor(
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                parentingRow.addView(TextView(context).apply {
-                    text = if (selected.parentObjectId == null) "Attach to Object" else "Change Parent"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    isClickable = true
-                    isFocusable = true
+                parentingRow.addView(GlossyIconView(
+                    context, GlossyIcon.LINK,
+                    if (selected.parentObjectId == null) "Attach light to object" else "Change light parent"
+                ).apply {
                     setOnClickListener {
                         val candidates = scene.allObjects().filter {
                             it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
@@ -1282,24 +1266,18 @@ class FullscreenEditor(
                                 .show()
                         }
                     }
-                }, LinearLayout.LayoutParams(0, dp(34), 1f))
+                }, LinearLayout.LayoutParams(dp(32), dp(32)))
                 if (selected.parentObjectId != null) {
-                    parentingRow.addView(TextView(context).apply {
-                        text = "Detach"
-                        textSize = 10f
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.WHITE)
-                        background = roundedBackground(Color.rgb(91, 65, 48), 6)
-                        setPadding(dp(8), dp(7), dp(8), dp(7))
-                        isClickable = true
-                        isFocusable = true
+                    parentingRow.addView(GlossyIconView(
+                        context, GlossyIcon.UNLINK, "Detach light from parent"
+                    ).apply {
                         setOnClickListener {
                             val detached = com.crafts3d.ph.scene.LightTransformResolver.detachPreservingWorld(selected, scene.allObjects())
                             if (lightManager.updateLight(detached)) {
                                 refreshLightsPanel()
                             }
                         }
-                    }, LinearLayout.LayoutParams(dp(82), dp(34)).apply { leftMargin = dp(6) })
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
                 }
                 content.addView(parentingRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
 
@@ -1588,18 +1566,11 @@ class FullscreenEditor(
                     setPadding(dp(2), dp(4), dp(2), dp(4))
                 }, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT))
 
-                val shadowToggle = TextView(context).apply {
-                    text = if (selected.properties.castShadows) "Cast Shadows: ON" else "Cast Shadows: OFF"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(
-                        if (selected.properties.castShadows) Color.rgb(42, 91, 68) else Color.rgb(75, 65, 58), 6
-                    )
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "Toggle shadows for selected light"
+                val shadowToggle = GlossyIconView(
+                    context, GlossyIcon.SHADOW,
+                    if (selected.properties.castShadows) "Disable shadows for selected light" else "Enable shadows for selected light"
+                ).apply {
+                    isSelected = selected.properties.castShadows
                     setOnClickListener {
                         lightManager.updateLight(selected.copy(
                             properties = selected.properties.copy(castShadows = !selected.properties.castShadows)
@@ -1608,7 +1579,7 @@ class FullscreenEditor(
                         refreshLightsPanel()
                     }
                 }
-                content.addView(shadowToggle, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(8) })
+                content.addView(shadowToggle, LinearLayout.LayoutParams(dp(32), dp(32)).apply { topMargin = dp(4) })
 
                 propertySlider(
                     "Shadow Softness", 0f, 4f, 0.1f, selected.properties.shadowSoftness
@@ -1638,11 +1609,9 @@ class FullscreenEditor(
                         textSize = 10f
                         gravity = Gravity.CENTER
                         setTextColor(Color.WHITE)
-                        background = roundedBackground(Color.rgb(55, 82, 112), 6)
-                        setPadding(dp(8), dp(5), dp(8), dp(5))
-                        isClickable = true
-                        isFocusable = true
-                        contentDescription = "Choose shadow map quality"
+                        contentDescription = "Current shadow map quality"
+                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    addView(GlossyIconView(context, GlossyIcon.TUNE, "Choose shadow map quality").apply {
                         setOnClickListener {
                             val options = com.crafts3d.ph.scene.ShadowQuality.values()
                             android.app.AlertDialog.Builder(context)
@@ -1657,7 +1626,7 @@ class FullscreenEditor(
                                 .setNegativeButton("Cancel", null)
                                 .show()
                         }
-                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)))
                 }
                 content.addView(qualityRow, LinearLayout.LayoutParams(-1, dp(36)))
             }
