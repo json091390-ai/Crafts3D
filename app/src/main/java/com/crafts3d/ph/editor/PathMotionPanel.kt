@@ -19,6 +19,8 @@ import com.crafts3d.ph.animation.PathMotionProjectData
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 
 /** Compact floating Path Motion editor. Its scroll content is attached once and rebuilt safely. */
 class PathMotionPanel(
@@ -59,9 +61,9 @@ class PathMotionPanel(
             }, LayoutParams(0, dp(28), 1f))
             // Hiding the panel must not stop viewport drawing/editing.
             // Panel visibility and the active viewport tool are independent states.
-            addView(smallButton("×") {
+            addView(iconButton(GlossyIcon.CLOSE, "Close Path Motion") {
                 onClose()
-            }, LayoutParams(dp(38), dp(32)))
+            }, LayoutParams(dp(32), dp(32)))
         }
         addView(header, LayoutParams(-1, dp(30)))
         content.orientation = VERTICAL
@@ -84,28 +86,28 @@ class PathMotionPanel(
     fun refresh() {
         content.removeAllViews()
         val createRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        createRow.addView(smallButton("＋ New Path") { createPath() }, LayoutParams(0, dp(36), 1f))
-        createRow.addView(smallButton("＋ Add Point") { addPoint() }, LayoutParams(0, dp(36), 1f))
+        createRow.addView(iconButton(GlossyIcon.ADD, "Create new path") { createPath() })
+        createRow.addView(iconButton(GlossyIcon.VERTEX_SELECT, "Add path point") { addPoint() })
         content.addView(createRow, LayoutParams(-1, dp(38)))
         val viewportRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        viewportRow.addView(smallButton(if (viewportDrawing) "● Draw" else "Draw") {
+        viewportRow.addView(iconButton(GlossyIcon.EDIT, "Draw path", viewportDrawing) {
             viewportEditEnabled = true
             viewportDrawing = true
             onViewportModeChanged(true, true)
             refresh()
-        }, LayoutParams(0, dp(34), 1f))
-        viewportRow.addView(smallButton(if (viewportEditEnabled && !viewportDrawing) "● Edit Points" else "Edit Points") {
+        })
+        viewportRow.addView(iconButton(GlossyIcon.SELECT, "Edit path points", viewportEditEnabled && !viewportDrawing) {
             viewportEditEnabled = true
             viewportDrawing = false
             onViewportModeChanged(true, false)
             refresh()
-        }, LayoutParams(0, dp(34), 1f))
-        viewportRow.addView(smallButton("Done") {
+        })
+        viewportRow.addView(iconButton(GlossyIcon.CHECK, "Finish viewport path editing") {
             viewportEditEnabled = false
             viewportDrawing = false
             onViewportModeChanged(false, false)
             refresh()
-        }, LayoutParams(0, dp(34), 1f))
+        })
         content.addView(viewportRow, LayoutParams(-1, dp(36)))
         label(if (viewportEditEnabled) {
             if (viewportDrawing) "Tap a path segment to preview a Bezier point; drag elsewhere to extend the path."
@@ -134,8 +136,8 @@ class PathMotionPanel(
             label("Create or select a path to edit.")
         } else {
             val pathActions = LinearLayout(context).apply { orientation = HORIZONTAL }
-            pathActions.addView(smallButton("Rename") { renamePath(path) }, LayoutParams(0, dp(34), 1f))
-            pathActions.addView(smallButton("Delete") { deletePath(path) }, LayoutParams(0, dp(34), 1f))
+            pathActions.addView(iconButton(GlossyIcon.EDIT, "Rename selected path") { renamePath(path) })
+            pathActions.addView(iconButton(GlossyIcon.DELETE, "Delete selected path") { deletePath(path) })
             content.addView(pathActions, LayoutParams(-1, dp(36)))
             path.points.forEachIndexed { index, point ->
                 val row = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -144,8 +146,8 @@ class PathMotionPanel(
                     textSize = 9f
                     setTextColor(0xFFE6EAF0.toInt())
                 }, LayoutParams(0, dp(32), 1f))
-                row.addView(smallButton("Edit") { editPoint(path, index) })
-                row.addView(smallButton("×") { removePoint(path, index) })
+                row.addView(iconButton(GlossyIcon.EDIT, "Edit point ${index + 1}") { editPoint(path, index) })
+                row.addView(iconButton(GlossyIcon.DELETE, "Remove point ${index + 1}") { removePoint(path, index) })
                 content.addView(row, LayoutParams(-1, dp(34)))
             }
         }
@@ -169,9 +171,10 @@ class PathMotionPanel(
         }
         if (targets.isNotEmpty()) {
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
-            actions.addView(smallButton("Assign") { assignPath() }, LayoutParams(0, dp(34), 1f))
-            actions.addView(smallButton("Settings") { editSettings() }, LayoutParams(0, dp(34), 1f))
-            actions.addView(smallButton("Detach") { detachTarget() }, LayoutParams(0, dp(34), 1f))
+            actions.addView(iconButton(GlossyIcon.SELECT, "Assign selected path to target"))
+                .apply { setOnClickListener { assignPath() } }
+            actions.addView(iconButton(GlossyIcon.SETTINGS, "Path motion settings") { editSettings() })
+            actions.addView(iconButton(GlossyIcon.UNLOCK, "Detach path from target") { detachTarget() })
             content.addView(actions, LayoutParams(-1, dp(36)))
         }
         label("Objects and Characters move by root transform; FPV cameras also follow Look Ahead. Internal Perspective View is excluded.")
@@ -357,11 +360,17 @@ class PathMotionPanel(
         }, LayoutParams(-1, LayoutParams.WRAP_CONTENT))
     }
 
-    private fun smallButton(textValue: String, action: () -> Unit): Button =
-        Button(context).apply {
-            text = textValue; textSize = 9f; isAllCaps = false; minHeight = dp(30)
-            setPadding(dp(3), 0, dp(3), 0); setOnClickListener { action() }
-        }
+    private fun iconButton(
+        icon: GlossyIcon,
+        description: String,
+        selected: Boolean = false,
+        action: () -> Unit
+    ): GlossyIconView = GlossyIconView(
+        context, icon, description, graphicSizeDp = 16f, minimumTouchTargetDp = 32
+    ).apply {
+        isSelected = selected
+        setOnClickListener { action() }
+    }
 
     private fun toast(message: String) { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
     private fun fmt(value: Float) = "%.2f".format(value)
