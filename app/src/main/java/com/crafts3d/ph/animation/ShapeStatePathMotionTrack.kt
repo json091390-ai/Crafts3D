@@ -35,7 +35,8 @@ data class ShapeStatePathMotionTrack(
         return PathMotionEvaluator.evaluateAtTime(
             path = path,
             attachment = attachment,
-            timeMs = clock.timeFor(state),
+            // Path Motion has its own duration and may outlast its owning Transform State.
+            timeMs = clock.currentTimeMs.coerceAtLeast(0L),
             settings = settings
         )
     }
