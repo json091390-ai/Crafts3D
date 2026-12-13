@@ -21,7 +21,7 @@ enum class GlossyIcon {
     SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO,
     CURVE_LINEAR, CURVE_EASE_IN, CURVE_EASE_OUT, CURVE_EASE_IN_OUT,
     LIGHT_DIRECTIONAL, LIGHT_POINT, LIGHT_SPOT, LINK, UNLINK, SHADOW, TUNE,
-    FRAME_LANDSCAPE, FRAME_PORTRAIT, CENTER, FIT, SAVE, IMPORT, SPARKLE
+    FRAME_LANDSCAPE, FRAME_PORTRAIT, CENTER, FIT, SAVE, IMPORT, SPARKLE, PALETTE
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -306,6 +306,14 @@ class GlossyIconView(
                     }
                     canvas.drawCircle(markerX, laneY, u*.10f, paint)
                 }
+            }
+            GlossyIcon.PALETTE -> {
+                canvas.drawOval(RectF(x-u*.78f,y-u*.68f,x+u*.78f,y+u*.68f),paint)
+                canvas.drawCircle(x-u*.34f,y-u*.22f,u*.10f,paint)
+                canvas.drawCircle(x+u*.08f,y-u*.38f,u*.10f,paint)
+                canvas.drawCircle(x+u*.42f,y-u*.10f,u*.10f,paint)
+                canvas.drawCircle(x-u*.12f,y+u*.18f,u*.10f,paint)
+                canvas.drawArc(RectF(x-u*.28f,y+u*.08f,x+u*.42f,y+u*.72f),0f,180f,false,paint)
             }
             GlossyIcon.SPARKLE -> {
                 path.reset()
