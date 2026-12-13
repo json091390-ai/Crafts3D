@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.Gravity
 import com.crafts3d.ph.R
 
-/** Centered 44dp toolbar row with frame-range, keyframe and playback-mode actions. */
+/** Centered 32dp icon toolbar row with frame-range, keyframe and playback-mode actions. */
 class AnimationTools(
     context: Context,
     onUndoClick: () -> Unit,
@@ -38,17 +38,17 @@ class AnimationTools(
             Triple(R.drawable.ic_anim_keyframe, "Add Keyframe", onAddKeyframeClick)
         )
         actions.forEach { (iconRes, description, callback) ->
-            addView(AnimationActionButton(context, iconRes, description, 44, callback))
+            addView(AnimationActionButton(context, iconRes, description, 32, callback))
         }
-        loopButton = AnimationActionButton(context, R.drawable.ic_anim_loop, "Loop", 44, onLoopClick)
+        loopButton = AnimationActionButton(context, R.drawable.ic_anim_loop, "Loop", 32, onLoopClick)
         addView(loopButton)
-        recordButton = AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 44, onRecordClick)
+        recordButton = AnimationActionButton(context, R.drawable.ic_anim_record, "Record", 32, onRecordClick)
         addView(recordButton)
-        addView(AnimationActionButton(context, R.drawable.ic_anim_interpolation, "Interpolation Graph", 44, onInterpolationClick))
-        addView(AnimationActionButton(context, R.drawable.ic_anim_path_motion, "Path Motion", 44, onPathMotionClick))
-        independentButton = AnimationActionButton(context, R.drawable.ic_anim_independent, "Independent State", 44, onIndependentClick)
+        addView(AnimationActionButton(context, R.drawable.ic_anim_interpolation, "Interpolation Graph", 32, onInterpolationClick))
+        addView(AnimationActionButton(context, R.drawable.ic_anim_path_motion, "Path Motion", 32, onPathMotionClick))
+        independentButton = AnimationActionButton(context, R.drawable.ic_anim_independent, "Independent State", 32, onIndependentClick)
         addView(independentButton)
-        sequenceButton = AnimationActionButton(context, R.drawable.ic_anim_sequence, "Sequence States", 44, onSequenceClick)
+        sequenceButton = AnimationActionButton(context, R.drawable.ic_anim_sequence, "Sequence States", 32, onSequenceClick)
         addView(sequenceButton)
         setSequenceMode(false)
     }
