@@ -187,7 +187,7 @@ class FullscreenEditor(
     )
     private var loopCutEditState: LoopCutEditState? = null
     private var loopCutPanel: LinearLayout? = null
-    private var loopCutApplyButton: TextView? = null
+    private var loopCutApplyButton: GlossyIconView? = null
     private lateinit var editingModePanel: HorizontalScrollView
     private lateinit var editingToolsRow: LinearLayout
     private lateinit var editingModeDock: LinearLayout
