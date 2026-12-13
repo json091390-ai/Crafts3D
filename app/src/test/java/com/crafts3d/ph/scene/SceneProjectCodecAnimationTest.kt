@@ -142,6 +142,29 @@ class SceneProjectCodecAnimationTest {
         assertNull(SceneProjectCodec.decode(malformed.toString()))
     }
 
+
+    @Test
+    fun rejectsShapeAnimationOwnedByNonShapeSceneObject() {
+        val identity = ProjectIdentity.create("Invalid Shape Animation Owner")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val group = SceneObject(name = "Group", type = SceneObjectType.GROUP, projectId = identity.id)
+        val state = ShapeAnimationStateSnapshot(
+            cube.id, "A", "State A",
+            listOf(AnimationFrameSegment(1, 0L, 1_000L))
+        )
+        val encoded = SceneProjectCodec.encode(
+            identity, listOf(cube, group),
+            shapeAnimation = ShapeAnimationProjectData(states = listOf(state))
+        )
+        val malformed = JSONObject(encoded)
+        malformed.getJSONObject("shapeAnimation")
+            .getJSONArray("states")
+            .getJSONObject(0)
+            .put("shapeId", group.id)
+
+        assertNull(SceneProjectCodec.decode(malformed.toString()))
+    }
+
     @Test
     fun roundTripsPathMotionAssignmentsForShapesAndCharacters() {
         val identity = ProjectIdentity.create("Generic Path Motion")
