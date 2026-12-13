@@ -488,15 +488,15 @@ class FullscreenEditor(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             addView(editingModeToggle, LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, dp(32)
+                LayoutParams.WRAP_CONTENT, dp(30)
             ))
             addView(editingModeHeader, LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, dp(36)
+                LayoutParams.WRAP_CONTENT, dp(34)
             ).apply { topMargin = dp(2) })
             addView(editingModePanel, LinearLayout.LayoutParams(
-                dp(minOf(340, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 16).coerceAtLeast(180))),
-                dp(48)
-            ).apply { topMargin = dp(3) })
+                dp(minOf(280, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 16).coerceAtLeast(160))),
+                dp(42)
+            ).apply { topMargin = dp(2) })
         }
         addView(editingModeDock, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -2580,7 +2580,7 @@ class FullscreenEditor(
                 editingModeExpanded = true
                 editingModeDock.removeView(editingModeToggle)
                 editingModeHeader.addView(editingModeToggle, 1, LinearLayout.LayoutParams(
-                    dp(76), dp(38)
+                    dp(68), dp(34)
                 ))
                 editingModeHeader.visibility = View.VISIBLE
                 editingModePanel.visibility = View.VISIBLE
@@ -2656,8 +2656,8 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
-            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(76), dp(38)))
-            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(76), dp(38)))
+            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(68), dp(34)))
+            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(68), dp(34)))
         }
     }
 
