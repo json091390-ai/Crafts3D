@@ -40,7 +40,8 @@ class ShapeAnimationTimelinePanel(
     private val onPauseRequested: () -> Unit,
     private val onStopRequested: () -> Unit,
     private val onGlobalFpsChanged: (Int?) -> Unit,
-    private val onCurveEditRequested: (String, String, Long) -> Unit
+    private val onCurveEditRequested: (String, String, Long) -> Unit,
+    private val onPathPreviewTransformChanged: (String, Transform3D) -> Unit
 ) : LinearLayout(context) {
     private val title = TextView(context)
     private val stateRow = LinearLayout(context)
@@ -291,7 +292,8 @@ class ShapeAnimationTimelinePanel(
             return
         }
         val existing = session.pathMotionTrack(shapeId, stateId)
-        val current = transformProvider(shapeId)?.position ?: Vector3()
+        val previewBaseTransform = transformProvider(shapeId) ?: Transform3D()
+        val current = previewBaseTransform.position
         val initialEnd = existing?.path?.points?.lastOrNull()?.position
             ?: Vector3(current.x, current.y, current.z - 5f)
         val fields = LinearLayout(context).apply {
@@ -457,8 +459,13 @@ class ShapeAnimationTimelinePanel(
                 previewPath, previewAttachment, durationValue * progress / 1_000L, previewSettings
             )
             previewLabel.text = sample?.let {
-                "Preview ${progress / 10}% • X ${"%.3f".format(java.util.Locale.US, it.position.x)}  Y ${"%.3f".format(java.util.Locale.US, it.position.y + ground)}  Z ${"%.3f".format(java.util.Locale.US, it.position.z)}"
-            } ?: "Preview unavailable • adjust path points and handles."
+                val previewPosition = Vector3(it.position.x, it.position.y + ground, it.position.z)
+                onPathPreviewTransformChanged(shapeId, previewBaseTransform.copy(position = previewPosition))
+                "LIVE VIEWPORT PREVIEW ${progress / 10}% • X ${"%.3f".format(java.util.Locale.US, previewPosition.x)}  Y ${"%.3f".format(java.util.Locale.US, previewPosition.y)}  Z ${"%.3f".format(java.util.Locale.US, previewPosition.z)}"
+            } ?: run {
+                onPathPreviewTransformChanged(shapeId, previewBaseTransform)
+                "Preview unavailable • adjust path points and handles."
+            }
         }
         previewSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) { updatePathPreview(progress) }
@@ -485,7 +492,7 @@ class ShapeAnimationTimelinePanel(
         fields.addView(previewSeek)
         fields.addView(loop); fields.addView(reverse); fields.addView(follow); fields.addView(groundOffset)
         updatePathPreview(0)
-        AlertDialog.Builder(context)
+        val pathDialog = AlertDialog.Builder(context)
             .setTitle(if (existing == null) "Create Shape Path" else "Edit Shape Path")
             .setView(ScrollView(context).apply { addView(fields) })
             .setNegativeButton("Cancel", null)
@@ -542,7 +549,12 @@ class ShapeAnimationTimelinePanel(
                     Toast.makeText(context, "Could not save Path Motion.", Toast.LENGTH_LONG).show()
                 }
             }
-            .show()
+            .create()
+        pathDialog.setOnDismissListener {
+            // Preview is temporary: restore the exact transform captured when the dialog opened.
+            onPathPreviewTransformChanged(shapeId, previewBaseTransform)
+        }
+        pathDialog.show()
     }
 
     private fun cycleGlobalFps() {
