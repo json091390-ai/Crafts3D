@@ -1294,14 +1294,15 @@ class FullscreenEditor(
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 matchingPresets.forEach { preset ->
-                    presetRow.addView(TextView(context).apply {
-                        text = preset.displayName
-                        textSize = 9f
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.WHITE)
-                        setPadding(dp(7), 0, dp(7), 0)
-                        background = roundedBackground(Color.rgb(55, 82, 112), 6)
-                        contentDescription = "Apply ${preset.displayName} light preset"
+                    val presetIcon = when (preset) {
+                        com.crafts3d.ph.scene.LightPreset.STUDIO_KEY -> GlossyIcon.SPARKLE
+                        com.crafts3d.ph.scene.LightPreset.SUNLIGHT -> GlossyIcon.SUN
+                        com.crafts3d.ph.scene.LightPreset.SOFT_FILL -> GlossyIcon.LIGHT_POINT
+                        com.crafts3d.ph.scene.LightPreset.WARM_SPOT -> GlossyIcon.LIGHT_SPOT
+                    }
+                    presetRow.addView(GlossyIconView(
+                        context, presetIcon, "Apply ${preset.displayName} light preset"
+                    ).apply {
                         setOnClickListener {
                             val updated = preset.applyTo(selected)
                             if (updated != null && lightManager.updateLight(updated)) {
@@ -1312,7 +1313,7 @@ class FullscreenEditor(
                                 Toast.makeText(context, "Could not apply light preset", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    }, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
                         marginEnd = dp(5)
                     })
                 }
