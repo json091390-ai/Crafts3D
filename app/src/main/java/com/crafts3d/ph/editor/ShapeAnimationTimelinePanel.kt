@@ -578,6 +578,12 @@ class ShapeAnimationTimelinePanel(
         pathDialog.show()
     }
 
+    fun setGlobalFps(fps: Int?) {
+        require(fps == null || fps in 24..120 && fps in listOf(24, 30, 60, 90, 120))
+        globalFps = fps
+        updateFpsButton()
+    }
+
     private fun cycleGlobalFps() {
         globalFps = when (globalFps) {
             24 -> 30
