@@ -315,9 +315,92 @@ class ShapeAnimationTimelinePanel(
         }
         val manualFps = numberField("Manual FPS (1–240)", (existing?.settings?.fps?.manualFps ?: 30).toString(), false)
         val smoothness = numberField("Smoothness (0.0–2.0)", (existing?.settings?.smoothness ?: 1f).toString())
-        val endX = numberField("End X", initialEnd.x.toString())
-        val endY = numberField("End Y", initialEnd.y.toString())
-        val endZ = numberField("End Z", initialEnd.z.toString())
+        val editablePoints = (existing?.path?.points ?: listOf(
+            BezierPathPoint(current),
+            BezierPathPoint(initialEnd)
+        )).toMutableList()
+        var selectedPointIndex = editablePoints.lastIndex
+        val pointSpinner = Spinner(context)
+        fun pointLabel(index: Int) = "Point ${index + 1}"
+        fun refreshPointChoices() {
+            pointSpinner.adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                editablePoints.indices.map(::pointLabel)
+            )
+            selectedPointIndex = selectedPointIndex.coerceIn(0, editablePoints.lastIndex)
+            pointSpinner.setSelection(selectedPointIndex)
+        }
+        val pointX = numberField("Point X", editablePoints[selectedPointIndex].position.x.toString())
+        val pointY = numberField("Point Y", editablePoints[selectedPointIndex].position.y.toString())
+        val pointZ = numberField("Point Z", editablePoints[selectedPointIndex].position.z.toString())
+        val inX = numberField("Incoming handle X (offset)", editablePoints[selectedPointIndex].incomingHandle.x.toString())
+        val inY = numberField("Incoming handle Y (offset)", editablePoints[selectedPointIndex].incomingHandle.y.toString())
+        val inZ = numberField("Incoming handle Z (offset)", editablePoints[selectedPointIndex].incomingHandle.z.toString())
+        val outX = numberField("Outgoing handle X (offset)", editablePoints[selectedPointIndex].outgoingHandle.x.toString())
+        val outY = numberField("Outgoing handle Y (offset)", editablePoints[selectedPointIndex].outgoingHandle.y.toString())
+        val outZ = numberField("Outgoing handle Z (offset)", editablePoints[selectedPointIndex].outgoingHandle.z.toString())
+        fun showPoint(index: Int) {
+            selectedPointIndex = index.coerceIn(0, editablePoints.lastIndex)
+            val point = editablePoints[selectedPointIndex]
+            pointX.setText(point.position.x.toString())
+            pointY.setText(point.position.y.toString())
+            pointZ.setText(point.position.z.toString())
+            inX.setText(point.incomingHandle.x.toString())
+            inY.setText(point.incomingHandle.y.toString())
+            inZ.setText(point.incomingHandle.z.toString())
+            outX.setText(point.outgoingHandle.x.toString())
+            outY.setText(point.outgoingHandle.y.toString())
+            outZ.setText(point.outgoingHandle.z.toString())
+            pointSpinner.setSelection(selectedPointIndex)
+        }
+        fun storeSelectedPoint(): Boolean {
+            val values = listOf(pointX, pointY, pointZ, inX, inY, inZ, outX, outY, outZ)
+                .map { it.text.toString().toFloatOrNull() ?: Float.NaN }
+            if (values.any { !it.isFinite() }) return false
+            editablePoints[selectedPointIndex] = BezierPathPoint(
+                Vector3(values[0], values[1], values[2]),
+                Vector3(values[3], values[4], values[5]),
+                Vector3(values[6], values[7], values[8])
+            )
+            return true
+        }
+        pointSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position != selectedPointIndex && storeSelectedPoint()) showPoint(position)
+            }
+        }
+        val pointActions = LinearLayout(context).apply { orientation = HORIZONTAL }
+        val addPoint = Button(context).apply {
+            text = "+ Point"
+            setOnClickListener {
+                if (!storeSelectedPoint()) {
+                    Toast.makeText(context, "Enter valid point and handle values first.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val last = editablePoints.last().position
+                editablePoints.add(BezierPathPoint(Vector3(last.x, last.y, last.z - 2f)))
+                selectedPointIndex = editablePoints.lastIndex
+                refreshPointChoices()
+                showPoint(selectedPointIndex)
+            }
+        }
+        val removePoint = Button(context).apply {
+            text = "Remove Point"
+            setOnClickListener {
+                if (editablePoints.size <= 2) {
+                    Toast.makeText(context, "A Bezier path needs at least 2 points.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                editablePoints.removeAt(selectedPointIndex)
+                selectedPointIndex = (selectedPointIndex - 1).coerceAtLeast(0)
+                refreshPointChoices()
+                showPoint(selectedPointIndex)
+            }
+        }
+        pointActions.addView(addPoint, LayoutParams(0, dp(40), 1f))
+        pointActions.addView(removePoint, LayoutParams(0, dp(40), 1f))
         val loop = android.widget.CheckBox(context).apply {
             text = "Loop Path"
             isChecked = existing?.attachment?.loop ?: false
@@ -337,8 +420,15 @@ class ShapeAnimationTimelinePanel(
         fields.addView(fpsMode)
         fields.addView(manualFps)
         fields.addView(smoothness)
-        fields.addView(TextView(context).apply { text = "Bezier endpoint (scene coordinates)" })
-        fields.addView(endX); fields.addView(endY); fields.addView(endZ)
+        fields.addView(TextView(context).apply { text = "Bezier control points • select a point to edit" })
+        refreshPointChoices()
+        fields.addView(pointSpinner)
+        fields.addView(pointActions)
+        fields.addView(pointX); fields.addView(pointY); fields.addView(pointZ)
+        fields.addView(TextView(context).apply { text = "Incoming handle offset" })
+        fields.addView(inX); fields.addView(inY); fields.addView(inZ)
+        fields.addView(TextView(context).apply { text = "Outgoing handle offset" })
+        fields.addView(outX); fields.addView(outY); fields.addView(outZ)
         fields.addView(loop); fields.addView(reverse); fields.addView(follow); fields.addView(groundOffset)
         AlertDialog.Builder(context)
             .setTitle(if (existing == null) "Create Shape Path" else "Edit Shape Path")
@@ -361,23 +451,18 @@ class ShapeAnimationTimelinePanel(
                 }
                 val manual = if (mode == FrameFpsMode.MANUAL) manualFps.text.toString().toIntOrNull() else null
                 val smooth = smoothness.text.toString().toFloatOrNull() ?: Float.NaN
-                val x = endX.text.toString().toFloatOrNull() ?: Float.NaN
-                val y = endY.text.toString().toFloatOrNull() ?: Float.NaN
-                val z = endZ.text.toString().toFloatOrNull() ?: Float.NaN
+                val pointsValid = storeSelectedPoint()
                 val offset = groundOffset.text.toString().toFloatOrNull() ?: Float.NaN
                 val fps = FrameFpsSettings(mode, manual)
                 if (durationMs == null || !fps.isValid() || !smooth.isFinite() || smooth !in 0f..2f ||
-                    !x.isFinite() || !y.isFinite() || !z.isFinite() || !offset.isFinite()
+                    !pointsValid || editablePoints.size !in 2..BezierMotionPath.MAX_PATH_POINTS || !offset.isFinite()
                 ) {
                     Toast.makeText(context, "Invalid Path Motion settings.", Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
-                val path = existing?.path?.copy(points = listOf(
-                    BezierPathPoint(current),
-                    BezierPathPoint(Vector3(x, y, z))
-                )) ?: BezierMotionPath(
-                    name = " ${shapeId.take(12)} Path",
-                    points = listOf(BezierPathPoint(current), BezierPathPoint(Vector3(x, y, z)))
+                val path = existing?.path?.copy(points = editablePoints.toList()) ?: BezierMotionPath(
+                    name = "${shapeId.take(12)} Path",
+                    points = editablePoints.toList()
                 )
                 val attachment = (existing?.attachment ?: PathMotionAttachment(shapeId, path.id)).copy(
                     cameraId = shapeId,
