@@ -15,6 +15,8 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 import androidx.appcompat.widget.AppCompatTextView
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 import kotlin.math.abs
 
 /** Immutable current playhead information for the active State. */
@@ -127,20 +129,16 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         }
         addView(stateContainer, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
 
-        val addStateButton = AppCompatTextView(context).apply {
-            text = "+ State"
-            contentDescription = "Add state"
-            textSize = 14f
-            setTextColor(Color.rgb(215, 224, 238))
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(10), 0, dp(10), 0)
-            background = roundedOutlineBackground()
-            minWidth = dp(76)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)
-            ).apply { marginStart = dp(4) }
+        val addStateButton = GlossyIconView(
+            context,
+            GlossyIcon.ADD,
+            "Add animation state",
+            graphicSizeDp = 16f,
+            minimumTouchTargetDp = 32
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                marginStart = dp(4)
+            }
             setOnClickListener { addStateBadge() }
         }
         stateContainer.addView(addStateButton)

@@ -14,7 +14,7 @@ import android.widget.HorizontalScrollView
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 
-/** Animation System dock: 30dp tools row plus 60dp playback/state row. */
+/** Animation System dock: 36dp icon tools row plus 60dp playback/state row. */
 class AnimationPanel(
     context: Context,
     onAddKeyframe: (String, Int, Int, Int) -> Boolean = { _, _, _, _ -> true },
@@ -290,7 +290,7 @@ class AnimationPanel(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT
             ))
         }
-        addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL

@@ -187,14 +187,14 @@ class FullscreenEditor(
     )
     private var loopCutEditState: LoopCutEditState? = null
     private var loopCutPanel: LinearLayout? = null
-    private var loopCutApplyButton: TextView? = null
+    private var loopCutApplyButton: GlossyIconView? = null
     private lateinit var editingModePanel: HorizontalScrollView
     private lateinit var editingToolsRow: LinearLayout
     private lateinit var editingModeDock: LinearLayout
     private lateinit var editingModeHeader: LinearLayout
-    private lateinit var editingModeToggle: TextView
-    private lateinit var editingObjectModeButton: TextView
-    private lateinit var editingFaceModeButton: TextView
+    private lateinit var editingModeToggle: GlossyIconView
+    private lateinit var editingObjectModeButton: GlossyIconView
+    private lateinit var editingFaceModeButton: GlossyIconView
     private var editingModeArmed = false
     private lateinit var viewportHint: View
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
@@ -309,7 +309,7 @@ class FullscreenEditor(
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 if (animationPanel.visibility != View.VISIBLE && ::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
-            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
@@ -475,7 +475,7 @@ class FullscreenEditor(
         }
         addView(selectionLabel, bottomLeftParams())
         cameraFpvSwitchIcon = buildCameraFpvSwitchIcon().apply { visibility = View.GONE }
-        addView(cameraFpvSwitchIcon, LayoutParams(dp(42), dp(42)).apply {
+        addView(cameraFpvSwitchIcon, LayoutParams(dp(32), dp(32)).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), 0, dp(8), dp(12))
         })
@@ -488,7 +488,7 @@ class FullscreenEditor(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             addView(editingModeToggle, LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, dp(30)
+                LayoutParams.WRAP_CONTENT, dp(32)
             ))
             addView(editingModeHeader, LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, dp(34)
@@ -651,7 +651,7 @@ class FullscreenEditor(
                         Toast.makeText(context, "Could not add the Bezier point.", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(4) })
             addView(ImageButton(context).apply {
                 contentDescription = "Cancel Bezier placement"
                 setImageResource(R.drawable.ic_bezier_cancel)
@@ -665,7 +665,7 @@ class FullscreenEditor(
                     pathViewportEditor.cancelPreview()
                     glView.requestRender()
                 }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)))
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
             visibility = View.GONE
         }
         addView(bezierActionToolbar, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -799,10 +799,10 @@ class FullscreenEditor(
                 cameraSettingsScroll.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
                 if (cameraSettingsExpanded) refreshCameraSettingsPanel()
             }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         addView(GlossyIconView(context, GlossyIcon.CLOSE, "Exit Camera FPV").apply {
             setOnClickListener { exitCameraFpv() }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
     }
 
     /** Camera-only gestures: orbit, translation and pinch are deliberately separated. */
@@ -1076,7 +1076,7 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         addView(GlossyIconView(context, GlossyIcon.SUN, "Lights Panel").apply {
             setOnClickListener {
                 lightsPanelExpanded = !lightsPanelExpanded
@@ -1093,7 +1093,7 @@ class FullscreenEditor(
                     refreshLightsPanel()
                 }
             }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
     }
 
     private fun buildLightsPanel(): ScrollView = ScrollView(context).apply {
@@ -1129,7 +1129,7 @@ class FullscreenEditor(
                     lightsPanelExpanded = false
                     lightsPanel.visibility = View.GONE
                 }
-            }, LinearLayout.LayoutParams(dp(28), dp(28)))
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
         }
         content.addView(heading)
 
@@ -1139,16 +1139,17 @@ class FullscreenEditor(
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(5), 0, dp(5), 0)
                 background = roundedBackground(Color.rgb(34, 47, 64), 6)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { onToggle() }
                 addView(TextView(context).apply {
                     text = title
                     textSize = 11f
                     setTextColor(Color.WHITE)
                 }, LinearLayout.LayoutParams(0, dp(32), 1f))
-                addView(GlossyIconView(context, if (expanded) GlossyIcon.CHEVRON_DOWN else GlossyIcon.COLLAPSE, title),
-                    LinearLayout.LayoutParams(dp(28), dp(28)))
+                addView(GlossyIconView(
+                    context,
+                    if (expanded) GlossyIcon.CHEVRON_DOWN else GlossyIcon.COLLAPSE,
+                    if (expanded) "Collapse $title" else "Expand $title"
+                ).apply { setOnClickListener { onToggle() } },
+                    LinearLayout.LayoutParams(dp(32), dp(32)))
             }, LinearLayout.LayoutParams(-1, dp(32)).apply { topMargin = dp(5) })
         }
 
@@ -1177,13 +1178,8 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        fun addLightButton(label: String, type: LightType) {
-            addRow.addView(TextView(context).apply {
-                text = "+ $label"
-                textSize = 10f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(42, 91, 132), 6)
+        fun addLightButton(icon: GlossyIcon, description: String, type: LightType) {
+            addRow.addView(GlossyIconView(context, icon, description).apply {
                 setOnClickListener {
                     val added = lightManager.tryAddLight(type)
                     if (added == null) {
@@ -1195,12 +1191,12 @@ class FullscreenEditor(
                     }
                     refreshLightsPanel()
                 }
-            }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(4) })
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(4) })
         }
-        addLightButton("Directional", LightType.DIRECTIONAL)
-        addLightButton("Point", LightType.POINT)
-        addLightButton("Spot", LightType.SPOT)
-        content.addView(addRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(4) })
+        addLightButton(GlossyIcon.LIGHT_DIRECTIONAL, "Add Directional Light", LightType.DIRECTIONAL)
+        addLightButton(GlossyIcon.LIGHT_POINT, "Add Point Light", LightType.POINT)
+        addLightButton(GlossyIcon.LIGHT_SPOT, "Add Spot Light", LightType.SPOT)
+        content.addView(addRow, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(4) })
 
         section("Light Properties", lightPropertiesSectionExpanded) {
             lightPropertiesSectionExpanded = !lightPropertiesSectionExpanded
@@ -1223,18 +1219,11 @@ class FullscreenEditor(
                     setPadding(dp(4), dp(6), dp(4), 0)
                 })
 
-                content.addView(TextView(context).apply {
-                    text = "Edit Transform  ·  Position / Rotation / Scale"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "Edit selected light transform"
+                content.addView(GlossyIconView(
+                    context, GlossyIcon.TRANSFORM, "Edit selected light transform"
+                ).apply {
                     setOnClickListener { showLightTransformDialog(selected) }
-                }, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
+                }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { topMargin = dp(3) })
 
                 val parentObject = selected.parentObjectId?.let { id -> scene.getObject(id) }
                 content.addView(TextView(context).apply {
@@ -1247,15 +1236,10 @@ class FullscreenEditor(
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                parentingRow.addView(TextView(context).apply {
-                    text = if (selected.parentObjectId == null) "Attach to Object" else "Change Parent"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(Color.rgb(42, 91, 132), 6)
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    isClickable = true
-                    isFocusable = true
+                parentingRow.addView(GlossyIconView(
+                    context, GlossyIcon.LINK,
+                    if (selected.parentObjectId == null) "Attach light to object" else "Change light parent"
+                ).apply {
                     setOnClickListener {
                         val candidates = scene.allObjects().filter {
                             it.type != SceneObjectType.CAMERA && it.type != SceneObjectType.GROUP
@@ -1282,24 +1266,18 @@ class FullscreenEditor(
                                 .show()
                         }
                     }
-                }, LinearLayout.LayoutParams(0, dp(34), 1f))
+                }, LinearLayout.LayoutParams(dp(32), dp(32)))
                 if (selected.parentObjectId != null) {
-                    parentingRow.addView(TextView(context).apply {
-                        text = "Detach"
-                        textSize = 10f
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.WHITE)
-                        background = roundedBackground(Color.rgb(91, 65, 48), 6)
-                        setPadding(dp(8), dp(7), dp(8), dp(7))
-                        isClickable = true
-                        isFocusable = true
+                    parentingRow.addView(GlossyIconView(
+                        context, GlossyIcon.UNLINK, "Detach light from parent"
+                    ).apply {
                         setOnClickListener {
                             val detached = com.crafts3d.ph.scene.LightTransformResolver.detachPreservingWorld(selected, scene.allObjects())
                             if (lightManager.updateLight(detached)) {
                                 refreshLightsPanel()
                             }
                         }
-                    }, LinearLayout.LayoutParams(dp(82), dp(34)).apply { leftMargin = dp(6) })
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { leftMargin = dp(4) })
                 }
                 content.addView(parentingRow, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(5) })
 
@@ -1316,14 +1294,15 @@ class FullscreenEditor(
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 matchingPresets.forEach { preset ->
-                    presetRow.addView(TextView(context).apply {
-                        text = preset.displayName
-                        textSize = 9f
-                        gravity = Gravity.CENTER
-                        setTextColor(Color.WHITE)
-                        setPadding(dp(7), 0, dp(7), 0)
-                        background = roundedBackground(Color.rgb(55, 82, 112), 6)
-                        contentDescription = "Apply ${preset.displayName} light preset"
+                    val presetIcon = when (preset) {
+                        com.crafts3d.ph.scene.LightPreset.STUDIO_KEY -> GlossyIcon.SPARKLE
+                        com.crafts3d.ph.scene.LightPreset.SUNLIGHT -> GlossyIcon.SUN
+                        com.crafts3d.ph.scene.LightPreset.SOFT_FILL -> GlossyIcon.LIGHT_POINT
+                        com.crafts3d.ph.scene.LightPreset.WARM_SPOT -> GlossyIcon.LIGHT_SPOT
+                    }
+                    presetRow.addView(GlossyIconView(
+                        context, presetIcon, "Apply ${preset.displayName} light preset"
+                    ).apply {
                         setOnClickListener {
                             val updated = preset.applyTo(selected)
                             if (updated != null && lightManager.updateLight(updated)) {
@@ -1334,7 +1313,7 @@ class FullscreenEditor(
                                 Toast.makeText(context, "Could not apply light preset", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    }, LinearLayout.LayoutParams(0, dp(30), 1f).apply {
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
                         marginEnd = dp(5)
                     })
                 }
@@ -1456,16 +1435,11 @@ class FullscreenEditor(
                             glView.requestRender()
                             refreshLightsPanel()
                         }
-                    }, LinearLayout.LayoutParams(dp(27), dp(24)).apply { marginEnd = dp(6) })
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(4) })
                 }
-                colorRow.addView(TextView(context).apply {
-                    text = "Custom RGB"
-                    textSize = 9f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(6), 0, dp(6), 0)
-                    background = roundedBackground(Color.rgb(55, 82, 112), 5)
-                    contentDescription = "Choose custom RGB light color"
+                colorRow.addView(GlossyIconView(
+                    context, GlossyIcon.PALETTE, "Choose custom RGB light color"
+                ).apply {
                     setOnClickListener {
                         var red = Color.red(selected.properties.color)
                         var green = Color.green(selected.properties.color)
@@ -1537,8 +1511,8 @@ class FullscreenEditor(
                             .setNegativeButton("Cancel", null)
                             .show()
                     }
-                }, LinearLayout.LayoutParams(dp(76), dp(26)).apply { marginStart = dp(2) })
-                content.addView(colorRow, LinearLayout.LayoutParams(-1, dp(30)))
+                }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(2) })
+                content.addView(colorRow, LinearLayout.LayoutParams(-1, dp(36)))
 
                 propertySlider(
                     "Intensity", 0f, 100f, 0.1f, selected.properties.intensity
@@ -1588,18 +1562,11 @@ class FullscreenEditor(
                     setPadding(dp(2), dp(4), dp(2), dp(4))
                 }, LinearLayout.LayoutParams(-1, LayoutParams.WRAP_CONTENT))
 
-                val shadowToggle = TextView(context).apply {
-                    text = if (selected.properties.castShadows) "Cast Shadows: ON" else "Cast Shadows: OFF"
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(
-                        if (selected.properties.castShadows) Color.rgb(42, 91, 68) else Color.rgb(75, 65, 58), 6
-                    )
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "Toggle shadows for selected light"
+                val shadowToggle = GlossyIconView(
+                    context, GlossyIcon.SHADOW,
+                    if (selected.properties.castShadows) "Disable shadows for selected light" else "Enable shadows for selected light"
+                ).apply {
+                    isSelected = selected.properties.castShadows
                     setOnClickListener {
                         lightManager.updateLight(selected.copy(
                             properties = selected.properties.copy(castShadows = !selected.properties.castShadows)
@@ -1608,7 +1575,7 @@ class FullscreenEditor(
                         refreshLightsPanel()
                     }
                 }
-                content.addView(shadowToggle, LinearLayout.LayoutParams(-1, dp(34)).apply { topMargin = dp(8) })
+                content.addView(shadowToggle, LinearLayout.LayoutParams(dp(32), dp(32)).apply { topMargin = dp(4) })
 
                 propertySlider(
                     "Shadow Softness", 0f, 4f, 0.1f, selected.properties.shadowSoftness
@@ -1638,11 +1605,9 @@ class FullscreenEditor(
                         textSize = 10f
                         gravity = Gravity.CENTER
                         setTextColor(Color.WHITE)
-                        background = roundedBackground(Color.rgb(55, 82, 112), 6)
-                        setPadding(dp(8), dp(5), dp(8), dp(5))
-                        isClickable = true
-                        isFocusable = true
-                        contentDescription = "Choose shadow map quality"
+                        contentDescription = "Current shadow map quality"
+                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    addView(GlossyIconView(context, GlossyIcon.TUNE, "Choose shadow map quality").apply {
                         setOnClickListener {
                             val options = com.crafts3d.ph.scene.ShadowQuality.values()
                             android.app.AlertDialog.Builder(context)
@@ -1657,7 +1622,7 @@ class FullscreenEditor(
                                 .setNegativeButton("Cancel", null)
                                 .show()
                         }
-                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)))
                 }
                 content.addView(qualityRow, LinearLayout.LayoutParams(-1, dp(36)))
             }
@@ -1789,28 +1754,12 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not add Camera", Toast.LENGTH_SHORT).show()
             }
         }
-        val add = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            contentDescription = "Add Camera"
-            isClickable = true
-            isFocusable = true
+        cameraListPanel.addView(GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera").apply {
             setOnClickListener { addCameraAction() }
-            addView(GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera").apply {
-                setOnClickListener { addCameraAction() }
-            }, LinearLayout.LayoutParams(dp(30), dp(30)))
-            addView(TextView(context).apply {
-                text = "+"
-                textSize = 11f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = roundedBackground(Color.rgb(35, 118, 190), 7)
-                setOnClickListener { addCameraAction() }
-            }, LinearLayout.LayoutParams(dp(24), dp(28)).apply {
-                marginStart = dp(3)
-            })
-        }
-        cameraListPanel.addView(add, LinearLayout.LayoutParams(-1, dp(38)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+            topMargin = dp(3)
+            bottomMargin = dp(3)
+        })
         scene.allObjects()
             .filter {
                 it.type == SceneObjectType.CAMERA &&
@@ -1857,7 +1806,7 @@ class FullscreenEditor(
                         }
                     }
                 }
-                row.addView(eye, LinearLayout.LayoutParams(dp(42), dp(42)))
+                row.addView(eye, LinearLayout.LayoutParams(dp(32), dp(32)))
 
                 val delete = com.crafts3d.ph.ui.CameraListSvgIconView(
                     context,
@@ -1886,7 +1835,7 @@ class FullscreenEditor(
                             .show()
                     }
                 }
-                row.addView(delete, LinearLayout.LayoutParams(dp(42), dp(42)))
+                row.addView(delete, LinearLayout.LayoutParams(dp(32), dp(32)))
             }
             cameraListPanel.addView(row)
         }
@@ -1909,25 +1858,19 @@ class FullscreenEditor(
         }
         cameraSettingsPanel.addView(heading)
         val modes = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        fun modeButton(mode: CameraCompositionMode, label: String) {
-            val button = TextView(context).apply {
-                text = label
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = roundedBackground(
-                    if (selectedComposition == mode) Color.rgb(40, 93, 140) else Color.rgb(35, 45, 60), 7
-                )
+        fun modeButton(mode: CameraCompositionMode, icon: GlossyIcon, description: String) {
+            val button = GlossyIconView(context, icon, description).apply {
+                isSelected = selectedComposition == mode
                 setOnClickListener {
                     selectedComposition = mode
                     applySelectedComposition()
                     refreshCameraSettingsPanel()
                 }
             }
-            modes.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
+            modes.addView(button, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(5) })
         }
-        modeButton(CameraCompositionMode.LANDSCAPE, "Landscape 16:9")
-        modeButton(CameraCompositionMode.PORTRAIT, "Portrait 9:16")
+        modeButton(CameraCompositionMode.LANDSCAPE, GlossyIcon.FRAME_LANDSCAPE, "Landscape composition 16:9")
+        modeButton(CameraCompositionMode.PORTRAIT, GlossyIcon.FRAME_PORTRAIT, "Portrait composition 9:16")
         cameraSettingsPanel.addView(modes)
         val state = activeCameraPerspective() ?: return
         val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
@@ -1944,16 +1887,15 @@ class FullscreenEditor(
             updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(fieldOfView = v.toFloat()), refreshPanel = false)
         }
         val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        fun action(label: String, onClick: () -> Unit) {
-            val button = TextView(context).apply {
-                text = label; gravity = Gravity.CENTER; textSize = 10f; setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(42, 55, 72), 7)
+        fun action(icon: GlossyIcon, description: String, onClick: () -> Unit) {
+            actions.addView(GlossyIconView(context, icon, description).apply {
                 setOnClickListener { onClick() }
-            }
-            actions.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(5) })
         }
-        action("Center") { updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = 0f, positionY = 0f)) }
-        action("Fit Subject") {
+        action(GlossyIcon.CENTER, "Center camera composition") {
+            updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = 0f, positionY = 0f))
+        }
+        action(GlossyIcon.FIT, "Fit selected subject in camera view") {
             val selected = scene.selectedObject()?.takeIf { it.type != SceneObjectType.CAMERA }
             val world = selected?.let { scene.worldTransform(it.id) }
             if (world != null) {
@@ -1975,7 +1917,9 @@ class FullscreenEditor(
                 ))
             }
         }
-        action("Reset") { updateSelectedProfile(CameraCompositionProfile()) }
+        action(GlossyIcon.CAMERA_RESET, "Reset camera composition") {
+            updateSelectedProfile(CameraCompositionProfile())
+        }
         cameraSettingsPanel.addView(actions)
     }
 
@@ -2252,9 +2196,9 @@ class FullscreenEditor(
             textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, dp(30), 1f))
-        settingsHeader.addView(projectActionButton("×", "Close Settings") {
-            panel.visibility = View.GONE
-        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        settingsHeader.addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Settings").apply {
+            setOnClickListener { panel.visibility = View.GONE }
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         panel.addView(settingsHeader)
 
         val sectionHeader = LinearLayout(context).apply {
@@ -2270,28 +2214,16 @@ class FullscreenEditor(
         val saveLoadContent = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
-        val collapseButton = TextView(context).apply {
-            text = "⌄"
-            contentDescription = "Collapse Save & Import"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            setPadding(dp(5), 0, dp(5), 0)
-            minWidth = dp(28)
-            minHeight = dp(28)
-            background = roundedBackground(Color.argb(205, 28, 39, 58), 7)
-            isClickable = true
-            isFocusable = true
+        val collapseButton = GlossyIconView(context, GlossyIcon.CHEVRON_DOWN, "Collapse Save & Import").apply {
             setOnClickListener {
                 val expanded = saveLoadContent.visibility != View.VISIBLE
                 saveLoadContent.visibility = if (expanded) View.VISIBLE else View.GONE
-                text = if (expanded) "⌄" else "⌃"
+                icon = if (expanded) GlossyIcon.CHEVRON_DOWN else GlossyIcon.CHEVRON_UP
                 contentDescription = if (expanded) "Collapse Save & Import" else "Expand Save & Import"
+                invalidate()
             }
         }
-        sectionHeader.addView(collapseButton, LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, dp(28)
-        ))
+        sectionHeader.addView(collapseButton, LinearLayout.LayoutParams(dp(32), dp(32)))
         panel.addView(sectionHeader)
 
         saveLoadContent.addView(TextView(context).apply {
@@ -2319,27 +2251,14 @@ class FullscreenEditor(
         saveRow.addView(projectNameInput, LinearLayout.LayoutParams(0, dp(34), 1f).apply {
             marginEnd = dp(6)
         })
-        saveRow.addView(projectActionButton("↓", "Save project") {
-            requestSaveProject(projectNameInput.text?.toString().orEmpty())
-        }, LinearLayout.LayoutParams(dp(34), dp(34)))
+        saveRow.addView(GlossyIconView(context, GlossyIcon.SAVE, "Save project").apply {
+            setOnClickListener { requestSaveProject(projectNameInput.text?.toString().orEmpty()) }
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         saveLoadContent.addView(saveRow)
 
-        val importLabel = TextView(context).apply {
-            text = "Import Project"
-            contentDescription = "Import Project"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            background = roundedBackground(Color.argb(205, 28, 39, 58), 8)
-            isClickable = true
-            isFocusable = true
+        saveLoadContent.addView(GlossyIconView(context, GlossyIcon.IMPORT, "Import Project").apply {
             setOnClickListener { requestLoadProject() }
-        }
-        saveLoadContent.addView(importLabel, LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(6) })
+        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { topMargin = dp(6) })
         panel.addView(saveLoadContent)
         return panel
     }
@@ -2358,19 +2277,8 @@ class FullscreenEditor(
             layoutParams = projectMenuIconParams()
         }
 
-    private fun projectActionButton(label: String, description: String, action: () -> Unit): TextView =
-        TextView(context).apply {
-            text = label
-            contentDescription = description
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = if (label == "LOAD PROJECT") 11f else 19f
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = roundedBackground(Color.argb(205, 28, 39, 58), 9)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
-        }
+    private fun projectActionButton(icon: GlossyIcon, description: String, action: () -> Unit): View =
+        GlossyIconView(context, icon, description).apply { setOnClickListener { action() } }
 
     private fun buildTransformToolbar(): View {
         val wrapper = LinearLayout(context).apply {
@@ -2556,22 +2464,16 @@ class FullscreenEditor(
 
 
     /** The same General/Edit TextLabel advances through the two-step Edit entry. */
-    private fun buildEditingModeToggle() = TextView(context).apply {
-        text = "General"
-        textSize = 11f
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        setTextColor(Color.WHITE)
-        setPadding(dp(10), dp(3), dp(10), dp(3))
-        background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
-        contentDescription = "General / Edit mode toggle"
-        isClickable = true
-        isFocusable = true
+    private fun buildEditingModeToggle() = GlossyIconView(
+        context, GlossyIcon.TRANSFORM, "General / Edit mode toggle",
+        graphicSizeDp = 16f, minimumTouchTargetDp = 32
+    ).apply {
         setOnClickListener {
             if (!editingModeArmed) {
-                // First tap only changes the one label. No mode buttons or tools appear yet.
+                // First tap arms Edit mode and changes the icon without showing text.
                 editingModeArmed = true
-                text = "Edit"
+                icon = GlossyIcon.EDIT
+                invalidate()
                 return@setOnClickListener
             }
 
@@ -2580,7 +2482,7 @@ class FullscreenEditor(
                 editingModeExpanded = true
                 editingModeDock.removeView(editingModeToggle)
                 editingModeHeader.addView(editingModeToggle, 1, LinearLayout.LayoutParams(
-                    dp(68), dp(34)
+                    dp(32), dp(32)
                 ))
                 editingModeHeader.visibility = View.VISIBLE
                 editingModePanel.visibility = View.VISIBLE
@@ -2605,25 +2507,20 @@ class FullscreenEditor(
                 editingModePanel.visibility = View.GONE
                 editingModeHeader.removeView(editingModeToggle)
                 editingModeDock.addView(editingModeToggle, 0, LinearLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT, dp(30)
+                    dp(32), dp(32)
                 ))
                 editingModeHeader.visibility = View.GONE
-                text = "General"
+                icon = GlossyIcon.TRANSFORM
                 isSelected = false
+                invalidate()
             }
         }
     }
 
     private fun buildEditingModeHeader(): LinearLayout {
-        editingObjectModeButton = TextView(context).apply {
-            text = "Object"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(Color.WHITE)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Object Mode"
+        editingObjectModeButton = GlossyIconView(
+            context, GlossyIcon.SELECT, "Object Mode", graphicSizeDp = 16f, minimumTouchTargetDp = 32
+        ).apply {
             setOnClickListener {
                 faceSelectedSection = false
                 cameraInput.setComponentSelectionEnabled(false)
@@ -2635,15 +2532,9 @@ class FullscreenEditor(
                 refreshEditingModePanel()
             }
         }
-        editingFaceModeButton = TextView(context).apply {
-            text = "Face"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(Color.WHITE)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Face Mode"
+        editingFaceModeButton = GlossyIconView(
+            context, GlossyIcon.FACE_SELECT, "Face Mode", graphicSizeDp = 16f, minimumTouchTargetDp = 32
+        ).apply {
             setOnClickListener {
                 faceSelectedSection = true
                 cameraInput.setComponentSelectionEnabled(editingModeExpanded)
@@ -2656,20 +2547,19 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
-            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(68), dp(34)))
-            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(68), dp(34)))
+            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(32), dp(32)))
         }
     }
 
     private fun refreshEditingModeHeader() {
         if (!::editingObjectModeButton.isInitialized || !::editingFaceModeButton.isInitialized) return
-        editingObjectModeButton.background = roundedBackground(
-            if (!faceSelectedSection) Color.rgb(43, 91, 132) else Color.TRANSPARENT, 7
-        )
-        editingFaceModeButton.background = roundedBackground(
-            if (faceSelectedSection) Color.rgb(43, 91, 132) else Color.TRANSPARENT, 7
-        )
-        editingModeToggle.background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
+        editingObjectModeButton.isSelected = !faceSelectedSection
+        editingFaceModeButton.isSelected = faceSelectedSection
+        editingModeToggle.isSelected = editingModeExpanded || editingModeArmed
+        editingObjectModeButton.invalidate()
+        editingFaceModeButton.invalidate()
+        editingModeToggle.invalidate()
     }
 
     private fun buildEditingModePanel(): HorizontalScrollView {
@@ -2702,52 +2592,35 @@ class FullscreenEditor(
             enabled: Boolean = true,
             action: () -> Unit
         ) {
-            val shortLabel = when {
-                description.startsWith("Select All") -> "Select All"
-                description.startsWith("Smooth") -> "Smooth"
-                description.startsWith("Subdivide") -> "Subdivided"
-                description.startsWith("Insert centered Loop Cut") || description.startsWith("Insert Loop Cut") -> "Insert Loop"
-                description.contains("Vertex") -> "Vertex"
-                description.contains("Edge") -> "Edge"
-                description.contains("Face selection") -> "Face Select"
-                description.contains("Face Delete") -> "Delete"
-                description.contains("Extrude") -> "Extrude"
-                description.startsWith("Delete selected object") -> "Delete"
-                else -> description.substringBefore(" —").substringBefore(":").take(10)
-            }
             val iconView = GlossyIconView(
                 context, icon, description,
                 graphicSizeDp = 16f,
-                minimumTouchTargetDp = 38
+                minimumTouchTargetDp = 32
             ).apply {
                 isSelected = selected
                 isClickable = false
                 isFocusable = false
-            }
-            val label = TextView(context).apply {
-                text = shortLabel
-                setTextColor(Color.rgb(220, 228, 240))
-                textSize = 11f
-                gravity = Gravity.CENTER
-                maxLines = 1
-                includeFontPadding = false
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.42f
             }
             val item = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 contentDescription = description
                 isClickable = enabled
                 isFocusable = enabled
                 isEnabled = enabled
                 alpha = if (enabled) 1f else 0.42f
-                addView(iconView, LinearLayout.LayoutParams(dp(28), dp(28)))
-                addView(label, LinearLayout.LayoutParams(dp(48), dp(10)))
+                addView(iconView, LinearLayout.LayoutParams(dp(32), dp(32)))
                 setOnClickListener {
                     if (enabled) action()
                     refreshEditingModePanel()
                 }
             }
-            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(48), dp(38)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(1)
+                marginEnd = dp(1)
+            })
         }
 
         if (!faceSelectedSection) {
@@ -3009,28 +2882,17 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val cancel = TextView(context).apply {
-            text = "Cancel"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(230, 235, 244))
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            background = roundedBackground(Color.argb(190, 64, 72, 88), 9)
+        val cancel = GlossyIconView(context, GlossyIcon.CLOSE, "Cancel Loop Cut").apply {
             setOnClickListener { closeLoopCutPanel() }
         }
-        val apply = TextView(context).apply {
-            text = "Apply"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(5), dp(14), dp(5))
-            background = roundedBackground(Color.rgb(37, 103, 177), 9)
+        val apply = GlossyIconView(context, GlossyIcon.SELECT, "Apply Loop Cut").apply {
+            isSelected = true
             setOnClickListener { applyLoopCutPreview() }
         }
-        actions.addView(cancel, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+        actions.addView(cancel, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
             marginEnd = dp(8)
         })
-        actions.addView(apply, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(apply, LinearLayout.LayoutParams(dp(32), dp(32)))
         panel.addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         panel.addView(slider, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(26)))
         panel.addView(actions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -3643,13 +3505,13 @@ class FullscreenEditor(
             "Redo" -> GlossyIcon.REDO
             else -> GlossyIcon.TRANSFORM
         }
-        return GlossyIconView(context, icon, description).apply {
+        return GlossyIconView(context, icon, description, graphicSizeDp = 16f, minimumTouchTargetDp = 32).apply {
             setOnClickListener { action() }
         }
     }
 
     // Compact Gizmo Control touch targets; the other editor toolbars retain their own sizing.
-    private fun toolParams() = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+    private fun toolParams() = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
         bottomMargin = dp(2)
     }
 
@@ -3699,26 +3561,26 @@ class FullscreenEditor(
 
     private fun projectMenuParams() = responsivePanelParams(12, 240, 54)
 
-    private fun projectMenuIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun projectMenuIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
     }
 
     private fun sceneTreeParams() = responsivePanelParams(50, 180, 54)
 
-    private fun sceneTreeIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun sceneTreeIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(60), dp(12), 0, 0)
     }
 
     private fun shapeLibraryParams() = responsivePanelParams(130, 152, 54)
 
-    private fun shapeLibraryIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun shapeLibraryIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(156), dp(12), 0, 0)
     }
 
-    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(42), dp(42)).apply {
+    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(leftDp), dp(12), 0, 0)
     }
@@ -3726,7 +3588,7 @@ class FullscreenEditor(
     private fun transformInspectorParams() =
         responsivePanelParams(90, 180, 54, dp(134))
 
-    private fun transformInspectorIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun transformInspectorIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(108), dp(12), 0, 0)
     }

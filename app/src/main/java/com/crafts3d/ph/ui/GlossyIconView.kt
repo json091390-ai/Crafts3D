@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -17,17 +18,20 @@ enum class GlossyIcon {
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
-    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO
+    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO,
+    CURVE_LINEAR, CURVE_EASE_IN, CURVE_EASE_OUT, CURVE_EASE_IN_OUT,
+    LIGHT_DIRECTIONAL, LIGHT_POINT, LIGHT_SPOT, LINK, UNLINK, SHADOW, TUNE,
+    FRAME_LANDSCAPE, FRAME_PORTRAIT, CENTER, FIT, SAVE, IMPORT, SPARKLE, PALETTE
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
 class GlossyIconView(
     context: Context,
-    val icon: GlossyIcon,
+    var icon: GlossyIcon,
     description: String,
     private val iconColor: Int = Color.rgb(215, 224, 238),
     private val graphicSizeDp: Float? = null,
-    private val minimumTouchTargetDp: Int = 42
+    private val minimumTouchTargetDp: Int = 32
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -43,17 +47,41 @@ class GlossyIconView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        // Default to a 44dp target; compact editor controls may opt into 36dp.
+        // Compact 32dp target with distinct pressed and persistent selected states.
         minimumWidth = dp(minimumTouchTargetDp)
         minimumHeight = dp(minimumTouchTargetDp)
+        val stateBackground = StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.TRANSPARENT)
+            })
+            addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.rgb(65, 75, 91))
+                setStroke(dp(1f).toInt(), Color.rgb(235, 241, 248))
+            })
+            addState(intArrayOf(android.R.attr.state_selected), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.rgb(18, 59, 112))
+                setStroke(dp(1f).toInt(), Color.rgb(56, 167, 255))
+            })
+            addState(intArrayOf(), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.TRANSPARENT)
+            })
+        }
         val rippleMask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8f)
+            cornerRadius = dp(7f)
             setColor(Color.WHITE)
         }
         background = RippleDrawable(
-            ColorStateList.valueOf(Color.argb(52, 215, 224, 238)),
-            null,
+            ColorStateList.valueOf(Color.argb(105, 255, 255, 255)),
+            stateBackground,
             rippleMask
         )
     }
@@ -62,8 +90,13 @@ class GlossyIconView(
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        val u = graphicSizeDp?.let { dp(it / 2f) } ?: (min(width, height) * 0.22727f)
-        paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
+        val u = graphicSizeDp?.let { dp(it / 2f) } ?: dp(8f)
+        paint.color = when {
+            !isEnabled -> Color.rgb(92, 101, 114)
+            isPressed -> Color.WHITE
+            isSelected -> Color.rgb(104, 180, 255)
+            else -> iconColor
+        }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
             GlossyIcon.MENU -> {
@@ -283,6 +316,137 @@ class GlossyIconView(
                     }
                     canvas.drawCircle(markerX, laneY, u*.10f, paint)
                 }
+            }
+            GlossyIcon.PALETTE -> {
+                canvas.drawOval(RectF(x-u*.78f,y-u*.68f,x+u*.78f,y+u*.68f),paint)
+                canvas.drawCircle(x-u*.34f,y-u*.22f,u*.10f,paint)
+                canvas.drawCircle(x+u*.08f,y-u*.38f,u*.10f,paint)
+                canvas.drawCircle(x+u*.42f,y-u*.10f,u*.10f,paint)
+                canvas.drawCircle(x-u*.12f,y+u*.18f,u*.10f,paint)
+                canvas.drawArc(RectF(x-u*.28f,y+u*.08f,x+u*.42f,y+u*.72f),0f,180f,false,paint)
+            }
+            GlossyIcon.SPARKLE -> {
+                path.reset()
+                path.moveTo(x,y-u*.88f)
+                path.lineTo(x+u*.20f,y-u*.20f)
+                path.lineTo(x+u*.88f,y)
+                path.lineTo(x+u*.20f,y+u*.20f)
+                path.lineTo(x,y+u*.88f)
+                path.lineTo(x-u*.20f,y+u*.20f)
+                path.lineTo(x-u*.88f,y)
+                path.lineTo(x-u*.20f,y-u*.20f)
+                path.close()
+                canvas.drawPath(path,paint)
+            }
+            GlossyIcon.SAVE -> {
+                canvas.drawRoundRect(RectF(x-u*.72f,y-u*.78f,x+u*.72f,y+u*.78f),u*.10f,u*.10f,paint)
+                canvas.drawRect(RectF(x-u*.42f,y-u*.78f,x+u*.42f,y-u*.22f),paint)
+                canvas.drawRect(RectF(x-u*.42f,y+u*.18f,x+u*.42f,y+u*.62f),paint)
+            }
+            GlossyIcon.IMPORT -> {
+                canvas.drawLine(x,y-u*.82f,x,y+u*.18f,paint)
+                canvas.drawLine(x-u*.38f,y-u*.18f,x,y+u*.22f,paint)
+                canvas.drawLine(x+u*.38f,y-u*.18f,x,y+u*.22f,paint)
+                canvas.drawLine(x-u*.72f,y+u*.48f,x-u*.72f,y+u*.82f,paint)
+                canvas.drawLine(x+u*.72f,y+u*.48f,x+u*.72f,y+u*.82f,paint)
+                canvas.drawLine(x-u*.72f,y+u*.82f,x+u*.72f,y+u*.82f,paint)
+            }
+            GlossyIcon.FRAME_LANDSCAPE -> {
+                canvas.drawRoundRect(RectF(x-u*.86f,y-u*.55f,x+u*.86f,y+u*.55f),u*.10f,u*.10f,paint)
+                canvas.drawLine(x-u*.86f,y+u*.72f,x+u*.86f,y+u*.72f,paint)
+            }
+            GlossyIcon.FRAME_PORTRAIT -> {
+                canvas.drawRoundRect(RectF(x-u*.55f,y-u*.86f,x+u*.55f,y+u*.86f),u*.10f,u*.10f,paint)
+                canvas.drawLine(x-u*.72f,y-u*.86f,x-u*.72f,y+u*.86f,paint)
+            }
+            GlossyIcon.CENTER -> {
+                canvas.drawCircle(x,y,u*.58f,paint)
+                canvas.drawCircle(x,y,u*.16f,paint)
+                canvas.drawLine(x-u*.88f,y,x-u*.42f,y,paint)
+                canvas.drawLine(x+u*.42f,y,x+u*.88f,y,paint)
+                canvas.drawLine(x,y-u*.88f,x,y-u*.42f,paint)
+                canvas.drawLine(x,y+u*.42f,x,y+u*.88f,paint)
+            }
+            GlossyIcon.FIT -> {
+                canvas.drawLine(x-u*.82f,y-u*.32f,x-u*.32f,y-u*.82f,paint)
+                canvas.drawLine(x-u*.82f,y-u*.32f,x-u*.82f,y-u*.72f,paint)
+                canvas.drawLine(x-u*.82f,y-u*.32f,x-u*.42f,y-u*.32f,paint)
+                canvas.drawLine(x+u*.82f,y+u*.32f,x+u*.32f,y+u*.82f,paint)
+                canvas.drawLine(x+u*.82f,y+u*.32f,x+u*.82f,y+u*.72f,paint)
+                canvas.drawLine(x+u*.82f,y+u*.32f,x+u*.42f,y+u*.32f,paint)
+            }
+            GlossyIcon.LIGHT_DIRECTIONAL -> {
+                canvas.drawCircle(x, y, u*.18f, paint)
+                canvas.drawLine(x-u*.72f,y-u*.48f,x-u*.28f,y-u*.18f,paint)
+                canvas.drawLine(x+u*.72f,y-u*.48f,x+u*.28f,y-u*.18f,paint)
+                canvas.drawLine(x-u*.72f,y+u*.48f,x-u*.28f,y+u*.18f,paint)
+                canvas.drawLine(x+u*.72f,y+u*.48f,x+u*.28f,y+u*.18f,paint)
+                canvas.drawLine(x,y-u*.82f,x,y-u*.32f,paint)
+                canvas.drawLine(x,y+u*.32f,x,y+u*.82f,paint)
+            }
+            GlossyIcon.LIGHT_POINT -> {
+                canvas.drawCircle(x,y,u*.34f,paint)
+                canvas.drawLine(x,y-u*.88f,x,y-u*.52f,paint)
+                canvas.drawLine(x,y+u*.52f,x,y+u*.88f,paint)
+                canvas.drawLine(x-u*.88f,y,x-u*.52f,y,paint)
+                canvas.drawLine(x+u*.52f,y,x+u*.88f,y,paint)
+            }
+            GlossyIcon.LIGHT_SPOT -> {
+                path.reset()
+                path.moveTo(x-u*.25f,y-u*.78f)
+                path.lineTo(x+u*.25f,y-u*.78f)
+                path.lineTo(x+u*.72f,y+u*.62f)
+                path.lineTo(x-u*.72f,y+u*.62f)
+                path.close()
+                canvas.drawPath(path,paint)
+                canvas.drawLine(x-u*.25f,y-u*.78f,x-u*.25f,y-u*.92f,paint)
+                canvas.drawLine(x+u*.25f,y-u*.78f,x+u*.25f,y-u*.92f,paint)
+            }
+            GlossyIcon.LINK, GlossyIcon.UNLINK -> {
+                canvas.drawRoundRect(RectF(x-u*.88f,y-u*.42f,x+u*.02f,y+u*.42f),u*.40f,u*.40f,paint)
+                canvas.drawRoundRect(RectF(x-u*.02f,y-u*.42f,x+u*.88f,y+u*.42f),u*.40f,u*.40f,paint)
+                if (icon == GlossyIcon.UNLINK) {
+                    canvas.drawLine(x-u*.82f,y+u*.82f,x+u*.82f,y-u*.82f,paint)
+                } else {
+                    canvas.drawLine(x-u*.20f,y,x+u*.20f,y,paint)
+                }
+            }
+            GlossyIcon.SHADOW -> {
+                canvas.drawArc(RectF(x-u*.58f,y-u*.10f,x+u*.58f,y+u*.98f),180f,180f,false,paint)
+                canvas.drawLine(x,y-u*.82f,x,y-u*.42f,paint)
+                canvas.drawLine(x-u*.78f,y-u*.52f,x-u*.50f,y-u*.24f,paint)
+                canvas.drawLine(x+u*.78f,y-u*.52f,x+u*.50f,y-u*.24f,paint)
+            }
+            GlossyIcon.TUNE -> {
+                canvas.drawLine(x-u*.78f,y-u*.56f,x+u*.78f,y-u*.56f,paint)
+                canvas.drawLine(x-u*.78f,y,x+u*.78f,y,paint)
+                canvas.drawLine(x-u*.78f,y+u*.56f,x+u*.78f,y+u*.56f,paint)
+                canvas.drawCircle(x-u*.20f,y-u*.56f,u*.14f,paint)
+                canvas.drawCircle(x+u*.32f,y,u*.14f,paint)
+                canvas.drawCircle(x-u*.38f,y+u*.56f,u*.14f,paint)
+            }
+            GlossyIcon.CURVE_LINEAR -> {
+                canvas.drawLine(x-u*.78f,y+u*.72f,x+u*.78f,y-u*.72f,paint)
+                canvas.drawLine(x-u*.78f,y+u*.72f,x-u*.78f,y-u*.72f,paint)
+                canvas.drawLine(x-u*.78f,y+u*.72f,x+u*.78f,y+u*.72f,paint)
+            }
+            GlossyIcon.CURVE_EASE_IN -> {
+                path.reset()
+                path.moveTo(x-u*.78f,y+u*.72f)
+                path.cubicTo(x-u*.28f,y+u*.68f,x+u*.10f,y-u*.30f,x+u*.78f,y-u*.72f)
+                canvas.drawPath(path,paint)
+            }
+            GlossyIcon.CURVE_EASE_OUT -> {
+                path.reset()
+                path.moveTo(x-u*.78f,y+u*.72f)
+                path.cubicTo(x-u*.10f,y+u*.30f,x+u*.28f,y-u*.68f,x+u*.78f,y-u*.72f)
+                canvas.drawPath(path,paint)
+            }
+            GlossyIcon.CURVE_EASE_IN_OUT -> {
+                path.reset()
+                path.moveTo(x-u*.78f,y+u*.72f)
+                path.cubicTo(x-u*.28f,y+u*.72f,x+u*.28f,y-u*.72f,x+u*.78f,y-u*.72f)
+                canvas.drawPath(path,paint)
             }
             GlossyIcon.UNDO -> {
                 canvas.drawArc(RectF(x-u*.62f, y-u*.62f, x+u*.62f, y+u*.62f), 205f, 245f, false, paint)
