@@ -417,4 +417,18 @@ class SceneProjectCodecAnimationTest {
         assertTrue(decoded.shapeAnimation.pathMotionTracks.isEmpty())
     }
 
+
+    @Test
+    fun rejectsMalformedGlobalFpsValuesInsteadOfSilentlyCoercingThem() {
+        val identity = ProjectIdentity.create("Invalid Global FPS")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val invalidValues = listOf<Any>(59.5, -1, 999, "60")
+
+        invalidValues.forEach { invalidValue ->
+            val root = JSONObject(SceneProjectCodec.encode(identity, listOf(cube)))
+            root.getJSONObject("shapeAnimation").put("globalFps", invalidValue)
+            assertNull("Expected invalid globalFps=$invalidValue to be rejected", SceneProjectCodec.decode(root.toString()))
+        }
+    }
+
 }
