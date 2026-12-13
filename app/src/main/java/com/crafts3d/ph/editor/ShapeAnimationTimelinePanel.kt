@@ -22,6 +22,7 @@ import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.BezierPathPoint
 import com.crafts3d.ph.animation.PathMotionAttachment
 import com.crafts3d.ph.animation.PathMotionTimelineSettings
+import com.crafts3d.ph.animation.PathMotionEvaluator
 import com.crafts3d.ph.animation.ShapeStatePathMotionTrack
 import com.crafts3d.ph.scene.Transform3D
 import com.crafts3d.ph.scene.Vector3
@@ -414,6 +415,56 @@ class ShapeAnimationTimelinePanel(
             isChecked = existing?.followOrientation ?: false
         }
         val groundOffset = numberField("Ground contact offset", (existing?.attachment?.groundContactOffset ?: 0f).toString())
+        val previewLabel = TextView(context).apply {
+            text = "Preview: move the slider to inspect this Shape-State path."
+            setTextColor(Color.LTGRAY)
+        }
+        val previewSeek = SeekBar(context).apply { max = 1_000; progress = 0 }
+        fun updatePathPreview(progress: Int) {
+            if (!storeSelectedPoint()) {
+                previewLabel.text = "Preview paused • enter valid point and handle values."
+                return
+            }
+            val seconds = duration.text.toString().toDoubleOrNull()
+            val smoothValue = smoothness.text.toString().toFloatOrNull()
+            val ground = groundOffset.text.toString().toFloatOrNull()
+            val durationValue = seconds?.takeIf { it.isFinite() && it in 0.001..86_400.0 }?.let { (it * 1_000.0).toLong() }
+            if (durationValue == null || smoothValue == null || !smoothValue.isFinite() || smoothValue !in 0f..2f || ground == null || !ground.isFinite()) {
+                previewLabel.text = "Preview paused • check duration, smoothness and ground offset."
+                return
+            }
+            val previewPath = (existing?.path ?: BezierMotionPath(
+                name = "${shapeId.take(12)} Path",
+                points = editablePoints.toList()
+            )).copy(points = editablePoints.toList())
+            val previewAttachment = (existing?.attachment ?: PathMotionAttachment(shapeId, previewPath.id)).copy(
+                cameraId = shapeId, pathId = previewPath.id, loop = loop.isChecked,
+                reverse = reverse.isChecked, groundContactOffset = ground
+            )
+            val previewSettings = PathMotionTimelineSettings(
+                durationValue,
+                FrameFpsSettings(
+                    when (fpsMode.selectedItemPosition) {
+                        1 -> FrameFpsMode.AUTO_DISPLAY
+                        2 -> FrameFpsMode.MANUAL
+                        else -> FrameFpsMode.INHERIT_GLOBAL
+                    },
+                    if (fpsMode.selectedItemPosition == 2) manualFps.text.toString().toIntOrNull() else null
+                ),
+                smoothValue
+            )
+            val sample = PathMotionEvaluator.evaluateAtTime(
+                previewPath, previewAttachment, durationValue * progress / 1_000L, previewSettings
+            )
+            previewLabel.text = sample?.let {
+                "Preview ${progress / 10}% • X ${"%.3f".format(java.util.Locale.US, it.position.x)}  Y ${"%.3f".format(java.util.Locale.US, it.position.y + ground)}  Z ${"%.3f".format(java.util.Locale.US, it.position.z)}"
+            } ?: "Preview unavailable • adjust path points and handles."
+        }
+        previewSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) { updatePathPreview(progress) }
+            override fun onStartTrackingTouch(bar: SeekBar) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar) = Unit
+        })
         fields.addView(TextView(context).apply { text = "PATH MOTION • $shapeId / State $stateId" })
         fields.addView(duration)
         fields.addView(TextView(context).apply { text = "Path FPS mode" })
@@ -429,7 +480,11 @@ class ShapeAnimationTimelinePanel(
         fields.addView(inX); fields.addView(inY); fields.addView(inZ)
         fields.addView(TextView(context).apply { text = "Outgoing handle offset" })
         fields.addView(outX); fields.addView(outY); fields.addView(outZ)
+        fields.addView(TextView(context).apply { text = "Path Preview • scrub to inspect evaluated position" })
+        fields.addView(previewLabel)
+        fields.addView(previewSeek)
         fields.addView(loop); fields.addView(reverse); fields.addView(follow); fields.addView(groundOffset)
+        updatePathPreview(0)
         AlertDialog.Builder(context)
             .setTitle(if (existing == null) "Create Shape Path" else "Edit Shape Path")
             .setView(ScrollView(context).apply { addView(fields) })
