@@ -813,12 +813,8 @@ class FullscreenEditor(
         )
     }
 
-    private fun activeShapeAnimationDurationMs(): Long {
-        val project = shapeAnimationSession.projectData()
-        return project.states
-            .filter { state -> project.activeStateByShape[state.shapeId] == state.stateId }
-            .maxOfOrNull { it.durationMs } ?: 0L
-    }
+    private fun activeShapeAnimationDurationMs(): Long =
+        shapeAnimationSession.projectData().activeDurationMs()
 
     private fun applyShapeAnimationSnapshot(snapshot: GlobalAnimationClockSnapshot) {
         val evaluated = shapeAnimationSession.evaluateScene(snapshot)
