@@ -293,6 +293,8 @@ class ShapeAnimationTimelinePanel(
         }
         val existing = session.pathMotionTrack(shapeId, stateId)
         val previewBaseTransform = transformProvider(shapeId) ?: Transform3D()
+        // Track the last preview pose so dismissal never overwrites a newer external transform.
+        var lastPreviewTransform: Transform3D? = null
         val current = previewBaseTransform.position
         val initialEnd = existing?.path?.points?.lastOrNull()?.position
             ?: Vector3(current.x, current.y, current.z - 5f)
@@ -460,15 +462,20 @@ class ShapeAnimationTimelinePanel(
             )
             previewLabel.text = sample?.let {
                 val previewPosition = Vector3(it.position.x, it.position.y + ground, it.position.z)
-                onPathPreviewTransformChanged(shapeId, previewBaseTransform.copy(position = previewPosition))
+                val previewTransform = previewBaseTransform.copy(position = previewPosition)
+                lastPreviewTransform = previewTransform
+                onPathPreviewTransformChanged(shapeId, previewTransform)
                 "LIVE VIEWPORT PREVIEW ${progress / 10}% • X ${"%.3f".format(java.util.Locale.US, previewPosition.x)}  Y ${"%.3f".format(java.util.Locale.US, previewPosition.y)}  Z ${"%.3f".format(java.util.Locale.US, previewPosition.z)}"
             } ?: run {
+                lastPreviewTransform = previewBaseTransform
                 onPathPreviewTransformChanged(shapeId, previewBaseTransform)
                 "Preview unavailable • adjust path points and handles."
             }
         }
         previewSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) { updatePathPreview(progress) }
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) updatePathPreview(progress)
+            }
             override fun onStartTrackingTouch(bar: SeekBar) = Unit
             override fun onStopTrackingTouch(bar: SeekBar) = Unit
         })
@@ -491,7 +498,7 @@ class ShapeAnimationTimelinePanel(
         fields.addView(previewLabel)
         fields.addView(previewSeek)
         fields.addView(loop); fields.addView(reverse); fields.addView(follow); fields.addView(groundOffset)
-        updatePathPreview(0)
+        // Do not move the Shape when the dialog opens; preview starts only after user scrubbing.
         val pathDialog = AlertDialog.Builder(context)
             .setTitle(if (existing == null) "Create Shape Path" else "Edit Shape Path")
             .setView(ScrollView(context).apply { addView(fields) })
@@ -551,8 +558,12 @@ class ShapeAnimationTimelinePanel(
             }
             .create()
         pathDialog.setOnDismissListener {
-            // Preview is temporary: restore the exact transform captured when the dialog opened.
-            onPathPreviewTransformChanged(shapeId, previewBaseTransform)
+            // Restore only if the Scene still contains our last preview pose. If another system
+            // changed this Shape while the dialog was open, preserve that newer transform.
+            val lastPreview = lastPreviewTransform
+            if (lastPreview != null && transformProvider(shapeId) == lastPreview) {
+                onPathPreviewTransformChanged(shapeId, previewBaseTransform)
+            }
         }
         pathDialog.show()
     }
