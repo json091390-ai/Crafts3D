@@ -1758,28 +1758,12 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not add Camera", Toast.LENGTH_SHORT).show()
             }
         }
-        val add = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            contentDescription = "Add Camera"
-            isClickable = true
-            isFocusable = true
+        cameraListPanel.addView(GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera").apply {
             setOnClickListener { addCameraAction() }
-            addView(GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera").apply {
-                setOnClickListener { addCameraAction() }
-            }, LinearLayout.LayoutParams(dp(30), dp(30)))
-            addView(TextView(context).apply {
-                text = "+"
-                textSize = 11f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = roundedBackground(Color.rgb(35, 118, 190), 7)
-                setOnClickListener { addCameraAction() }
-            }, LinearLayout.LayoutParams(dp(24), dp(28)).apply {
-                marginStart = dp(3)
-            })
-        }
-        cameraListPanel.addView(add, LinearLayout.LayoutParams(-1, dp(38)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+            topMargin = dp(3)
+            bottomMargin = dp(3)
+        })
         scene.allObjects()
             .filter {
                 it.type == SceneObjectType.CAMERA &&
@@ -1878,25 +1862,19 @@ class FullscreenEditor(
         }
         cameraSettingsPanel.addView(heading)
         val modes = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        fun modeButton(mode: CameraCompositionMode, label: String) {
-            val button = TextView(context).apply {
-                text = label
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = roundedBackground(
-                    if (selectedComposition == mode) Color.rgb(40, 93, 140) else Color.rgb(35, 45, 60), 7
-                )
+        fun modeButton(mode: CameraCompositionMode, icon: GlossyIcon, description: String) {
+            val button = GlossyIconView(context, icon, description).apply {
+                isSelected = selectedComposition == mode
                 setOnClickListener {
                     selectedComposition = mode
                     applySelectedComposition()
                     refreshCameraSettingsPanel()
                 }
             }
-            modes.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
+            modes.addView(button, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(5) })
         }
-        modeButton(CameraCompositionMode.LANDSCAPE, "Landscape 16:9")
-        modeButton(CameraCompositionMode.PORTRAIT, "Portrait 9:16")
+        modeButton(CameraCompositionMode.LANDSCAPE, GlossyIcon.FRAME_LANDSCAPE, "Landscape composition 16:9")
+        modeButton(CameraCompositionMode.PORTRAIT, GlossyIcon.FRAME_PORTRAIT, "Portrait composition 9:16")
         cameraSettingsPanel.addView(modes)
         val state = activeCameraPerspective() ?: return
         val profile = if (selectedComposition != CameraCompositionMode.PORTRAIT) state.landscapeProfile else state.portraitProfile
@@ -1913,16 +1891,15 @@ class FullscreenEditor(
             updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(fieldOfView = v.toFloat()), refreshPanel = false)
         }
         val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        fun action(label: String, onClick: () -> Unit) {
-            val button = TextView(context).apply {
-                text = label; gravity = Gravity.CENTER; textSize = 10f; setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(42, 55, 72), 7)
+        fun action(icon: GlossyIcon, description: String, onClick: () -> Unit) {
+            actions.addView(GlossyIconView(context, icon, description).apply {
                 setOnClickListener { onClick() }
-            }
-            actions.addView(button, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(5) })
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(5) })
         }
-        action("Center") { updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = 0f, positionY = 0f)) }
-        action("Fit Subject") {
+        action(GlossyIcon.CENTER, "Center camera composition") {
+            updateSelectedProfile((selectedCompositionProfile() ?: profile).copy(positionX = 0f, positionY = 0f))
+        }
+        action(GlossyIcon.FIT, "Fit selected subject in camera view") {
             val selected = scene.selectedObject()?.takeIf { it.type != SceneObjectType.CAMERA }
             val world = selected?.let { scene.worldTransform(it.id) }
             if (world != null) {
@@ -1944,7 +1921,9 @@ class FullscreenEditor(
                 ))
             }
         }
-        action("Reset") { updateSelectedProfile(CameraCompositionProfile()) }
+        action(GlossyIcon.CAMERA_RESET, "Reset camera composition") {
+            updateSelectedProfile(CameraCompositionProfile())
+        }
         cameraSettingsPanel.addView(actions)
     }
 
