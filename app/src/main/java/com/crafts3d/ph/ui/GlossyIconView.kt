@@ -51,6 +51,11 @@ class GlossyIconView(
         minimumWidth = dp(minimumTouchTargetDp)
         minimumHeight = dp(minimumTouchTargetDp)
         val stateBackground = StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.TRANSPARENT)
+            })
             addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(7f)
@@ -86,7 +91,12 @@ class GlossyIconView(
         val x = width / 2f
         val y = height / 2f
         val u = graphicSizeDp?.let { dp(it / 2f) } ?: dp(8f)
-        paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
+        paint.color = when {
+            !isEnabled -> Color.rgb(92, 101, 114)
+            isPressed -> Color.WHITE
+            isSelected -> Color.rgb(104, 180, 255)
+            else -> iconColor
+        }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
             GlossyIcon.MENU -> {
