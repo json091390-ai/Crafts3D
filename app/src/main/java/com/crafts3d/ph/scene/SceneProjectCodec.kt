@@ -509,8 +509,17 @@ object SceneProjectCodec {
                         FrameFpsMode.valueOf(frame.optString("fpsMode", "INHERIT_GLOBAL"))
                     } catch (_: IllegalArgumentException) { return null }
                     val manualValue = frame.opt("manualFps")
-                    val manualFps = if (manualValue == null || manualValue === JSONObject.NULL) null
-                        else (manualValue as Number).toInt()
+                    val manualFps = when {
+                        manualValue == null || manualValue === JSONObject.NULL -> null
+                        manualValue !is Number -> return null
+                        else -> {
+                            val numericFps = manualValue.toDouble()
+                            if (!numericFps.isFinite() || numericFps % 1.0 != 0.0 ||
+                                numericFps !in FrameFpsSettings.MIN_FPS.toDouble()..FrameFpsSettings.MAX_FPS.toDouble()
+                            ) return null
+                            numericFps.toInt()
+                        }
+                    }
                     frames += AnimationFrameSegment(
                         frame.getInt("frameNumber"),
                         frame.getLong("startTimeMs"),
@@ -599,7 +608,17 @@ object SceneProjectCodec {
                     FrameFpsMode.valueOf(settingsJson.optString("fpsMode", "INHERIT_GLOBAL"))
                 } catch (_: IllegalArgumentException) { return null }
                 val manualValue = settingsJson.opt("manualFps")
-                val manualFps = if (manualValue == null || manualValue === JSONObject.NULL) null else (manualValue as Number).toInt()
+                val manualFps = when {
+                    manualValue == null || manualValue === JSONObject.NULL -> null
+                    manualValue !is Number -> return null
+                    else -> {
+                        val numericFps = manualValue.toDouble()
+                        if (!numericFps.isFinite() || numericFps % 1.0 != 0.0 ||
+                            numericFps !in FrameFpsSettings.MIN_FPS.toDouble()..FrameFpsSettings.MAX_FPS.toDouble()
+                        ) return null
+                        numericFps.toInt()
+                    }
+                }
                 val settings = PathMotionTimelineSettings(
                     settingsJson.getLong("durationMs"),
                     FrameFpsSettings(fpsMode, manualFps),
