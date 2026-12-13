@@ -425,6 +425,41 @@ class ShapeAnimationEngineTest {
     }
 
     @Test
+    fun pathMotionCanOutlastItsOwnerStateOnTheSharedSceneClock() {
+        val session = ShapeAnimationSession()
+        val shortState = listOf(AnimationFrameSegment(1, 0L, 10_000L))
+        assertTrue(session.createState("cube", "A", "State A", shortState))
+        assertTrue(session.addKeyframe("cube", "A", 0L, Transform3D()))
+        assertTrue(session.addKeyframe(
+            "cube", "A", 10_000L, Transform3D(position = Vector3(100f, 0f, 0f))
+        ))
+
+        val path = BezierMotionPath(
+            id = "long-path",
+            name = "Long Path",
+            points = listOf(
+                BezierPathPoint(Vector3(), outgoingHandle = Vector3(3.33f, 0f, 0f)),
+                BezierPathPoint(Vector3(10f, 0f, 0f), incomingHandle = Vector3(-3.33f, 0f, 0f))
+            )
+        )
+        assertTrue(session.setPathMotionTrack(ShapeStatePathMotionTrack(
+            shapeId = "cube",
+            stateId = "A",
+            path = path,
+            attachment = PathMotionAttachment("cube", path.id),
+            settings = PathMotionTimelineSettings(30_000L),
+            followOrientation = false
+        )))
+
+        val evaluated = session.evaluateScene(
+            GlobalAnimationClockSnapshot(15_000L, 30_000L, true)
+        )
+        // Transform State is held at its final pose, while the independent Path Motion
+        // continues at 50% of its own 30-second duration.
+        assertEquals(5f, evaluated.getValue("cube").position.x, 0.08f)
+    }
+
+    @Test
     fun removingShapeStateAlsoRemovesItsPathMotionTrack() {
         val engine = ShapeAnimationEngine()
         val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
