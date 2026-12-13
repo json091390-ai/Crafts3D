@@ -188,4 +188,26 @@ class PathMotionEvaluatorTest {
         assertTrue(asymmetricSample.position.y < sample.position.y)
     }
 
+
+    @Test
+    fun millisecondPlaybackAppliesSpeedAndReverseWithoutChangingConfiguredDuration() {
+        val path = straightPath()
+        val settings = PathMotionTimelineSettings(durationMs = 10_000L)
+        val faster = attachment().copy(speed = 2f)
+        val start = PathMotionEvaluator.evaluateAtTime(path, faster, 0L, settings)!!
+        val quarter = PathMotionEvaluator.evaluateAtTime(path, faster, 2_500L, settings)!!
+        val halfway = PathMotionEvaluator.evaluateAtTime(path, faster, 5_000L, settings)!!
+
+        assertEquals(0f, start.position.x, 0.03f)
+        assertEquals(5f, quarter.position.x, 0.08f)
+        assertEquals(10f, halfway.position.x, 0.03f)
+        assertEquals(10_000L, settings.durationMs)
+
+        val reversed = faster.copy(reverse = true)
+        val reverseStart = PathMotionEvaluator.evaluateAtTime(path, reversed, 0L, settings)!!
+        val reverseQuarter = PathMotionEvaluator.evaluateAtTime(path, reversed, 2_500L, settings)!!
+        assertEquals(10f, reverseStart.position.x, 0.03f)
+        assertEquals(5f, reverseQuarter.position.x, 0.08f)
+    }
+
 }
