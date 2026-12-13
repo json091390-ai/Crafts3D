@@ -352,6 +352,79 @@ class ShapeAnimationEngineTest {
     }
 
     @Test
+    fun synchronizedPlaybackBlendsIndependentShapePathsAndHoldsShorterState() {
+        val session = ShapeAnimationSession()
+        val cubeFrames = listOf(AnimationFrameSegment(1, 0L, 60_000L))
+        val sphereFrames = listOf(AnimationFrameSegment(1, 0L, 30_000L))
+        assertTrue(session.createState("cube", "A", "Cube State A", cubeFrames))
+        assertTrue(session.createState("sphere", "A", "Sphere State A", sphereFrames))
+
+        val cubeBase = Transform3D(rotation = Vector3(0f, 40f, 0f))
+        val sphereBase = Transform3D()
+        assertTrue(session.addKeyframe("cube", "A", 0L, cubeBase))
+        assertTrue(session.addKeyframe("cube", "A", 60_000L, cubeBase))
+        assertTrue(session.addKeyframe("sphere", "A", 0L, sphereBase))
+        assertTrue(session.addKeyframe("sphere", "A", 30_000L, sphereBase))
+
+        val cubePath = BezierMotionPath(
+            "cube-path", "Cube Path",
+            listOf(
+                BezierPathPoint(Vector3(0f, 0f, 0f), outgoingHandle = Vector3(3.33f, 0f, 0f)),
+                BezierPathPoint(Vector3(10f, 0f, 0f), incomingHandle = Vector3(-3.33f, 0f, 0f))
+            )
+        )
+        val spherePath = BezierMotionPath(
+            "sphere-path", "Sphere Path",
+            listOf(
+                BezierPathPoint(Vector3(0f, 0f, 0f), outgoingHandle = Vector3(0f, 0f, -2f)),
+                BezierPathPoint(Vector3(0f, 0f, -6f), incomingHandle = Vector3(0f, 0f, 2f))
+            )
+        )
+        val cubeTrack = ShapeStatePathMotionTrack(
+            "cube", "A", cubePath,
+            PathMotionAttachment("cube", cubePath.id, groundContactOffset = 0.5f),
+            PathMotionTimelineSettings(60_000L),
+            followOrientation = false
+        )
+        val sphereTrack = ShapeStatePathMotionTrack(
+            "sphere", "A", spherePath,
+            PathMotionAttachment(
+                "sphere", spherePath.id,
+                groundContactOffset = 1f,
+                rotationOffset = Vector3(0f, 25f, 0f)
+            ),
+            PathMotionTimelineSettings(30_000L),
+            followOrientation = true
+        )
+        assertTrue(session.setPathMotionTrack(cubeTrack))
+        assertTrue(session.setPathMotionTrack(sphereTrack))
+
+        val activeStates = mapOf("cube" to "A", "sphere" to "A")
+        val halfway = session.evaluateScene(
+            GlobalAnimationClockSnapshot(15_000L, 60_000L, true)
+        )
+        assertEquals(5f, halfway.getValue("cube").position.x, 0.08f)
+        assertEquals(0.5f, halfway.getValue("cube").position.y, 0.001f)
+        assertEquals(40f, halfway.getValue("cube").rotation.y, 0.001f)
+        assertEquals(0f, halfway.getValue("sphere").position.x, 0.001f)
+        assertEquals(1f, halfway.getValue("sphere").position.y, 0.001f)
+        assertEquals(-3f, halfway.getValue("sphere").position.z, 0.08f)
+        assertEquals(25f, halfway.getValue("sphere").rotation.y, 0.01f)
+
+        val later = session.evaluateScene(
+            GlobalAnimationClockSnapshot(45_000L, 60_000L, true)
+        )
+        assertEquals(7.5f, later.getValue("cube").position.x, 0.08f)
+        assertEquals(0.5f, later.getValue("cube").position.y, 0.001f)
+        // The shorter Sphere State remains at its own path endpoint while Cube continues.
+        assertEquals(0f, later.getValue("sphere").position.x, 0.001f)
+        assertEquals(1f, later.getValue("sphere").position.y, 0.001f)
+        assertEquals(-6f, later.getValue("sphere").position.z, 0.08f)
+        assertEquals(25f, later.getValue("sphere").rotation.y, 0.01f)
+        assertEquals(activeStates, session.activeStatesSnapshot())
+    }
+
+    @Test
     fun removingShapeStateAlsoRemovesItsPathMotionTrack() {
         val engine = ShapeAnimationEngine()
         val oneMinute = listOf(AnimationFrameSegment(1, 0L, 60_000L))
