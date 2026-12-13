@@ -309,7 +309,7 @@ class FullscreenEditor(
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 if (animationPanel.visibility != View.VISIBLE && ::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            }, LinearLayout.LayoutParams(dp(42), dp(44)).apply {
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
@@ -1418,7 +1418,7 @@ class FullscreenEditor(
                             text = label
                             textSize = 10f
                             setTextColor(Color.LTGRAY)
-                        }, LinearLayout.LayoutParams(dp(76), dp(34)))
+                        }, LinearLayout.LayoutParams(dp(76), dp(38)))
                         addView(slider, LinearLayout.LayoutParams(0, dp(34), 1f))
                         addView(valueInput, LinearLayout.LayoutParams(dp(58), dp(30)).apply {
                             marginStart = dp(5)
@@ -1632,7 +1632,7 @@ class FullscreenEditor(
                         text = "Shadow Quality"
                         textSize = 10f
                         setTextColor(Color.LTGRAY)
-                    }, LinearLayout.LayoutParams(dp(76), dp(34)))
+                    }, LinearLayout.LayoutParams(dp(76), dp(38)))
                     addView(TextView(context).apply {
                         text = selected.properties.shadowQuality.name.lowercase().replaceFirstChar { it.uppercase() }
                         textSize = 10f
@@ -2558,11 +2558,11 @@ class FullscreenEditor(
     /** The same General/Edit TextLabel advances through the two-step Edit entry. */
     private fun buildEditingModeToggle() = TextView(context).apply {
         text = "General"
-        textSize = 12f
+        textSize = 14f
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(Color.WHITE)
-        setPadding(dp(14), dp(4), dp(14), dp(4))
+        setPadding(dp(10), dp(3), dp(10), dp(3))
         background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
         contentDescription = "General / Edit mode toggle"
         isClickable = true
@@ -2580,7 +2580,7 @@ class FullscreenEditor(
                 editingModeExpanded = true
                 editingModeDock.removeView(editingModeToggle)
                 editingModeHeader.addView(editingModeToggle, 1, LinearLayout.LayoutParams(
-                    dp(76), dp(34)
+                    dp(76), dp(38)
                 ))
                 editingModeHeader.visibility = View.VISIBLE
                 editingModePanel.visibility = View.VISIBLE
@@ -2605,7 +2605,7 @@ class FullscreenEditor(
                 editingModePanel.visibility = View.GONE
                 editingModeHeader.removeView(editingModeToggle)
                 editingModeDock.addView(editingModeToggle, 0, LinearLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT, dp(32)
+                    LayoutParams.WRAP_CONTENT, dp(30)
                 ))
                 editingModeHeader.visibility = View.GONE
                 text = "General"
@@ -2617,7 +2617,7 @@ class FullscreenEditor(
     private fun buildEditingModeHeader(): LinearLayout {
         editingObjectModeButton = TextView(context).apply {
             text = "Object"
-            textSize = 11f
+            textSize = 14f
             gravity = Gravity.CENTER
             includeFontPadding = false
             setTextColor(Color.WHITE)
@@ -2717,8 +2717,8 @@ class FullscreenEditor(
             }
             val iconView = GlossyIconView(
                 context, icon, description,
-                graphicSizeDp = 14f,
-                minimumTouchTargetDp = 30
+                graphicSizeDp = 16f,
+                minimumTouchTargetDp = 38
             ).apply {
                 isSelected = selected
                 isClickable = false
@@ -2727,7 +2727,7 @@ class FullscreenEditor(
             val label = TextView(context).apply {
                 text = shortLabel
                 setTextColor(Color.rgb(220, 228, 240))
-                textSize = 8f
+                textSize = 11f
                 gravity = Gravity.CENTER
                 maxLines = 1
                 includeFontPadding = false
@@ -2740,14 +2740,14 @@ class FullscreenEditor(
                 isFocusable = enabled
                 isEnabled = enabled
                 alpha = if (enabled) 1f else 0.42f
-                addView(iconView, LinearLayout.LayoutParams(dp(30), dp(30)))
-                addView(label, LinearLayout.LayoutParams(dp(54), dp(10)))
+                addView(iconView, LinearLayout.LayoutParams(dp(28), dp(28)))
+                addView(label, LinearLayout.LayoutParams(dp(48), dp(10)))
                 setOnClickListener {
                     if (enabled) action()
                     refreshEditingModePanel()
                 }
             }
-            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(56), dp(42)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(48), dp(38)))
         }
 
         if (!faceSelectedSection) {
@@ -3649,7 +3649,7 @@ class FullscreenEditor(
     }
 
     // Compact Gizmo Control touch targets; the other editor toolbars retain their own sizing.
-    private fun toolParams() = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+    private fun toolParams() = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
         bottomMargin = dp(2)
     }
 
