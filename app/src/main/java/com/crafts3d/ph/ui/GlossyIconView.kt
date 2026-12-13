@@ -27,7 +27,7 @@ class GlossyIconView(
     description: String,
     private val iconColor: Int = Color.rgb(215, 224, 238),
     private val graphicSizeDp: Float? = null,
-    private val minimumTouchTargetDp: Int = 44
+    private val minimumTouchTargetDp: Int = 42
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
