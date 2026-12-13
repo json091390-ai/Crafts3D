@@ -466,7 +466,7 @@ object SceneProjectCodec {
                 .put("followOrientation", track.followOrientation))
         }
         return JSONObject()
-            .put("globalFps", data.globalFps)
+            .put("globalFps", data.globalFps ?: JSONObject.NULL)
             .put("activeStates", active)
             .put("states", states)
             .put("pathMotionTracks", pathTracks)
@@ -474,7 +474,13 @@ object SceneProjectCodec {
 
     private fun readShapeAnimation(value: JSONObject): ShapeAnimationProjectData? {
         return try {
-            val globalFps = value.optInt("globalFps", 60)
+            val globalFpsValue = value.opt("globalFps")
+            val globalFps = when {
+                globalFpsValue == null -> 60
+                globalFpsValue === JSONObject.NULL -> null
+                globalFpsValue is Number -> globalFpsValue.toInt()
+                else -> return null
+            }
             val statesJson = value.getJSONArray("states")
             if (statesJson.length() > ShapeAnimationProjectData.MAX_PROJECT_STATES) return null
             val states = ArrayList<ShapeAnimationStateSnapshot>(statesJson.length())
