@@ -152,4 +152,40 @@ class PathMotionEvaluatorTest {
         assertFalse(PathMotionTimelineSettings(1_000L, smoothness = 2.1f).isValid())
     }
 
+
+    @Test
+    fun bezierHandlesShapeCurveAndRemainIndependentAtEachAnchor() {
+        val path = BezierMotionPath(
+            id = "handled-curve",
+            name = "Handled Curve",
+            points = listOf(
+                BezierPathPoint(
+                    Vector3(0f, 0f, 0f),
+                    outgoingHandle = Vector3(0f, 10f, 0f)
+                ),
+                BezierPathPoint(
+                    Vector3(10f, 0f, 0f),
+                    incomingHandle = Vector3(0f, 10f, 0f)
+                )
+            )
+        )
+        val sample = PathMotionEvaluator.evaluate(path, attachment(pathId = path.id), 50)!!
+
+        // At t=0.5, the two raised control handles produce a 7.5-unit arc.
+        assertEquals(5f, sample.position.x, 0.08f)
+        assertEquals(7.5f, sample.position.y, 0.12f)
+        assertEquals(0f, PathMotionEvaluator.evaluate(path, attachment(pathId = path.id), 0)!!.position.y, 0.001f)
+        assertEquals(0f, PathMotionEvaluator.evaluate(path, attachment(pathId = path.id), 100)!!.position.y, 0.001f)
+
+        val asymmetric = path.copy(points = path.points.mapIndexed { index, point ->
+            if (index == 0) point.copy(outgoingHandle = Vector3(0f, 2f, 0f)) else point
+        })
+        val asymmetricSample = PathMotionEvaluator.evaluate(
+            asymmetric,
+            attachment(pathId = asymmetric.id),
+            50
+        )!!
+        assertTrue(asymmetricSample.position.y < sample.position.y)
+    }
+
 }
