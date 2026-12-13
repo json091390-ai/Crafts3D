@@ -17,7 +17,13 @@ import android.widget.HorizontalScrollView
 import com.crafts3d.ph.animation.FrameFpsMode
 import com.crafts3d.ph.animation.FrameFpsSettings
 import com.crafts3d.ph.animation.ShapeAnimationSession
+import com.crafts3d.ph.animation.BezierMotionPath
+import com.crafts3d.ph.animation.BezierPathPoint
+import com.crafts3d.ph.animation.PathMotionAttachment
+import com.crafts3d.ph.animation.PathMotionTimelineSettings
+import com.crafts3d.ph.animation.ShapeStatePathMotionTrack
 import com.crafts3d.ph.scene.Transform3D
+import com.crafts3d.ph.scene.Vector3
 
 /**
  * Millisecond-based timeline for independent Shape-owned animation States.
@@ -86,11 +92,15 @@ class ShapeAnimationTimelinePanel(
             text = "Curve"
             setOnClickListener { editNearestKeyframeCurve() }
         }
+        val path = Button(context).apply {
+            text = "Path"
+            setOnClickListener { showPathMotionDialog() }
+        }
         fpsButton.apply {
             isAllCaps = false
             setOnClickListener { cycleGlobalFps() }
         }
-        listOf(addState, addKey, curve, play, pause, stop, fpsButton).forEach {
+        listOf(addState, addKey, curve, path, play, pause, stop, fpsButton).forEach {
             controls.addView(it, LayoutParams(0, dp(40), 1f))
         }
         updateFpsButton()
@@ -260,6 +270,135 @@ class ShapeAnimationTimelinePanel(
                     onPlayheadChanged(currentTimeMs)
                 } else {
                     Toast.makeText(context, "Invalid Frame settings. FPS must be 1–240 and Smoothness 0.0–2.0.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
+    }
+
+    /**
+     * Edits Path Motion owned by the currently selected Shape + active State only.
+     * Creating a path never changes Scene membership or another Shape's track.
+     */
+    private fun showPathMotionDialog() {
+        val shapeId = session.selectedShape() ?: run {
+            Toast.makeText(context, "Select a Shape first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val stateId = session.activeStateForShape(shapeId) ?: run {
+            Toast.makeText(context, "Create/select a State for this Shape first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val existing = session.pathMotionTrack(shapeId, stateId)
+        val current = transformProvider(shapeId)?.position ?: Vector3()
+        val initialEnd = existing?.path?.points?.lastOrNull()?.position
+            ?: Vector3(current.x, current.y, current.z - 5f)
+        val fields = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        fun numberField(hintText: String, value: String, decimal: Boolean = true) =
+            EditText(context).apply {
+                hint = hintText
+                inputType = if (decimal) 8194 else 2
+                setText(value)
+            }
+        val duration = numberField("Duration (seconds)", ((existing?.settings?.durationMs ?: 10_000L) / 1_000.0).toString())
+        val fpsMode = Spinner(context).apply {
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                listOf("INHERIT_GLOBAL", "AUTO_DISPLAY", "MANUAL"))
+            setSelection(when (existing?.settings?.fps?.mode ?: FrameFpsMode.INHERIT_GLOBAL) {
+                FrameFpsMode.INHERIT_GLOBAL -> 0
+                FrameFpsMode.AUTO_DISPLAY -> 1
+                FrameFpsMode.MANUAL -> 2
+            })
+        }
+        val manualFps = numberField("Manual FPS (1–240)", (existing?.settings?.fps?.manualFps ?: 30).toString(), false)
+        val smoothness = numberField("Smoothness (0.0–2.0)", (existing?.settings?.smoothness ?: 1f).toString())
+        val endX = numberField("End X", initialEnd.x.toString())
+        val endY = numberField("End Y", initialEnd.y.toString())
+        val endZ = numberField("End Z", initialEnd.z.toString())
+        val loop = android.widget.CheckBox(context).apply {
+            text = "Loop Path"
+            isChecked = existing?.attachment?.loop ?: false
+        }
+        val reverse = android.widget.CheckBox(context).apply {
+            text = "Reverse Direction"
+            isChecked = existing?.attachment?.reverse ?: false
+        }
+        val follow = android.widget.CheckBox(context).apply {
+            text = "Follow Path Orientation"
+            isChecked = existing?.followOrientation ?: false
+        }
+        val groundOffset = numberField("Ground contact offset", (existing?.attachment?.groundContactOffset ?: 0f).toString())
+        fields.addView(TextView(context).apply { text = "PATH MOTION • $shapeId / State $stateId" })
+        fields.addView(duration)
+        fields.addView(TextView(context).apply { text = "Path FPS mode" })
+        fields.addView(fpsMode)
+        fields.addView(manualFps)
+        fields.addView(smoothness)
+        fields.addView(TextView(context).apply { text = "Bezier endpoint (scene coordinates)" })
+        fields.addView(endX); fields.addView(endY); fields.addView(endZ)
+        fields.addView(loop); fields.addView(reverse); fields.addView(follow); fields.addView(groundOffset)
+        AlertDialog.Builder(context)
+            .setTitle(if (existing == null) "Create Shape Path" else "Edit Shape Path")
+            .setView(ScrollView(context).apply { addView(fields) })
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton(if (existing == null) " " else "Remove") { _, _ ->
+                if (existing != null) {
+                    session.removePathMotionTrack(shapeId, stateId)
+                    refresh()
+                    onPlayheadChanged(currentTimeMs)
+                }
+            }
+            .setPositiveButton("Apply") { _, _ ->
+                val durationMs = ((duration.text.toString().toDoubleOrNull() ?: Double.NaN) * 1_000.0)
+                    .takeIf { it.isFinite() && it in 1.0..86_400_000.0 }?.toLong()
+                val mode = when (fpsMode.selectedItemPosition) {
+                    1 -> FrameFpsMode.AUTO_DISPLAY
+                    2 -> FrameFpsMode.MANUAL
+                    else -> FrameFpsMode.INHERIT_GLOBAL
+                }
+                val manual = if (mode == FrameFpsMode.MANUAL) manualFps.text.toString().toIntOrNull() else null
+                val smooth = smoothness.text.toString().toFloatOrNull() ?: Float.NaN
+                val x = endX.text.toString().toFloatOrNull() ?: Float.NaN
+                val y = endY.text.toString().toFloatOrNull() ?: Float.NaN
+                val z = endZ.text.toString().toFloatOrNull() ?: Float.NaN
+                val offset = groundOffset.text.toString().toFloatOrNull() ?: Float.NaN
+                val fps = FrameFpsSettings(mode, manual)
+                if (durationMs == null || !fps.isValid() || !smooth.isFinite() || smooth !in 0f..2f ||
+                    !x.isFinite() || !y.isFinite() || !z.isFinite() || !offset.isFinite()
+                ) {
+                    Toast.makeText(context, "Invalid Path Motion settings.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val path = existing?.path?.copy(points = listOf(
+                    BezierPathPoint(current),
+                    BezierPathPoint(Vector3(x, y, z))
+                )) ?: BezierMotionPath(
+                    name = " ${shapeId.take(12)} Path",
+                    points = listOf(BezierPathPoint(current), BezierPathPoint(Vector3(x, y, z)))
+                )
+                val attachment = (existing?.attachment ?: PathMotionAttachment(shapeId, path.id)).copy(
+                    cameraId = shapeId,
+                    pathId = path.id,
+                    loop = loop.isChecked,
+                    reverse = reverse.isChecked,
+                    groundContactOffset = offset
+                )
+                val track = ShapeStatePathMotionTrack(
+                    shapeId = shapeId,
+                    stateId = stateId,
+                    path = path,
+                    attachment = attachment,
+                    settings = PathMotionTimelineSettings(durationMs, fps, smooth),
+                    followOrientation = follow.isChecked
+                )
+                if (session.setPathMotionTrack(track)) {
+                    refresh()
+                    onPlayheadChanged(currentTimeMs)
+                    Toast.makeText(context, "Path Motion saved for $shapeId / State $stateId.", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not save Path Motion.", Toast.LENGTH_LONG).show()
                 }
             }
             .show()
