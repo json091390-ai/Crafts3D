@@ -192,9 +192,9 @@ class FullscreenEditor(
     private lateinit var editingToolsRow: LinearLayout
     private lateinit var editingModeDock: LinearLayout
     private lateinit var editingModeHeader: LinearLayout
-    private lateinit var editingModeToggle: TextView
-    private lateinit var editingObjectModeButton: TextView
-    private lateinit var editingFaceModeButton: TextView
+    private lateinit var editingModeToggle: GlossyIconView
+    private lateinit var editingObjectModeButton: GlossyIconView
+    private lateinit var editingFaceModeButton: GlossyIconView
     private var editingModeArmed = false
     private lateinit var viewportHint: View
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
@@ -309,7 +309,7 @@ class FullscreenEditor(
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 if (animationPanel.visibility != View.VISIBLE && ::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
-            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
@@ -651,7 +651,7 @@ class FullscreenEditor(
                         Toast.makeText(context, "Could not add the Bezier point.", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
+            }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(4) })
             addView(ImageButton(context).apply {
                 contentDescription = "Cancel Bezier placement"
                 setImageResource(R.drawable.ic_bezier_cancel)
@@ -665,7 +665,7 @@ class FullscreenEditor(
                     pathViewportEditor.cancelPreview()
                     glView.requestRender()
                 }
-            }, LinearLayout.LayoutParams(dp(42), dp(42)))
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
             visibility = View.GONE
         }
         addView(bezierActionToolbar, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -799,10 +799,10 @@ class FullscreenEditor(
                 cameraSettingsScroll.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
                 if (cameraSettingsExpanded) refreshCameraSettingsPanel()
             }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         addView(GlossyIconView(context, GlossyIcon.CLOSE, "Exit Camera FPV").apply {
             setOnClickListener { exitCameraFpv() }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
     }
 
     /** Camera-only gestures: orbit, translation and pinch are deliberately separated. */
@@ -1076,7 +1076,7 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         addView(GlossyIconView(context, GlossyIcon.SUN, "Lights Panel").apply {
             setOnClickListener {
                 lightsPanelExpanded = !lightsPanelExpanded
@@ -1093,7 +1093,7 @@ class FullscreenEditor(
                     refreshLightsPanel()
                 }
             }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
     }
 
     private fun buildLightsPanel(): ScrollView = ScrollView(context).apply {
@@ -1857,7 +1857,7 @@ class FullscreenEditor(
                         }
                     }
                 }
-                row.addView(eye, LinearLayout.LayoutParams(dp(42), dp(42)))
+                row.addView(eye, LinearLayout.LayoutParams(dp(32), dp(32)))
 
                 val delete = com.crafts3d.ph.ui.CameraListSvgIconView(
                     context,
@@ -1886,7 +1886,7 @@ class FullscreenEditor(
                             .show()
                     }
                 }
-                row.addView(delete, LinearLayout.LayoutParams(dp(42), dp(42)))
+                row.addView(delete, LinearLayout.LayoutParams(dp(32), dp(32)))
             }
             cameraListPanel.addView(row)
         }
@@ -2556,22 +2556,16 @@ class FullscreenEditor(
 
 
     /** The same General/Edit TextLabel advances through the two-step Edit entry. */
-    private fun buildEditingModeToggle() = TextView(context).apply {
-        text = "General"
-        textSize = 11f
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        setTextColor(Color.WHITE)
-        setPadding(dp(10), dp(3), dp(10), dp(3))
-        background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
-        contentDescription = "General / Edit mode toggle"
-        isClickable = true
-        isFocusable = true
+    private fun buildEditingModeToggle() = GlossyIconView(
+        context, GlossyIcon.TRANSFORM, "General / Edit mode toggle",
+        graphicSizeDp = 16f, minimumTouchTargetDp = 32
+    ).apply {
         setOnClickListener {
             if (!editingModeArmed) {
-                // First tap only changes the one label. No mode buttons or tools appear yet.
+                // First tap arms Edit mode and changes the icon without showing text.
                 editingModeArmed = true
-                text = "Edit"
+                icon = GlossyIcon.EDIT
+                invalidate()
                 return@setOnClickListener
             }
 
@@ -2580,7 +2574,7 @@ class FullscreenEditor(
                 editingModeExpanded = true
                 editingModeDock.removeView(editingModeToggle)
                 editingModeHeader.addView(editingModeToggle, 1, LinearLayout.LayoutParams(
-                    dp(68), dp(34)
+                    dp(32), dp(32)
                 ))
                 editingModeHeader.visibility = View.VISIBLE
                 editingModePanel.visibility = View.VISIBLE
@@ -2605,25 +2599,20 @@ class FullscreenEditor(
                 editingModePanel.visibility = View.GONE
                 editingModeHeader.removeView(editingModeToggle)
                 editingModeDock.addView(editingModeToggle, 0, LinearLayout.LayoutParams(
-                    LayoutParams.WRAP_CONTENT, dp(30)
+                    dp(32), dp(32)
                 ))
                 editingModeHeader.visibility = View.GONE
-                text = "General"
+                icon = GlossyIcon.TRANSFORM
                 isSelected = false
+                invalidate()
             }
         }
     }
 
     private fun buildEditingModeHeader(): LinearLayout {
-        editingObjectModeButton = TextView(context).apply {
-            text = "Object"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(Color.WHITE)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Object Mode"
+        editingObjectModeButton = GlossyIconView(
+            context, GlossyIcon.SELECT, "Object Mode", graphicSizeDp = 16f, minimumTouchTargetDp = 32
+        ).apply {
             setOnClickListener {
                 faceSelectedSection = false
                 cameraInput.setComponentSelectionEnabled(false)
@@ -2635,15 +2624,9 @@ class FullscreenEditor(
                 refreshEditingModePanel()
             }
         }
-        editingFaceModeButton = TextView(context).apply {
-            text = "Face"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setTextColor(Color.WHITE)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Face Mode"
+        editingFaceModeButton = GlossyIconView(
+            context, GlossyIcon.FACE_SELECT, "Face Mode", graphicSizeDp = 16f, minimumTouchTargetDp = 32
+        ).apply {
             setOnClickListener {
                 faceSelectedSection = true
                 cameraInput.setComponentSelectionEnabled(editingModeExpanded)
@@ -2656,20 +2639,19 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
-            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(68), dp(34)))
-            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(68), dp(34)))
+            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(32), dp(32)))
         }
     }
 
     private fun refreshEditingModeHeader() {
         if (!::editingObjectModeButton.isInitialized || !::editingFaceModeButton.isInitialized) return
-        editingObjectModeButton.background = roundedBackground(
-            if (!faceSelectedSection) Color.rgb(43, 91, 132) else Color.TRANSPARENT, 7
-        )
-        editingFaceModeButton.background = roundedBackground(
-            if (faceSelectedSection) Color.rgb(43, 91, 132) else Color.TRANSPARENT, 7
-        )
-        editingModeToggle.background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
+        editingObjectModeButton.isSelected = !faceSelectedSection
+        editingFaceModeButton.isSelected = faceSelectedSection
+        editingModeToggle.isSelected = editingModeExpanded || editingModeArmed
+        editingObjectModeButton.invalidate()
+        editingFaceModeButton.invalidate()
+        editingModeToggle.invalidate()
     }
 
     private fun buildEditingModePanel(): HorizontalScrollView {
@@ -2702,52 +2684,35 @@ class FullscreenEditor(
             enabled: Boolean = true,
             action: () -> Unit
         ) {
-            val shortLabel = when {
-                description.startsWith("Select All") -> "Select All"
-                description.startsWith("Smooth") -> "Smooth"
-                description.startsWith("Subdivide") -> "Subdivided"
-                description.startsWith("Insert centered Loop Cut") || description.startsWith("Insert Loop Cut") -> "Insert Loop"
-                description.contains("Vertex") -> "Vertex"
-                description.contains("Edge") -> "Edge"
-                description.contains("Face selection") -> "Face Select"
-                description.contains("Face Delete") -> "Delete"
-                description.contains("Extrude") -> "Extrude"
-                description.startsWith("Delete selected object") -> "Delete"
-                else -> description.substringBefore(" —").substringBefore(":").take(10)
-            }
             val iconView = GlossyIconView(
                 context, icon, description,
                 graphicSizeDp = 16f,
-                minimumTouchTargetDp = 38
+                minimumTouchTargetDp = 32
             ).apply {
                 isSelected = selected
                 isClickable = false
                 isFocusable = false
-            }
-            val label = TextView(context).apply {
-                text = shortLabel
-                setTextColor(Color.rgb(220, 228, 240))
-                textSize = 11f
-                gravity = Gravity.CENTER
-                maxLines = 1
-                includeFontPadding = false
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.42f
             }
             val item = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 contentDescription = description
                 isClickable = enabled
                 isFocusable = enabled
                 isEnabled = enabled
                 alpha = if (enabled) 1f else 0.42f
-                addView(iconView, LinearLayout.LayoutParams(dp(28), dp(28)))
-                addView(label, LinearLayout.LayoutParams(dp(48), dp(10)))
+                addView(iconView, LinearLayout.LayoutParams(dp(32), dp(32)))
                 setOnClickListener {
                     if (enabled) action()
                     refreshEditingModePanel()
                 }
             }
-            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(48), dp(38)))
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(1)
+                marginEnd = dp(1)
+            })
         }
 
         if (!faceSelectedSection) {
@@ -3643,13 +3608,13 @@ class FullscreenEditor(
             "Redo" -> GlossyIcon.REDO
             else -> GlossyIcon.TRANSFORM
         }
-        return GlossyIconView(context, icon, description).apply {
+        return GlossyIconView(context, icon, description, graphicSizeDp = 16f, minimumTouchTargetDp = 32).apply {
             setOnClickListener { action() }
         }
     }
 
     // Compact Gizmo Control touch targets; the other editor toolbars retain their own sizing.
-    private fun toolParams() = LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+    private fun toolParams() = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
         bottomMargin = dp(2)
     }
 
