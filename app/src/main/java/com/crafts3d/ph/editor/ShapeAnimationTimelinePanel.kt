@@ -160,9 +160,6 @@ class ShapeAnimationTimelinePanel(
             stateButtons.getOrNull(index)?.alpha = if (state.stateId == activeId) 1f else 0.55f
         }
         val project = session.projectData()
-        val activeStates = project.states.filter { state ->
-            project.activeStateByShape[state.shapeId] == state.stateId
-        }
         sceneDurationMs = project.activeDurationMs().coerceAtLeast(1_000L)
         val active = states.firstOrNull { it.stateId == activeId }
         if (active != null) {
