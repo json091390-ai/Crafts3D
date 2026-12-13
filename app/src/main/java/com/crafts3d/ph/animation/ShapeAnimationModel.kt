@@ -33,6 +33,18 @@ object PlaybackFrameRate {
 
     fun frameIntervalMs(targetFps: Int?, displayRefreshRate: Float): Long =
         (1_000L / resolveFps(targetFps, displayRefreshRate)).coerceAtLeast(1L)
+
+    /** Highest active track cadence wins; elapsed animation duration remains clock-driven. */
+    fun sceneFrameIntervalMs(
+        activeTrackFps: Iterable<Int>,
+        globalFps: Int?,
+        displayRefreshRate: Float
+    ): Long {
+        val highestActiveFps = activeTrackFps
+            .filter { it in FrameFpsSettings.MIN_FPS..FrameFpsSettings.MAX_FPS }
+            .maxOrNull()
+        return frameIntervalMs(highestActiveFps ?: globalFps, displayRefreshRate)
+    }
 }
 
 data class FrameFpsSettings(
