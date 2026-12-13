@@ -478,7 +478,14 @@ object SceneProjectCodec {
             val globalFps = when {
                 globalFpsValue == null -> 60
                 globalFpsValue === JSONObject.NULL -> null
-                globalFpsValue is Number -> globalFpsValue.toInt()
+                globalFpsValue is Number -> {
+                    val numericFps = globalFpsValue.toDouble()
+                    if (!numericFps.isFinite() ||
+                        numericFps % 1.0 != 0.0 ||
+                        numericFps !in com.crafts3d.ph.animation.FrameFpsSettings.MIN_FPS.toDouble()..com.crafts3d.ph.animation.FrameFpsSettings.MAX_FPS.toDouble()
+                    ) return null
+                    numericFps.toInt()
+                }
                 else -> return null
             }
             val statesJson = value.getJSONArray("states")
