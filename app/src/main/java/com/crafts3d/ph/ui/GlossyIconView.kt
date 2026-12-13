@@ -20,7 +20,8 @@ enum class GlossyIcon {
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
     SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO,
     CURVE_LINEAR, CURVE_EASE_IN, CURVE_EASE_OUT, CURVE_EASE_IN_OUT,
-    LIGHT_DIRECTIONAL, LIGHT_POINT, LIGHT_SPOT, LINK, UNLINK, SHADOW, TUNE
+    LIGHT_DIRECTIONAL, LIGHT_POINT, LIGHT_SPOT, LINK, UNLINK, SHADOW, TUNE,
+    FRAME_LANDSCAPE, FRAME_PORTRAIT, CENTER, FIT
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -305,6 +306,30 @@ class GlossyIconView(
                     }
                     canvas.drawCircle(markerX, laneY, u*.10f, paint)
                 }
+            }
+            GlossyIcon.FRAME_LANDSCAPE -> {
+                canvas.drawRoundRect(RectF(x-u*.86f,y-u*.55f,x+u*.86f,y+u*.55f),u*.10f,u*.10f,paint)
+                canvas.drawLine(x-u*.86f,y+u*.72f,x+u*.86f,y+u*.72f,paint)
+            }
+            GlossyIcon.FRAME_PORTRAIT -> {
+                canvas.drawRoundRect(RectF(x-u*.55f,y-u*.86f,x+u*.55f,y+u*.86f),u*.10f,u*.10f,paint)
+                canvas.drawLine(x-u*.72f,y-u*.86f,x-u*.72f,y+u*.86f,paint)
+            }
+            GlossyIcon.CENTER -> {
+                canvas.drawCircle(x,y,u*.58f,paint)
+                canvas.drawCircle(x,y,u*.16f,paint)
+                canvas.drawLine(x-u*.88f,y,x-u*.42f,y,paint)
+                canvas.drawLine(x+u*.42f,y,x+u*.88f,y,paint)
+                canvas.drawLine(x,y-u*.88f,x,y-u*.42f,paint)
+                canvas.drawLine(x,y+u*.42f,x,y+u*.88f,paint)
+            }
+            GlossyIcon.FIT -> {
+                canvas.drawLine(x-u*.82f,y-u*.32f,x-u*.32f,y-u*.82f,paint)
+                canvas.drawLine(x-u*.82f,y-u*.32f,x-u*.82f,y-u*.72f,paint)
+                canvas.drawLine(x-u*.82f,y-u*.32f,x-u*.42f,y-u*.32f,paint)
+                canvas.drawLine(x+u*.82f,y+u*.32f,x+u*.32f,y+u*.82f,paint)
+                canvas.drawLine(x+u*.82f,y+u*.32f,x+u*.82f,y+u*.72f,paint)
+                canvas.drawLine(x+u*.82f,y+u*.32f,x+u*.42f,y+u*.32f,paint)
             }
             GlossyIcon.LIGHT_DIRECTIONAL -> {
                 canvas.drawCircle(x, y, u*.18f, paint)
