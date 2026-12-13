@@ -19,7 +19,8 @@ enum class GlossyIcon {
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
     SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO,
-    CURVE_LINEAR, CURVE_EASE_IN, CURVE_EASE_OUT, CURVE_EASE_IN_OUT
+    CURVE_LINEAR, CURVE_EASE_IN, CURVE_EASE_OUT, CURVE_EASE_IN_OUT,
+    LIGHT_DIRECTIONAL, LIGHT_POINT, LIGHT_SPOT, LINK, UNLINK, SHADOW, TUNE
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -304,6 +305,56 @@ class GlossyIconView(
                     }
                     canvas.drawCircle(markerX, laneY, u*.10f, paint)
                 }
+            }
+            GlossyIcon.LIGHT_DIRECTIONAL -> {
+                canvas.drawCircle(x, y, u*.18f, paint)
+                canvas.drawLine(x-u*.72f,y-u*.48f,x-u*.28f,y-u*.18f,paint)
+                canvas.drawLine(x+u*.72f,y-u*.48f,x+u*.28f,y-u*.18f,paint)
+                canvas.drawLine(x-u*.72f,y+u*.48f,x-u*.28f,y+u*.18f,paint)
+                canvas.drawLine(x+u*.72f,y+u*.48f,x+u*.28f,y+u*.18f,paint)
+                canvas.drawLine(x,y-u*.82f,x,y-u*.32f,paint)
+                canvas.drawLine(x,y+u*.32f,x,y+u*.82f,paint)
+            }
+            GlossyIcon.LIGHT_POINT -> {
+                canvas.drawCircle(x,y,u*.34f,paint)
+                canvas.drawLine(x,y-u*.88f,x,y-u*.52f,paint)
+                canvas.drawLine(x,y+u*.52f,x,y+u*.88f,paint)
+                canvas.drawLine(x-u*.88f,y,x-u*.52f,y,paint)
+                canvas.drawLine(x+u*.52f,y,x+u*.88f,y,paint)
+            }
+            GlossyIcon.LIGHT_SPOT -> {
+                path.reset()
+                path.moveTo(x-u*.25f,y-u*.78f)
+                path.lineTo(x+u*.25f,y-u*.78f)
+                path.lineTo(x+u*.72f,y+u*.62f)
+                path.lineTo(x-u*.72f,y+u*.62f)
+                path.close()
+                canvas.drawPath(path,paint)
+                canvas.drawLine(x-u*.25f,y-u*.78f,x-u*.25f,y-u*.92f,paint)
+                canvas.drawLine(x+u*.25f,y-u*.78f,x+u*.25f,y-u*.92f,paint)
+            }
+            GlossyIcon.LINK, GlossyIcon.UNLINK -> {
+                canvas.drawRoundRect(RectF(x-u*.88f,y-u*.42f,x+u*.02f,y+u*.42f),u*.40f,u*.40f,paint)
+                canvas.drawRoundRect(RectF(x-u*.02f,y-u*.42f,x+u*.88f,y+u*.42f),u*.40f,u*.40f,paint)
+                if (icon == GlossyIcon.UNLINK) {
+                    canvas.drawLine(x-u*.82f,y+u*.82f,x+u*.82f,y-u*.82f,paint)
+                } else {
+                    canvas.drawLine(x-u*.20f,y,x+u*.20f,y,paint)
+                }
+            }
+            GlossyIcon.SHADOW -> {
+                canvas.drawArc(RectF(x-u*.58f,y-u*.10f,x+u*.58f,y+u*.98f),180f,180f,false,paint)
+                canvas.drawLine(x,y-u*.82f,x,y-u*.42f,paint)
+                canvas.drawLine(x-u*.78f,y-u*.52f,x-u*.50f,y-u*.24f,paint)
+                canvas.drawLine(x+u*.78f,y-u*.52f,x+u*.50f,y-u*.24f,paint)
+            }
+            GlossyIcon.TUNE -> {
+                canvas.drawLine(x-u*.78f,y-u*.56f,x+u*.78f,y-u*.56f,paint)
+                canvas.drawLine(x-u*.78f,y,x+u*.78f,y,paint)
+                canvas.drawLine(x-u*.78f,y+u*.56f,x+u*.78f,y+u*.56f,paint)
+                canvas.drawCircle(x-u*.20f,y-u*.56f,u*.14f,paint)
+                canvas.drawCircle(x+u*.32f,y,u*.14f,paint)
+                canvas.drawCircle(x-u*.38f,y+u*.56f,u*.14f,paint)
             }
             GlossyIcon.CURVE_LINEAR -> {
                 canvas.drawLine(x-u*.78f,y+u*.72f,x+u*.78f,y-u*.72f,paint)
