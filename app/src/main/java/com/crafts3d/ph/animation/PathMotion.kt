@@ -143,7 +143,8 @@ object PathMotionEvaluator {
         } else {
             (elapsedMs.toDouble() / settings.durationMs.toDouble()).coerceIn(0.0, 1.0)
         }
-        val exponent = 2.0.pow((1f - settings.smoothness).toDouble())
+        // Match Shape Transform smoothness: >1 eases in; <1 eases out.
+        val exponent = 2.0.pow((settings.smoothness - 1f).toDouble())
         val eased = normalized.pow(exponent)
         val frameSpan = (attachment.endFrame - attachment.startFrame).toDouble()
         val frame = attachment.startFrame.toDouble() + eased * frameSpan
