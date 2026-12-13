@@ -497,4 +497,60 @@ class SceneProjectCodecAnimationTest {
         }
     }
 
+
+    @Test
+    fun rejectsFractionalFrameKeyframeAndPathTimelineIntegers() {
+        val identity = ProjectIdentity.create("Invalid Fractional Timeline Integers")
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val state = ShapeAnimationStateSnapshot(
+            shape.id, "A", "State A",
+            listOf(AnimationFrameSegment(1, 0L, 1_000L)),
+            listOf(TimedTransformKeyframe(0L, Transform3D()))
+        )
+        val path = BezierMotionPath(
+            "path-a", "Path A",
+            listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(1f, 0f, 0f)))
+        )
+        val track = ShapeStatePathMotionTrack(
+            shape.id, "A", path,
+            PathMotionAttachment(shape.id, path.id),
+            PathMotionTimelineSettings(1_000L)
+        )
+        val encoded = SceneProjectCodec.encode(
+            identity, listOf(shape),
+            shapeAnimation = ShapeAnimationProjectData(states = listOf(state), pathMotionTracks = listOf(track))
+        )
+        fun malformed(change: (JSONObject) -> Unit): String =
+            JSONObject(encoded).also(change).toString()
+
+        assertNull(SceneProjectCodec.decode(malformed { root ->
+            root.getJSONObject("shapeAnimation").getJSONArray("states").getJSONObject(0)
+                .getJSONArray("frames").getJSONObject(0).put("frameNumber", 1.5)
+        }))
+        assertNull(SceneProjectCodec.decode(malformed { root ->
+            root.getJSONObject("shapeAnimation").getJSONArray("states").getJSONObject(0)
+                .getJSONArray("frames").getJSONObject(0).put("startTimeMs", 0.5)
+        }))
+        assertNull(SceneProjectCodec.decode(malformed { root ->
+            root.getJSONObject("shapeAnimation").getJSONArray("states").getJSONObject(0)
+                .getJSONArray("frames").getJSONObject(0).put("endTimeMs", 1_000.5)
+        }))
+        assertNull(SceneProjectCodec.decode(malformed { root ->
+            root.getJSONObject("shapeAnimation").getJSONArray("states").getJSONObject(0)
+                .getJSONArray("keyframes").getJSONObject(0).put("timeMs", 0.5)
+        }))
+        assertNull(SceneProjectCodec.decode(malformed { root ->
+            root.getJSONObject("shapeAnimation").getJSONArray("pathMotionTracks").getJSONObject(0)
+                .getJSONObject("attachment").put("startFrame", 0.5)
+        }))
+        assertNull(SceneProjectCodec.decode(malformed { root ->
+            root.getJSONObject("shapeAnimation").getJSONArray("pathMotionTracks").getJSONObject(0)
+                .getJSONObject("attachment").put("endFrame", 1.5)
+        }))
+        assertNull(SceneProjectCodec.decode(malformed { root ->
+            root.getJSONObject("shapeAnimation").getJSONArray("pathMotionTracks").getJSONObject(0)
+                .getJSONObject("settings").put("durationMs", 1_000.5)
+        }))
+    }
+
 }
