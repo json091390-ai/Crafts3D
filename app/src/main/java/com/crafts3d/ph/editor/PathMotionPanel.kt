@@ -102,7 +102,7 @@ class PathMotionPanel(
             onViewportModeChanged(true, false)
             refresh()
         })
-        viewportRow.addView(iconButton(GlossyIcon.CHECK, "Finish viewport path editing") {
+        viewportRow.addView(iconButton(GlossyIcon.SELECT, "Finish viewport path editing") {
             viewportEditEnabled = false
             viewportDrawing = false
             onViewportModeChanged(false, false)
@@ -171,8 +171,7 @@ class PathMotionPanel(
         }
         if (targets.isNotEmpty()) {
             val actions = LinearLayout(context).apply { orientation = HORIZONTAL }
-            actions.addView(iconButton(GlossyIcon.SELECT, "Assign selected path to target"))
-                .apply { setOnClickListener { assignPath() } }
+            actions.addView(iconButton(GlossyIcon.SELECT, "Assign selected path to target") { assignPath() })
             actions.addView(iconButton(GlossyIcon.SETTINGS, "Path motion settings") { editSettings() })
             actions.addView(iconButton(GlossyIcon.UNLOCK, "Detach path from target") { detachTarget() })
             content.addView(actions, LayoutParams(-1, dp(36)))
