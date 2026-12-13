@@ -473,6 +473,20 @@ object SceneProjectCodec {
             .put("pathMotionTracks", pathTracks)
     }
 
+    /** Reads JSON integers without accepting decimal values that getInt/getLong would truncate. */
+    private fun readExactLong(value: JSONObject, key: String): Long? {
+        val raw = value.opt(key)
+        if (raw !is Number) return null
+        val numeric = raw.toDouble()
+        if (!numeric.isFinite() || numeric % 1.0 != 0.0 ||
+            numeric < Long.MIN_VALUE.toDouble() || numeric >= 9_223_372_036_854_775_808.0
+        ) return null
+        return numeric.toLong().takeIf { it.toDouble() == numeric }
+    }
+
+    private fun readExactInt(value: JSONObject, key: String): Int? =
+        readExactLong(value, key)?.takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }?.toInt()
+
     private fun readShapeAnimation(value: JSONObject): ShapeAnimationProjectData? {
         return try {
             val globalFpsValue = value.opt("globalFps")
@@ -521,9 +535,9 @@ object SceneProjectCodec {
                         }
                     }
                     frames += AnimationFrameSegment(
-                        frame.getInt("frameNumber"),
-                        frame.getLong("startTimeMs"),
-                        frame.getLong("endTimeMs"),
+                        readExactInt(frame, "frameNumber") ?: return null,
+                        readExactLong(frame, "startTimeMs") ?: return null,
+                        readExactLong(frame, "endTimeMs") ?: return null,
                         FrameFpsSettings(mode, manualFps),
                         frame.optDouble("smoothness", 1.0).toFloat()
                     )
@@ -534,7 +548,7 @@ object SceneProjectCodec {
                 val seenTimes = mutableSetOf<Long>()
                 for (keyIndex in 0 until keyframesJson.length()) {
                     val keyframe = keyframesJson.getJSONObject(keyIndex)
-                    val timeMs = keyframe.getLong("timeMs")
+                    val timeMs = readExactLong(keyframe, "timeMs") ?: return null
                     if (!seenTimes.add(timeMs)) return null
                     val transform = readTransform(keyframe.getJSONObject("transform")) ?: return null
                     val interpolationJson = keyframe.optJSONObject("interpolation")
@@ -593,8 +607,8 @@ object SceneProjectCodec {
                 val attachment = PathMotionAttachment(
                     attachmentJson.getString("targetId"),
                     attachmentJson.getString("pathId"),
-                    attachmentJson.getInt("startFrame"),
-                    attachmentJson.getInt("endFrame"),
+                    readExactInt(attachmentJson, "startFrame") ?: return null,
+                    readExactInt(attachmentJson, "endFrame") ?: return null,
                     attachmentJson.getDouble("speed").toFloat(),
                     attachmentJson.getBoolean("loop"),
                     attachmentJson.getBoolean("reverse"),
@@ -620,7 +634,7 @@ object SceneProjectCodec {
                     }
                 }
                 val settings = PathMotionTimelineSettings(
-                    settingsJson.getLong("durationMs"),
+                    readExactLong(settingsJson, "durationMs") ?: return null,
                     FrameFpsSettings(fpsMode, manualFps),
                     settingsJson.optDouble("smoothness", 1.0).toFloat()
                 )
