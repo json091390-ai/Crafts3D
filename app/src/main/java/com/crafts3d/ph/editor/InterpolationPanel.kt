@@ -9,7 +9,8 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.widget.Button
+import com.crafts3d.ph.ui.GlossyIcon
+import com.crafts3d.ph.ui.GlossyIconView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.FrameLayout
@@ -58,17 +59,17 @@ class InterpolationPanel(
             textSize = 12f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            layoutParams = LayoutParams(0, dp(25), 1f)
+            layoutParams = LayoutParams(0, dp(32), 1f)
         }
-        val minimize = smallButton("–") {
+        val minimize = iconButton(GlossyIcon.COLLAPSE, "Minimize interpolation panel") {
             minimized = !minimized
             body.visibility = if (minimized) GONE else VISIBLE
         }
-        val close = smallButton("×", onClose)
+        val close = iconButton(GlossyIcon.CLOSE, "Close interpolation panel", onClose)
         header.addView(title)
         header.addView(minimize)
         header.addView(close)
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(27)))
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Row 1: interpolation presets. Row 2: full-width editable graph.
@@ -79,16 +80,16 @@ class InterpolationPanel(
             gravity = Gravity.CENTER_VERTICAL
         }
         listOf(
-            Triple("Linear", InterpolationMode.LINEAR, 54),
-            Triple("In", InterpolationMode.EASE_IN, 38),
-            Triple("Out", InterpolationMode.EASE_OUT, 42),
-            Triple("In-Out", InterpolationMode.EASE_IN_OUT, 54)
-        ).forEach { (label, mode, buttonWidth) ->
-            modes.addView(smallButton(label) {
+            Triple(GlossyIcon.CURVE_LINEAR, InterpolationMode.LINEAR, "Linear"),
+            Triple(GlossyIcon.CURVE_EASE_IN, InterpolationMode.EASE_IN, "Ease in"),
+            Triple(GlossyIcon.CURVE_EASE_OUT, InterpolationMode.EASE_OUT, "Ease out"),
+            Triple(GlossyIcon.CURVE_EASE_IN_OUT, InterpolationMode.EASE_IN_OUT, "Ease in-out")
+        ).forEach { (icon, mode, description) ->
+            modes.addView(iconButton(icon, description) {
                 update(settings.copy(mode = mode, curve = presetCurve(mode)))
-            }, LayoutParams(dp(buttonWidth), dp(28)).apply { marginEnd = dp(3) })
+            }, LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(3) })
         }
-        body.addView(modes, LayoutParams(LayoutParams.MATCH_PARENT, dp(31)))
+        body.addView(modes, LayoutParams(LayoutParams.MATCH_PARENT, dp(34)))
         statusLabel.apply {
             textSize = 9f
             setPadding(dp(2), dp(2), dp(2), dp(1))
@@ -165,19 +166,18 @@ class InterpolationPanel(
         InterpolationMode.CUSTOM -> settings.curve
     }
 
-    private fun smallButton(label: String, action: () -> Unit) = Button(context).apply {
-        text = label
-        textSize = 10f
-        minWidth = 0
-        minimumWidth = 0
-        minHeight = 0
-        minimumHeight = 0
-        setPadding(dp(4), 0, dp(4), 0)
-        setTextColor(Color.WHITE)
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(48, 65, 87))
-            cornerRadius = dp(5).toFloat()
-        }
+    private fun iconButton(
+        icon: GlossyIcon,
+        description: String,
+        action: () -> Unit
+    ) = GlossyIconView(
+        context,
+        icon,
+        description,
+        graphicSizeDp = 16f,
+        minimumTouchTargetDp = 32
+    ).apply {
+        layoutParams = LayoutParams(dp(32), dp(32))
         setOnClickListener { action() }
     }
 
