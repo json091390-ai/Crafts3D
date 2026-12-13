@@ -49,9 +49,9 @@ object SceneProjectCodec {
         require(lights.all(::isValidSceneLight))
         require(selectedLightId == null || lights.any { it.id == selectedLightId })
         require(shapeAnimation.isValid())
-        require(shapeAnimation.states.all { state -> objects.any { it.id == state.shapeId } })
+        require(shapeAnimation.states.all { state -> objects.any { it.id == state.shapeId && it.type == SceneObjectType.SHAPE } })
         require(shapeAnimation.pathMotionTracks.all { track ->
-            objects.any { it.id == track.shapeId } &&
+            objects.any { it.id == track.shapeId && it.type == SceneObjectType.SHAPE } &&
                 (track.path.parentObjectId == null || objects.any { it.id == track.path.parentObjectId })
         })
         val root = JSONObject()
@@ -182,9 +182,10 @@ object SceneProjectCodec {
             }
         }
         val objectIds = restored.map { it.id }.toSet()
-        if (shapeAnimation.states.any { it.shapeId !in objectIds }) return null
+        val shapeObjectIds = restored.filter { it.type == SceneObjectType.SHAPE }.map { it.id }.toSet()
+        if (shapeAnimation.states.any { it.shapeId !in shapeObjectIds }) return null
         if (shapeAnimation.pathMotionTracks.any { track ->
-                track.shapeId !in objectIds || (track.path.parentObjectId != null && track.path.parentObjectId !in objectIds)
+                track.shapeId !in shapeObjectIds || (track.path.parentObjectId != null && track.path.parentObjectId !in objectIds)
             }) return null
         if (lights.any { it.parentObjectId != null && it.parentObjectId !in objectIds }) return null
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
