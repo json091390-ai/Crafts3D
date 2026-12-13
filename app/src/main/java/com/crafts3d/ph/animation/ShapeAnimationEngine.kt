@@ -411,7 +411,7 @@ class ShapeAnimationSession(
         engine.evaluateScene(clock, activeStateByShape)
 
     @Synchronized
-    fun projectData(globalFps: Int = 60): ShapeAnimationProjectData =
+    fun projectData(globalFps: Int? = 60): ShapeAnimationProjectData =
         engine.projectData(activeStateByShape, globalFps)
 
     @Synchronized
