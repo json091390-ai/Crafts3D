@@ -488,7 +488,7 @@ class FullscreenEditor(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             addView(editingModeToggle, LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, dp(30)
+                LayoutParams.WRAP_CONTENT, dp(32)
             ))
             addView(editingModeHeader, LinearLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, dp(34)
