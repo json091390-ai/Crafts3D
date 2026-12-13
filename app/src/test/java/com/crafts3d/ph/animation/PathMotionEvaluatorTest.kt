@@ -119,13 +119,16 @@ class PathMotionEvaluatorTest {
     fun timelineSmoothnessChangesProgressButNotConfiguredDuration() {
         val path = straightPath()
         val linear = PathMotionTimelineSettings(durationMs = 10_000L, smoothness = 1f)
-        val eased = linear.copy(smoothness = 2f)
+        val easeIn = linear.copy(smoothness = 2f)
+        val easeOut = linear.copy(smoothness = 0f)
         val linearMid = PathMotionEvaluator.evaluateAtTime(path, attachment(), 5_000L, linear)!!
-        val easedMid = PathMotionEvaluator.evaluateAtTime(path, attachment(), 5_000L, eased)!!
+        val easeInMid = PathMotionEvaluator.evaluateAtTime(path, attachment(), 5_000L, easeIn)!!
+        val easeOutMid = PathMotionEvaluator.evaluateAtTime(path, attachment(), 5_000L, easeOut)!!
 
         assertEquals(5f, linearMid.position.x, 0.08f)
-        assertTrue(easedMid.position.x > linearMid.position.x)
-        assertEquals(10_000L, eased.durationMs)
+        assertEquals(2.5f, easeInMid.position.x, 0.12f)
+        assertTrue(easeOutMid.position.x > linearMid.position.x)
+        assertEquals(10_000L, easeIn.durationMs)
     }
 
     @Test
