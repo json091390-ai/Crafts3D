@@ -2291,7 +2291,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId(), shapeAnimationSession.projectData())
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId(), shapeAnimationSession.projectData(globalPlaybackFps))
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -2360,6 +2360,10 @@ class FullscreenEditor(
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
                 glView.requestRender()
                 if (restored) {
+                    globalPlaybackFps = document!!.shapeAnimation.globalFps
+                    if (::shapeAnimationTimelinePanel.isInitialized) {
+                        shapeAnimationTimelinePanel.setGlobalFps(globalPlaybackFps)
+                    }
                     scene.ensureDefaultCamera()
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
