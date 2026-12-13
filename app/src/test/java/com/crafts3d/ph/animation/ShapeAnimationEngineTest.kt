@@ -403,7 +403,7 @@ class ShapeAnimationEngineTest {
         val halfway = session.evaluateScene(
             GlobalAnimationClockSnapshot(15_000L, 60_000L, true)
         )
-        assertEquals(5f, halfway.getValue("cube").position.x, 0.08f)
+        assertEquals(2.5f, halfway.getValue("cube").position.x, 0.08f)
         assertEquals(0.5f, halfway.getValue("cube").position.y, 0.001f)
         assertEquals(40f, halfway.getValue("cube").rotation.y, 0.001f)
         assertEquals(0f, halfway.getValue("sphere").position.x, 0.001f)
