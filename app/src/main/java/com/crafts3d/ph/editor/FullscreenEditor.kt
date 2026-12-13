@@ -1129,7 +1129,7 @@ class FullscreenEditor(
                     lightsPanelExpanded = false
                     lightsPanel.visibility = View.GONE
                 }
-            }, LinearLayout.LayoutParams(dp(28), dp(28)))
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
         }
         content.addView(heading)
 
