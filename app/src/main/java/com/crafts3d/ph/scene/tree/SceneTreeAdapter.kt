@@ -110,7 +110,7 @@ class SceneTreeAdapter(
                 addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
                     LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
             }
-            row.addView(rowLead, LinearLayout.LayoutParams(renderer.dp(item.depth * 12 + 64), renderer.dp(30)))
+            row.addView(rowLead, LinearLayout.LayoutParams(renderer.dp(item.depth * 12 + 64), renderer.dp(32)))
 
             val select = renderer.text(item.name, 11f).apply {
                 isSingleLine = true
