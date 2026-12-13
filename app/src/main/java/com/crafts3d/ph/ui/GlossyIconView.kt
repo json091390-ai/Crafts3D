@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -23,11 +24,11 @@ enum class GlossyIcon {
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
 class GlossyIconView(
     context: Context,
-    val icon: GlossyIcon,
+    var icon: GlossyIcon,
     description: String,
     private val iconColor: Int = Color.rgb(215, 224, 238),
     private val graphicSizeDp: Float? = null,
-    private val minimumTouchTargetDp: Int = 42
+    private val minimumTouchTargetDp: Int = 32
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -43,17 +44,36 @@ class GlossyIconView(
         contentDescription = description
         isClickable = true
         isFocusable = true
-        // Default to a 44dp target; compact editor controls may opt into 36dp.
+        // Compact 32dp target with distinct pressed and persistent selected states.
         minimumWidth = dp(minimumTouchTargetDp)
         minimumHeight = dp(minimumTouchTargetDp)
+        val stateBackground = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.rgb(65, 75, 91))
+                setStroke(dp(1f).toInt(), Color.rgb(235, 241, 248))
+            })
+            addState(intArrayOf(android.R.attr.state_selected), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.rgb(18, 59, 112))
+                setStroke(dp(1f).toInt(), Color.rgb(56, 167, 255))
+            })
+            addState(intArrayOf(), GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(7f)
+                setColor(Color.TRANSPARENT)
+            })
+        }
         val rippleMask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8f)
+            cornerRadius = dp(7f)
             setColor(Color.WHITE)
         }
         background = RippleDrawable(
-            ColorStateList.valueOf(Color.argb(52, 215, 224, 238)),
-            null,
+            ColorStateList.valueOf(Color.argb(105, 255, 255, 255)),
+            stateBackground,
             rippleMask
         )
     }
@@ -62,7 +82,7 @@ class GlossyIconView(
         super.onDraw(canvas)
         val x = width / 2f
         val y = height / 2f
-        val u = graphicSizeDp?.let { dp(it / 2f) } ?: (min(width, height) * 0.22727f)
+        val u = graphicSizeDp?.let { dp(it / 2f) } ?: dp(8f)
         paint.color = when { isPressed -> Color.WHITE; isSelected -> Color.rgb(104, 180, 255); else -> iconColor }
         paint.strokeWidth = dp(1.8f)
         when (icon) {
