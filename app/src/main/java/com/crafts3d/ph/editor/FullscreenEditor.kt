@@ -327,20 +327,15 @@ class FullscreenEditor(
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
             })
-            // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
-            addView(iconButton("▤", "Animation Panel") {
-                animationPanel.visibility =
-                    if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                if (animationPanel.visibility != View.VISIBLE && ::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                marginEnd = dp(4)
-            })
-            addView(iconButton("◷", "Shape Timeline") {
+            // Single Animation System entry point: open the Shape-owned timeline,
+            // not the legacy AnimationPanel, so the upgraded workflow is the default.
+            addView(iconButton("◷", "Animation System") {
                 if (::shapeAnimationTimelinePanel.isInitialized) {
                     val opening = shapeAnimationTimelinePanel.visibility != View.VISIBLE
                     shapeAnimationTimelinePanel.visibility = if (opening) View.VISIBLE else View.GONE
                     if (opening) {
                         animationPanel.visibility = View.GONE
+                        if (::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
                         shapeAnimationTimelinePanel.refresh()
                     }
                 }
