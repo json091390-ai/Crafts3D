@@ -79,33 +79,16 @@ internal class PathMotionViewportEditor(
         val index = preview.segmentIndex
         if (index !in 0 until path.points.lastIndex || path.points.size >= BezierMotionPath.MAX_PATH_POINTS) return false
 
-        val a = path.points[index]
-        val b = path.points[index + 1]
-        val p0 = a.position
-        val p1 = Vector3(p0.x + a.outgoingHandle.x, p0.y + a.outgoingHandle.y, p0.z + a.outgoingHandle.z)
-        val p3 = b.position
-        val p2 = Vector3(p3.x + b.incomingHandle.x, p3.y + b.incomingHandle.y, p3.z + b.incomingHandle.z)
-        val t = preview.parameter.coerceIn(0.001f, 0.999f)
-        fun mix(from: Vector3, to: Vector3): Vector3 = Vector3(
-            from.x + (to.x - from.x) * t,
-            from.y + (to.y - from.y) * t,
-            from.z + (to.z - from.z) * t
-        )
-        val q0 = mix(p0, p1)
-        val q1 = mix(p1, p2)
-        val q2 = mix(p2, p3)
-        val r0 = mix(q0, q1)
-        val r1 = mix(q1, q2)
-        val splitPoint = mix(r0, r1)
+        val split = com.crafts3d.ph.animation.BezierPathEditing.splitSegment(
+            path.points[index],
+            path.points[index + 1],
+            preview.parameter.coerceIn(0.001f, 0.999f)
+        ) ?: return false
         val movedLocalPosition = renderer.worldPointToPathSpace(path, preview.worldPosition) ?: return false
-        val inserted = BezierPathPoint(
-            position = movedLocalPosition,
-            incomingHandle = Vector3(r0.x - splitPoint.x, r0.y - splitPoint.y, r0.z - splitPoint.z),
-            outgoingHandle = Vector3(r1.x - splitPoint.x, r1.y - splitPoint.y, r1.z - splitPoint.z)
-        )
+        val inserted = split.second.copy(position = movedLocalPosition)
         val points = path.points.toMutableList()
-        points[index] = a.copy(outgoingHandle = Vector3(q0.x - p0.x, q0.y - p0.y, q0.z - p0.z))
-        points[index + 1] = b.copy(incomingHandle = Vector3(q2.x - p3.x, q2.y - p3.y, q2.z - p3.z))
+        points[index] = split.first
+        points[index + 1] = split.third
         points.add(index + 1, inserted)
         if (!writeProject(data.copy(paths = data.paths.map { if (it.id == path.id) path.copy(points = points) else it }))) return false
 
