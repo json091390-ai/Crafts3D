@@ -385,4 +385,36 @@ class SceneProjectCodecAnimationTest {
         assertNull(automatic!!.shapeAnimation.globalFps)
     }
 
+
+    @Test
+    fun legacyShapeAnimationWithoutGlobalFpsDefaultsToSixty() {
+        val identity = ProjectIdentity.create("Legacy Global FPS")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val root = JSONObject(SceneProjectCodec.encode(identity, listOf(cube)))
+        root.put("schemaVersion", 10)
+        root.getJSONObject("shapeAnimation").remove("globalFps")
+
+        val decoded = SceneProjectCodec.decode(root.toString())
+
+        assertNotNull(decoded)
+        assertEquals(60, decoded!!.shapeAnimation.globalFps)
+    }
+
+    @Test
+    fun legacySceneWithoutShapeAnimationLoadsWithDefaultAnimationData() {
+        val identity = ProjectIdentity.create("Legacy Scene Without Shape Animation")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val root = JSONObject(SceneProjectCodec.encode(identity, listOf(cube)))
+        root.put("schemaVersion", 6)
+        root.remove("shapeAnimation")
+
+        val decoded = SceneProjectCodec.decode(root.toString())
+
+        assertNotNull(decoded)
+        assertTrue(decoded!!.shapeAnimation.states.isEmpty())
+        assertTrue(decoded.shapeAnimation.activeStateByShape.isEmpty())
+        assertEquals(60, decoded.shapeAnimation.globalFps)
+        assertTrue(decoded.shapeAnimation.pathMotionTracks.isEmpty())
+    }
+
 }
