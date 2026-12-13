@@ -190,7 +190,12 @@ class FullscreenEditor(
     private var loopCutApplyButton: TextView? = null
     private lateinit var editingModePanel: HorizontalScrollView
     private lateinit var editingToolsRow: LinearLayout
-    private lateinit var editingModeToggle: GlossyIconView
+    private lateinit var editingModeDock: LinearLayout
+    private lateinit var editingModeHeader: LinearLayout
+    private lateinit var editingModeToggle: TextView
+    private lateinit var editingObjectModeButton: TextView
+    private lateinit var editingFaceModeButton: TextView
+    private var editingModeArmed = false
     private lateinit var viewportHint: View
     private val meshModeButtons = mutableMapOf<MeshSelectionMode, GlossyIconView>()
     private lateinit var cameraFpvToolbar: LinearLayout
@@ -295,14 +300,10 @@ class FullscreenEditor(
                 refreshSelectionState()
             }
         }
-        editingModeToggle = buildEditingModeToggle()
         val topToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
             addView(buildCameraPerspectiveToolbar())
-            addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
-                marginEnd = dp(4)
-            })
             // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
             addView(iconButton("▤", "Animation Panel") {
                 animationPanel.visibility =
@@ -481,14 +482,21 @@ class FullscreenEditor(
         viewportHint = buildHint().apply { visibility = View.GONE }
         addView(viewportHint, bottomCenterParams())
         editingModePanel = buildEditingModePanel().apply { visibility = View.GONE }
-        val editingModeDock = LinearLayout(context).apply {
+        editingModeToggle = buildEditingModeToggle()
+        editingModeHeader = buildEditingModeHeader().apply { visibility = View.GONE }
+        editingModeDock = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            // The panel remains independently positioned; the toggle lives beside Gizmo Control Axis.
+            addView(editingModeToggle, LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, dp(32)
+            ))
+            addView(editingModeHeader, LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, dp(36)
+            ).apply { topMargin = dp(2) })
             addView(editingModePanel, LinearLayout.LayoutParams(
-                dp(minOf(300, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 24).coerceAtLeast(180))),
-                dp(56)
-            ).apply { topMargin = dp(4) })
+                dp(minOf(340, ((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 16).coerceAtLeast(180))),
+                dp(48)
+            ).apply { topMargin = dp(3) })
         }
         addView(editingModeDock, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -2547,44 +2555,139 @@ class FullscreenEditor(
     }
 
 
-    /** One floating Edit Mode icon opens the complete horizontally scrolling tool strip. */
-    private fun buildEditingModeToggle() = GlossyIconView(
-        context, GlossyIcon.EDIT, "Editing Mode",
-        graphicSizeDp = 16f,
-        minimumTouchTargetDp = 36
-    ).apply {
+    /** The same General/Edit TextLabel advances through the two-step Edit entry. */
+    private fun buildEditingModeToggle() = TextView(context).apply {
+        text = "General"
+        textSize = 12f
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setTextColor(Color.WHITE)
+        setPadding(dp(14), dp(4), dp(14), dp(4))
+        background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
+        contentDescription = "General / Edit mode toggle"
+        isClickable = true
+        isFocusable = true
         setOnClickListener {
-            editingModeExpanded = !editingModeExpanded
-            cameraInput.setComponentSelectionEnabled(editingModeExpanded && faceSelectedSection)
-            renderer.setEditingMode(editingModeExpanded)
-            if (!editingModeExpanded && loopCutEditState != null) closeLoopCutPanel()
-            glView.requestRender()
-            editingModePanel.visibility = if (editingModeExpanded) View.VISIBLE else View.GONE
-            viewportHint.visibility = View.GONE
-            if (editingModeExpanded) {
+            if (!editingModeArmed) {
+                // First tap only changes the one label. No mode buttons or tools appear yet.
+                editingModeArmed = true
+                text = "Edit"
+                return@setOnClickListener
+            }
+
+            if (!editingModeExpanded) {
+                // Second tap opens the mode row and its corresponding horizontal tool strip.
+                editingModeExpanded = true
+                editingModeDock.removeView(editingModeToggle)
+                editingModeHeader.addView(editingModeToggle, 1, LinearLayout.LayoutParams(
+                    dp(76), dp(34)
+                ))
+                editingModeHeader.visibility = View.VISIBLE
+                editingModePanel.visibility = View.VISIBLE
+                cameraInput.setComponentSelectionEnabled(faceSelectedSection)
+                renderer.setEditingMode(true)
+                glView.requestRender()
+                viewportHint.visibility = View.GONE
                 projectMenu.visibility = View.GONE
                 sceneTree.visibility = View.GONE
                 transformInspector.visibility = View.GONE
                 shapeLibrary.visibility = View.GONE
+                refreshEditingModeHeader()
+                refreshEditingModePanel()
+            } else {
+                // Tapping the centered Edit label closes Edit and returns to General.
+                editingModeExpanded = false
+                editingModeArmed = false
+                if (loopCutEditState != null) closeLoopCutPanel()
+                cameraInput.setComponentSelectionEnabled(false)
+                renderer.setEditingMode(false)
+                glView.requestRender()
+                editingModePanel.visibility = View.GONE
+                editingModeHeader.removeView(editingModeToggle)
+                editingModeDock.addView(editingModeToggle, 0, LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, dp(32)
+                ))
+                editingModeHeader.visibility = View.GONE
+                text = "General"
+                isSelected = false
+            }
+        }
+    }
+
+    private fun buildEditingModeHeader(): LinearLayout {
+        editingObjectModeButton = TextView(context).apply {
+            text = "Object"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(Color.WHITE)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Object Mode"
+            setOnClickListener {
+                faceSelectedSection = false
+                cameraInput.setComponentSelectionEnabled(false)
+                meshSelectionState.clear()
+                meshSelectionState.unlockFacePair()
+                singleFaceExtrudeState = null
+                pairedOutwardExtrudeObjectId = null
+                refreshEditingModeHeader()
                 refreshEditingModePanel()
             }
-            isSelected = editingModeExpanded
         }
+        editingFaceModeButton = TextView(context).apply {
+            text = "Face"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(Color.WHITE)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Face Mode"
+            setOnClickListener {
+                faceSelectedSection = true
+                cameraInput.setComponentSelectionEnabled(editingModeExpanded)
+                meshSelectionState.setMode(MeshSelectionMode.FACE)
+                refreshEditingModeHeader()
+                refreshEditingModePanel()
+            }
+        }
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
+            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(76), dp(34)))
+            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(76), dp(34)))
+        }
+    }
+
+    private fun refreshEditingModeHeader() {
+        if (!::editingObjectModeButton.isInitialized || !::editingFaceModeButton.isInitialized) return
+        editingObjectModeButton.background = roundedBackground(
+            if (!faceSelectedSection) Color.rgb(43, 91, 132) else Color.TRANSPARENT, 7
+        )
+        editingFaceModeButton.background = roundedBackground(
+            if (faceSelectedSection) Color.rgb(43, 91, 132) else Color.TRANSPARENT, 7
+        )
+        editingModeToggle.background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
     }
 
     private fun buildEditingModePanel(): HorizontalScrollView {
         editingToolsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(2), dp(4), dp(2))
+            setPadding(dp(3), dp(1), dp(3), dp(1))
         }
         return HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             clipToPadding = false
-            background = roundedBackground(Color.argb(225, 17, 24, 38), 12)
-            addView(editingToolsRow, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
-            contentDescription = "Editing Mode System Panel"
+            background = roundedBackground(Color.argb(225, 17, 24, 38), 10)
+            addView(editingToolsRow, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            contentDescription = "Edit Mode Functional Tools"
         }
     }
 
@@ -2601,24 +2704,21 @@ class FullscreenEditor(
         ) {
             val shortLabel = when {
                 description.startsWith("Select All") -> "Select All"
-                description.startsWith("Selected Object") -> "Object"
-                description.startsWith("Face Mode") -> "Face"
                 description.startsWith("Smooth") -> "Smooth"
                 description.startsWith("Subdivide") -> "Subdivide"
-                description.startsWith("Loop Cut") || description.startsWith("Insert centered Loop Cut") -> "Loop Cut"
+                description.startsWith("Insert centered Loop Cut") || description.startsWith("Insert Loop Cut") -> "Insert Loop"
                 description.contains("Vertex") -> "Vertex"
                 description.contains("Edge") -> "Edge"
-                description.contains("Face Pair") || description.contains("paired faces") -> "Pair"
+                description.contains("Face selection") -> "Face Select"
                 description.contains("Face Delete") -> "Delete"
                 description.contains("Extrude") -> "Extrude"
-                description.contains("Confirm inward") -> "Confirm"
-                description.contains("Cancel inward") -> "Cancel"
+                description.startsWith("Delete selected object") -> "Delete"
                 else -> description.substringBefore(" —").substringBefore(":").take(10)
             }
             val iconView = GlossyIconView(
                 context, icon, description,
-                graphicSizeDp = 16f,
-                minimumTouchTargetDp = 36
+                graphicSizeDp = 14f,
+                minimumTouchTargetDp = 30
             ).apply {
                 isSelected = selected
                 isClickable = false
@@ -2640,103 +2740,90 @@ class FullscreenEditor(
                 isFocusable = enabled
                 isEnabled = enabled
                 alpha = if (enabled) 1f else 0.42f
-                addView(iconView, LinearLayout.LayoutParams(dp(36), dp(36)))
-                addView(label, LinearLayout.LayoutParams(dp(56), dp(12)))
+                addView(iconView, LinearLayout.LayoutParams(dp(30), dp(30)))
+                addView(label, LinearLayout.LayoutParams(dp(54), dp(10)))
                 setOnClickListener {
                     if (enabled) action()
                     refreshEditingModePanel()
                 }
             }
-            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(60), dp(52)))
-        }
-        fun addDivider() {
-            val divider = View(context).apply { setBackgroundColor(Color.argb(90, 190, 205, 225)) }
-            editingToolsRow.addView(divider, LinearLayout.LayoutParams(dp(1), dp(28)).apply {
-                marginStart = dp(2); marginEnd = dp(2)
-            })
+            editingToolsRow.addView(item, LinearLayout.LayoutParams(dp(56), dp(42)))
         }
 
-        addIcon(GlossyIcon.SELECT, "Selected Object", !faceSelectedSection) {
-            faceSelectedSection = false
-            cameraInput.setComponentSelectionEnabled(false)
-            meshSelectionState.clear()
-            meshSelectionState.unlockFacePair()
-            singleFaceExtrudeState = null
-            pairedOutwardExtrudeObjectId = null
-        }
-        addIcon(GlossyIcon.FACE_SELECT, "Face Mode", faceSelectedSection) {
-            faceSelectedSection = true
-            cameraInput.setComponentSelectionEnabled(editingModeExpanded)
-            meshSelectionState.setMode(MeshSelectionMode.FACE)
-        }
-        addDivider()
-
-        // Permanent toolbar: every editor tool keeps its slot regardless of
-        // current mode, selection, or operation state. Context checks belong
-        // inside actions; they must never remove or hide the clickable icon.
-        val selectedId = scene.selectedObject()?.id
-
-        addIcon(GlossyIcon.SELECT, "Select All — Subdivide Tools",
-            selectedId != null && subdivideSelectAllObjectId == selectedId
-        ) {
-            val selected = scene.selectedObject()
-            if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
-                subdivideSelectAllObjectId = null
-                Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
-            } else {
-                subdivideSelectAllObjectId = selected.id
-                Toast.makeText(context, "All faces selected for Subdivide", Toast.LENGTH_SHORT).show()
-            }
-        }
-        addIcon(GlossyIcon.SUBDIVIDE, "Subdivide selected shape") {
-            if (selectedId != null && !faceSelectedSection) performObjectSubdivide()
-            else Toast.makeText(context, "Switch to Object Mode and select an editable shape", Toast.LENGTH_SHORT).show()
-        }
-        addIcon(GlossyIcon.SMOOTH, "Smooth selected shape") {
-            if (!faceSelectedSection) performObjectSmooth()
-            else Toast.makeText(context, "Switch to Object Mode to Smooth the selected shape", Toast.LENGTH_SHORT).show()
-        }
-        addIcon(GlossyIcon.LOOP_CUT, "Insert Loop Cut from a selected edge") {
-            if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.EDGE &&
-                meshSelectionState.snapshot()?.positions?.size == 6
-            ) performLoopCut()
-            else Toast.makeText(context, "Enter Edge Mode and select one edge first", Toast.LENGTH_SHORT).show()
-        }
-        addDivider()
-
-        val modes = listOf(
-            MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
-            MeshSelectionMode.EDGE to GlossyIcon.EDGE_SELECT,
-            MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
-        )
-        modes.forEach { (mode, icon) ->
-            addIcon(icon, mode.label + " selection", meshSelectionState.mode() == mode) {
-                if (faceSelectedSection) meshSelectionState.setMode(mode)
-                else Toast.makeText(context, "Enter Edit Mode to use component selection", Toast.LENGTH_SHORT).show()
-            }
-        }
-        addDivider()
-
-        // Extrude and Face Delete are fixed permanent controls. Neither is
-        // conditional on a face selection, paired-face stage, or pending preview.
-        addIcon(GlossyIcon.EXTRUDE, "Extrude selected face(s)") {
-            if (faceSelectedSection && meshSelectionState.mode() == MeshSelectionMode.FACE &&
-                meshSelectionState.snapshot() != null
-            ) performFaceExtrude()
-            else Toast.makeText(context, "Enter Face Mode and select a face to Extrude", Toast.LENGTH_SHORT).show()
-        }
-        addDivider()
-        addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove selected face or create a clear through-hole") {
-            if (!faceSelectedSection || meshSelectionState.mode() != MeshSelectionMode.FACE ||
-                meshSelectionState.snapshot() == null
+        if (!faceSelectedSection) {
+            // Object Mode row: Select All, Subdivide, Smooth and object Delete.
+            addIcon(GlossyIcon.SELECT, "Select All — Subdivide Tools",
+                scene.selectedObject()?.id != null && subdivideSelectAllObjectId == scene.selectedObject()?.id
             ) {
-                Toast.makeText(context, "Enter Face Mode and select a face first", Toast.LENGTH_SHORT).show()
-            } else if (pairedTunnelReady != null) {
-                performThroughCut()
-            } else if (singleFaceExtrudeState?.stage == 2) {
-                performSingleFaceThroughCut()
-            } else {
-                performSingleFaceDelete()
+                val selected = scene.selectedObject()
+                if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
+                    subdivideSelectAllObjectId = null
+                    Toast.makeText(context, "Select an editable shape first", Toast.LENGTH_SHORT).show()
+                } else {
+                    subdivideSelectAllObjectId = selected.id
+                    Toast.makeText(context, "All faces selected for Subdivide", Toast.LENGTH_SHORT).show()
+                }
+            }
+            addIcon(GlossyIcon.SUBDIVIDE, "Subdivide selected shape") {
+                if (!faceSelectedSection) performObjectSubdivide()
+                else Toast.makeText(context, "Switch to Object Mode and select an editable shape", Toast.LENGTH_SHORT).show()
+            }
+            addIcon(GlossyIcon.SMOOTH, "Smooth selected shape") {
+                if (!faceSelectedSection) performObjectSmooth()
+                else Toast.makeText(context, "Switch to Object Mode to Smooth the selected shape", Toast.LENGTH_SHORT).show()
+            }
+            addIcon(GlossyIcon.FACE_CUT, "Delete selected object") {
+                val selected = scene.selectedObject()
+                if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
+                    Toast.makeText(context, "Select an editable object first", Toast.LENGTH_SHORT).show()
+                } else if (scene.performHistoryAction { scene.removeObject(selected.id) } != null) {
+                    animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
+                    meshSelectionState.clear()
+                    subdivideSelectAllObjectId = null
+                    refreshSelectionState()
+                    sceneTree.refresh()
+                    glView.requestRender()
+                } else {
+                    Toast.makeText(context, "Object could not be deleted", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            // Face Mode row: component selection, Insert Loop, Extrude and Face Delete.
+            val modes = listOf(
+                MeshSelectionMode.VERTEX to GlossyIcon.VERTEX_SELECT,
+                MeshSelectionMode.EDGE to GlossyIcon.EDGE_SELECT,
+                MeshSelectionMode.FACE to GlossyIcon.FACE_SELECT
+            )
+            modes.forEach { (mode, icon) ->
+                addIcon(icon, mode.label + " selection", meshSelectionState.mode() == mode) {
+                    meshSelectionState.setMode(mode)
+                    refreshEditingModeHeader()
+                }
+            }
+            addIcon(GlossyIcon.LOOP_CUT, "Insert Loop Cut from a selected edge") {
+                if (meshSelectionState.mode() == MeshSelectionMode.EDGE &&
+                    meshSelectionState.snapshot()?.positions?.size == 6
+                ) performLoopCut()
+                else Toast.makeText(context, "Enter Edge Mode and select one edge first", Toast.LENGTH_SHORT).show()
+            }
+            addIcon(GlossyIcon.EXTRUDE, "Extrude selected face(s)") {
+                if (meshSelectionState.mode() == MeshSelectionMode.FACE &&
+                    meshSelectionState.snapshot() != null
+                ) performFaceExtrude()
+                else Toast.makeText(context, "Enter Face Select and select a face to Extrude", Toast.LENGTH_SHORT).show()
+            }
+            addIcon(GlossyIcon.FACE_CUT, "Face Delete — remove selected face or create a clear through-hole") {
+                if (meshSelectionState.mode() != MeshSelectionMode.FACE ||
+                    meshSelectionState.snapshot() == null
+                ) {
+                    Toast.makeText(context, "Enter Face Select and select a face first", Toast.LENGTH_SHORT).show()
+                } else if (pairedTunnelReady != null) {
+                    performThroughCut()
+                } else if (singleFaceExtrudeState?.stage == 2) {
+                    performSingleFaceThroughCut()
+                } else {
+                    performSingleFaceDelete()
+                }
             }
         }
     }
