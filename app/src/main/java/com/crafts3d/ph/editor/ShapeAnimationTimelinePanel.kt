@@ -461,8 +461,18 @@ class ShapeAnimationTimelinePanel(
                 previewPath, previewAttachment, durationValue * progress / 1_000L, previewSettings
             )
             previewLabel.text = sample?.let {
-                val previewPosition = Vector3(it.position.x, it.position.y + ground, it.position.z)
-                val previewTransform = previewBaseTransform.copy(position = previewPosition)
+                // Use the same transform blending rules as global playback so the scrub preview
+                // also respects Follow Orientation and the path's rotation offset.
+                val previewTrack = ShapeStatePathMotionTrack(
+                    shapeId = shapeId,
+                    stateId = stateId,
+                    path = previewPath,
+                    attachment = previewAttachment,
+                    settings = previewSettings,
+                    followOrientation = follow.isChecked
+                )
+                val previewTransform = previewTrack.blendTransform(previewBaseTransform, it)
+                val previewPosition = previewTransform.position
                 lastPreviewTransform = previewTransform
                 onPathPreviewTransformChanged(shapeId, previewTransform)
                 "LIVE VIEWPORT PREVIEW ${progress / 10}% • X ${"%.3f".format(java.util.Locale.US, previewPosition.x)}  Y ${"%.3f".format(java.util.Locale.US, previewPosition.y)}  Z ${"%.3f".format(java.util.Locale.US, previewPosition.z)}"
