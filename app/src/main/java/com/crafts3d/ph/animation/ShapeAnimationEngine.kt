@@ -216,7 +216,7 @@ class ShapeAnimationEngine {
     @Synchronized
     fun projectData(
         activeStateByShape: Map<String, String> = emptyMap(),
-        globalFps: Int = 60
+        globalFps: Int? = 60
     ): ShapeAnimationProjectData {
         val result = ShapeAnimationProjectData(
             snapshots(), activeStateByShape, globalFps,
