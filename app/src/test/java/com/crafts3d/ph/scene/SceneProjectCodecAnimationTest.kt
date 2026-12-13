@@ -361,4 +361,28 @@ class SceneProjectCodecAnimationTest {
         assertEquals(sphereTrack, restored.pathMotionTrack(sphere.id, "A"))
     }
 
+
+    @Test
+    fun globalFpsPersistsManualAndAutoModesAcrossProjectRoundTrip() {
+        val (identity, cube, _) = sampleProject()
+
+        val manual = SceneProjectCodec.decode(
+            SceneProjectCodec.encode(
+                identity, listOf(cube),
+                shapeAnimation = ShapeAnimationProjectData(globalFps = 90)
+            )
+        )
+        assertNotNull(manual)
+        assertEquals(90, manual!!.shapeAnimation.globalFps)
+
+        val automatic = SceneProjectCodec.decode(
+            SceneProjectCodec.encode(
+                identity, listOf(cube),
+                shapeAnimation = ShapeAnimationProjectData(globalFps = null)
+            )
+        )
+        assertNotNull(automatic)
+        assertNull(automatic!!.shapeAnimation.globalFps)
+    }
+
 }
