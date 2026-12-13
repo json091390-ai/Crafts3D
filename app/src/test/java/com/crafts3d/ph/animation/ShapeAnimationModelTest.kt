@@ -43,6 +43,38 @@ class ShapeAnimationModelTest {
     }
 
     @Test
+    fun activeSceneDurationIncludesLongerPathMotionTrack() {
+        val ownerState = state(
+            "cube",
+            frames = listOf(AnimationFrameSegment(1, 0L, 10_000L))
+        )
+        val path = BezierMotionPath(
+            id = "cube-path",
+            name = "Cube Path",
+            points = listOf(
+                BezierPathPoint(Vector3()),
+                BezierPathPoint(Vector3(10f, 0f, 0f))
+            )
+        )
+        val pathTrack = ShapeStatePathMotionTrack(
+            shapeId = "cube",
+            stateId = "A",
+            path = path,
+            attachment = PathMotionAttachment("cube", path.id),
+            settings = PathMotionTimelineSettings(30_000L)
+        )
+        val project = ShapeAnimationProjectData(
+            states = listOf(ownerState),
+            activeStateByShape = mapOf("cube" to "A"),
+            pathMotionTracks = listOf(pathTrack)
+        )
+
+        assertTrue(project.isValid())
+        assertEquals(30_000L, project.activeDurationMs())
+        assertEquals(10_000L, project.copy(pathMotionTracks = emptyList()).activeDurationMs())
+    }
+
+    @Test
     fun frameSegmentsMustBeContiguousAndNumberedFromOne() {
         val gap = state("cube", frames = listOf(
             AnimationFrameSegment(1, 0L, 10_000L),
