@@ -580,9 +580,9 @@ class FullscreenEditor(
             },
             onClose = { interpolationPanel.visibility = View.GONE }
         ).apply { visibility = View.GONE }
-        addView(interpolationPanel, LayoutParams(dp(252), LayoutParams.WRAP_CONTENT).apply {
+        addView(interpolationPanel, LayoutParams(dp(202), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.END
-            setMargins(0, dp(58), dp(12), 0)
+            setMargins(0, dp(50), dp(10), 0)
         })
         pathMotionPanel = PathMotionPanel(
             context = context,
@@ -606,7 +606,7 @@ class FullscreenEditor(
                 }
                 saved
             },
-            contentHeightDp = 150,
+            contentHeightDp = 120,
             onClose = {
                 // Closing the floating panel only hides its UI. Draw/Edit mode
                 // remains active in the viewport until Done explicitly exits it.
@@ -620,9 +620,9 @@ class FullscreenEditor(
             }
         ).apply { visibility = View.GONE }
         val screenWidthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        addView(pathMotionPanel, LayoutParams(dp(minOf(300, (screenWidthDp - 24).coerceAtLeast(180))), LayoutParams.WRAP_CONTENT).apply {
+        addView(pathMotionPanel, LayoutParams(dp(minOf(240, (screenWidthDp - 20).coerceAtLeast(160))), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.END
-            setMargins(0, dp(58), dp(12), 0)
+            setMargins(0, dp(50), dp(10), 0)
         })
         bezierActionToolbar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -638,7 +638,7 @@ class FullscreenEditor(
                 contentDescription = "Add Bezier"
                 setImageResource(R.drawable.ic_bezier_confirm)
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setPadding(dp(6), dp(6), dp(6), dp(6))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.rgb(22, 163, 74))
@@ -656,7 +656,7 @@ class FullscreenEditor(
                 contentDescription = "Cancel Bezier placement"
                 setImageResource(R.drawable.ic_bezier_cancel)
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setPadding(dp(6), dp(6), dp(6), dp(6))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(Color.rgb(71, 85, 105))
@@ -1121,7 +1121,7 @@ class FullscreenEditor(
             addView(TextView(context).apply {
                 text = "LIGHTS"
                 setTextColor(Color.WHITE)
-                textSize = 12f
+                textSize = 11f
                 setTypeface(null, android.graphics.Typeface.BOLD)
             }, LinearLayout.LayoutParams(0, dp(28), 1f))
             addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Lights Panel").apply {
@@ -1129,7 +1129,7 @@ class FullscreenEditor(
                     lightsPanelExpanded = false
                     lightsPanel.visibility = View.GONE
                 }
-            }, LinearLayout.LayoutParams(dp(32), dp(32)))
+            }, LinearLayout.LayoutParams(dp(28), dp(28)))
         }
         content.addView(heading)
 
@@ -1476,9 +1476,9 @@ class FullscreenEditor(
                         }
                         val preview = TextView(context).apply {
                             gravity = Gravity.CENTER
-                            textSize = 12f
+                            textSize = 11f
                             setTextColor(Color.WHITE)
-                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                            setPadding(dp(6), dp(6), dp(6), dp(6))
                         }
                         fun updatePreview() {
                             val color = Color.rgb(red, green, blue)
@@ -1516,7 +1516,7 @@ class FullscreenEditor(
                                         override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
                                         override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
                                     })
-                                }, LinearLayout.LayoutParams(0, dp(36), 1f))
+                                }, LinearLayout.LayoutParams(0, dp(30), 1f))
                                 addView(valueLabel, LinearLayout.LayoutParams(dp(34), dp(36)))
                             })
                         }
@@ -1675,7 +1675,7 @@ class FullscreenEditor(
         fun addVectorSection(title: String, values: com.crafts3d.ph.scene.Vector3, prefix: String) {
             form.addView(TextView(context).apply {
                 text = title
-                textSize = 12f
+                textSize = 11f
                 setTextColor(Color.WHITE)
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 setPadding(0, dp(7), 0, dp(3))
@@ -1688,7 +1688,7 @@ class FullscreenEditor(
                 val key = "$prefix$axis"
                 val input = EditText(context).apply {
                     setSingleLine(true)
-                    textSize = 12f
+                    textSize = 11f
                     gravity = Gravity.CENTER
                     inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                         android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or
@@ -1756,7 +1756,7 @@ class FullscreenEditor(
         dialog.show()
     }
 
-    private fun lightsPanelParams() = LayoutParams(dp(248), dp(280)).apply {
+    private fun lightsPanelParams() = LayoutParams(dp(200), dp(224)).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
     }
@@ -1798,10 +1798,10 @@ class FullscreenEditor(
             setOnClickListener { addCameraAction() }
             addView(GlossyIconView(context, GlossyIcon.CAMERA, "Add Camera").apply {
                 setOnClickListener { addCameraAction() }
-            }, LinearLayout.LayoutParams(dp(36), dp(36)))
+            }, LinearLayout.LayoutParams(dp(30), dp(30)))
             addView(TextView(context).apply {
                 text = "+"
-                textSize = 16f
+                textSize = 11f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 background = roundedBackground(Color.rgb(35, 118, 190), 7)
@@ -1833,7 +1833,7 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
-            row.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
+            row.addView(name, LinearLayout.LayoutParams(0, dp(34), 1f))
             // Added cameras get scalable SVG visibility and delete controls.
             // The permanent Default Camera is protected from both actions.
             if (!isDefaultCamera) {
@@ -2077,11 +2077,11 @@ class FullscreenEditor(
         }
     }
 
-    private fun cameraListPanelParams() = LayoutParams(dp(188), LayoutParams.WRAP_CONTENT).apply {
+    private fun cameraListPanelParams() = LayoutParams(dp(152), LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
     }
-    private fun cameraSettingsPanelParams() = LayoutParams(dp(286), dp(236)).apply {
+    private fun cameraSettingsPanelParams() = LayoutParams(dp(230), dp(190)).apply {
         gravity = Gravity.TOP or Gravity.END
         setMargins(0, dp(104), dp(12), 0)
     }
@@ -2238,7 +2238,7 @@ class FullscreenEditor(
     private fun buildProjectMenuPanel(): LinearLayout {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             background = roundedBackground(Color.argb(235, 17, 24, 38), 12)
         }
 
@@ -2249,12 +2249,12 @@ class FullscreenEditor(
         settingsHeader.addView(TextView(context).apply {
             text = "Settings"
             setTextColor(Color.WHITE)
-            textSize = 14f
+            textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        }, LinearLayout.LayoutParams(0, dp(30), 1f))
         settingsHeader.addView(projectActionButton("×", "Close Settings") {
             panel.visibility = View.GONE
-        }, LinearLayout.LayoutParams(dp(32), dp(32)))
+        }, LinearLayout.LayoutParams(dp(28), dp(28)))
         panel.addView(settingsHeader)
 
         val sectionHeader = LinearLayout(context).apply {
@@ -2264,9 +2264,9 @@ class FullscreenEditor(
         sectionHeader.addView(TextView(context).apply {
             text = "Save & Import"
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        }, LinearLayout.LayoutParams(0, dp(30), 1f))
         val saveLoadContent = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -2275,7 +2275,7 @@ class FullscreenEditor(
             contentDescription = "Collapse Save & Import"
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = 11f
             setPadding(dp(5), 0, dp(5), 0)
             minWidth = dp(28)
             minHeight = dp(28)
@@ -2297,7 +2297,7 @@ class FullscreenEditor(
         saveLoadContent.addView(TextView(context).apply {
             text = "Save or Create Project"
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, dp(2), 0, dp(6))
         })
@@ -2312,16 +2312,16 @@ class FullscreenEditor(
             hint = "Project Name"
             setHintTextColor(Color.LTGRAY)
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 11f
             setPadding(dp(8), 0, dp(8), 0)
             background = roundedBackground(Color.argb(180, 9, 13, 22), 8)
         }
-        saveRow.addView(projectNameInput, LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+        saveRow.addView(projectNameInput, LinearLayout.LayoutParams(0, dp(34), 1f).apply {
             marginEnd = dp(6)
         })
         saveRow.addView(projectActionButton("↓", "Save project") {
             requestSaveProject(projectNameInput.text?.toString().orEmpty())
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        }, LinearLayout.LayoutParams(dp(34), dp(34)))
         saveLoadContent.addView(saveRow)
 
         val importLabel = TextView(context).apply {
@@ -2329,7 +2329,7 @@ class FullscreenEditor(
             contentDescription = "Import Project"
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            textSize = 12f
+            textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             background = roundedBackground(Color.argb(205, 28, 39, 58), 8)
@@ -2558,7 +2558,7 @@ class FullscreenEditor(
     /** The same General/Edit TextLabel advances through the two-step Edit entry. */
     private fun buildEditingModeToggle() = TextView(context).apply {
         text = "General"
-        textSize = 14f
+        textSize = 11f
         gravity = Gravity.CENTER
         includeFontPadding = false
         setTextColor(Color.WHITE)
@@ -2617,7 +2617,7 @@ class FullscreenEditor(
     private fun buildEditingModeHeader(): LinearLayout {
         editingObjectModeButton = TextView(context).apply {
             text = "Object"
-            textSize = 14f
+            textSize = 11f
             gravity = Gravity.CENTER
             includeFontPadding = false
             setTextColor(Color.WHITE)
@@ -2656,8 +2656,8 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = roundedBackground(Color.argb(225, 17, 24, 38), 8)
-            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(76), dp(34)))
-            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(76), dp(34)))
+            addView(editingObjectModeButton, LinearLayout.LayoutParams(dp(76), dp(38)))
+            addView(editingFaceModeButton, LinearLayout.LayoutParams(dp(76), dp(38)))
         }
     }
 
@@ -3043,7 +3043,7 @@ class FullscreenEditor(
         })
         loopCutPanel = panel
         loopCutApplyButton = apply
-        addView(panel, LayoutParams(dp(224), LayoutParams.WRAP_CONTENT).apply {
+        addView(panel, LayoutParams(dp(180), LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), 0, dp(8), dp(10))
         })
@@ -3450,7 +3450,7 @@ class FullscreenEditor(
         }
         val directionLabel = TextView(context).apply {
             text = "Direction: Outward"
-            textSize = 14f
+            textSize = 11f
         }
         panel.addView(directionLabel)
         val directionGroup = android.widget.RadioGroup(context).apply {
@@ -3470,7 +3470,7 @@ class FullscreenEditor(
         panel.addView(directionGroup)
         val distanceLabel = TextView(context).apply {
             text = "Distance: 0.50"
-            textSize = 14f
+            textSize = 11f
             setPadding(0, 12, 0, 4)
         }
         panel.addView(distanceLabel)
@@ -3697,21 +3697,21 @@ class FullscreenEditor(
         }
     }
 
-    private fun projectMenuParams() = responsivePanelParams(12, 300, 64)
+    private fun projectMenuParams() = responsivePanelParams(12, 240, 54)
 
     private fun projectMenuIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
     }
 
-    private fun sceneTreeParams() = responsivePanelParams(60, 224, 64)
+    private fun sceneTreeParams() = responsivePanelParams(50, 180, 54)
 
     private fun sceneTreeIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(60), dp(12), 0, 0)
     }
 
-    private fun shapeLibraryParams() = responsivePanelParams(156, 190, 64)
+    private fun shapeLibraryParams() = responsivePanelParams(130, 152, 54)
 
     private fun shapeLibraryIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
@@ -3724,7 +3724,7 @@ class FullscreenEditor(
     }
 
     private fun transformInspectorParams() =
-        responsivePanelParams(108, 224, 64, dp(168))
+        responsivePanelParams(90, 180, 54, dp(134))
 
     private fun transformInspectorIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
