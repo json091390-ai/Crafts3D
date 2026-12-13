@@ -309,7 +309,7 @@ class FullscreenEditor(
                 animationPanel.visibility =
                     if (animationPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 if (animationPanel.visibility != View.VISIBLE && ::pathMotionPanel.isInitialized) pathMotionPanel.visibility = View.GONE
-            }, LinearLayout.LayoutParams(dp(42), dp(44)).apply {
+            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
@@ -475,7 +475,7 @@ class FullscreenEditor(
         }
         addView(selectionLabel, bottomLeftParams())
         cameraFpvSwitchIcon = buildCameraFpvSwitchIcon().apply { visibility = View.GONE }
-        addView(cameraFpvSwitchIcon, LayoutParams(dp(44), dp(44)).apply {
+        addView(cameraFpvSwitchIcon, LayoutParams(dp(42), dp(42)).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), 0, dp(8), dp(12))
         })
@@ -651,7 +651,7 @@ class FullscreenEditor(
                         Toast.makeText(context, "Could not add the Bezier point.", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(4) })
+            }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             addView(ImageButton(context).apply {
                 contentDescription = "Cancel Bezier placement"
                 setImageResource(R.drawable.ic_bezier_cancel)
@@ -665,7 +665,7 @@ class FullscreenEditor(
                     pathViewportEditor.cancelPreview()
                     glView.requestRender()
                 }
-            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            }, LinearLayout.LayoutParams(dp(42), dp(42)))
             visibility = View.GONE
         }
         addView(bezierActionToolbar, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -799,10 +799,10 @@ class FullscreenEditor(
                 cameraSettingsScroll.visibility = if (cameraSettingsExpanded) View.VISIBLE else View.GONE
                 if (cameraSettingsExpanded) refreshCameraSettingsPanel()
             }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
         addView(GlossyIconView(context, GlossyIcon.CLOSE, "Exit Camera FPV").apply {
             setOnClickListener { exitCameraFpv() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
     }
 
     /** Camera-only gestures: orbit, translation and pinch are deliberately separated. */
@@ -1076,7 +1076,7 @@ class FullscreenEditor(
                     refreshCameraListPanel()
                 }
             }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
         addView(GlossyIconView(context, GlossyIcon.SUN, "Lights Panel").apply {
             setOnClickListener {
                 lightsPanelExpanded = !lightsPanelExpanded
@@ -1093,7 +1093,7 @@ class FullscreenEditor(
                     refreshLightsPanel()
                 }
             }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
     }
 
     private fun buildLightsPanel(): ScrollView = ScrollView(context).apply {
@@ -1857,7 +1857,7 @@ class FullscreenEditor(
                         }
                     }
                 }
-                row.addView(eye, LinearLayout.LayoutParams(dp(44), dp(44)))
+                row.addView(eye, LinearLayout.LayoutParams(dp(42), dp(42)))
 
                 val delete = com.crafts3d.ph.ui.CameraListSvgIconView(
                     context,
@@ -1886,7 +1886,7 @@ class FullscreenEditor(
                             .show()
                     }
                 }
-                row.addView(delete, LinearLayout.LayoutParams(dp(44), dp(44)))
+                row.addView(delete, LinearLayout.LayoutParams(dp(42), dp(42)))
             }
             cameraListPanel.addView(row)
         }
@@ -3699,26 +3699,26 @@ class FullscreenEditor(
 
     private fun projectMenuParams() = responsivePanelParams(12, 300, 64)
 
-    private fun projectMenuIconParams() = LayoutParams(dp(44), dp(44)).apply {
+    private fun projectMenuIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
     }
 
     private fun sceneTreeParams() = responsivePanelParams(60, 224, 64)
 
-    private fun sceneTreeIconParams() = LayoutParams(dp(44), dp(44)).apply {
+    private fun sceneTreeIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(60), dp(12), 0, 0)
     }
 
     private fun shapeLibraryParams() = responsivePanelParams(156, 190, 64)
 
-    private fun shapeLibraryIconParams() = LayoutParams(dp(44), dp(44)).apply {
+    private fun shapeLibraryIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(156), dp(12), 0, 0)
     }
 
-    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(44), dp(44)).apply {
+    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(leftDp), dp(12), 0, 0)
     }
@@ -3726,7 +3726,7 @@ class FullscreenEditor(
     private fun transformInspectorParams() =
         responsivePanelParams(108, 224, 64, dp(168))
 
-    private fun transformInspectorIconParams() = LayoutParams(dp(44), dp(44)).apply {
+    private fun transformInspectorIconParams() = LayoutParams(dp(42), dp(42)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(108), dp(12), 0, 0)
     }
