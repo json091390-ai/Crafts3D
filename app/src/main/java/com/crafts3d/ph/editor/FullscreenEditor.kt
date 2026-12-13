@@ -2200,9 +2200,9 @@ class FullscreenEditor(
             textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }, LinearLayout.LayoutParams(0, dp(30), 1f))
-        settingsHeader.addView(projectActionButton("×", "Close Settings") {
-            panel.visibility = View.GONE
-        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        settingsHeader.addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Settings").apply {
+            setOnClickListener { panel.visibility = View.GONE }
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         panel.addView(settingsHeader)
 
         val sectionHeader = LinearLayout(context).apply {
@@ -2218,28 +2218,16 @@ class FullscreenEditor(
         val saveLoadContent = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
-        val collapseButton = TextView(context).apply {
-            text = "⌄"
-            contentDescription = "Collapse Save & Import"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            setPadding(dp(5), 0, dp(5), 0)
-            minWidth = dp(28)
-            minHeight = dp(28)
-            background = roundedBackground(Color.argb(205, 28, 39, 58), 7)
-            isClickable = true
-            isFocusable = true
+        val collapseButton = GlossyIconView(context, GlossyIcon.CHEVRON_DOWN, "Collapse Save & Import").apply {
             setOnClickListener {
                 val expanded = saveLoadContent.visibility != View.VISIBLE
                 saveLoadContent.visibility = if (expanded) View.VISIBLE else View.GONE
-                text = if (expanded) "⌄" else "⌃"
+                icon = if (expanded) GlossyIcon.CHEVRON_DOWN else GlossyIcon.CHEVRON_UP
                 contentDescription = if (expanded) "Collapse Save & Import" else "Expand Save & Import"
+                invalidate()
             }
         }
-        sectionHeader.addView(collapseButton, LinearLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT, dp(28)
-        ))
+        sectionHeader.addView(collapseButton, LinearLayout.LayoutParams(dp(32), dp(32)))
         panel.addView(sectionHeader)
 
         saveLoadContent.addView(TextView(context).apply {
@@ -2267,27 +2255,14 @@ class FullscreenEditor(
         saveRow.addView(projectNameInput, LinearLayout.LayoutParams(0, dp(34), 1f).apply {
             marginEnd = dp(6)
         })
-        saveRow.addView(projectActionButton("↓", "Save project") {
-            requestSaveProject(projectNameInput.text?.toString().orEmpty())
-        }, LinearLayout.LayoutParams(dp(34), dp(34)))
+        saveRow.addView(GlossyIconView(context, GlossyIcon.SAVE, "Save project").apply {
+            setOnClickListener { requestSaveProject(projectNameInput.text?.toString().orEmpty()) }
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
         saveLoadContent.addView(saveRow)
 
-        val importLabel = TextView(context).apply {
-            text = "Import Project"
-            contentDescription = "Import Project"
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            background = roundedBackground(Color.argb(205, 28, 39, 58), 8)
-            isClickable = true
-            isFocusable = true
+        saveLoadContent.addView(GlossyIconView(context, GlossyIcon.IMPORT, "Import Project").apply {
             setOnClickListener { requestLoadProject() }
-        }
-        saveLoadContent.addView(importLabel, LinearLayout.LayoutParams(
-            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(6) })
+        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { topMargin = dp(6) })
         panel.addView(saveLoadContent)
         return panel
     }
@@ -2306,19 +2281,8 @@ class FullscreenEditor(
             layoutParams = projectMenuIconParams()
         }
 
-    private fun projectActionButton(label: String, description: String, action: () -> Unit): TextView =
-        TextView(context).apply {
-            text = label
-            contentDescription = description
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = if (label == "LOAD PROJECT") 11f else 19f
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = roundedBackground(Color.argb(205, 28, 39, 58), 9)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
-        }
+    private fun projectActionButton(icon: GlossyIcon, description: String, action: () -> Unit): View =
+        GlossyIconView(context, icon, description).apply { setOnClickListener { action() } }
 
     private fun buildTransformToolbar(): View {
         val wrapper = LinearLayout(context).apply {
