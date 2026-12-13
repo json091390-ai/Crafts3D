@@ -14,7 +14,7 @@ import android.widget.HorizontalScrollView
 import android.widget.Toast
 import com.crafts3d.ph.animation.AnimationStateSnapshot
 
-/** Animation System dock: 30dp tools row plus 60dp playback/state row. */
+/** Animation System dock: 36dp icon tools row plus 60dp playback/state row. */
 class AnimationPanel(
     context: Context,
     onAddKeyframe: (String, Int, Int, Int) -> Boolean = { _, _, _, _ -> true },
