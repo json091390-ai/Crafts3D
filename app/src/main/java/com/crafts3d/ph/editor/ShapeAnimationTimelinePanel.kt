@@ -163,7 +163,7 @@ class ShapeAnimationTimelinePanel(
         val activeStates = project.states.filter { state ->
             project.activeStateByShape[state.shapeId] == state.stateId
         }
-        sceneDurationMs = (activeStates.maxOfOrNull { it.durationMs } ?: 1_000L).coerceAtLeast(1L)
+        sceneDurationMs = project.activeDurationMs().coerceAtLeast(1_000L)
         val active = states.firstOrNull { it.stateId == activeId }
         if (active != null) {
             currentTimeMs = currentTimeMs.coerceIn(0L, sceneDurationMs)
