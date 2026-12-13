@@ -14,6 +14,7 @@ import android.widget.Toast
 import android.widget.Spinner
 import android.widget.ArrayAdapter
 import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import com.crafts3d.ph.animation.FrameFpsMode
 import com.crafts3d.ph.animation.FrameFpsSettings
 import com.crafts3d.ph.animation.ShapeAnimationSession
