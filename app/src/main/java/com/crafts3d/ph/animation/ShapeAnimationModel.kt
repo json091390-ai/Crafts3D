@@ -178,6 +178,16 @@ data class ShapeAnimationProjectData(
     fun statesForShape(shapeId: String): List<ShapeAnimationStateSnapshot> =
         states.filter { it.shapeId == shapeId }
 
+    /** Longest active State or its independently timed Path Motion track. */
+    fun activeDurationMs(): Long {
+        val activeStates = states.filter { activeStateByShape[it.shapeId] == it.stateId }
+        val stateDuration = activeStates.maxOfOrNull { it.durationMs } ?: 0L
+        val pathDuration = pathMotionTracks
+            .filter { activeStateByShape[it.shapeId] == it.stateId }
+            .maxOfOrNull { it.settings.durationMs } ?: 0L
+        return maxOf(stateDuration, pathDuration)
+    }
+
     fun activeState(shapeId: String): ShapeAnimationStateSnapshot? {
         val activeId = activeStateByShape[shapeId] ?: return null
         return states.firstOrNull { it.shapeId == shapeId && it.stateId == activeId }
