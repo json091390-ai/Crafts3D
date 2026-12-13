@@ -796,14 +796,21 @@ class FullscreenEditor(
     /** One viewport cadence services all active Shapes; the highest active per-Frame FPS wins. */
     private fun scenePlaybackFrameIntervalMs(timeMs: Long, refreshRate: Float): Long {
         val project = shapeAnimationSession.projectData(globalPlaybackFps ?: 60)
-        val activeFps = project.activeStateByShape.mapNotNull { (shapeId, stateId) ->
+        val activeFrameFps = project.activeStateByShape.mapNotNull { (shapeId, stateId) ->
             project.states.firstOrNull { it.shapeId == shapeId && it.stateId == stateId }
                 ?.frameAt(timeMs)
                 ?.fps
                 ?.resolve(globalPlaybackFps, refreshRate)
-        }.maxOrNull()
-        val resolved = activeFps ?: PlaybackFrameRate.resolveFps(globalPlaybackFps, refreshRate)
-        return (1_000L / resolved).coerceAtLeast(1L)
+        }
+        val activePathFps = project.pathMotionTracks.mapNotNull { track ->
+            if (project.activeStateByShape[track.shapeId] != track.stateId) null
+            else track.settings.resolveFps(globalPlaybackFps, refreshRate)
+        }
+        return PlaybackFrameRate.sceneFrameIntervalMs(
+            activeFrameFps + activePathFps,
+            globalPlaybackFps,
+            refreshRate
+        )
     }
 
     private fun activeShapeAnimationDurationMs(): Long {
