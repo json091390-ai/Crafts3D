@@ -67,6 +67,60 @@ class ShapeStatePathMotionTrackTest {
     }
 
     @Test
+    fun blendTransformAppliesPathPositionGroundOffsetAndOrientation() {
+        val base = com.crafts3d.ph.scene.Transform3D(
+            position = Vector3(-4f, 3f, 2f),
+            rotation = Vector3(1f, 2f, 7f)
+        )
+        val configured = track("cube").copy(
+            attachment = track("cube").attachment.copy(
+                groundContactOffset = 2f,
+                rotationOffset = Vector3(5f, 10f, 15f)
+            ),
+            followOrientation = true
+        )
+        val sample = PathMotionSample(
+            position = Vector3(4f, 5f, 6f),
+            direction = Vector3(1f, 0f, 0f),
+            lookAtTarget = Vector3(5f, 5f, 6f),
+            progress = 0.5f
+        )
+
+        val blended = configured.blendTransform(base, sample)
+
+        assertEquals(Vector3(4f, 7f, 6f), blended.position)
+        assertEquals(5f, blended.rotation.x, 0.001f)
+        assertEquals(100f, blended.rotation.y, 0.001f)
+        assertEquals(22f, blended.rotation.z, 0.001f)
+    }
+
+    @Test
+    fun blendTransformPreservesRotationWhenFollowOrientationIsDisabled() {
+        val base = com.crafts3d.ph.scene.Transform3D(
+            position = Vector3(-4f, 3f, 2f),
+            rotation = Vector3(11f, 22f, 33f)
+        )
+        val configured = track("cube").copy(
+            attachment = track("cube").attachment.copy(
+                groundContactOffset = 1.5f,
+                rotationOffset = Vector3(90f, 90f, 90f)
+            ),
+            followOrientation = false
+        )
+        val sample = PathMotionSample(
+            position = Vector3(1f, 2f, 3f),
+            direction = Vector3(0f, 0f, -1f),
+            lookAtTarget = Vector3(1f, 2f, 2f),
+            progress = 0.25f
+        )
+
+        val blended = configured.blendTransform(base, sample)
+
+        assertEquals(Vector3(1f, 3.5f, 3f), blended.position)
+        assertEquals(base.rotation, blended.rotation)
+    }
+
+    @Test
     fun trackRejectsAttachmentOwnedByAnotherShapeOrPath() {
         val valid = track("cube")
         assertTrue(valid.isValid())
