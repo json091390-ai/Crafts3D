@@ -2886,28 +2886,17 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val cancel = TextView(context).apply {
-            text = "Cancel"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(230, 235, 244))
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            background = roundedBackground(Color.argb(190, 64, 72, 88), 9)
+        val cancel = GlossyIconView(context, GlossyIcon.CLOSE, "Cancel Loop Cut").apply {
             setOnClickListener { closeLoopCutPanel() }
         }
-        val apply = TextView(context).apply {
-            text = "Apply"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(5), dp(14), dp(5))
-            background = roundedBackground(Color.rgb(37, 103, 177), 9)
+        val apply = GlossyIconView(context, GlossyIcon.SELECT, "Apply Loop Cut").apply {
+            isSelected = true
             setOnClickListener { applyLoopCutPreview() }
         }
-        actions.addView(cancel, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+        actions.addView(cancel, LinearLayout.LayoutParams(dp(32), dp(32)).apply {
             marginEnd = dp(8)
         })
-        actions.addView(apply, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(apply, LinearLayout.LayoutParams(dp(32), dp(32)))
         panel.addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         panel.addView(slider, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(26)))
         panel.addView(actions, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
