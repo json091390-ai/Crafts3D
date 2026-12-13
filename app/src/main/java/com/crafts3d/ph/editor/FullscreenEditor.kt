@@ -475,7 +475,7 @@ class FullscreenEditor(
         }
         addView(selectionLabel, bottomLeftParams())
         cameraFpvSwitchIcon = buildCameraFpvSwitchIcon().apply { visibility = View.GONE }
-        addView(cameraFpvSwitchIcon, LayoutParams(dp(42), dp(42)).apply {
+        addView(cameraFpvSwitchIcon, LayoutParams(dp(32), dp(32)).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             setMargins(dp(8), 0, dp(8), dp(12))
         })
@@ -3561,26 +3561,26 @@ class FullscreenEditor(
 
     private fun projectMenuParams() = responsivePanelParams(12, 240, 54)
 
-    private fun projectMenuIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun projectMenuIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(12), dp(12), 0, 0)
     }
 
     private fun sceneTreeParams() = responsivePanelParams(50, 180, 54)
 
-    private fun sceneTreeIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun sceneTreeIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(60), dp(12), 0, 0)
     }
 
     private fun shapeLibraryParams() = responsivePanelParams(130, 152, 54)
 
-    private fun shapeLibraryIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun shapeLibraryIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(156), dp(12), 0, 0)
     }
 
-    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(42), dp(42)).apply {
+    private fun floatingHistoryIconParams(leftDp: Int) = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(leftDp), dp(12), 0, 0)
     }
@@ -3588,7 +3588,7 @@ class FullscreenEditor(
     private fun transformInspectorParams() =
         responsivePanelParams(90, 180, 54, dp(134))
 
-    private fun transformInspectorIconParams() = LayoutParams(dp(42), dp(42)).apply {
+    private fun transformInspectorIconParams() = LayoutParams(dp(32), dp(32)).apply {
         gravity = Gravity.TOP or Gravity.START
         setMargins(dp(108), dp(12), 0, 0)
     }
