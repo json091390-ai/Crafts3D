@@ -1435,16 +1435,11 @@ class FullscreenEditor(
                             glView.requestRender()
                             refreshLightsPanel()
                         }
-                    }, LinearLayout.LayoutParams(dp(27), dp(24)).apply { marginEnd = dp(6) })
+                    }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(4) })
                 }
-                colorRow.addView(TextView(context).apply {
-                    text = "Custom RGB"
-                    textSize = 9f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(6), 0, dp(6), 0)
-                    background = roundedBackground(Color.rgb(55, 82, 112), 5)
-                    contentDescription = "Choose custom RGB light color"
+                colorRow.addView(GlossyIconView(
+                    context, GlossyIcon.PALETTE, "Choose custom RGB light color"
+                ).apply {
                     setOnClickListener {
                         var red = Color.red(selected.properties.color)
                         var green = Color.green(selected.properties.color)
@@ -1516,8 +1511,8 @@ class FullscreenEditor(
                             .setNegativeButton("Cancel", null)
                             .show()
                     }
-                }, LinearLayout.LayoutParams(dp(76), dp(26)).apply { marginStart = dp(2) })
-                content.addView(colorRow, LinearLayout.LayoutParams(-1, dp(30)))
+                }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(2) })
+                content.addView(colorRow, LinearLayout.LayoutParams(-1, dp(36)))
 
                 propertySlider(
                     "Intensity", 0f, 100f, 0.1f, selected.properties.intensity
