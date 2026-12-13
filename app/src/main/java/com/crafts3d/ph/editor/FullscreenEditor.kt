@@ -2705,7 +2705,7 @@ class FullscreenEditor(
             val shortLabel = when {
                 description.startsWith("Select All") -> "Select All"
                 description.startsWith("Smooth") -> "Smooth"
-                description.startsWith("Subdivide") -> "Subdivide"
+                description.startsWith("Subdivide") -> "Subdivided"
                 description.startsWith("Insert centered Loop Cut") || description.startsWith("Insert Loop Cut") -> "Insert Loop"
                 description.contains("Vertex") -> "Vertex"
                 description.contains("Edge") -> "Edge"
@@ -2772,7 +2772,7 @@ class FullscreenEditor(
                 if (!faceSelectedSection) performObjectSmooth()
                 else Toast.makeText(context, "Switch to Object Mode to Smooth the selected shape", Toast.LENGTH_SHORT).show()
             }
-            addIcon(GlossyIcon.FACE_CUT, "Delete selected object") {
+            addIcon(GlossyIcon.DELETE, "Delete selected object") {
                 val selected = scene.selectedObject()
                 if (selected == null || selected.type == SceneObjectType.GROUP || selected.locked) {
                     Toast.makeText(context, "Select an editable object first", Toast.LENGTH_SHORT).show()
