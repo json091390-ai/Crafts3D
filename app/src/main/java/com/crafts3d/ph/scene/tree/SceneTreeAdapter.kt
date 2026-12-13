@@ -97,7 +97,7 @@ class SceneTreeAdapter(
             } else renderer.text(" ", 12f)
 
             val rowLead = SceneTreeConnectorView(context, renderer, item.depth, item.ancestorContinues).apply {
-                addView(disclosure, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(30)))
+                addView(disclosure, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
                 val objectGlyph = when (item.typeLabel) {
                     "GROUP" -> GlossyIcon.GROUP
                     "SHAPE" -> GlossyIcon.SHAPE_LIBRARY
@@ -108,9 +108,9 @@ class SceneTreeAdapter(
                     else -> GlossyIcon.TRANSFORM
                 }
                 addView(GlossyIconView(context, objectGlyph, item.typeLabel + ": " + item.name),
-                    LinearLayout.LayoutParams(renderer.dp(20), renderer.dp(30)))
+                    LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32)))
             }
-            row.addView(rowLead, LinearLayout.LayoutParams(renderer.dp(item.depth * 12 + 44), renderer.dp(30)))
+            row.addView(rowLead, LinearLayout.LayoutParams(renderer.dp(item.depth * 12 + 64), renderer.dp(30)))
 
             val select = renderer.text(item.name, 11f).apply {
                 isSingleLine = true
@@ -123,13 +123,13 @@ class SceneTreeAdapter(
                 setOnLongClickListener { row.performLongClick() }
                 contentDescription = "${item.typeLabel}: ${item.name}"
             }
-            row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(28), 1f))
+            row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(32), 1f))
 
             fun actionIcon(glyph: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
                 GlossyIconView(context, glyph, description).apply {
                     isSelected = selected
                     setOnClickListener { action(); onChanged() }
-                }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28))) }
+                }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(32), renderer.dp(32))) }
             }
 
             if (item.typeLabel == "CAMERA" && item.selected) {
@@ -183,7 +183,7 @@ class SceneTreeAdapter(
                 actionIcon(GlossyIcon.DELETE, if (item.isLight) "Delete light" else "Delete object") { manager.delete(item.id) }
             }
 
-            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)))
+            addView(row, LinearLayout.LayoutParams(-1, renderer.dp(36)))
         }
     }
 }
