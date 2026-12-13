@@ -607,6 +607,14 @@ class FullscreenEditor(
             onCurveEditRequested = { shapeId, stateId, timeMs ->
                 shapeInterpolationTarget = Triple(shapeId, stateId, timeMs)
                 showInterpolationPanel()
+            },
+            onPathPreviewTransformChanged = { shapeId, transform ->
+                // Apply only a temporary transform to the existing Scene object.
+                // The Path dialog restores its captured transform when dismissed.
+                if (scene.getObject(shapeId) != null) {
+                    scene.updateTransform(shapeId, transform)
+                    glView.requestRender()
+                }
             }
         ).apply { visibility = View.GONE }
         addView(
