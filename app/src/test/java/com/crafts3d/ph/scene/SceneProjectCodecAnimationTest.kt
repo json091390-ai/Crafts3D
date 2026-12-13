@@ -143,6 +143,49 @@ class SceneProjectCodecAnimationTest {
     }
 
 
+
+    @Test
+    fun rejectsFractionalManualFpsInShapeFramesAndPathMotion() {
+        val identity = ProjectIdentity.create("Invalid Manual FPS")
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val state = ShapeAnimationStateSnapshot(
+            shape.id, "A", "State A",
+            listOf(AnimationFrameSegment(1, 0L, 1_000L))
+        )
+        val path = BezierMotionPath(
+            id = "path-a", name = "Path A",
+            points = listOf(BezierPathPoint(Vector3()), BezierPathPoint(Vector3(1f, 0f, 0f)))
+        )
+        val track = ShapeStatePathMotionTrack(
+            shape.id, "A", path,
+            PathMotionAttachment(shape.id, path.id),
+            PathMotionTimelineSettings(1_000L, FrameFpsSettings(FrameFpsMode.MANUAL, 60))
+        )
+        val encoded = SceneProjectCodec.encode(
+            identity, listOf(shape),
+            shapeAnimation = ShapeAnimationProjectData(
+                states = listOf(state),
+                pathMotionTracks = listOf(track)
+            )
+        )
+
+        val malformedFrame = JSONObject(encoded)
+        malformedFrame.getJSONObject("shapeAnimation")
+            .getJSONArray("states").getJSONObject(0)
+            .getJSONArray("frames").getJSONObject(0)
+            .put("manualFps", 59.5)
+            .put("fpsMode", "MANUAL")
+        assertNull(SceneProjectCodec.decode(malformedFrame.toString()))
+
+        val malformedPath = JSONObject(encoded)
+        malformedPath.getJSONObject("shapeAnimation")
+            .getJSONArray("pathMotionTracks").getJSONObject(0)
+            .getJSONObject("settings")
+            .put("manualFps", 59.5)
+            .put("fpsMode", "MANUAL")
+        assertNull(SceneProjectCodec.decode(malformedPath.toString()))
+    }
+
     @Test
     fun rejectsShapeAnimationOwnedByNonShapeSceneObject() {
         val identity = ProjectIdentity.create("Invalid Shape Animation Owner")
