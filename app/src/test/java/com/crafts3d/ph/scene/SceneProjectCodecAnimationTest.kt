@@ -16,6 +16,7 @@ import com.crafts3d.ph.animation.AnimationFrameSegment
 import com.crafts3d.ph.animation.ShapeAnimationStateSnapshot
 import com.crafts3d.ph.animation.TimedTransformKeyframe
 import com.crafts3d.ph.animation.ShapeAnimationProjectData
+import com.crafts3d.ph.animation.ShapeAnimationSession
 import com.crafts3d.ph.animation.PathMotionTimelineSettings
 import com.crafts3d.ph.animation.FrameFpsSettings
 import com.crafts3d.ph.animation.FrameFpsMode
@@ -301,6 +302,63 @@ class SceneProjectCodecAnimationTest {
 
         assertEquals(custom, decoded.animation.states.first().tracks.first().keyframes.first().interpolation)
         assertEquals(InterpolationSettings(), decoded.animation.states.first().tracks.first().keyframes.last().interpolation)
+    }
+
+
+    @Test
+    fun decodedProjectRestoresIndependentShapeStatesAndTheirPathMotionTracksIntoSession() {
+        val identity = ProjectIdentity.create("Shape Animation Load Integration")
+        val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val sphere = SceneObject(name = "Sphere", type = SceneObjectType.SHAPE, projectId = identity.id)
+        fun state(shapeId: String, stateId: String, duration: Long) =
+            ShapeAnimationStateSnapshot(
+                shapeId, stateId, "$shapeId State $stateId",
+                listOf(AnimationFrameSegment(1, 0L, duration)),
+                listOf(TimedTransformKeyframe(0L, Transform3D()))
+            )
+        fun track(shapeId: String, stateId: String, pathId: String, end: Vector3) =
+            ShapeStatePathMotionTrack(
+                shapeId, stateId,
+                BezierMotionPath(pathId, pathId, listOf(
+                    BezierPathPoint(Vector3(), outgoingHandle = Vector3(1f, 0f, 0f)),
+                    BezierPathPoint(end, incomingHandle = Vector3(-1f, 0f, 0f))
+                )),
+                PathMotionAttachment(shapeId, pathId, reverse = shapeId == sphere.id),
+                PathMotionTimelineSettings(30_000L, FrameFpsSettings(FrameFpsMode.MANUAL, 30), 1.25f),
+                followOrientation = true
+            )
+        val cubeA = state(cube.id, "A", 60_000L)
+        val cubeB = state(cube.id, "B", 45_000L)
+        val sphereA = state(sphere.id, "A", 30_000L)
+        val cubeTrack = track(cube.id, "B", "cube-path", Vector3(5f, 0f, 0f))
+        val sphereTrack = track(sphere.id, "A", "sphere-path", Vector3(0f, 0f, -5f))
+        val payload = ShapeAnimationProjectData(
+            states = listOf(cubeA, cubeB, sphereA),
+            activeStateByShape = mapOf(cube.id to "B", sphere.id to "A"),
+            globalFps = 60,
+            pathMotionTracks = listOf(cubeTrack, sphereTrack)
+        )
+
+        val encoded = SceneProjectCodec.encode(
+            identity, listOf(cube, sphere), shapeAnimation = payload
+        )
+        val decoded = SceneProjectCodec.decode(encoded)
+        assertNotNull(decoded)
+
+        val restored = ShapeAnimationSession()
+        assertTrue(restored.canRestore(decoded!!.shapeAnimation))
+        assertTrue(restored.restore(decoded.shapeAnimation))
+        assertEquals(mapOf(cube.id to "B", sphere.id to "A"), restored.activeStatesSnapshot())
+        assertEquals(listOf("A", "B"), restored.run {
+            selectShape(cube.id)
+            statesForSelectedShape().map { it.stateId }
+        })
+        assertEquals(listOf("A"), restored.run {
+            selectShape(sphere.id)
+            statesForSelectedShape().map { it.stateId }
+        })
+        assertEquals(cubeTrack, restored.pathMotionTrack(cube.id, "B"))
+        assertEquals(sphereTrack, restored.pathMotionTrack(sphere.id, "A"))
     }
 
 }
