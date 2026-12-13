@@ -290,7 +290,7 @@ class AnimationPanel(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT
             ))
         }
-        addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        addView(toolsScroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
 
         val playAndTimeRow = HBoxContainer(context).apply {
             gravity = Gravity.CENTER_VERTICAL
