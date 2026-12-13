@@ -18,6 +18,7 @@ import com.crafts3d.ph.animation.TimedTransformKeyframe
 import com.crafts3d.ph.animation.ShapeAnimationProjectData
 import com.crafts3d.ph.animation.PathMotionTimelineSettings
 import com.crafts3d.ph.animation.FrameFpsSettings
+import com.crafts3d.ph.animation.FrameFpsMode
 import com.crafts3d.ph.animation.ShapeStatePathMotionTrack
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
