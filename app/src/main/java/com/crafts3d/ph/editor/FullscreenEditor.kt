@@ -70,6 +70,8 @@ import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.rigging.ManualRig
+import com.crafts3d.ph.rigging.ManualRigSolver
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -89,6 +91,7 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
+    private lateinit var manualRigControls: LinearLayout
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
@@ -403,6 +406,10 @@ class FullscreenEditor(
                         if (manualRigViewportEnabled) manualRigSession.selectedId() else null
                     )
                     isSelected = manualRigViewportEnabled
+                    if (::manualRigControls.isInitialized) {
+                        manualRigControls.visibility = if (manualRigViewportEnabled) View.VISIBLE else View.GONE
+                        if (manualRigViewportEnabled) manualRigControls.bringToFront()
+                    }
                     viewportHint.visibility = View.GONE
                     glView.requestRender()
                 }
@@ -420,6 +427,8 @@ class FullscreenEditor(
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
+        manualRigControls = buildManualRigControls().apply { visibility = View.GONE }
+        addView(manualRigControls, manualRigControlsParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
         addView(cameraListPanel, cameraListPanelParams())
         cameraSettingsPanel = buildCameraSettingsPanel()
@@ -3633,6 +3642,116 @@ class FullscreenEditor(
             button.isSelected = mode == meshSelectionState.mode()
             button.invalidate()
         }
+    }
+
+
+    /** Floating, functional Manual IK controls for the live 3D viewport. */
+    private fun buildManualRigControls(): LinearLayout {
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = roundedBackground(Color.argb(225, 13, 20, 33), 12)
+            elevation = dp(8).toFloat()
+        }
+
+        fun addAction(label: String, action: () -> Unit) {
+            val button = TextView(context).apply {
+                text = label
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                isAllCaps = false
+                setPadding(dp(9), dp(10), dp(9), dp(10))
+                background = roundedBackground(Color.rgb(37, 53, 75), 8)
+                setOnClickListener { action() }
+            }
+            panel.addView(button, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)).apply {
+                marginEnd = dp(5)
+            })
+        }
+
+        fun activateRig(rig: ManualRig) {
+            if (!manualRigSession.setRig(rig)) {
+                Toast.makeText(context, "Could not update Manual Rig", Toast.LENGTH_SHORT).show()
+                return
+            }
+            manualRigViewportEnabled = true
+            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
+            glView.requestRender()
+        }
+
+        addAction("ROOT") {
+            val position = scene.selectedObject()?.transform?.position
+                ?: com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
+            val rig = ManualRig.create(position)
+            if (rig == null) {
+                Toast.makeText(context, "Could not create ROOT", Toast.LENGTH_SHORT).show()
+            } else {
+                activateRig(rig)
+                Toast.makeText(context, "ROOT created and anchored", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("CHILD") {
+            val rig = manualRigSession.snapshot()
+            if (rig == null) {
+                Toast.makeText(context, "Create ROOT first", Toast.LENGTH_SHORT).show()
+            } else {
+                val tip = rig.endJoints.singleOrNull()
+                val next = tip?.position?.let {
+                    com.crafts3d.ph.scene.Vector3(it.x, it.y + 1f, it.z)
+                }
+                val updated = next?.let { rig.appendJoint(it) }
+                if (updated == null) {
+                    Toast.makeText(context, "Could not add CHILD", Toast.LENGTH_SHORT).show()
+                } else {
+                    activateRig(updated)
+                    Toast.makeText(context, "CHILD joint added", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("HANDLE") {
+            val rig = manualRigSession.snapshot()
+            val tip = rig?.endJoints?.singleOrNull()
+            val handlePosition = tip?.position?.let {
+                com.crafts3d.ph.scene.Vector3(it.x + 0.65f, it.y, it.z)
+            }
+            val updated = if (rig != null && handlePosition != null) rig.createIkHandle(handlePosition) else null
+            if (updated == null) {
+                Toast.makeText(context, "Add a CHILD before creating an IK HANDLE", Toast.LENGTH_SHORT).show()
+            } else {
+                activateRig(updated)
+                updated.ikHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
+                Toast.makeText(context, "IK HANDLE created — drag the green control", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("SOLVE") {
+            val rig = manualRigSession.snapshot()
+            val handle = rig?.ikHandles?.lastOrNull()
+            val solved = if (rig != null && handle != null) {
+                ManualRigSolver.solve(rig, handle.id)
+            } else null
+            if (solved == null) {
+                Toast.makeText(context, "Create ROOT, CHILD and HANDLE first", Toast.LENGTH_SHORT).show()
+            } else {
+                activateRig(solved.rig)
+                val message = if (solved.reachedTarget) "IK solved" else "IK solved — target is out of reach"
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("CLEAR") {
+            manualRigSession.setRig(null)
+            renderer.setManualRigOverlay(null, null)
+            glView.requestRender()
+            Toast.makeText(context, "Manual Rig cleared", Toast.LENGTH_SHORT).show()
+        }
+        return panel
+    }
+
+    private fun manualRigControlsParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(62), dp(12), 0)
     }
 
     private fun buildHint(): View {
