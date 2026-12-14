@@ -54,7 +54,7 @@ class SceneTreeAdapter(
                 setPadding(0, 0, renderer.dp(1), 0)
                 background = renderer.rowBackground(item.selected)
                 tag = item.id
-                isLongClickable = !item.isLight
+                isLongClickable = !item.isLight && !item.isRigElement
                 setOnDragListener { target, event ->
                     when (event.action) {
                         DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
@@ -80,7 +80,7 @@ class SceneTreeAdapter(
                     }
                 }
                 setOnLongClickListener { view ->
-                    if (item.isLight) return@setOnLongClickListener false
+                    if (item.isLight || item.isRigElement) return@setOnLongClickListener false
                     val clip = ClipData.newPlainText("scene-object-id", item.id)
                     val started = view.startDragAndDrop(clip, View.DragShadowBuilder(view), null, 0)
                     if (!started) Toast.makeText(context, "Could not start drag", Toast.LENGTH_SHORT).show()
@@ -132,6 +132,7 @@ class SceneTreeAdapter(
                 }.also { row.addView(it, LinearLayout.LayoutParams(renderer.dp(24), renderer.dp(28))) }
             }
 
+            if (!item.isRigElement) {
             if (item.typeLabel == "CAMERA" && item.selected) {
                 // The selected Camera exposes an explicit viewfinder action.
                 // Merely selecting it never changes the viewport camera.
@@ -181,6 +182,7 @@ class SceneTreeAdapter(
             }
             if (item.isLight || !manager.isDefaultCamera(item.id)) {
                 actionIcon(GlossyIcon.DELETE, if (item.isLight) "Delete light" else "Delete object") { manager.delete(item.id) }
+            }
             }
 
             addView(row, LinearLayout.LayoutParams(-1, renderer.dp(30)))

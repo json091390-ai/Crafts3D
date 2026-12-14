@@ -31,6 +31,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+
+      - name: Cache Robolectric Android runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-sdk34-${{ hashFiles('app/build.gradle') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-sdk34-
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -40,7 +49,33 @@ jobs:
           sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
       - name: Validate, compile, and run JVM unit tests (no APK)
+        shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace :app:compileDebugKotlin :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest :app:lintDebug
+
+          max_attempts=3
+          for attempt in $(seq 1 "$max_attempts"); do
+            log_file="$RUNNER_TEMP/gradle-validation-$attempt.log"
+            echo "Gradle validation attempt $attempt/$max_attempts"
+
+            if ./gradlew --no-daemon --stacktrace \
+              :app:compileDebugKotlin \
+              :app:compileDebugAndroidTestKotlin \
+              :app:testDebugUnitTest \
+              :app:lintDebug 2>&1 | tee "$log_file"; then
+              echo "Gradle validation passed."
+              exit 0
+            fi
+
+            if grep -Eiq 'HTTP 429|status code 429|Too Many Requests|status code 5(02|03|04)|timed out|Read timed out|Connection reset' "$log_file" \
+              && [ "$attempt" -lt "$max_attempts" ]; then
+              delay=$((attempt * 30))
+              echo "Detected a transient dependency/network error. Retrying in ${delay}s..."
+              sleep "$delay"
+              continue
+            fi
+
+            echo "Gradle validation failed for a non-retryable error, or retries were exhausted."
+            exit 1
+          done

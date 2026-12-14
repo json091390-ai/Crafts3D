@@ -69,6 +69,7 @@ import com.crafts3d.ph.scene.CameraCompositionProfile
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
+import com.crafts3d.ph.rigging.ManualRigSession
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -85,6 +86,18 @@ class FullscreenEditor(
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
+    private val manualRigSession = ManualRigSession()
+    /** Rig controls are shown only after the floating Rigging System icon is enabled. */
+    private var manualRigViewportEnabled = false
+    /** Keeps the whole touch sequence captured after a rig control is tapped. */
+    private var rigTouchCaptured = false
+    private data class RigHandleDrag(
+        val handleId: String,
+        val planePoint: com.crafts3d.ph.scene.Vector3,
+        val planeNormal: com.crafts3d.ph.scene.Vector3,
+        val grabOffset: com.crafts3d.ph.scene.Vector3
+    )
+    private var rigHandleDrag: RigHandleDrag? = null
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -217,6 +230,13 @@ class FullscreenEditor(
 
     init {
         scene.setLightHistoryManager(lightManager)
+        manualRigSession.addListener {
+            if (manualRigViewportEnabled) {
+                renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            }
+            glView.requestRender()
+            if (::sceneTree.isInitialized) sceneTree.refresh()
+        }
         scene.setHistoryStateHooks(
             capture = { meshSelectionState.historySnapshot() },
             restore = { snapshot ->
@@ -259,15 +279,82 @@ class FullscreenEditor(
             val handled = if (cameraFpvCameraId != null) {
                 handleCameraFpvTouch(event)
             } else {
-                val pathHandled = pathViewportEditor.onTouch(event)
-                val lightHandled = if (pathHandled) false else lightInput.onTouchEvent(event)
+                val capturedRigGesture = rigTouchCaptured
+                val pathHandled = if (capturedRigGesture) false else pathViewportEditor.onTouch(event)
+                val rigHitId = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat())
+                } else null
+                val rigHandled = when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        rigTouchCaptured = false
+                        rigHandleDrag = null
+                        if (rigHitId == null) false else {
+                            scene.clearSelection()
+                            lightManager.selectLight(null)
+                            manualRigSession.select(rigHitId).also { selected ->
+                                rigTouchCaptured = selected
+                                if (selected) {
+                                    val handle = manualRigSession.snapshot()
+                                        ?.ikHandles?.firstOrNull { it.id == rigHitId }
+                                    if (handle != null) {
+                                        val state = camera.snapshot()
+                                        val yaw = Math.toRadians(state.yaw.toDouble())
+                                        val pitch = Math.toRadians(state.pitch.toDouble())
+                                        val horizontal = kotlin.math.cos(pitch).toFloat()
+                                        val normal = com.crafts3d.ph.scene.Vector3(
+                                            kotlin.math.sin(yaw).toFloat() * horizontal,
+                                            kotlin.math.sin(pitch).toFloat(),
+                                            kotlin.math.cos(yaw).toFloat() * horizontal
+                                        )
+                                        val hit = renderer.screenToPlane(
+                                            event.x, event.y, handle.position, normal
+                                        ) ?: handle.position
+                                        rigHandleDrag = RigHandleDrag(
+                                            handleId = handle.id,
+                                            planePoint = handle.position,
+                                            planeNormal = normal,
+                                            grabOffset = com.crafts3d.ph.scene.Vector3(
+                                                handle.position.x - hit.x,
+                                                handle.position.y - hit.y,
+                                                handle.position.z - hit.z
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
+                        val drag = rigHandleDrag
+                        if (captured && drag != null) {
+                            renderer.screenToPlane(
+                                event.x, event.y, drag.planePoint, drag.planeNormal
+                            )?.let { hit ->
+                                manualRigSession.moveIkHandle(
+                                    drag.handleId,
+                                    com.crafts3d.ph.scene.Vector3(
+                                        hit.x + drag.grabOffset.x,
+                                        hit.y + drag.grabOffset.y,
+                                        hit.z + drag.grabOffset.z
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
+                        rigTouchCaptured = false
+                        rigHandleDrag = null
+                    }
+                    else -> capturedRigGesture
+                }
+                val lightHandled = if (pathHandled || rigHandled) false else lightInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_DOWN && !pathHandled && !lightHandled &&
                     renderer.pickLightAtScreen(event.x, event.y) == null
                 ) {
                     // A viewport tap on a scene object or empty space deselects the prior Light.
                     lightManager.selectLight(null)
                 }
-                val normalHandled = if (pathHandled) true else if (lightHandled) true else cameraInput.onTouchEvent(event)
+                val normalHandled = if (pathHandled || rigHandled) true else if (lightHandled) true else cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     // Keep Scene List, viewport selection and the visible Gizmo on the
                     // same authoritative SceneManager selection after every completed touch.
@@ -301,6 +388,25 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             addView(buildCameraPerspectiveToolbar())
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginEnd = dp(4)
+            })
+            // Rigging System opens the manual-rig controls directly in the 3D viewport.
+            addView(GlossyIconView(
+                context, GlossyIcon.GROUP, "Rigging System",
+                graphicSizeDp = 20f,
+                minimumTouchTargetDp = 44
+            ).apply {
+                setOnClickListener {
+                    manualRigViewportEnabled = !manualRigViewportEnabled
+                    renderer.setManualRigOverlay(
+                        if (manualRigViewportEnabled) manualRigSession.snapshot() else null,
+                        if (manualRigViewportEnabled) manualRigSession.selectedId() else null
+                    )
+                    isSelected = manualRigViewportEnabled
+                    viewportHint.visibility = View.GONE
+                    glView.requestRender()
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
             // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
@@ -368,7 +474,8 @@ class FullscreenEditor(
                     pathMotionPanel.refresh()
                 }
             },
-            lightManager = lightManager
+            lightManager = lightManager,
+            manualRigSession = manualRigSession
         ).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(projectMenuIcon())

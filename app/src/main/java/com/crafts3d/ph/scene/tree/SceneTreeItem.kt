@@ -13,5 +13,6 @@ data class SceneTreeItem(
     val ancestorContinues: List<Boolean>,
     val isLastSibling: Boolean,
     val activeCamera: Boolean = false,
-    val isLight: Boolean = false
+    val isLight: Boolean = false,
+    val isRigElement: Boolean = false
 )

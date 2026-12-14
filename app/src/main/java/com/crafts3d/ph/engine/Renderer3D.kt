@@ -8,6 +8,9 @@ import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.toWorldSpace
 import com.crafts3d.ph.input.AxisHit
 import com.crafts3d.ph.input.GizmoAxisPicker
+import com.crafts3d.ph.rigging.ManualRig
+import com.crafts3d.ph.rigging.ManualRigVisuals
+import com.crafts3d.ph.rigging.ManualRigOverlayGeometryBuilder
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -30,6 +33,8 @@ class Renderer3D(
     private val meshSelection: MeshComponentSelectionState,
     private val lightManager: com.crafts3d.ph.scene.LightManager
 ) : GLSurfaceView.Renderer {
+    @Volatile private var manualRigOverlay: ManualRig? = null
+    @Volatile private var selectedRigJointId: String? = null
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
@@ -300,6 +305,66 @@ class Renderer3D(
             near[0] + (far[0] - near[0]) * t,
             0f,
             near[2] + (far[2] - near[2]) * t
+        )
+    }
+
+    /**
+     * Converts a viewport touch to the intersection with an arbitrary world-space plane.
+     * Used by 3D editor controls so dragging preserves the control's depth instead of
+     * incorrectly snapping it to the world floor.
+     */
+    fun screenToPlane(
+        screenX: Float,
+        screenY: Float,
+        planePoint: com.crafts3d.ph.scene.Vector3,
+        planeNormal: com.crafts3d.ph.scene.Vector3
+    ): com.crafts3d.ph.scene.Vector3? {
+        if (!screenX.isFinite() || !screenY.isFinite() ||
+            !planePoint.x.isFinite() || !planePoint.y.isFinite() || !planePoint.z.isFinite() ||
+            !planeNormal.x.isFinite() || !planeNormal.y.isFinite() || !planeNormal.z.isFinite()
+        ) return null
+        val normalLength = kotlin.math.sqrt(
+            planeNormal.x * planeNormal.x + planeNormal.y * planeNormal.y + planeNormal.z * planeNormal.z
+        )
+        if (normalLength < 0.000001f) return null
+        val nx = planeNormal.x / normalLength
+        val ny = planeNormal.y / normalLength
+        val nz = planeNormal.z / normalLength
+        val frame = interactionFrame
+        val width = frame[2].coerceAtLeast(1)
+        val height = frame[3].coerceAtLeast(1)
+        val left = frame[0]
+        val screenTop = viewportHeight - (frame[1] + height)
+        if (screenX < left || screenX > left + width ||
+            screenY < screenTop || screenY > screenTop + height
+        ) return null
+        val ndcX = ((screenX - left) / width) * 2f - 1f
+        val ndcY = 1f - ((screenY - screenTop) / height) * 2f
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, interactionViewProjection, 0)) return null
+        fun unproject(z: Float): FloatArray? {
+            val out = FloatArray(4)
+            Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(ndcX, ndcY, z, 1f), 0)
+            if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 0.000001f) return null
+            return floatArrayOf(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+        }
+        val near = unproject(-1f) ?: return null
+        val far = unproject(1f) ?: return null
+        val dx = far[0] - near[0]
+        val dy = far[1] - near[1]
+        val dz = far[2] - near[2]
+        val denominator = dx * nx + dy * ny + dz * nz
+        if (kotlin.math.abs(denominator) < 0.000001f) return null
+        val t = (
+            (planePoint.x - near[0]) * nx +
+                (planePoint.y - near[1]) * ny +
+                (planePoint.z - near[2]) * nz
+            ) / denominator
+        if (!t.isFinite() || t < 0f) return null
+        return com.crafts3d.ph.scene.Vector3(
+            near[0] + dx * t,
+            near[1] + dy * t,
+            near[2] + dz * t
         )
     }
 
@@ -1012,6 +1077,7 @@ class Renderer3D(
         drawPathPreviewMarker()
         drawPathEndpointGizmo()
         drawLightGizmos()
+        drawManualRigOverlay()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -1718,6 +1784,126 @@ class Renderer3D(
             lightMarkerPositions[type] = floatBuffer(positions.toFloatArray())
             lightMarkerColors[type] = floatBuffer(colors.toFloatArray())
         }
+    }
+
+    /** Publish an immutable rig snapshot for rendering on the GL thread. */
+    fun setManualRigOverlay(rig: ManualRig?, selectedJointId: String? = null) {
+        manualRigOverlay = rig
+        selectedRigJointId = selectedJointId
+    }
+
+    /**
+     * Returns the closest visible Manual Rig control under a viewport touch.
+     * The hit radius is supplied in physical pixels by the Android editor so
+     * the target remains consistent with the device density.
+     */
+    fun pickManualRigControlAtScreen(
+        screenX: Float,
+        screenY: Float,
+        hitRadiusPx: Float
+    ): String? {
+        val rig = manualRigOverlay ?: return null
+        if (!rig.isValid() || !screenX.isFinite() || !screenY.isFinite() ||
+            !hitRadiusPx.isFinite() || hitRadiusPx <= 0f
+        ) return null
+
+        var bestId: String? = null
+        var bestDistance = Float.POSITIVE_INFINITY
+
+        fun consider(id: String, position: com.crafts3d.ph.scene.Vector3, radius: Float) {
+            val projected = projectPathPoint(position) ?: return
+            val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
+            if (distance <= radius && distance < bestDistance) {
+                bestDistance = distance
+                bestId = id
+            }
+        }
+
+        // IK handles and pole targets have larger, controller-like hit areas.
+        rig.ikHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
+        rig.poleTargets.forEach { consider(it.id, it.position, hitRadiusPx) }
+        // Joint hit targets are slightly smaller than the independent controls.
+        val jointRadius = hitRadiusPx * (ManualRigVisuals.JOINT_HIT_DIAMETER_DP /
+            ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP)
+        rig.joints.forEach { consider(it.id, it.position, jointRadius) }
+        return bestId
+    }
+
+    /**
+     * Draws the rig as an editor overlay without registering synthetic SceneObjects.
+     * Joint radius is derived from camera distance/FOV so the visible sphere stays
+     * approximately constant in screen space while zooming.
+     */
+    private fun drawManualRigOverlay() {
+        val rig = manualRigOverlay ?: return
+        if (!rig.isValid()) return
+        val cameraState = camera.snapshot()
+        val fovRadians = Math.toRadians(cameraState.fieldOfView.toDouble() / 2.0)
+        val radius = (
+            cameraState.distance * kotlin.math.tan(fovRadians) * ManualRigVisuals.JOINT_DIAMETER_PX /
+                frameHeight.coerceAtLeast(1)
+            ).toFloat().coerceAtLeast(0.0001f)
+        val geometry = ManualRigOverlayGeometryBuilder.build(
+            rig = rig,
+            jointRadius = radius
+        )
+        val lineColors = FloatArray(geometry.hierarchyLinePositions.size) { index ->
+            when (index % 3) {
+                0 -> 0.77f
+                1 -> 0.79f
+                else -> 0.82f
+            }
+        }
+        val handleColors = FloatArray(geometry.handleLinePositions.size) { index ->
+            when (index % 3) {
+                0 -> 0.13f
+                1 -> 0.77f
+                else -> 0.37f
+            }
+        }
+
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
+        if (geometry.hierarchyLineVertexCount > 0) {
+            GLES30.glLineWidth(6f)
+            drawGeometry(
+                floatBuffer(geometry.hierarchyLinePositions),
+                floatBuffer(lineColors),
+                geometry.hierarchyLineVertexCount,
+                GLES30.GL_LINES
+            )
+        }
+        geometry.joints.forEach { joint ->
+            val color = when {
+                joint.jointId == selectedRigJointId -> ManualRigVisuals.SELECTED_JOINT_COLOR
+                joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT -> ManualRigVisuals.ROOT_LOCKED_COLOR
+                else -> ManualRigVisuals.JOINT_COLOR
+            }
+            val red = android.graphics.Color.red(color) / 255f
+            val green = android.graphics.Color.green(color) / 255f
+            val blue = android.graphics.Color.blue(color) / 255f
+            val colors = FloatArray(joint.positions.size) { index ->
+                when (index % 3) { 0 -> red; 1 -> green; else -> blue }
+            }
+            drawGeometry(
+                floatBuffer(joint.positions),
+                floatBuffer(colors),
+                joint.positions.size / 3,
+                GLES30.GL_TRIANGLES
+            )
+        }
+        if (geometry.handleLineVertexCount > 0) {
+            GLES30.glLineWidth(2f)
+            drawGeometry(
+                floatBuffer(geometry.handleLinePositions),
+                floatBuffer(handleColors),
+                geometry.handleLineVertexCount,
+                GLES30.GL_LINES
+            )
+        }
+        GLES30.glLineWidth(1f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private fun drawLightGizmos() {
