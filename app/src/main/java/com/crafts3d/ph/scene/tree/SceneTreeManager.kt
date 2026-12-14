@@ -201,9 +201,24 @@ class SceneTreeManager(
                 manager.toggleLightLock(id) else scene.toggleLock(id)
         }
     }
-    fun canSetParent(id: String, parentId: String?) = !isRigElement(id) && (parentId == null || !isRigElement(parentId)) && scene.canSetParent(id, parentId)
-    fun setParent(id: String, parentId: String?) =
-        if (!canSetParent(id, parentId)) false else scene.performHistoryAction { scene.setParent(id, parentId) }
+    fun canSetParent(id: String, parentId: String?): Boolean {
+        val session = manualRigSession
+        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
+            if (parentId != null && session.snapshot()?.joints?.none { it.id == parentId } == true) return false
+            return session.canSetJointParent(id, parentId)
+        }
+        return !isRigElement(id) && (parentId == null || !isRigElement(parentId)) &&
+            scene.canSetParent(id, parentId)
+    }
+    fun setParent(id: String, parentId: String?): Boolean {
+        val session = manualRigSession
+        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
+            return if (parentId == null) session.unparentJoint(id)
+            else session.parentJoint(id, parentId)
+        }
+        return if (!canSetParent(id, parentId)) false
+        else scene.performHistoryAction { scene.setParent(id, parentId) }
+    }
     fun rename(id: String, name: String): Boolean {
         if (isRigElement(id)) return false
         val light = lights?.allLights()?.firstOrNull { it.id == id }
