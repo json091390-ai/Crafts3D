@@ -16,8 +16,9 @@ import org.junit.Test
 class SceneTreeManagerRigTest {
     private fun rigWithHandle(): ManualRig {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
-        val chain = root.appendJoint(Vector3(0f, 1f, 0f))!!
-        return chain.createIkHandle(Vector3(1f, 1f, 0f))!!
+        val middleChain = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val fullChain = middleChain.appendJoint(Vector3(0f, 2f, 0f))!!
+        return fullChain.createIkHandle(Vector3(1f, 2f, 0f))!!
     }
 
     @Test
