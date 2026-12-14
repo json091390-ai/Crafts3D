@@ -87,6 +87,8 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
     private val manualRigSession = ManualRigSession()
+    /** Keeps the whole touch sequence captured after a rig control is tapped. */
+    private var rigTouchCaptured = false
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -266,14 +268,24 @@ class FullscreenEditor(
             val handled = if (cameraFpvCameraId != null) {
                 handleCameraFpvTouch(event)
             } else {
-                val pathHandled = pathViewportEditor.onTouch(event)
+                val capturedRigGesture = rigTouchCaptured
+                val pathHandled = if (capturedRigGesture) false else pathViewportEditor.onTouch(event)
                 val rigHitId = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN) {
                     renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat())
                 } else null
-                val rigHandled = rigHitId != null && run {
-                    scene.clearSelection()
-                    lightManager.selectLight(null)
-                    manualRigSession.select(rigHitId)
+                val rigHandled = when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        rigTouchCaptured = false
+                        if (rigHitId == null) false else {
+                            scene.clearSelection()
+                            lightManager.selectLight(null)
+                            manualRigSession.select(rigHitId).also { rigTouchCaptured = it }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
+                        rigTouchCaptured = false
+                    }
+                    else -> capturedRigGesture
                 }
                 val lightHandled = if (pathHandled || rigHandled) false else lightInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_DOWN && !pathHandled && !lightHandled &&
