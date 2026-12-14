@@ -52,7 +52,7 @@ class ManualRigSessionTest {
     fun listenersAreNotifiedWhenRigOrSelectionChanges() {
         val session = ManualRigSession()
         var notifications = 0
-        val listener = { notifications++ }
+        val listener: () -> Unit = { notifications++ }
         session.addListener(listener)
         val rig = rigWithHandle()
         session.setRig(rig)
