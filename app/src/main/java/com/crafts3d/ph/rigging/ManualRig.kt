@@ -78,7 +78,12 @@ data class ManualRig(
             parentJointId = tip.id,
             role = RigJointRole.END
         )
-        return copy(joints = updated).takeIf { it.isValid() }
+        // IK handles belong to the active chain tip. When a new tip is
+        // appended, carry existing end-effector handles forward to that tip.
+        val updatedHandles = ikHandles.map { handle ->
+            if (handle.targetJointId == tip.id) handle.copy(targetJointId = id) else handle
+        }
+        return copy(joints = updated, ikHandles = updatedHandles).takeIf { it.isValid() }
     }
 
     /** Adds an independently selectable control outside the endpoint, linked by ID. */
