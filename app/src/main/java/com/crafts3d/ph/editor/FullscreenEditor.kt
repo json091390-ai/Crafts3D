@@ -3750,8 +3750,12 @@ class FullscreenEditor(
         addAction("BIND") {
             val rig = manualRigSession.snapshot()
             val item = scene.selectedObject()
-            if (rig == null || item == null) {
+            if (manualRigSkinBinding != null) {
+                Toast.makeText(context, "UNBIND the current mesh before binding another", Toast.LENGTH_SHORT).show()
+            } else if (rig == null || item == null) {
                 Toast.makeText(context, "Select a mesh and create a rig first", Toast.LENGTH_SHORT).show()
+            } else if (item.type == SceneObjectType.CAMERA || item.type == SceneObjectType.GROUP) {
+                Toast.makeText(context, "Select a mesh object, not a Camera or Group", Toast.LENGTH_SHORT).show()
             } else if (item.meshTopology != null) {
                 Toast.makeText(context, "Bind currently supports triangle meshes; convert topology mesh first", Toast.LENGTH_LONG).show()
             } else {
