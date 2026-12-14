@@ -174,7 +174,7 @@ class SceneTreeManager(
                 rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id })) {
             scene.clearSelection()
             lights?.selectLight(null)
-            return manualRigSession.select(id)
+            return manualRigSession?.select(id) ?: false
         }
         val light = lights?.allLights()?.firstOrNull { it.id == id }
         return if (light != null) {
