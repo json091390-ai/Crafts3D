@@ -170,12 +170,13 @@ object ManualRigValidator {
 
         val parentIds = rig.joints.mapNotNull { it.parentJointId }.toSet()
         val leaves = rig.joints.filter { it.id !in parentIds }
+        val leafIds = leaves.map { it.id }.toSet()
         if (leaves.isEmpty()) return false
         if (rig.joints.size == 1) {
             if (root.role != RigJointRole.ROOT) return false
         } else {
             if (leaves.any { it.role != RigJointRole.END }) return false
-            if (rig.joints.any { it.id != root.id && it.id !in leaves && it.role != RigJointRole.MIDDLE }) return false
+            if (rig.joints.any { it.id != root.id && it.id !in leafIds && it.role != RigJointRole.MIDDLE }) return false
             if (root.role != RigJointRole.ROOT) return false
         }
 
