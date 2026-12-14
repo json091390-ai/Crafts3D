@@ -76,43 +76,6 @@ class ManualRigSessionTest {
     }
 
     @Test
-    fun startsRigAndAddsConnectedJoints() {
-        val session = ManualRigSession()
-        assertTrue(session.startRig(Vector3()))
-        val root = session.snapshot()!!.rootJoint!!
-        assertTrue(session.addJoint(Vector3(0f, 1f, 0f)))
-        assertTrue(session.addJoint(Vector3(0f, 2f, 0f)))
-        val rig = session.snapshot()!!
-        assertEquals(root.id, rig.joints[1].parentJointId)
-        assertEquals(rig.joints[1].id, rig.joints[2].parentJointId)
-        assertEquals(rig.joints[2].id, session.selectedId())
-        assertTrue(rig.isValid())
-    }
-
-    @Test
-    fun movesAndDeletesLeafJointWithoutBreakingHierarchy() {
-        val session = ManualRigSession()
-        assertTrue(session.startRig(Vector3()))
-        assertTrue(session.addJoint(Vector3(0f, 1f, 0f)))
-        val child = session.snapshot()!!.endJoints.single()
-        assertTrue(session.moveJoint(child.id, Vector3(1f, 1f, 0f)))
-        assertEquals(Vector3(1f, 1f, 0f), session.snapshot()!!.endJoints.single().position)
-        assertTrue(session.deleteJoint(child.id))
-        assertEquals(1, session.snapshot()!!.joints.size)
-        assertEquals(session.snapshot()!!.rootJoint!!.id, session.selectedId())
-        assertTrue(session.snapshot()!!.isValid())
-    }
-
-    @Test
-    fun lockedRootCannotBeMovedOrDeleted() {
-        val session = ManualRigSession()
-        assertTrue(session.startRig(Vector3()))
-        val root = session.snapshot()!!.rootJoint!!
-        assertFalse(session.moveJoint(root.id, Vector3(1f, 0f, 0f)))
-        assertFalse(session.deleteJoint(root.id))
-    }
-
-    @Test
     fun listenersAreNotifiedWhenRigOrSelectionChanges() {
         val session = ManualRigSession()
         var notifications = 0

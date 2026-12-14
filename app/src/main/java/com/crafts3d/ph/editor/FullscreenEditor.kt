@@ -89,6 +89,10 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
+    private var manualRigWorkspaceEnabled = false
+    private var manualRigAddJointArmed = false
+    private var manualRigWorkspaceOverlay: FrameLayout? = null
+    private var manualRigWorkspaceHiddenViews: List<Pair<View, Int>> = emptyList()
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
@@ -280,11 +284,39 @@ class FullscreenEditor(
                 handleCameraFpvTouch(event)
             } else {
                 val capturedRigGesture = rigTouchCaptured
-                val pathHandled = if (capturedRigGesture) false else pathViewportEditor.onTouch(event)
-                val rigHitId = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val placingRigJoint = manualRigWorkspaceEnabled && manualRigAddJointArmed
+                val pathHandled = if (capturedRigGesture || placingRigJoint) false else pathViewportEditor.onTouch(event)
+                val rigHitId = if (!pathHandled && !placingRigJoint && event.actionMasked == MotionEvent.ACTION_DOWN) {
                     renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat())
                 } else null
-                val rigHandled = when (event.actionMasked) {
+                val rigHandled = if (placingRigJoint) {
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_UP -> {
+                            val tip = manualRigSession.snapshot()?.endJoints?.singleOrNull()
+                            if (tip != null) {
+                                val state = camera.snapshot()
+                                val yaw = Math.toRadians(state.yaw.toDouble())
+                                val pitch = Math.toRadians(state.pitch.toDouble())
+                                val horizontal = kotlin.math.cos(pitch).toFloat()
+                                val normal = com.crafts3d.ph.scene.Vector3(
+                                    kotlin.math.sin(yaw).toFloat() * horizontal,
+                                    kotlin.math.sin(pitch).toFloat(),
+                                    kotlin.math.cos(yaw).toFloat() * horizontal
+                                )
+                                renderer.screenToPlane(event.x, event.y, tip.position, normal)?.let {
+                                    manualRigSession.addJoint(it)
+                                }
+                            }
+                            manualRigAddJointArmed = false
+                            true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            manualRigAddJointArmed = false
+                            true
+                        }
+                        else -> true
+                    }
+                } else when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         rigTouchCaptured = false
                         rigHandleDrag = null
@@ -397,14 +429,12 @@ class FullscreenEditor(
                 minimumTouchTargetDp = 44
             ).apply {
                 setOnClickListener {
-                    manualRigViewportEnabled = !manualRigViewportEnabled
-                    renderer.setManualRigOverlay(
-                        if (manualRigViewportEnabled) manualRigSession.snapshot() else null,
-                        if (manualRigViewportEnabled) manualRigSession.selectedId() else null
-                    )
-                    isSelected = manualRigViewportEnabled
-                    viewportHint.visibility = View.GONE
-                    glView.requestRender()
+                    if (manualRigWorkspaceEnabled) {
+                        closeManualRigWorkspace()
+                    } else {
+                        openManualRigWorkspace()
+                    }
+                    isSelected = manualRigWorkspaceEnabled
                 }
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
@@ -3759,6 +3789,102 @@ class FullscreenEditor(
     private fun bottomCenterParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         setMargins(dp(8), 0, dp(8), dp(62))
+    }
+
+    private fun openManualRigWorkspace() {
+        if (manualRigWorkspaceEnabled) return
+        manualRigWorkspaceEnabled = true
+        manualRigViewportEnabled = true
+        manualRigAddJointArmed = false
+        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+        viewportHint.visibility = View.GONE
+
+        manualRigWorkspaceHiddenViews = (0 until childCount).map { getChildAt(it) }
+            .filter { it !== glView && it !== vertexBoxOverlay }
+            .map { it to it.visibility }
+        manualRigWorkspaceHiddenViews.forEach { (view, _) -> view.visibility = View.GONE }
+
+        val overlay = FrameLayout(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = false
+        }
+        val topBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(220, 13, 20, 32))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        fun control(label: String, action: () -> Unit): TextView =
+            TextView(context).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                gravity = Gravity.CENTER
+                minWidth = dp(72)
+                minHeight = dp(44)
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(37, 51, 69))
+                    cornerRadius = dp(8).toFloat()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+            }
+        topBar.addView(control("Finish Rig") { closeManualRigWorkspace() })
+        topBar.addView(control("Create Rig") {
+            val selected = scene.selectedObject()
+            if (selected == null || selected.type == SceneObjectType.GROUP ||
+                selected.type == SceneObjectType.CAMERA
+            ) {
+                Toast.makeText(context, "Pumili muna ng Shape o Character.", Toast.LENGTH_SHORT).show()
+            } else {
+                if (manualRigSession.startRig(selected.transform.position)) {
+                    renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                    glView.requestRender()
+                }
+            }
+        })
+        topBar.addView(control("Add Bone") {
+            if (manualRigSession.snapshot() == null) {
+                Toast.makeText(context, "Pindutin muna ang Create Rig.", Toast.LENGTH_SHORT).show()
+            } else {
+                manualRigAddJointArmed = true
+                Toast.makeText(context, "Tapikin ang viewport para ilagay ang susunod na joint.", Toast.LENGTH_SHORT).show()
+            }
+        })
+        topBar.addView(control("Delete Bone") {
+            val selectedId = manualRigSession.selectedId()
+            if (selectedId == null || !manualRigSession.deleteJoint(selectedId)) {
+                Toast.makeText(context, "Pumili ng leaf bone para burahin.", Toast.LENGTH_SHORT).show()
+            }
+            glView.requestRender()
+        })
+        val topParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setMargins(dp(8), dp(8), dp(8), dp(8))
+        }
+        overlay.addView(topBar, topParams)
+        addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        manualRigWorkspaceOverlay = overlay
+        glView.requestRender()
+    }
+
+    private fun closeManualRigWorkspace() {
+        manualRigAddJointArmed = false
+        manualRigWorkspaceEnabled = false
+        manualRigViewportEnabled = false
+        manualRigWorkspaceOverlay?.let { removeView(it) }
+        manualRigWorkspaceOverlay = null
+        manualRigWorkspaceHiddenViews.forEach { (view, visibility) ->
+            if (view.parent === this) view.visibility = visibility
+        }
+        manualRigWorkspaceHiddenViews = emptyList()
+        renderer.setManualRigOverlay(null, null)
+        glView.requestRender()
     }
 
         private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
