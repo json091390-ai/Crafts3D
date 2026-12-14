@@ -1750,14 +1750,6 @@ class Renderer3D(
             rig = rig,
             jointRadius = radius
         )
-        val jointColors = FloatArray(geometry.jointPositions.size) { index ->
-            val channel = index % 3
-            when (channel) {
-                0 -> 0.22f
-                1 -> 0.66f
-                else -> 0.91f
-            }
-        }
         val lineColors = FloatArray(geometry.hierarchyLinePositions.size) { index ->
             when (index % 3) {
                 0 -> 0.77f
@@ -1785,11 +1777,22 @@ class Renderer3D(
                 GLES30.GL_LINES
             )
         }
-        if (geometry.jointVertexCount > 0) {
+        geometry.joints.forEach { joint ->
+            val color = when {
+                joint.jointId == selectedRigJointId -> ManualRigVisuals.SELECTED_JOINT_COLOR
+                joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT -> ManualRigVisuals.ROOT_LOCKED_COLOR
+                else -> ManualRigVisuals.JOINT_COLOR
+            }
+            val red = android.graphics.Color.red(color) / 255f
+            val green = android.graphics.Color.green(color) / 255f
+            val blue = android.graphics.Color.blue(color) / 255f
+            val colors = FloatArray(joint.positions.size) { index ->
+                when (index % 3) { 0 -> red; 1 -> green; else -> blue }
+            }
             drawGeometry(
-                floatBuffer(geometry.jointPositions),
-                floatBuffer(jointColors),
-                geometry.jointVertexCount,
+                floatBuffer(joint.positions),
+                floatBuffer(colors),
+                joint.positions.size / 3,
                 GLES30.GL_TRIANGLES
             )
         }
