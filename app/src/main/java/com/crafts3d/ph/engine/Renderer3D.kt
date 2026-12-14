@@ -1733,6 +1733,43 @@ class Renderer3D(
     }
 
     /**
+     * Returns the closest visible Manual Rig control under a viewport touch.
+     * The hit radius is supplied in physical pixels by the Android editor so
+     * the target remains consistent with the device density.
+     */
+    fun pickManualRigControlAtScreen(
+        screenX: Float,
+        screenY: Float,
+        hitRadiusPx: Float
+    ): String? {
+        val rig = manualRigOverlay ?: return null
+        if (!rig.isValid() || !screenX.isFinite() || !screenY.isFinite() ||
+            !hitRadiusPx.isFinite() || hitRadiusPx <= 0f
+        ) return null
+
+        var bestId: String? = null
+        var bestDistance = Float.POSITIVE_INFINITY
+
+        fun consider(id: String, position: com.crafts3d.ph.scene.Vector3, radius: Float) {
+            val projected = projectPathPoint(position) ?: return
+            val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
+            if (distance <= radius && distance < bestDistance) {
+                bestDistance = distance
+                bestId = id
+            }
+        }
+
+        // IK handles and pole targets have larger, controller-like hit areas.
+        rig.ikHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
+        rig.poleTargets.forEach { consider(it.id, it.position, hitRadiusPx) }
+        // Joint hit targets are slightly smaller than the independent controls.
+        val jointRadius = hitRadiusPx * (ManualRigVisuals.JOINT_HIT_DIAMETER_DP /
+            ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP)
+        rig.joints.forEach { consider(it.id, it.position, jointRadius) }
+        return bestId
+    }
+
+    /**
      * Draws the rig as an editor overlay without registering synthetic SceneObjects.
      * Joint radius is derived from camera distance/FOV so the visible sphere stays
      * approximately constant in screen space while zooming.
