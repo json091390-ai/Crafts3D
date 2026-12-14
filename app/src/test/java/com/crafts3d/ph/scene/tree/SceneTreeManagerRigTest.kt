@@ -41,6 +41,32 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
+    fun sceneTreeAlwaysReflectsLatestRigBonesAndSharedSelection() {
+        val session = ManualRigSession()
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+        val firstRig = rigWithHandle()
+        assertTrue(session.setRig(firstRig))
+
+        val firstRows = tree.items().filter { it.isRigElement }
+        assertEquals(firstRig.joints.map { it.id } + firstRig.ikHandles.map { it.id },
+            firstRows.map { it.id })
+
+        val expandedRig = firstRig.appendJoint(Vector3(0f, 3f, 0f), name = "Extra Bone")!!
+        assertTrue(session.setRig(expandedRig))
+        val extraBone = expandedRig.joints.single { it.name == "Extra Bone" }
+
+        // The same Scene Tree manager reads the current rig snapshot; it must not
+        // retain a stale list after a bone is added or the selection changes.
+        val updatedRows = tree.items().filter { it.isRigElement }
+        assertTrue(updatedRows.any { it.id == extraBone.id && it.name == "Extra Bone" })
+        assertEquals(expandedRig.joints.size + expandedRig.ikHandles.size, updatedRows.size)
+
+        assertTrue(tree.select(extraBone.id))
+        assertEquals(extraBone.id, session.selectedId())
+        assertTrue(tree.items().single { it.id == extraBone.id }.selected)
+    }
+
+    @Test
     fun selectingLockedRootClearsSceneAndLightSelectionButKeepsRootSelectable() {
         val scene = SceneManager()
         val lights = LightManager()
