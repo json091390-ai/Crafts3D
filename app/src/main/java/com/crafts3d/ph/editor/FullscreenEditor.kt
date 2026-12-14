@@ -69,6 +69,7 @@ import com.crafts3d.ph.scene.CameraCompositionProfile
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
+import com.crafts3d.ph.rigging.ManualRigSession
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -85,6 +86,7 @@ class FullscreenEditor(
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
+    private val manualRigSession = ManualRigSession()
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -217,6 +219,11 @@ class FullscreenEditor(
 
     init {
         scene.setLightHistoryManager(lightManager)
+        manualRigSession.addListener {
+            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            glView.requestRender()
+            if (::sceneTree.isInitialized) sceneTree.refresh()
+        }
         scene.setHistoryStateHooks(
             capture = { meshSelectionState.historySnapshot() },
             restore = { snapshot ->
@@ -368,7 +375,8 @@ class FullscreenEditor(
                     pathMotionPanel.refresh()
                 }
             },
-            lightManager = lightManager
+            lightManager = lightManager,
+            manualRigSession = manualRigSession
         ).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(projectMenuIcon())
