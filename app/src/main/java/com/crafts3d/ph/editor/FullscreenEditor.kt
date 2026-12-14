@@ -89,6 +89,8 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
     private val manualRigSession = ManualRigSession()
+    /** Immutable rest-pose binding for the currently attached mesh. */
+    private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
     private lateinit var manualRigControls: LinearLayout
@@ -3725,6 +3727,48 @@ class FullscreenEditor(
                 Toast.makeText(context, "IK HANDLE created — drag the green control", Toast.LENGTH_SHORT).show()
             }
         }
+        addAction("BIND") {
+            val rig = manualRigSession.snapshot()
+            val item = scene.selectedObject()
+            if (rig == null || item == null) {
+                Toast.makeText(context, "Select a mesh and create a rig first", Toast.LENGTH_SHORT).show()
+            } else if (item.meshTopology != null) {
+                Toast.makeText(context, "Bind currently supports triangle meshes; convert topology mesh first", Toast.LENGTH_LONG).show()
+            } else {
+                val positions = item.meshPositions ?: run {
+                    val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate().apply { position(0) }
+                    buildList { while (buffer.hasRemaining()) add(buffer.get()) }
+                }
+                val localJoints = manualRigJointPositionsInObjectSpace(item.id, rig)
+                val binding = localJoints?.let {
+                    com.crafts3d.ph.rigging.ManualRigSkinBinding.create(item.id, positions, rig, it)
+                }
+                if (binding == null) {
+                    Toast.makeText(context, "Could not bind this mesh to the rig", Toast.LENGTH_SHORT).show()
+                } else {
+                    manualRigSkinBinding = binding
+                    if (scene.updateMeshPositions(item.id, binding.originalMesh())) {
+                        Toast.makeText(context, "Mesh bound to Manual Rig", Toast.LENGTH_SHORT).show()
+                        glView.requestRender()
+                    } else {
+                        manualRigSkinBinding = null
+                        Toast.makeText(context, "Mesh binding failed", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        addAction("UNBIND") {
+            val binding = manualRigSkinBinding
+            if (binding == null) {
+                Toast.makeText(context, "No mesh is bound", Toast.LENGTH_SHORT).show()
+            } else if (scene.updateMeshPositions(binding.objectId, binding.originalMesh())) {
+                manualRigSkinBinding = null
+                glView.requestRender()
+                Toast.makeText(context, "Original mesh restored", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Could not restore the original mesh", Toast.LENGTH_SHORT).show()
+            }
+        }
         addAction("SOLVE") {
             val rig = manualRigSession.snapshot()
             val handle = rig?.ikHandles?.lastOrNull()
@@ -3735,17 +3779,52 @@ class FullscreenEditor(
                 Toast.makeText(context, "Create ROOT, CHILD and HANDLE first", Toast.LENGTH_SHORT).show()
             } else {
                 activateRig(solved.rig)
+                applyManualRigSkinning(solved.rig)
                 val message = if (solved.reachedTarget) "IK solved" else "IK solved — target is out of reach"
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
         addAction("CLEAR") {
+            manualRigSkinBinding?.let { binding ->
+                scene.updateMeshPositions(binding.objectId, binding.originalMesh())
+            }
+            manualRigSkinBinding = null
             manualRigSession.setRig(null)
             renderer.setManualRigOverlay(null, null)
             glView.requestRender()
             Toast.makeText(context, "Manual Rig cleared", Toast.LENGTH_SHORT).show()
         }
         return panel
+    }
+
+    /** Converts the rig's world-space joints into the bound object's local space. */
+    private fun manualRigJointPositionsInObjectSpace(
+        objectId: String,
+        rig: ManualRig
+    ): Map<String, com.crafts3d.ph.scene.Vector3>? {
+        val world = scene.worldMatrix(objectId) ?: return null
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return null
+        return rig.joints.associate { joint ->
+            val out = FloatArray(4)
+            Matrix.multiplyMV(
+                out, 0, inverse, 0,
+                floatArrayOf(joint.position.x, joint.position.y, joint.position.z, 1f), 0
+            )
+            if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 1e-6f) return null
+            joint.id to com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+        }
+    }
+
+    /** Applies deformation from the immutable rest mesh after each successful IK solve. */
+    private fun applyManualRigSkinning(rig: ManualRig) {
+        val binding = manualRigSkinBinding ?: return
+        val currentJoints = manualRigJointPositionsInObjectSpace(binding.objectId, rig) ?: return
+        val deformed = binding.deform(currentJoints) ?: return
+        if (!scene.updateMeshPositions(binding.objectId, deformed)) {
+            Toast.makeText(context, "IK solved, but mesh deformation could not be applied", Toast.LENGTH_SHORT).show()
+        }
+        glView.requestRender()
     }
 
     private fun manualRigControlsParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
