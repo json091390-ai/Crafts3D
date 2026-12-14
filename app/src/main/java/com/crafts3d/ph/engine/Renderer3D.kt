@@ -308,6 +308,66 @@ class Renderer3D(
         )
     }
 
+    /**
+     * Converts a viewport touch to the intersection with an arbitrary world-space plane.
+     * Used by 3D editor controls so dragging preserves the control's depth instead of
+     * incorrectly snapping it to the world floor.
+     */
+    fun screenToPlane(
+        screenX: Float,
+        screenY: Float,
+        planePoint: com.crafts3d.ph.scene.Vector3,
+        planeNormal: com.crafts3d.ph.scene.Vector3
+    ): com.crafts3d.ph.scene.Vector3? {
+        if (!screenX.isFinite() || !screenY.isFinite() ||
+            !planePoint.x.isFinite() || !planePoint.y.isFinite() || !planePoint.z.isFinite() ||
+            !planeNormal.x.isFinite() || !planeNormal.y.isFinite() || !planeNormal.z.isFinite()
+        ) return null
+        val normalLength = kotlin.math.sqrt(
+            planeNormal.x * planeNormal.x + planeNormal.y * planeNormal.y + planeNormal.z * planeNormal.z
+        )
+        if (normalLength < 0.000001f) return null
+        val nx = planeNormal.x / normalLength
+        val ny = planeNormal.y / normalLength
+        val nz = planeNormal.z / normalLength
+        val frame = interactionFrame
+        val width = frame[2].coerceAtLeast(1)
+        val height = frame[3].coerceAtLeast(1)
+        val left = frame[0]
+        val screenTop = viewportHeight - (frame[1] + height)
+        if (screenX < left || screenX > left + width ||
+            screenY < screenTop || screenY > screenTop + height
+        ) return null
+        val ndcX = ((screenX - left) / width) * 2f - 1f
+        val ndcY = 1f - ((screenY - screenTop) / height) * 2f
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, interactionViewProjection, 0)) return null
+        fun unproject(z: Float): FloatArray? {
+            val out = FloatArray(4)
+            Matrix.multiplyMV(out, 0, inverse, 0, floatArrayOf(ndcX, ndcY, z, 1f), 0)
+            if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 0.000001f) return null
+            return floatArrayOf(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+        }
+        val near = unproject(-1f) ?: return null
+        val far = unproject(1f) ?: return null
+        val dx = far[0] - near[0]
+        val dy = far[1] - near[1]
+        val dz = far[2] - near[2]
+        val denominator = dx * nx + dy * ny + dz * nz
+        if (kotlin.math.abs(denominator) < 0.000001f) return null
+        val t = (
+            (planePoint.x - near[0]) * nx +
+                (planePoint.y - near[1]) * ny +
+                (planePoint.z - near[2]) * nz
+            ) / denominator
+        if (!t.isFinite() || t < 0f) return null
+        return com.crafts3d.ph.scene.Vector3(
+            near[0] + dx * t,
+            near[1] + dy * t,
+            near[2] + dz * t
+        )
+    }
+
     /** Picks a visible Bezier anchor; the smaller radius leaves most of each path stroke available for curve dragging. */
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
         var best: PathAnchorHit? = null

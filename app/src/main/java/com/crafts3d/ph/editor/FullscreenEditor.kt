@@ -89,6 +89,13 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
+    private data class RigHandleDrag(
+        val handleId: String,
+        val planePoint: com.crafts3d.ph.scene.Vector3,
+        val planeNormal: com.crafts3d.ph.scene.Vector3,
+        val grabOffset: com.crafts3d.ph.scene.Vector3
+    )
+    private var rigHandleDrag: RigHandleDrag? = null
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -276,14 +283,63 @@ class FullscreenEditor(
                 val rigHandled = when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         rigTouchCaptured = false
+                        rigHandleDrag = null
                         if (rigHitId == null) false else {
                             scene.clearSelection()
                             lightManager.selectLight(null)
-                            manualRigSession.select(rigHitId).also { rigTouchCaptured = it }
+                            manualRigSession.select(rigHitId).also { selected ->
+                                rigTouchCaptured = selected
+                                if (selected) {
+                                    val handle = manualRigSession.snapshot()
+                                        ?.ikHandles?.firstOrNull { it.id == rigHitId }
+                                    if (handle != null) {
+                                        val state = camera.snapshot()
+                                        val yaw = Math.toRadians(state.yaw.toDouble())
+                                        val pitch = Math.toRadians(state.pitch.toDouble())
+                                        val horizontal = kotlin.math.cos(pitch).toFloat()
+                                        val normal = com.crafts3d.ph.scene.Vector3(
+                                            kotlin.math.sin(yaw).toFloat() * horizontal,
+                                            kotlin.math.sin(pitch).toFloat(),
+                                            kotlin.math.cos(yaw).toFloat() * horizontal
+                                        )
+                                        val hit = renderer.screenToPlane(
+                                            event.x, event.y, handle.position, normal
+                                        ) ?: handle.position
+                                        rigHandleDrag = RigHandleDrag(
+                                            handleId = handle.id,
+                                            planePoint = handle.position,
+                                            planeNormal = normal,
+                                            grabOffset = com.crafts3d.ph.scene.Vector3(
+                                                handle.position.x - hit.x,
+                                                handle.position.y - hit.y,
+                                                handle.position.z - hit.z
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
+                        val drag = rigHandleDrag
+                        if (captured && drag != null) {
+                            renderer.screenToPlane(
+                                event.x, event.y, drag.planePoint, drag.planeNormal
+                            )?.let { hit ->
+                                manualRigSession.moveIkHandle(
+                                    drag.handleId,
+                                    com.crafts3d.ph.scene.Vector3(
+                                        hit.x + drag.grabOffset.x,
+                                        hit.y + drag.grabOffset.y,
+                                        hit.z + drag.grabOffset.z
+                                    )
+                                )
+                            }
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
                         rigTouchCaptured = false
+                        rigHandleDrag = null
                     }
                     else -> capturedRigGesture
                 }

@@ -42,6 +42,25 @@ class ManualRigSession {
         return changed
     }
 
+    /** Moves an independent IK Handle in world space; joints remain untouched. */
+    fun moveIkHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.ikHandles.none { it.id == handleId }) return false
+            val updated = rig.copy(
+                ikHandles = rig.ikHandles.map { handle ->
+                    if (handle.id == handleId) handle.copy(position = position) else handle
+                }
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun addListener(listener: () -> Unit) {
         synchronized(lock) { listeners.add(listener) }
     }

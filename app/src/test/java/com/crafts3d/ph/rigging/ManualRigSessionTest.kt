@@ -37,6 +37,33 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun movingIkHandleUpdatesOnlyTheIndependentHandle() {
+        val rig = rigWithHandle()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val handle = rig.ikHandles.single()
+        val nextPosition = Vector3(2f, 3f, 4f)
+
+        assertTrue(session.moveIkHandle(handle.id, nextPosition))
+
+        val updated = session.snapshot()!!
+        assertEquals(nextPosition, updated.ikHandles.single().position)
+        assertEquals(rig.joints, updated.joints)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun movingUnknownHandleOrWithNonFinitePositionIsRejected() {
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rigWithHandle()))
+        assertFalse(session.moveIkHandle("missing", Vector3(1f, 1f, 1f)))
+        assertFalse(session.moveIkHandle(
+            session.snapshot()!!.ikHandles.single().id,
+            Vector3(Float.NaN, 0f, 0f)
+        ))
+    }
+
+    @Test
     fun rejectsUnknownSelectionAndClearsSelectionWhenRigIsRemoved() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
