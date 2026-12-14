@@ -87,6 +87,8 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
     private val manualRigSession = ManualRigSession()
+    /** Rig controls are shown only after the floating Rigging System icon is enabled. */
+    private var manualRigViewportEnabled = false
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
@@ -229,7 +231,9 @@ class FullscreenEditor(
     init {
         scene.setLightHistoryManager(lightManager)
         manualRigSession.addListener {
-            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            if (manualRigViewportEnabled) {
+                renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            }
             glView.requestRender()
             if (::sceneTree.isInitialized) sceneTree.refresh()
         }
@@ -384,6 +388,25 @@ class FullscreenEditor(
             gravity = Gravity.TOP or Gravity.END
             addView(buildCameraPerspectiveToolbar())
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                marginEnd = dp(4)
+            })
+            // Rigging System opens the manual-rig controls directly in the 3D viewport.
+            addView(GlossyIconView(
+                context, GlossyIcon.GROUP, "Rigging System",
+                graphicSizeDp = 20f,
+                minimumTouchTargetDp = 44
+            ).apply {
+                setOnClickListener {
+                    manualRigViewportEnabled = !manualRigViewportEnabled
+                    renderer.setManualRigOverlay(
+                        if (manualRigViewportEnabled) manualRigSession.snapshot() else null,
+                        if (manualRigViewportEnabled) manualRigSession.selectedId() else null
+                    )
+                    isSelected = manualRigViewportEnabled
+                    viewportHint.visibility = View.GONE
+                    glView.requestRender()
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
             // Animation Panel toggle sits immediately LEFT of the Gizmo Control Axis icon.
