@@ -101,6 +101,25 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
+    fun onlyBonesAndSceneObjectsCanStartHierarchyDrag() {
+        val scene = SceneManager()
+        val lights = LightManager()
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        assertTrue(session.setRig(rig))
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val light = lights.addLight(com.crafts3d.ph.scene.LightType.POINT, "Test Light")
+        val tree = SceneTreeManager(scene, lights, session)
+
+        assertTrue(tree.canDragForParent(rig.rootJoint!!.id))
+        assertTrue(tree.canDragForParent(rig.endJoints.single().id))
+        assertFalse(tree.canDragForParent(rig.ikHandles.single().id))
+        assertTrue(tree.canDragForParent(shape.id))
+        assertFalse(tree.canDragForParent(light.id))
+    }
+
+    @Test
     fun boneParentAndUnparentUseSceneTreeHierarchyAndPreserveWorldPositions() {
         val session = ManualRigSession()
         val rootRig = ManualRig.create(Vector3(0f, 0f, 0f))!!
