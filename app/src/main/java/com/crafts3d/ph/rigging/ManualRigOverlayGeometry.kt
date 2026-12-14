@@ -30,7 +30,7 @@ object ManualRigOverlayGeometryBuilder {
 
     fun build(
         rig: ManualRig,
-        jointRadius: Float = ManualRigVisuals.JOINT_DIAMETER_PX / 2f,
+        jointRadius: Float,
         handleSize: Float = ManualRigVisuals.IK_HANDLE_WORLD_SIZE
     ): ManualRigOverlayGeometry {
         require(rig.isValid()) { "Cannot build overlay geometry for an invalid rig." }
