@@ -335,7 +335,7 @@ class FullscreenEditor(
                             renderer.screenToPlane(
                                 event.x, event.y, drag.planePoint, drag.planeNormal
                             )?.let { hit ->
-                                manualRigSession.moveIkHandle(
+                                val moved = manualRigSession.moveIkHandle(
                                     drag.handleId,
                                     com.crafts3d.ph.scene.Vector3(
                                         hit.x + drag.grabOffset.x,
@@ -343,6 +343,25 @@ class FullscreenEditor(
                                         hit.z + drag.grabOffset.z
                                     )
                                 )
+                                if (moved) {
+                                    // Solve continuously while the user drags the IK control,
+                                    // then deform from the immutable rest mesh (never cumulatively).
+                                    val liveRig = manualRigSession.snapshot()
+                                    val liveHandle = liveRig?.ikHandles?.firstOrNull { it.id == drag.handleId }
+                                    val liveSolve = if (liveRig != null && liveHandle != null) {
+                                        ManualRigSolver.solve(liveRig, liveHandle.id)
+                                    } else null
+                                    if (liveSolve != null) {
+                                        manualRigSession.setRig(liveSolve.rig)
+                                        manualRigSkinBinding?.let { binding ->
+                                            val localJoints = manualRigJointPositionsInObjectSpace(binding.objectId, liveSolve.rig)
+                                            val deformed = localJoints?.let(binding::deform)
+                                            if (deformed != null) scene.updateMeshPositions(binding.objectId, deformed)
+                                        }
+                                        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                        glView.requestRender()
+                                    }
+                                }
                             }
                         }
                     }
@@ -3684,7 +3703,8 @@ class FullscreenEditor(
         }
 
         addAction("ROOT") {
-            val position = scene.selectedObject()?.transform?.position
+            val selected = scene.selectedObject()
+            val position = selected?.let { scene.worldTransform(it.id)?.position }
                 ?: com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
             val rig = ManualRig.create(position)
             if (rig == null) {
