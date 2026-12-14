@@ -1220,6 +1220,7 @@ class FullscreenEditor(
                     sceneTree.visibility = View.GONE
                     transformInspector.visibility = View.GONE
                     refreshLightsPanel()
+                    manualRigSkinBinding = null
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -2269,7 +2270,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId())
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId(), manualRigSession.snapshot())
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -2308,6 +2309,7 @@ class FullscreenEditor(
                 val previousPathMotion = pathMotionStore.snapshot()
                 val previousLights = lightManager.allLights()
                 val previousSelectedLightId = lightManager.selectedLightId()
+                val previousManualRig = manualRigSession.snapshot()
                 val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
                 val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
@@ -2322,13 +2324,14 @@ class FullscreenEditor(
                     pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
                 val lightsRestored = sceneReplaced &&
                     lightManager.restoreLights(document!!.lights, document.selectedLightId)
-                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
+                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored && manualRigSession.setRig(document!!.manualRig)
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
+                    manualRigSession.setRig(previousManualRig)
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
