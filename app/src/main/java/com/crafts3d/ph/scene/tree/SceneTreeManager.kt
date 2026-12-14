@@ -246,9 +246,11 @@ class SceneTreeManager(
             manager.removeLight(id) != null else scene.performHistoryAction { scene.removeSubtree(id) }
     }
     /** Only bones (not IK handles or pole controls) may participate in hierarchy drag-and-drop. */
-    fun canDragForParent(id: String): Boolean =
-        manualRigSession?.snapshot()?.joints?.any { it.id == id } == true ||
-            (!isRigElement(id) && !isDefaultCamera(id))
+    fun canDragForParent(id: String): Boolean {
+        if (manualRigSession?.snapshot()?.joints?.any { it.id == id } == true) return true
+        if (isRigElement(id) || isDefaultCamera(id)) return false
+        return lights?.allLights()?.none { it.id == id } ?: true
+    }
 
     fun isRigElement(id: String): Boolean {
         val rig = manualRigSession?.snapshot() ?: return false
