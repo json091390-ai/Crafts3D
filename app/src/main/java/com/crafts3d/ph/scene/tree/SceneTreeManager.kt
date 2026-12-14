@@ -3,13 +3,21 @@ package com.crafts3d.ph.scene.tree
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.LightManager
+import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.rigging.RigJoint
+import com.crafts3d.ph.rigging.RigJointRole
 
-class SceneTreeManager(private val scene: SceneManager, private val lights: LightManager? = null) {
+class SceneTreeManager(
+    private val scene: SceneManager,
+    private val lights: LightManager? = null,
+    private val manualRigSession: ManualRigSession? = null
+) {
     private val collapsedIds = mutableSetOf<String>()
     private var searchQuery: String = ""
     fun setSearchQuery(value: String) { searchQuery = value.trim() }
     fun toggleExpanded(id: String) { if (!collapsedIds.add(id)) collapsedIds.remove(id) }
     fun isExpanded(id: String): Boolean = id !in collapsedIds
+
     fun items(): List<SceneTreeItem> {
         val all = scene.allObjects()
         val selected = scene.selectedObjectId()
@@ -28,12 +36,8 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
                 if (!visited.add(item.id)) return@forEach
                 if (visibleIds == null || item.id in visibleIds ||
                     hasMatchingDescendant(item.id, byParent, visibleIds, mutableSetOf())
-                ) {
-                    flat += Triple(item, depth, ancestors)
-                }
-                if (item.id !in collapsedIds) {
-                    append(item.id, depth + 1, ancestors + item.id)
-                }
+                ) flat += Triple(item, depth, ancestors)
+                if (item.id !in collapsedIds) append(item.id, depth + 1, ancestors + item.id)
             }
         }
         append(null, 0, emptyList())
@@ -82,8 +86,74 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
                     isLight = true
                 )
             }
-        return objectItems + lightItems
+        return objectItems + lightItems + rigItems()
     }
+
+    private fun rigItems(): List<SceneTreeItem> {
+        val rig = manualRigSession?.snapshot() ?: return emptyList()
+        val selectedId = manualRigSession.selectedId()
+        val query = searchQuery
+        val children = rig.joints.groupBy { it.parentJointId }
+        val handlesByJoint = rig.ikHandles.groupBy { it.targetJointId }
+        val polesByJoint = rig.poleTargets.groupBy { it.targetJointId }
+        val result = mutableListOf<SceneTreeItem>()
+        val visited = mutableSetOf<String>()
+
+        fun append(joint: RigJoint, depth: Int) {
+            if (!visited.add(joint.id)) return
+            val descendants = children[joint.id].orEmpty()
+            val controls = handlesByJoint[joint.id].orEmpty().map { it.id } +
+                polesByJoint[joint.id].orEmpty().map { it.id }
+            val matching = query.isBlank() || joint.name.contains(query, true) ||
+                descendants.any { it.name.contains(query, true) } ||
+                controls.any { id ->
+                    rig.ikHandles.any { it.id == id && it.name.contains(query, true) } ||
+                        rig.poleTargets.any { it.id == id && it.name.contains(query, true) }
+                }
+            if (matching) result += SceneTreeItem(
+                id = joint.id,
+                name = joint.name,
+                typeLabel = when (joint.role) {
+                    RigJointRole.ROOT -> "ROOT JOINT"
+                    RigJointRole.MIDDLE -> "JOINT"
+                    RigJointRole.END -> "END JOINT"
+                },
+                parentId = joint.parentJointId,
+                visible = true,
+                locked = joint.locked,
+                selected = selectedId == joint.id,
+                depth = depth,
+                hasChildren = descendants.isNotEmpty() || controls.isNotEmpty(),
+                ancestorContinues = List(depth) { false },
+                isLastSibling = false,
+                isRigElement = true
+            )
+            if (joint.id !in collapsedIds) {
+                descendants.forEach { append(it, depth + 1) }
+                rig.ikHandles.filter { it.targetJointId == joint.id }.forEach { handle ->
+                    if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
+                        id = handle.id, name = handle.name, typeLabel = "IK HANDLE",
+                        parentId = joint.id, visible = true, locked = false,
+                        selected = selectedId == handle.id, depth = depth + 1,
+                        hasChildren = false, ancestorContinues = List(depth + 1) { false },
+                        isLastSibling = false, isRigElement = true
+                    )
+                }
+                rig.poleTargets.filter { it.targetJointId == joint.id }.forEach { pole ->
+                    if (query.isBlank() || pole.name.contains(query, true)) result += SceneTreeItem(
+                        id = pole.id, name = pole.name, typeLabel = "POLE TARGET",
+                        parentId = joint.id, visible = true, locked = false,
+                        selected = selectedId == pole.id, depth = depth + 1,
+                        hasChildren = false, ancestorContinues = List(depth + 1) { false },
+                        isLastSibling = false, isRigElement = true
+                    )
+                }
+            }
+        }
+        rig.rootJoint?.let { append(it, 0) }
+        return result
+    }
+
     private fun hasMatchingDescendant(
         id: String,
         byParent: Map<String?, List<SceneObject>>,
@@ -99,6 +169,13 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
     fun addGroup() = scene.performHistoryAction { scene.addGroup() }
     fun addCube() = scene.performHistoryAction { scene.addObject(SceneObject(name = "Cube", type = com.crafts3d.ph.scene.SceneObjectType.SHAPE)) }
     fun select(id: String): Boolean {
+        val rig = manualRigSession?.snapshot()
+        if (rig != null && (rig.joints.any { it.id == id } ||
+                rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id })) {
+            scene.clearSelection()
+            lights?.selectLight(null)
+            return manualRigSession.select(id)
+        }
         val light = lights?.allLights()?.firstOrNull { it.id == id }
         return if (light != null) {
             scene.clearSelection()
@@ -108,19 +185,27 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
             scene.selectObject(id)
         }
     }
-    fun toggleVisibility(id: String): Boolean = scene.performHistoryAction {
-        val manager = lights
-        if (manager != null && manager.allLights().any { it.id == id })
-            manager.toggleLightVisibility(id) else scene.toggleVisibility(id)
+    fun toggleVisibility(id: String): Boolean {
+        if (isRigElement(id)) return false
+        return scene.performHistoryAction {
+            val manager = lights
+            if (manager != null && manager.allLights().any { it.id == id })
+                manager.toggleLightVisibility(id) else scene.toggleVisibility(id)
+        }
     }
-    fun toggleLock(id: String): Boolean = scene.performHistoryAction {
-        val manager = lights
-        if (manager != null && manager.allLights().any { it.id == id })
-            manager.toggleLightLock(id) else scene.toggleLock(id)
+    fun toggleLock(id: String): Boolean {
+        if (isRigElement(id)) return false
+        return scene.performHistoryAction {
+            val manager = lights
+            if (manager != null && manager.allLights().any { it.id == id })
+                manager.toggleLightLock(id) else scene.toggleLock(id)
+        }
     }
-    fun canSetParent(id: String, parentId: String?) = scene.canSetParent(id, parentId)
-    fun setParent(id: String, parentId: String?) = scene.performHistoryAction { scene.setParent(id, parentId) }
+    fun canSetParent(id: String, parentId: String?) = !isRigElement(id) && (parentId == null || !isRigElement(parentId)) && scene.canSetParent(id, parentId)
+    fun setParent(id: String, parentId: String?) =
+        if (!canSetParent(id, parentId)) false else scene.performHistoryAction { scene.setParent(id, parentId) }
     fun rename(id: String, name: String): Boolean {
+        if (isRigElement(id)) return false
         val light = lights?.allLights()?.firstOrNull { it.id == id }
         if (light != null) {
             val manager = lights ?: return false
@@ -129,17 +214,25 @@ class SceneTreeManager(private val scene: SceneManager, private val lights: Ligh
         }
         return scene.performHistoryAction { scene.renameObject(id, name) }
     }
-    fun duplicate(id: String): SceneObject? = scene.performHistoryAction { scene.duplicateObject(id) }
+    fun duplicate(id: String): SceneObject? =
+        if (isRigElement(id)) null else scene.performHistoryAction { scene.duplicateObject(id) }
     fun duplicateLight(id: String): com.crafts3d.ph.scene.SceneLight? {
+        if (isRigElement(id)) return null
         val duplicate = lights?.duplicateLight(id)
         if (duplicate != null) scene.clearSelection()
         return duplicate
     }
-    fun resetLight(id: String) = lights?.resetLight(id)
+    fun resetLight(id: String) { if (!isRigElement(id)) lights?.resetLight(id) }
     fun delete(id: String): Boolean {
+        if (isRigElement(id)) return false
         val manager = lights
         return if (manager != null && manager.allLights().any { it.id == id })
             manager.removeLight(id) != null else scene.performHistoryAction { scene.removeSubtree(id) }
+    }
+    fun isRigElement(id: String): Boolean {
+        val rig = manualRigSession?.snapshot() ?: return false
+        return rig.joints.any { it.id == id } || rig.ikHandles.any { it.id == id } ||
+            rig.poleTargets.any { it.id == id }
     }
     fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
 }
