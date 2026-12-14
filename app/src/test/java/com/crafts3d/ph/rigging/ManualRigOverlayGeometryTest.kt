@@ -11,7 +11,7 @@ class ManualRigOverlayGeometryTest {
         val rig = ManualRig.create(Vector3(0f, 1f, 0f))!!
             .appendJoint(Vector3(0f, 2f, 0f))!!
 
-        val geometry = ManualRigOverlayGeometryBuilder.build(rig)
+        val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
 
         // 8 latitude bands × 12 longitude segments × 2 triangles × 3 vertices.
         assertEquals(2 * 8 * 12 * 2 * 3, geometry.jointVertexCount)
