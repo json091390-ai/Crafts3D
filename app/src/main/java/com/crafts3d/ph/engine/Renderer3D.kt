@@ -8,6 +8,9 @@ import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.toWorldSpace
 import com.crafts3d.ph.input.AxisHit
 import com.crafts3d.ph.input.GizmoAxisPicker
+import com.crafts3d.ph.rigging.ManualRig
+import com.crafts3d.ph.rigging.ManualRigVisuals
+import com.crafts3d.ph.rigging.ManualRigOverlayGeometryBuilder
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -30,6 +33,8 @@ class Renderer3D(
     private val meshSelection: MeshComponentSelectionState,
     private val lightManager: com.crafts3d.ph.scene.LightManager
 ) : GLSurfaceView.Renderer {
+    @Volatile private var manualRigOverlay: ManualRig? = null
+    @Volatile private var selectedRigJointId: String? = null
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
@@ -1012,6 +1017,7 @@ class Renderer3D(
         drawPathPreviewMarker()
         drawPathEndpointGizmo()
         drawLightGizmos()
+        drawManualRigOverlay()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -1718,6 +1724,86 @@ class Renderer3D(
             lightMarkerPositions[type] = floatBuffer(positions.toFloatArray())
             lightMarkerColors[type] = floatBuffer(colors.toFloatArray())
         }
+    }
+
+    /** Publish an immutable rig snapshot for rendering on the GL thread. */
+    fun setManualRigOverlay(rig: ManualRig?, selectedJointId: String? = null) {
+        manualRigOverlay = rig
+        selectedRigJointId = selectedJointId
+    }
+
+    /**
+     * Draws the rig as an editor overlay without registering synthetic SceneObjects.
+     * Joint radius is derived from camera distance/FOV so the visible sphere stays
+     * approximately constant in screen space while zooming.
+     */
+    private fun drawManualRigOverlay() {
+        val rig = manualRigOverlay ?: return
+        if (!rig.isValid()) return
+        val cameraState = camera.snapshot()
+        val fovRadians = Math.toRadians(cameraState.fieldOfView.toDouble() / 2.0)
+        val radius = (
+            cameraState.distance * kotlin.math.tan(fovRadians) * ManualRigVisuals.JOINT_DIAMETER_PX /
+                frameHeight.coerceAtLeast(1)
+            ).toFloat().coerceAtLeast(0.0001f)
+        val geometry = ManualRigOverlayGeometryBuilder.build(
+            rig = rig,
+            jointRadius = radius
+        )
+        val jointColors = FloatArray(geometry.jointPositions.size) { index ->
+            val channel = index % 3
+            when (channel) {
+                0 -> 0.22f
+                1 -> 0.66f
+                else -> 0.91f
+            }
+        }
+        val lineColors = FloatArray(geometry.hierarchyLinePositions.size) { index ->
+            when (index % 3) {
+                0 -> 0.77f
+                1 -> 0.79f
+                else -> 0.82f
+            }
+        }
+        val handleColors = FloatArray(geometry.handleLinePositions.size) { index ->
+            when (index % 3) {
+                0 -> 0.13f
+                1 -> 0.77f
+                else -> 0.37f
+            }
+        }
+
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
+        if (geometry.hierarchyLineVertexCount > 0) {
+            GLES30.glLineWidth(6f)
+            drawGeometry(
+                floatBuffer(geometry.hierarchyLinePositions),
+                floatBuffer(lineColors),
+                geometry.hierarchyLineVertexCount,
+                GLES30.GL_LINES
+            )
+        }
+        if (geometry.jointVertexCount > 0) {
+            drawGeometry(
+                floatBuffer(geometry.jointPositions),
+                floatBuffer(jointColors),
+                geometry.jointVertexCount,
+                GLES30.GL_TRIANGLES
+            )
+        }
+        if (geometry.handleLineVertexCount > 0) {
+            GLES30.glLineWidth(2f)
+            drawGeometry(
+                floatBuffer(geometry.handleLinePositions),
+                floatBuffer(handleColors),
+                geometry.handleLineVertexCount,
+                GLES30.GL_LINES
+            )
+        }
+        GLES30.glLineWidth(1f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private fun drawLightGizmos() {
