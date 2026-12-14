@@ -489,6 +489,9 @@ class FullscreenEditor(
                 enterCameraFpv(id)
             },
             onSceneChanged = {
+                // Keep the single Scene Tree, rig overlay and shared selection in sync
+                // after bone Parent/Unparent gestures as well as ordinary scene edits.
+                renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
                 glView.requestRender()
                 if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
                 pruneDeletedObjectEditingState()
