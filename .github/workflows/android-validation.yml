@@ -33,6 +33,14 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Cache Robolectric Android runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-sdk34-${{ hashFiles('app/build.gradle') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-sdk34-
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
