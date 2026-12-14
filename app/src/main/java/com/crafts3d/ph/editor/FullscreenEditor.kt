@@ -3661,7 +3661,6 @@ class FullscreenEditor(
                 textSize = 10f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                isAllCaps = false
                 setPadding(dp(9), dp(10), dp(9), dp(10))
                 background = roundedBackground(Color.rgb(37, 53, 75), 8)
                 setOnClickListener { action() }
