@@ -70,7 +70,7 @@ data class ManualRig(
         val tip = endJoints.singleOrNull() ?: return null
         if (id.isBlank() || joints.any { it.id == id } || name.isBlank()) return null
         val updated = joints.map {
-            if (it.id == tip.id) it.copy(role = RigJointRole.MIDDLE) else it
+            if (it.id == tip.id && it.role != RigJointRole.ROOT) it.copy(role = RigJointRole.MIDDLE) else it
         } + RigJoint(
             id = id,
             name = name.trim(),
