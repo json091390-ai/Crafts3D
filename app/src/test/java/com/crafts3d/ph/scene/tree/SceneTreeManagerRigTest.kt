@@ -99,4 +99,46 @@ class SceneTreeManagerRigTest {
         assertFalse(tree.setParent(rootId, null))
         assertTrue(session.snapshot() == rig)
     }
+
+    @Test
+    fun boneParentAndUnparentUseSceneTreeHierarchyAndPreserveWorldPositions() {
+        val session = ManualRigSession()
+        val rootRig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val withMiddle = rootRig.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = withMiddle.appendJoint(Vector3(0f, 2f, 0f))!!
+        assertTrue(session.setRig(rig))
+        val root = rig.rootJoint!!
+        val middle = rig.joints.first { it.parentJointId == root.id }
+        val end = rig.endJoints.single()
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+
+        assertTrue(tree.canSetParent(end.id, root.id))
+        assertTrue(tree.setParent(end.id, root.id))
+        assertEquals(root.id, session.snapshot()!!.joints.single { it.id == end.id }.parentJointId)
+        assertEquals(end.position, session.snapshot()!!.joints.single { it.id == end.id }.position)
+
+        assertTrue(tree.setParent(middle.id, end.id))
+        assertEquals(end.id, session.snapshot()!!.joints.single { it.id == middle.id }.parentJointId)
+        assertTrue(tree.setParent(middle.id, null))
+        assertEquals(root.id, session.snapshot()!!.joints.single { it.id == middle.id }.parentJointId)
+        assertEquals(middle.position, session.snapshot()!!.joints.single { it.id == middle.id }.position)
+        assertEquals(root.id, tree.items().single { it.id == middle.id }.parentId)
+    }
+
+    @Test
+    fun boneParentingRejectsCyclesSelfParentAndRootReparent() {
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        assertTrue(session.setRig(rig))
+        val root = rig.rootJoint!!
+        val middle = rig.joints.first { it.parentJointId == root.id }
+        val end = rig.endJoints.single()
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+
+        assertFalse(tree.canSetParent(middle.id, middle.id))
+        assertFalse(tree.setParent(middle.id, end.id))
+        assertFalse(tree.setParent(root.id, middle.id))
+        assertEquals(rig, session.snapshot())
+    }
+
 }
