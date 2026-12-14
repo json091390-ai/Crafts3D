@@ -38,6 +38,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle*
+            **/gradle-wrapper.properties
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -105,11 +109,38 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace assembleRelease \
-            -Pandroid.injected.signing.store.file="$(pwd)/android-signing/release.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+          # Retry only transient repository/network failures such as Maven Central HTTP 429.
+          # Permanent compilation or configuration errors fail immediately.
+          for attempt in 1 2 3; do
+            echo "Gradle release build attempt $attempt of 3"
+            set +e
+            ./gradlew --no-daemon --max-workers=2 --stacktrace assembleRelease \
+              -Pandroid.injected.signing.store.file="$(pwd)/android-signing/release.jks" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD" 2>&1 | tee gradle-build.log
+            build_status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$build_status" -eq 0 ]; then
+              exit 0
+            fi
+
+            if ! grep -Eiq '429|Too Many Requests|HTTP 5[0-9][0-9]|temporarily unavailable|timed out' gradle-build.log; then
+              echo "::error::Gradle failed for a non-transient reason; not retrying."
+              exit "$build_status"
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 30))
+              echo "Transient dependency/network failure detected. Retrying in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+
+          echo "::error::Gradle build still failed after 3 attempts due to transient dependency/network errors."
+          exit 1
 
       - name: Package APK and generate INFO txt
         run: |
