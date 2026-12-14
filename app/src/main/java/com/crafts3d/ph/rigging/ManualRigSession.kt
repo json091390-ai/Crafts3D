@@ -42,6 +42,63 @@ class ManualRigSession {
         return changed
     }
 
+    /**
+     * Reparents a bone using Scene Tree Parent/Unparent semantics. A null parent
+     * means attach directly beneath the rig root, keeping the skeleton connected.
+     * Joint positions are world-space, so the visible position is preserved.
+     */
+    fun canSetJointParent(jointId: String, parentJointId: String?): Boolean =
+        synchronized(lock) {
+            val rig = activeRig ?: return@synchronized false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return@synchronized false
+            val root = rig.rootJoint ?: return@synchronized false
+            if (joint.id == root.id) return@synchronized false
+            val parentId = parentJointId ?: root.id
+            if (parentId == joint.id || rig.joints.none { it.id == parentId } ||
+                joint.parentJointId == parentId) return@synchronized false
+            val byId = rig.joints.associateBy { it.id }
+            var cursor: RigJoint? = byId[parentId]
+            val visited = mutableSetOf<String>()
+            while (cursor != null) {
+                if (!visited.add(cursor.id) || cursor.id == joint.id) return@synchronized false
+                cursor = cursor.parentJointId?.let(byId::get)
+            }
+            rig.copy(joints = reparentedJoints(rig, jointId, parentId)).isValid()
+        }
+
+    fun parentJoint(jointId: String, parentJointId: String): Boolean =
+        setJointParentInternal(jointId, parentJointId)
+
+    /** Unparent attaches the bone directly to the rig root, not outside the skeleton. */
+    fun unparentJoint(jointId: String): Boolean = setJointParentInternal(jointId, null)
+
+    private fun setJointParentInternal(jointId: String, requestedParentId: String?): Boolean {
+        if (!canSetJointParent(jointId, requestedParentId)) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val parentId = requestedParentId ?: rig.rootJoint?.id ?: return false
+            val updated = rig.copy(joints = reparentedJoints(rig, jointId, parentId))
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    private fun reparentedJoints(rig: ManualRig, jointId: String, parentId: String): List<RigJoint> {
+        val parents = rig.joints.associate { it.id to if (it.id == jointId) parentId else it.parentJointId }
+        val parentIds = parents.values.filterNotNull().toSet()
+        return rig.joints.map { joint ->
+            val role = when {
+                joint.role == RigJointRole.ROOT -> RigJointRole.ROOT
+                joint.id in parentIds -> RigJointRole.MIDDLE
+                else -> RigJointRole.END
+            }
+            joint.copy(parentJointId = parents[joint.id], role = role)
+        }
+    }
+
     /** Moves an independent IK Handle in world space; joints remain untouched. */
     fun moveIkHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
