@@ -22,7 +22,7 @@ class ManualRigOverlayGeometryTest {
         val rig = ManualRig.create(Vector3(1f, 2f, 3f))!!
             .appendJoint(Vector3(4f, 5f, 6f))!!
 
-        val geometry = ManualRigOverlayGeometryBuilder.build(rig)
+        val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
 
         assertEquals(2, geometry.hierarchyLineVertexCount)
         assertTrue(geometry.hierarchyLinePositions.contentEquals(
@@ -36,7 +36,7 @@ class ManualRigOverlayGeometryTest {
             .appendJoint(Vector3(0f, 1f, 0f))!!
             .createIkHandle(Vector3(2f, 3f, 4f))!!
 
-        val geometry = ManualRigOverlayGeometryBuilder.build(rig)
+        val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
 
         assertEquals(24, geometry.handleLineVertexCount)
         assertEquals(72, geometry.handleLinePositions.size)
