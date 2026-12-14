@@ -222,7 +222,8 @@ class SceneTreeManager(
         if (duplicate != null) scene.clearSelection()
         return duplicate
     }
-    fun resetLight(id: String) { if (!isRigElement(id)) lights?.resetLight(id) }
+    fun resetLight(id: String): com.crafts3d.ph.scene.SceneLight? =
+        if (isRigElement(id)) null else lights?.resetLight(id)
     fun delete(id: String): Boolean {
         if (isRigElement(id)) return false
         val manager = lights
