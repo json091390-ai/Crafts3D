@@ -1,0 +1,75 @@
+package com.crafts3d.ph.scene.tree
+
+import com.crafts3d.ph.rigging.ManualRig
+import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.scene.LightManager
+import com.crafts3d.ph.scene.SceneManager
+import com.crafts3d.ph.scene.SceneObject
+import com.crafts3d.ph.scene.SceneObjectType
+import com.crafts3d.ph.scene.Vector3
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SceneTreeManagerRigTest {
+    private fun rigWithHandle(): ManualRig {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val chain = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        return chain.createIkHandle(Vector3(1f, 1f, 0f))!!
+    }
+
+    @Test
+    fun rootChainAndHandleAppearAsRigRowsWithHierarchy() {
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        session.setRig(rig)
+        val rows = SceneTreeManager(SceneManager(), manualRigSession = session).items()
+        val root = rig.rootJoint!!
+        val middle = rig.joints.first { it.parentJointId == root.id }
+        val handle = rig.ikHandles.single()
+
+        assertEquals(listOf(root.id, middle.id, rig.endJoints.single().id, handle.id),
+            rows.filter { it.isRigElement }.map { it.id })
+        assertTrue(rows.first { it.id == root.id }.locked)
+        assertEquals(0, rows.first { it.id == root.id }.depth)
+        assertEquals(1, rows.first { it.id == middle.id }.depth)
+        assertEquals(3, rows.first { it.id == handle.id }.depth)
+        assertEquals(rig.endJoints.single().id, rows.first { it.id == handle.id }.parentId)
+    }
+
+    @Test
+    fun selectingLockedRootClearsSceneAndLightSelectionButKeepsRootSelectable() {
+        val scene = SceneManager()
+        val lights = LightManager()
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        session.setRig(rig)
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val light = lights.addLight(com.crafts3d.ph.scene.LightType.POINT, "Test Light")
+        val tree = SceneTreeManager(scene, lights, session)
+
+        assertTrue(tree.select(shape.id))
+        assertTrue(tree.select(light.id))
+        assertTrue(tree.select(rig.rootJoint!!.id))
+        assertNull(scene.selectedObjectId())
+        assertNull(lights.selectedLightId())
+        assertEquals(rig.rootJoint!!.id, session.selectedId())
+    }
+
+    @Test
+    fun rigElementsCannotBeDeletedLockedOrReparentedAsSceneObjects() {
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        session.setRig(rig)
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+        val rootId = rig.rootJoint!!.id
+
+        assertFalse(tree.toggleLock(rootId))
+        assertFalse(tree.delete(rootId))
+        assertFalse(tree.setParent(rootId, null))
+        assertTrue(session.snapshot() == rig)
+    }
+}
