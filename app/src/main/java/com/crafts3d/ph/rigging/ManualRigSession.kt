@@ -116,6 +116,26 @@ class ManualRigSession {
         }
     }
 
+    /** Apply a world-space transform delta to every joint and independent rig control. */
+    fun transformWorldPositions(
+        transform: (com.crafts3d.ph.scene.Vector3) -> com.crafts3d.ph.scene.Vector3
+    ): Boolean {
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val updated = rig.copy(
+                joints = rig.joints.map { it.copy(position = transform(it.position)) },
+                ikHandles = rig.ikHandles.map { it.copy(position = transform(it.position)) },
+                poleTargets = rig.poleTargets.map { it.copy(position = transform(it.position)) },
+                boneHandles = rig.boneHandles.map { it.copy(position = transform(it.position)) }
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Toggle the root's position lock; child-bone editing remains available either way. */
     fun toggleRootLock(): Boolean {
         val changed = synchronized(lock) {
