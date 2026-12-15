@@ -223,7 +223,7 @@ class SceneTreeManager(
     fun toggleLock(id: String): Boolean {
         val joint = manualRigSession?.snapshot()?.joints?.firstOrNull { it.id == id }
         if (joint != null) {
-            return joint.role == RigJointRole.ROOT && manualRigSession.toggleRootLock()
+            return joint.role == RigJointRole.ROOT && (manualRigSession?.toggleRootLock() ?: false)
         }
         if (isRigElement(id)) return false
         return scene.performHistoryAction {
