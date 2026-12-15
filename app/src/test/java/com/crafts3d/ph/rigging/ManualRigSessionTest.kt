@@ -305,6 +305,33 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun deletingBoneReparentsSceneTreeOverriddenChildBone() {
+        val chain = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Bone 1")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Bone 2")!!
+            .appendJoint(Vector3(0f, 3f, 0f), "Bone 3")!!
+        val bone1 = chain.joints.single { it.name == "Bone 1" }
+        val bone2 = chain.joints.single { it.name == "Bone 2" }
+        val bone3 = chain.joints.single { it.name == "Bone 3" }
+        val overridden = chain.copy(joints = chain.joints.map { joint ->
+            if (joint.id == bone3.id) joint.copy(
+                sceneTreeParentOverride = true,
+                sceneTreeParentId = bone2.id
+            ) else joint
+        })
+        val session = ManualRigSession()
+        assertTrue(session.setRig(overridden))
+
+        assertTrue(session.deleteJoint(bone2.id))
+
+        val survivingBone = session.snapshot()!!.joints.single { it.id == bone3.id }
+        assertEquals(bone1.id, survivingBone.parentJointId)
+        assertTrue(survivingBone.sceneTreeParentOverride)
+        assertEquals(bone1.id, survivingBone.sceneTreeParentId)
+        assertTrue(session.snapshot()!!.isValid())
+    }
+
+    @Test
     fun deletingMiddleBonePreservesDescendantHandleAndReparentsItsSource() {
         val chain = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f), "Bone 1")!!

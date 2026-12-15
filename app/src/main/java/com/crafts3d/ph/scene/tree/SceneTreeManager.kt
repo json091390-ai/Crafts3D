@@ -350,8 +350,27 @@ class SceneTreeManager(
     fun delete(id: String): Boolean {
         if (isRigElement(id)) return false
         val manager = lights
-        return if (manager != null && manager.allLights().any { it.id == id })
-            manager.removeLight(id) != null else scene.performHistoryAction { scene.removeSubtree(id) }
+        if (manager != null && manager.allLights().any { it.id == id }) {
+            return manager.removeLight(id) != null
+        }
+
+        // A linked rig is a virtual Scene Tree branch beneath its Shape. Its child
+        // Scene Objects may point to Bone IDs through sceneTreeParentId rather than
+        // SceneObject.parentId, so include those virtual parents in the same delete.
+        val linkedRig = manualRigSession?.snapshot()?.takeIf { rig ->
+            rig.sceneObjectParentId == id ||
+                rig.rootJoints.any { it.sceneTreeParentOverride && it.sceneTreeParentId == id }
+        }
+        val virtualParentIds = linkedRig?.joints?.map { it.id }?.toSet().orEmpty()
+        val deleted = scene.performHistoryAction {
+            scene.removeSubtree(id, virtualParentIds)
+        }
+        if (deleted && linkedRig != null) {
+            // Keep the rig and its Bone hierarchy alive, but detach its roots from
+            // the deleted Shape so the remaining rig branch stays visible in SCList.
+            manualRigSession?.setSceneObjectParent(null)
+        }
+        return deleted
     }
     /** Only bones (not IK handles or pole controls) may participate in hierarchy drag-and-drop. */
     fun canDragForParent(id: String): Boolean {

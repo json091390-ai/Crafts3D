@@ -268,7 +268,19 @@ class ManualRigSession {
             val branchRootId = rootForJoint(rig, jointId)?.id ?: return false
             val directChildren = rig.joints.filter { it.parentJointId == jointId }
             val remaining = rig.joints.filterNot { it.id == jointId }.map { joint ->
-                if (joint.parentJointId == jointId) joint.copy(parentJointId = parentId) else joint
+                if (joint.parentJointId == jointId) {
+                    joint.copy(
+                        parentJointId = parentId,
+                        // Scene Tree overrides take precedence over the solver chain.
+                        // Reparent an overridden child away from the deleted Bone too,
+                        // otherwise it becomes an unreachable row while still rendering.
+                        sceneTreeParentId = if (
+                            joint.sceneTreeParentOverride && joint.sceneTreeParentId == jointId
+                        ) parentId else joint.sceneTreeParentId
+                    )
+                } else {
+                    joint
+                }
             }
             val parentIds = remaining.mapNotNull { it.parentJointId }.toSet()
             val updatedJoints = remaining.map { joint ->
