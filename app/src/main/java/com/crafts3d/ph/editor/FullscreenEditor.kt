@@ -486,6 +486,7 @@ class FullscreenEditor(
                                 if (liveRig != null) {
                                     renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
                                     applyManualRigSkinning(liveRig)
+                                    refreshManualRigTransformInspector(liveRig)
                                     glView.requestRender()
                                 }
                             }
@@ -4187,12 +4188,13 @@ class FullscreenEditor(
         addAction("CLOSE", GlossyIcon.CLOSE, iconOnly = true) {
             if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
         }
+        panel.addView(grid, LinearLayout.LayoutParams(dp(219), LayoutParams.WRAP_CONTENT))
         return ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             isFillViewport = false
             clipToPadding = false
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            addView(grid, android.view.ViewGroup.LayoutParams(dp(219), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(panel, android.view.ViewGroup.LayoutParams(dp(235), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
     private fun manualRigJointPositionsInObjectSpace(
