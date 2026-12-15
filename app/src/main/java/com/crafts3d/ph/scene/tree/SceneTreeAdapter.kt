@@ -125,6 +125,20 @@ class SceneTreeAdapter(
             }
             row.addView(select, LinearLayout.LayoutParams(0, renderer.dp(28), 1f))
 
+            // A checkbox keeps multi-select separate from long-press hierarchy drag.
+            if (item.isRigElement && (item.typeLabel == "JOINT" || item.typeLabel == "END JOINT")) {
+                val multiSelect = renderer.text(if (item.selected) "☑" else "☐", 16f).apply {
+                    gravity = Gravity.CENTER
+                    contentDescription = if (item.selected) "Remove bone from multi-selection" else "Add bone to multi-selection"
+                    setOnClickListener {
+                        manager.toggleJointSelection(item.id)
+                        onSelectionChanged()
+                        onChanged()
+                    }
+                }
+                row.addView(multiSelect, LinearLayout.LayoutParams(renderer.dp(28), renderer.dp(28)))
+            }
+
             fun actionIcon(glyph: GlossyIcon, description: String, selected: Boolean = false, action: () -> Unit) {
                 GlossyIconView(context, glyph, description).apply {
                     isSelected = selected
