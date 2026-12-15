@@ -216,6 +216,47 @@ class ManualRigSession {
         return changed
     }
 
+    /**
+     * Moves a Bone Handle and translates its bound source-bone subtree by the
+     * same world-space delta. The control remains at its own offset position.
+     */
+    fun moveBoneHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
+            val source = rig.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
+            if (source.role == RigJointRole.ROOT) return false
+            val dx = position.x - handle.position.x
+            val dy = position.y - handle.position.y
+            val dz = position.z - handle.position.z
+            val byParent = rig.joints.groupBy { it.parentJointId }
+            val affected = mutableSetOf<String>()
+            fun collect(id: String) {
+                if (!affected.add(id)) return
+                byParent[id].orEmpty().forEach { collect(it.id) }
+            }
+            collect(source.id)
+            val updated = rig.copy(
+                joints = rig.joints.map { joint ->
+                    if (joint.id !in affected) joint else joint.copy(
+                        position = com.crafts3d.ph.scene.Vector3(
+                            joint.position.x + dx, joint.position.y + dy, joint.position.z + dz
+                        )
+                    )
+                },
+                boneHandles = rig.boneHandles.map { current ->
+                    if (current.id == handleId) current.copy(position = position) else current
+                }
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun addListener(listener: () -> Unit) {
         synchronized(lock) { listeners.add(listener) }
     }
@@ -226,7 +267,8 @@ class ManualRigSession {
 
     private fun containsControl(rig: ManualRig, id: String?): Boolean =
         id != null && (rig.joints.any { it.id == id } ||
-            rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id })
+            rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id } ||
+            rig.boneHandles.any { it.id == id })
 
     private fun notifyListeners() {
         val callbacks = synchronized(lock) { listeners.toList() }
