@@ -677,20 +677,37 @@ class SceneManager {
         return isValidTransform(localTransform)
     }
 
-    fun removeSubtree(id: String): Boolean = synchronized(lock) {
+    fun removeSubtree(
+        id: String,
+        additionalTreeParentIds: Set<String> = emptySet()
+    ): Boolean = synchronized(lock) {
         shadowRevisionValue++
-        removeSubtreeLocked(id)
+        removeSubtreeLocked(id, additionalTreeParentIds)
     }
 
-    private fun removeSubtreeLocked(id: String): Boolean {
+    private fun removeSubtreeLocked(
+        id: String,
+        additionalTreeParentIds: Set<String> = emptySet()
+    ): Boolean {
         if (!objects.containsKey(id)) return false
         val toRemove = mutableSetOf<String>()
-        val pending = mutableListOf(id)
+        val pending = ArrayDeque<String>()
+        pending.addLast(id)
+        // Virtual Scene Tree parents (such as Bones) can own real Scene Objects
+        // without participating in SceneObject.parentId. Include those IDs when
+        // deleting a linked Shape, then follow both hierarchy representations.
+        additionalTreeParentIds.forEach(pending::addLast)
         while (pending.isNotEmpty()) {
-            val current = pending.removeAt(pending.lastIndex)
-            if (toRemove.add(current)) {
-                objects.values.filter { it.parentId == current }.forEach { pending.add(it.id) }
+            val current = pending.removeLast()
+            if (current == id || current in additionalTreeParentIds || current in objects) {
+                objects.values
+                    .filter { item ->
+                        item.parentId == current ||
+                            (item.sceneTreeParentOverride && item.sceneTreeParentId == current)
+                    }
+                    .forEach { pending.addLast(it.id) }
             }
+            if (current in objects) toRemove.add(current)
         }
         // Never allow deleting the permanent Default Camera, including through
         // deletion of an ancestor that currently owns it in the SCList hierarchy.
