@@ -3875,13 +3875,35 @@ class FullscreenEditor(
                 Toast.makeText(context, "Select a Shape, Object, or Character first", Toast.LENGTH_SHORT).show()
             } else {
                 val position = scene.worldTransform(supportedShape.id)?.position
-                val rig = position?.let { ManualRig.create(it) }
+                val existingRig = manualRigSession.snapshot()
+                val parentMatches = existingRig == null ||
+                    existingRig.sceneObjectParentId == null ||
+                    existingRig.sceneObjectParentId == supportedShape.id
+                val rig = if (position == null || !parentMatches) null else if (existingRig == null) {
+                    ManualRig.create(position)
+                } else {
+                    existingRig.addRootJoint(
+                        position,
+                        "Root Bones " + (existingRig.rootJoints.size + 1)
+                    )
+                }
                 pendingRigSceneTargetId = supportedShape.id
                 if (rig == null) {
-                    Toast.makeText(context, "Could not create ROOT for this Shape", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        if (parentMatches) "Could not create ROOT for this Shape"
+                        else "This rig is linked to another Shape. Detach it before adding a root here.",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 } else {
                     activateRig(rig)
-                    Toast.makeText(context, "ROOT BONES created for " + supportedShape.name, Toast.LENGTH_SHORT).show()
+                    rig.rootJoints.lastOrNull()?.let { manualRigSession.select(it.id) }
+                    Toast.makeText(
+                        context,
+                        if (existingRig == null) "ROOT BONES created for " + supportedShape.name
+                        else "Additional ROOT BONES created for " + supportedShape.name,
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
