@@ -312,7 +312,12 @@ class SceneTreeManager(
         val rig = session?.snapshot()
         val joint = rig?.joints?.firstOrNull { it.id == id }
         if (joint != null) {
-            return canSetParent(id, parentId) && session?.setJointSceneTreeParent(id, parentId) == true
+            if (!canSetParent(id, parentId)) return false
+            val parentIsSceneObject = parentId != null && scene.allObjects().any { it.id == parentId }
+            if (joint.role == RigJointRole.ROOT && !joint.sceneTreeParentOverride &&
+                (parentId == null || parentIsSceneObject)
+            ) return session?.setSceneObjectParent(parentId) == true
+            return session?.setJointSceneTreeParent(id, parentId) == true
         }
         if (!canSetParent(id, parentId)) return false
         val parentIsJoint = parentId != null && rig?.joints?.any { it.id == parentId } == true
