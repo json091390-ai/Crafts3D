@@ -4045,6 +4045,12 @@ class FullscreenEditor(
                     attachedSceneChildren.forEach { child ->
                         scene.setSceneTreeParentOverride(child.id, formerParentId)
                     }
+                    // The rig-session listener refreshes SCList immediately when the
+                    // Bone is removed, before these Scene Object parent overrides are
+                    // rewritten. Refresh again after the reparenting transaction so
+                    // surviving Shapes reappear under their new valid Scene Tree parent.
+                    if (::sceneTree.isInitialized) sceneTree.refresh()
+                    if (::transformInspector.isInitialized) transformInspector.refresh()
                     Toast.makeText(context, "Selected Bone deleted — child Bones and attached objects preserved", Toast.LENGTH_SHORT).show()
                     glView.requestRender()
                 } else {
