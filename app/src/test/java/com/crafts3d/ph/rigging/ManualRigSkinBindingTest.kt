@@ -155,6 +155,33 @@ class ManualRigSkinBindingTest {
 
 
     @Test
+    fun pointBoneKeepsDuplicatedFaceVerticesWeldedDuringDeformation() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rootId = rig.rootJoint!!.id
+        // The first two entries represent the same geometric corner duplicated
+        // by two Cube faces in a hard-edged triangle mesh.
+        val positions = listOf(
+            0f, 0f, 0f,
+            0f, 0f, 0f,
+            1f, 0f, 0f,
+            0f, 1f, 0f
+        )
+        val binding = ManualRigSkinBinding.create(
+            objectId = "subdivided-cube",
+            positions = positions,
+            rig = rig,
+            pointControlJointIds = listOf(rootId)
+        )!!
+
+        val deformed = binding.deform(mapOf(rootId to Vector3(0f, 1f, 0f)))!!
+
+        assertEquals("Duplicated face vertex X must stay welded", deformed[0], deformed[3], 0.0001f)
+        assertEquals("Duplicated face vertex Y must stay welded", deformed[1], deformed[4], 0.0001f)
+        assertEquals("Duplicated face vertex Z must stay welded", deformed[2], deformed[5], 0.0001f)
+        assertTrue(deformed.all { it.isFinite() })
+    }
+
+    @Test
     fun detachingOneIndependentBonePreservesOtherAttachments() {
         val first = ManualRig.create(Vector3(0f, 0f, 0f))!!
         val rig = first.addRootJoint(Vector3(2f, 0f, 0f), "Root 2")!!
