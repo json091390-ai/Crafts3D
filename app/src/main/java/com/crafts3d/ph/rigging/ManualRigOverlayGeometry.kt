@@ -20,7 +20,9 @@ data class ManualRigOverlayGeometry(
     /** Line-list XYZ endpoints for parent-to-child hierarchy links. */
     val hierarchyLinePositions: FloatArray,
     /** Line-list XYZ endpoints for the transparent IK handle wire box. */
-    val handleLinePositions: FloatArray
+    val handleLinePositions: FloatArray,
+    /** Sphere geometry for independent Bone Handle controls. */
+    val boneHandleGeometry: List<ManualRigJointGeometry>
 ) {
     val jointVertexCount: Int get() = jointPositions.size / 3
     val hierarchyLineVertexCount: Int get() = hierarchyLinePositions.size / 3
@@ -41,8 +43,9 @@ object ManualRigOverlayGeometryBuilder {
         require(handleSize.isFinite() && handleSize > 0f)
 
         val joints = rig.joints.associateBy { it.id }
+        val convertedJointIds = rig.boneHandles.map { it.sourceJointId }.toSet()
         val sphereVertices = ArrayList<Float>()
-        val jointGeometry = rig.joints.map { joint ->
+        val jointGeometry = rig.joints.filterNot { it.id in convertedJointIds }.map { joint ->
             val vertices = ArrayList<Float>()
             appendSphere(vertices, joint.position, jointRadius)
             sphereVertices.addAll(vertices)
@@ -52,7 +55,13 @@ object ManualRigOverlayGeometryBuilder {
         val links = ArrayList<Float>()
         rig.joints.forEach { joint ->
             val parent = joint.parentJointId?.let(joints::get) ?: return@forEach
-            appendLine(links, parent.position, joint.position)
+            if (joint.id !in convertedJointIds) appendLine(links, parent.position, joint.position)
+        }
+
+        val boneHandleGeometry = rig.boneHandles.map { handle ->
+            val vertices = ArrayList<Float>()
+            appendSphere(vertices, handle.position, handleSize.coerceAtLeast(jointRadius * 1.8f))
+            ManualRigJointGeometry(handle.id, RigJointRole.END, vertices.toFloatArray())
         }
 
         val handleLines = ArrayList<Float>()
@@ -65,7 +74,8 @@ object ManualRigOverlayGeometryBuilder {
             joints = jointGeometry,
             jointPositions = sphereVertices.toFloatArray(),
             hierarchyLinePositions = links.toFloatArray(),
-            handleLinePositions = handleLines.toFloatArray()
+            handleLinePositions = handleLines.toFloatArray(),
+            boneHandleGeometry = boneHandleGeometry
         )
     }
 
