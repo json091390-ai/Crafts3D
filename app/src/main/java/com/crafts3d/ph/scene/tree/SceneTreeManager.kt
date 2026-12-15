@@ -285,13 +285,6 @@ class SceneTreeManager(
         val rig = session?.snapshot()
         val joint = rig?.joints?.firstOrNull { it.id == id }
         if (joint != null) {
-            if (joint.role == RigJointRole.ROOT) {
-                if (parentId == null) return true
-                val parent = scene.allObjects().firstOrNull { it.id == parentId } ?: return false
-                return parent.type == com.crafts3d.ph.scene.SceneObjectType.SHAPE ||
-                    parent.type == com.crafts3d.ph.scene.SceneObjectType.OBJECT ||
-                    parent.type == com.crafts3d.ph.scene.SceneObjectType.CHARACTER
-            }
             if (parentId != null && rig.joints.none { it.id == parentId }) {
                 val parent = scene.allObjects().firstOrNull { it.id == parentId } ?: return false
                 if (parent.type != com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
@@ -299,22 +292,41 @@ class SceneTreeManager(
                     parent.type != com.crafts3d.ph.scene.SceneObjectType.CHARACTER
                 ) return false
             }
-            return session.canSetJointSceneTreeParent(id, parentId)
+            return canReparentUnified(id, parentId) &&
+                (session?.canSetJointSceneTreeParent(id, parentId) ?: false)
         }
-        return !isRigElement(id) && (parentId == null || !isRigElement(parentId)) &&
-            scene.canSetParent(id, parentId)
+        if (isRigElement(id)) return false
+        val sceneObject = scene.allObjects().firstOrNull { it.id == id } ?: return false
+        val parentIsJoint = parentId != null && rig?.joints?.any { it.id == parentId } == true
+        if (parentId != null && isRigElement(parentId) && !parentIsJoint) return false
+        if (!canReparentUnified(id, parentId)) return false
+        return when {
+            parentIsJoint -> true
+            parentId == null && sceneObject.sceneTreeParentOverride -> true
+            else -> scene.canSetParent(id, parentId)
+        }
     }
+
     fun setParent(id: String, parentId: String?): Boolean {
         val session = manualRigSession
-        val joint = session?.snapshot()?.joints?.firstOrNull { it.id == id }
+        val rig = session?.snapshot()
+        val joint = rig?.joints?.firstOrNull { it.id == id }
         if (joint != null) {
-            if (joint.role == RigJointRole.ROOT) return canSetParent(id, parentId) &&
-                session.setSceneObjectParent(parentId)
-            return canSetParent(id, parentId) && session.setJointSceneTreeParent(id, parentId)
+            return canSetParent(id, parentId) && session?.setJointSceneTreeParent(id, parentId) == true
         }
-        return if (!canSetParent(id, parentId)) false
-        else scene.performHistoryAction { scene.setParent(id, parentId) }
+        if (!canSetParent(id, parentId)) return false
+        val parentIsJoint = parentId != null && rig?.joints?.any { it.id == parentId } == true
+        val sceneObject = scene.allObjects().firstOrNull { it.id == id } ?: return false
+        return scene.performHistoryAction {
+            when {
+                parentIsJoint -> scene.setSceneTreeParentOverride(id, parentId)
+                parentId == null && sceneObject.sceneTreeParentOverride ->
+                    scene.setSceneTreeParentOverride(id, null)
+                else -> scene.setParent(id, parentId)
+            }
+        }
     }
+
     fun rename(id: String, name: String): Boolean {
         if (isRigElement(id)) return false
         val light = lights?.allLights()?.firstOrNull { it.id == id }
