@@ -527,7 +527,8 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
-            if (selected.role == RigJointRole.ROOT && selected.locked) return false
+            // LOCK anchors the root against Bone Handle IK solving; it does not
+            // disable deliberate manual positioning through the Move Gizmo.
             val dx = position.x - selected.position.x
             val dy = position.y - selected.position.y
             val dz = position.z - selected.position.z
