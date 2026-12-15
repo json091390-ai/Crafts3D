@@ -292,7 +292,7 @@ object ManualRigValidator {
 
         val byId = rig.joints.associateBy { it.id }
         if (rig.joints.any { joint ->
-                joint.id != root.id &&
+                joint.role != RigJointRole.ROOT &&
                     (joint.parentJointId == null || joint.parentJointId !in byId || joint.parentJointId == joint.id)
             }
         ) return false
