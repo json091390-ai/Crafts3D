@@ -615,4 +615,27 @@ class ManualRigSessionTest {
         assertEquals(roots[1].id, session.selectedId())
     }
 
+
+    @Test
+    fun deletingRootPreservesChildrenAsIndependentRootBones() {
+        val original = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Child")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Grandchild")!!
+        val rootId = original.rootJoint!!.id
+        val childId = original.joints[1].id
+        val session = ManualRigSession()
+        assertTrue(session.setRig(original))
+        assertTrue(session.select(rootId))
+
+        assertTrue(session.deleteJoint(rootId))
+
+        val updated = session.snapshot()!!
+        val promoted = updated.joints.first { it.id == childId }
+        assertEquals(RigJointRole.ROOT, promoted.role)
+        assertNull(promoted.parentJointId)
+        assertTrue(promoted.locked)
+        assertEquals(childId, updated.joints.last().parentJointId)
+        assertTrue(updated.isValid())
+    }
+
 }
