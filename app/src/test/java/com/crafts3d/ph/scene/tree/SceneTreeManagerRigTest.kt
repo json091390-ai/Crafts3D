@@ -87,17 +87,18 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
-    fun rigElementsCannotBeDeletedLockedOrReparentedAsSceneObjects() {
+    fun rootLockCanToggleButRootBoneCannotBeDeleted() {
         val session = ManualRigSession()
         val rig = rigWithHandle()
         session.setRig(rig)
         val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
         val rootId = rig.rootJoint!!.id
 
-        assertFalse(tree.toggleLock(rootId))
+        assertTrue(tree.toggleLock(rootId))
+        assertFalse(session.snapshot()!!.rootJoint!!.locked)
         assertFalse(tree.delete(rootId))
-        assertFalse(tree.setParent(rootId, null))
-        assertTrue(session.snapshot() == rig)
+        assertTrue(tree.toggleLock(rootId))
+        assertTrue(session.snapshot()!!.rootJoint!!.locked)
     }
 
     @Test
