@@ -17,6 +17,8 @@ class ManualRigSkinBinding private constructor(
     private val pointControlIds: List<String>,
     private val pointVertexWeights: Map<String, Map<Int, Float>>
 ) {
+    val attachedPointControlIds: List<String> get() = pointControlIds.toList()
+
     fun originalMesh(): List<Float> = restPositions.toList()
 
     fun deform(currentJointPositions: Map<String, Vector3>): List<Float>? {
