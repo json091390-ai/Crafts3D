@@ -22,7 +22,7 @@ class SceneTreeManager(
         val rig = manualRigSession?.snapshot()
         rig?.joints?.firstOrNull { it.id == id }?.let { joint ->
             return if (joint.sceneTreeParentOverride) joint.sceneTreeParentId
-            else joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) rig.sceneObjectParentId else null
+            else joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) rig?.sceneObjectParentId else null
         }
         val item = scene.allObjects().firstOrNull { it.id == id } ?: return null
         return if (item.sceneTreeParentOverride) item.sceneTreeParentId else item.parentId
