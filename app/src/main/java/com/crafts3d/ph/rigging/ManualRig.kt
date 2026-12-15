@@ -98,7 +98,12 @@ data class ManualRig(
             parentJointId = parent.id,
             role = RigJointRole.END
         )
-        return copy(joints = updated).takeIf { it.isValid() }
+        // If the previous chain tip already had an IK handle, keep that control
+        // attached to the new endpoint so extending the chain does not invalidate the rig.
+        val retargetedHandles = ikHandles.map { handle ->
+            if (handle.targetJointId == parent.id) handle.copy(targetJointId = id) else handle
+        }
+        return copy(joints = updated, ikHandles = retargetedHandles).takeIf { it.isValid() }
     }
 
     /** Adds an independently selectable control outside the endpoint, linked by ID. */
