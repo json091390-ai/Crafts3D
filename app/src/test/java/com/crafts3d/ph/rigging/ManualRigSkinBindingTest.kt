@@ -112,4 +112,61 @@ class ManualRigSkinBindingTest {
         assertNotNull(output)
         assertTrue(output!!.all { it.isFinite() })
     }
+
+    @Test
+    fun independentRootBoneControlsNearestMeshVertex() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rootId = rig.rootJoint!!.id
+        val binding = ManualRigSkinBinding.create(
+            objectId = "plane",
+            positions = listOf(0f, 0f, 0f),
+            rig = rig,
+            pointControlJointIds = listOf(rootId)
+        )
+        assertNotNull(binding)
+        val deformed = binding!!.deform(mapOf(rootId to Vector3(0f, 1.5f, 0f)))
+        assertNotNull(deformed)
+        assertEquals(0f, deformed!![0], 0.0001f)
+        assertEquals(1.5f, deformed[1], 0.0001f)
+        assertEquals(0f, deformed[2], 0.0001f)
+        assertEquals(listOf(0f, 0f, 0f), binding.originalMesh())
+    }
+
+    @Test
+    fun multipleIndependentRootBonesCanDriveSeparateMeshVertices() {
+        val first = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rig = first.addRootJoint(Vector3(2f, 0f, 0f), "Root 2")!!
+        val ids = rig.rootJoints.map { it.id }
+        val binding = ManualRigSkinBinding.create(
+            objectId = "plane",
+            positions = listOf(0f, 0f, 0f, 2f, 0f, 0f),
+            rig = rig,
+            pointControlJointIds = ids
+        )
+        assertNotNull(binding)
+        val moved = binding!!.deform(mapOf(
+            ids[0] to Vector3(0f, 1f, 0f),
+            ids[1] to Vector3(2f, 0f, 2f)
+        ))
+        assertNotNull(moved)
+        assertEquals(1f, moved!![1], 0.0001f)
+        assertEquals(2f, moved[5], 0.0001f)
+    }
+
+
+    @Test
+    fun detachingOneIndependentBonePreservesOtherAttachments() {
+        val first = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rig = first.addRootJoint(Vector3(2f, 0f, 0f), "Root 2")!!
+        val ids = rig.rootJoints.map { it.id }
+        val binding = ManualRigSkinBinding.create(
+            "plane", listOf(0f, 0f, 0f, 2f, 0f, 0f), rig,
+            pointControlJointIds = ids
+        )!!
+        val remaining = binding.withoutPointControls(listOf(ids.first()))
+        assertNotNull(remaining)
+        assertEquals(listOf(ids.last()), remaining!!.attachedPointControlIds)
+        assertEquals(null, remaining.withoutPointControls(listOf(ids.last())))
+    }
+
 }

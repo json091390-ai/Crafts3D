@@ -601,4 +601,41 @@ class ManualRigSessionTest {
         assertFalse(updated.rootJoints.single { it.name == "Shoulder Root" }.locked)
     }
 
+
+    @Test
+    fun independentRootBonesCanBeMultiSelectedForShapeAttachment() {
+        val first = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rig = first.addRootJoint(Vector3(2f, 0f, 0f), "Root 2")!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val roots = rig.rootJoints
+        assertTrue(session.toggleJointSelection(roots[0].id))
+        assertTrue(session.toggleJointSelection(roots[1].id))
+        assertEquals(listOf(roots[0].id, roots[1].id), session.selectedJointIds())
+        assertEquals(roots[1].id, session.selectedId())
+    }
+
+
+    @Test
+    fun deletingRootPreservesChildrenAsIndependentRootBones() {
+        val original = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Child")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Grandchild")!!
+        val rootId = original.rootJoint!!.id
+        val childId = original.joints[1].id
+        val session = ManualRigSession()
+        assertTrue(session.setRig(original))
+        assertTrue(session.select(rootId))
+
+        assertTrue(session.deleteJoint(rootId))
+
+        val updated = session.snapshot()!!
+        val promoted = updated.joints.first { it.id == childId }
+        assertEquals(RigJointRole.ROOT, promoted.role)
+        assertNull(promoted.parentJointId)
+        assertTrue(promoted.locked)
+        assertEquals(childId, updated.joints.last().parentJointId)
+        assertTrue(updated.isValid())
+    }
+
 }
