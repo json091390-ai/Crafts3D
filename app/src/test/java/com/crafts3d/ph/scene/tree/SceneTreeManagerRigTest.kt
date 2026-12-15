@@ -185,6 +185,31 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
+    fun secondaryRootBoneCanBeParentedUnderAnotherBoneWithoutJoiningIkChain() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Spine Bone")!!
+            .addRootJoint(Vector3(2f, 0f, 0f), "Shoulder Root")!!
+        val spine = rig.joints.single { it.name == "Spine Bone" }
+        val shoulder = rig.rootJoints.single { it.name == "Shoulder Root" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+
+        assertTrue(tree.setParent(shoulder.id, spine.id))
+        val linked = session.snapshot()!!.joints.single { it.id == shoulder.id }
+        assertNull(linked.parentJointId)
+        assertTrue(linked.sceneTreeParentOverride)
+        assertEquals(spine.id, linked.sceneTreeParentId)
+        assertEquals(spine.id, tree.items().single { it.id == shoulder.id }.parentId)
+
+        assertTrue(tree.setParent(shoulder.id, null))
+        val detached = session.snapshot()!!.joints.single { it.id == shoulder.id }
+        assertNull(detached.parentJointId)
+        assertTrue(detached.sceneTreeParentOverride)
+        assertNull(detached.sceneTreeParentId)
+    }
+
+    @Test
     fun sceneObjectCanBeParentedUnderBoneAndUnparentedWithoutChangingWorldPose() {
         val scene = SceneManager()
         val shape = SceneObject(
