@@ -3838,10 +3838,10 @@ class FullscreenEditor(
     /** Floating, functional Manual IK controls for the live 3D viewport. */
     private fun buildManualRigControls(): HorizontalScrollView {
         val panel = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(5), dp(6), dp(5))
-            background = roundedBackground(Color.argb(225, 13, 20, 33), 12)
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            background = roundedBackground(Color.argb(232, 13, 20, 33), 12)
             elevation = dp(8).toFloat()
         }
 
@@ -3850,16 +3850,38 @@ class FullscreenEditor(
             icon: GlossyIcon = GlossyIcon.TRANSFORM,
             action: () -> Unit
         ) {
-            val button = GlossyIconView(
-                context, icon, label,
-                graphicSizeDp = 20f,
-                minimumTouchTargetDp = 44
-            ).apply {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                background = roundedBackground(Color.argb(24, 215, 224, 238), 7)
                 setOnClickListener { action() }
             }
-            panel.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                marginEnd = dp(5)
-            })
+            val button = GlossyIconView(
+                context, icon, label,
+                graphicSizeDp = 18f,
+                minimumTouchTargetDp = 44
+            ).apply {
+                isClickable = false
+                isFocusable = false
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val textLabel = TextView(context).apply {
+                text = label
+                setTextColor(Color.rgb(215, 224, 238))
+                textSize = 10f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = false
+                isFocusable = false
+            }
+            row.addView(button, LinearLayout.LayoutParams(dp(42), dp(44)))
+            row.addView(textLabel, LinearLayout.LayoutParams(0, dp(44), 1f))
+            panel.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+            ).apply { bottomMargin = dp(2) })
         }
 
         fun activateRig(rig: ManualRig) {
@@ -4150,26 +4172,16 @@ class FullscreenEditor(
             glView.requestRender()
             Toast.makeText(context, "Manual Rig cleared", Toast.LENGTH_SHORT).show()
         }
-        panel.addView(
-            GlossyIconView(
-                context, GlossyIcon.CLOSE, "Close Rigging System panel",
-                graphicSizeDp = 20f,
-                minimumTouchTargetDp = 44
-            ).apply {
-                setOnClickListener {
-                    if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
-                }
-            },
-            LinearLayout.LayoutParams(dp(44), dp(44))
-        )
-        return HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            isFillViewport = true
+        addAction("CLOSE", GlossyIcon.CLOSE) {
+            if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
+        }
+        return ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = false
             clipToPadding = false
-            setPadding(dp(12), 0, dp(12), 0)
+            setPadding(0, 0, 0, 0)
             addView(panel, android.view.ViewGroup.LayoutParams(
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                dp(132), android.view.ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         }
     }
@@ -4363,9 +4375,9 @@ class FullscreenEditor(
         glView.requestRender()
     }
 
-    private fun manualRigControlsParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP
-        setMargins(0, dp(62), 0, 0)
+    private fun manualRigControlsParams() = LayoutParams(dp(132), LayoutParams.MATCH_PARENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(62), dp(8), dp(8))
     }
 
     private fun buildHint(): View {
