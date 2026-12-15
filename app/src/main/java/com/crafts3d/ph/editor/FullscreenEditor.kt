@@ -4050,8 +4050,6 @@ class FullscreenEditor(
                 } else {
                     Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
                 }
-            } else {
-                Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
             }
         }
         addAction("MIRROR BONES", GlossyIcon.LOCAL_AXIS) {
