@@ -106,6 +106,35 @@ class TransformInspectorTest {
         assertEquals(0.1f, updatedX!!, 0.0001f)
     }
 
+    @Test
+    fun untouchedZeroRigJointFieldsAreEditableImmediately() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var updatedPositionX: Float? = null
+
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val scene = SceneManager()
+            val inspector = TransformInspector(context, scene, onTransformChanged = {})
+            val zero = com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
+            val unit = com.crafts3d.ph.scene.Vector3(1f, 1f, 1f)
+            inspector.showRigJoint("Child Bone", zero, zero, unit) { position, _, _ ->
+                updatedPositionX = position.x
+            }
+
+            val fields = mutableListOf<EditText>()
+            collectEditTexts(inspector, fields)
+            assertEquals(9, fields.size)
+            assertTrue(fields.all { it.isEnabled })
+            assertEquals("0", fields[0].text.toString())
+
+            fields[0].performClick()
+            assertTrue(fields[0].hasFocus())
+            fields[0].setText("2.5")
+        }
+
+        assertEquals(2.5f, updatedPositionX!!, 0.0001f)
+    }
+
     private fun collectEditTexts(view: View, output: MutableList<EditText>) {
         if (view is EditText) output += view
         if (view is ViewGroup) {

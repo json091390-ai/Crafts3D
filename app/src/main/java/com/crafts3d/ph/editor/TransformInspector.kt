@@ -104,6 +104,13 @@ class TransformInspector(
         }
         objectName.text = rigJointName ?: selected?.name ?: "No object selected"
         fields.forEach { (key, input) ->
+            // Rig controls can be selected before they have ever moved. Keep every
+            // inspector field genuinely interactive in rig mode even when its value is 0.
+            input.isEnabled = if (rigMode) true else selected != null && !selected.locked
+            input.isFocusable = true
+            input.isFocusableInTouchMode = true
+            input.isClickable = true
+            input.isCursorVisible = true
             if (!input.hasFocus()) {
                 val vector = when {
                     rigMode && key.startsWith("location") -> rigJointPosition
@@ -118,7 +125,6 @@ class TransformInspector(
                 refreshing = true
                 input.setText(value?.let(::formatValue) ?: "")
                 input.error = null
-                input.isEnabled = if (rigMode) true else selected != null && !selected.locked
                 refreshing = false
             }
         }
@@ -173,6 +179,15 @@ class TransformInspector(
             input.setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) {
                     scene.beginHistoryTransaction()
+                    // Request the IME from the focus event as well as the click event.
+                    // This covers taps on an untouched default "0" value.
+                    input.post {
+                        if (input.isEnabled && input.hasFocus()) {
+                            input.selectAll()
+                            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                                ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                        }
+                    }
                 } else {
                     if (!suppressCommit) {
                         commit(key, input)
@@ -200,11 +215,15 @@ class TransformInspector(
             }
             input.setOnClickListener {
                 if (input.isEnabled) {
+                    input.isFocusable = true
+                    input.isFocusableInTouchMode = true
                     input.requestFocus()
-                    input.selectAll()
                     input.post {
-                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
-                            ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                        if (input.isEnabled && input.hasFocus()) {
+                            input.selectAll()
+                            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                                ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                        }
                     }
                 }
             }
