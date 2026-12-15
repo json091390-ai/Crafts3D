@@ -10,7 +10,28 @@ import com.crafts3d.ph.scene.Vector3
 object MeshTopologyFactory {
     fun create(primitive: PrimitiveMesh): MeshTopology? = when (primitive) {
         PrimitiveMesh.CUBE -> cube()
+        PrimitiveMesh.PLANE -> plane()
         else -> null
+    }
+
+    private fun plane(): MeshTopology {
+        // Match PrimitiveMeshFactory.addPlane(): a single editable quad.
+        // The winding faces upward (+Y), consistent with the visible Plane surface.
+        val vertices = listOf(
+            Vector3(-1f, 0f, -1f),
+            Vector3(1f, 0f, -1f),
+            Vector3(1f, 0f, 1f),
+            Vector3(-1f, 0f, 1f)
+        )
+        val faces = listOf(MeshFace(listOf(0, 3, 2, 1)))
+        val edges = faces.flatMap { face ->
+            face.vertices.indices.map { index ->
+                val a = face.vertices[index]
+                val b = face.vertices[(index + 1) % face.vertices.size]
+                MeshEdge(minOf(a, b), maxOf(a, b))
+            }
+        }.distinctBy { it.a to it.b }
+        return MeshTopology(vertices, edges, faces)
     }
 
     private fun cube(): MeshTopology {

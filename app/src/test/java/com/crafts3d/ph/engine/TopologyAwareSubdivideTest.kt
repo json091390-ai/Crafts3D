@@ -11,6 +11,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TopologyAwareSubdivideTest {
+    @Test fun subdividesPlaneIntoFourConnectedQuadFaces() {
+        val source = MeshTopologyFactory.create(PrimitiveMesh.PLANE)
+        assertNotNull(source)
+        source!!
+        assertTrue(source.isValid())
+        assertEquals(1, source.faces.size)
+        assertEquals(4, source.faces.single().vertices.size)
+
+        val result = TopologyAwareSubdivide.subdivide(source)
+        assertNotNull(result)
+        result!!
+        assertTrue(result.topology.isValid())
+        assertEquals(9, result.topology.vertices.size)
+        assertEquals(12, result.topology.edges.size)
+        assertEquals(4, result.topology.faces.size)
+        assertEquals(4, result.topology.subdivisionEdges.size)
+        assertEquals(4 * 18, result.positions.size)
+        assertTrue(result.topology.faces.all { it.vertices.size == 4 })
+    }
+
     @Test fun subdividesAllSixCubeFacesAsOneConnectedMesh() {
         val source = MeshTopologyFactory.create(PrimitiveMesh.CUBE)!!
         val result = TopologyAwareSubdivide.subdivide(source)
@@ -25,7 +45,6 @@ class TopologyAwareSubdivideTest {
         assertEquals(24, result.topology.subdivisionEdges.size)
         assertEquals(24 * 18, result.positions.size)
 
-        // Every resulting polygon remains a quad and every boundary has a topology edge.
         result.topology.faces.forEach { face ->
             assertEquals(4, face.vertices.size)
             face.vertices.indices.forEach { index ->
@@ -36,8 +55,6 @@ class TopologyAwareSubdivideTest {
                 })
             }
         }
-
-        // The render triangulation diagonals must never become editable topology edges.
         result.topology.faces.forEach { face ->
             val a = face.vertices[0]
             val c = face.vertices[2]
