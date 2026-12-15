@@ -22,8 +22,11 @@ class SceneTreeManager(
         val all = scene.allObjects()
         val selected = scene.selectedObjectId()
         val activeCamera = scene.activeCameraId()
+        val currentRig = manualRigSession?.snapshot()
         val parentIds = all.mapNotNull { it.parentId }.toSet() +
-            listOfNotNull(manualRigSession?.snapshot()?.sceneObjectParentId)
+            listOfNotNull(currentRig?.sceneObjectParentId) +
+            currentRig?.joints.orEmpty().filter { it.sceneTreeParentOverride }
+                .mapNotNull { it.sceneTreeParentId }.toSet()
         val visibleIds = if (searchQuery.isBlank()) null else all
             .filter { it.name.contains(searchQuery, ignoreCase = true) }
             .map { it.id }.toSet()
