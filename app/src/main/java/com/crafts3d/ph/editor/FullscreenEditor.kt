@@ -93,6 +93,8 @@ class FullscreenEditor(
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
     /** Last parent world matrix used to carry linked rig controls with their Shape. */
     private var manualRigParentWorldMatrix: FloatArray? = null
+    /** Shape chosen when ROOT was created; retained while rig selection clears scene selection. */
+    private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
     private lateinit var manualRigControls: HorizontalScrollView
@@ -257,6 +259,7 @@ class FullscreenEditor(
         scene.setLightHistoryManager(lightManager)
         manualRigSession.addListener {
             val linkedParentId = manualRigSession.snapshot()?.sceneObjectParentId
+            if (linkedParentId != null) pendingRigSceneTargetId = linkedParentId
             manualRigParentWorldMatrix = linkedParentId?.let { scene.worldMatrix(it) }
             if (manualRigViewportEnabled) {
                 renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
@@ -3873,6 +3876,7 @@ class FullscreenEditor(
             } else {
                 val position = scene.worldTransform(supportedShape.id)?.position
                 val rig = position?.let { ManualRig.create(it) }
+                pendingRigSceneTargetId = supportedShape.id
                 if (rig == null) {
                     Toast.makeText(context, "Could not create ROOT for this Shape", Toast.LENGTH_SHORT).show()
                 } else {
@@ -3887,6 +3891,10 @@ class FullscreenEditor(
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
                     it.type == SceneObjectType.CHARACTER
+            } ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
             } ?: lastNonCameraSelectionId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
@@ -3895,6 +3903,7 @@ class FullscreenEditor(
             if (rig?.rootJoint == null || target == null) {
                 Toast.makeText(context, "Select a Shape and create ROOT BONES first", Toast.LENGTH_SHORT).show()
             } else if (manualRigSession.setSceneObjectParent(target.id)) {
+                pendingRigSceneTargetId = target.id
                 Toast.makeText(context, "ROOT BONES linked to " + target.name, Toast.LENGTH_SHORT).show()
                 glView.requestRender()
             } else {
