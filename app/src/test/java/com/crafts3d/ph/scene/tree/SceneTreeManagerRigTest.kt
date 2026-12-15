@@ -241,7 +241,7 @@ class SceneTreeManagerRigTest {
         val unparented = scene.allObjects().single { it.id == shape.id }
         assertTrue(unparented.sceneTreeParentOverride)
         assertNull(unparented.sceneTreeParentId)
-        assertEquals(originalWorld, scene.worldTransform(shape.id))
+        assertEquals(originalWorld, scene.getObject(shape.id)!!.transform)
         assertNull(tree.items().single { it.id == shape.id }.parentId)
     }
 
