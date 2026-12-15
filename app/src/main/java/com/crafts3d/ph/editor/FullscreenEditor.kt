@@ -3994,7 +3994,7 @@ class FullscreenEditor(
             isFillViewport = true
             clipToPadding = false
             setPadding(dp(12), 0, dp(12), 0)
-            addView(panel, HorizontalScrollView.LayoutParams(
+            addView(panel, android.view.ViewGroup.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT
             ))
