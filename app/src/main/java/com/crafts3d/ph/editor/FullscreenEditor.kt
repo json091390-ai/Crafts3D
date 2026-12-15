@@ -3908,14 +3908,6 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not link ROOT BONES to this Shape", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("DETACH", GlossyIcon.MOVE) {
-            if (manualRigSession.setSceneObjectParent(null)) {
-                Toast.makeText(context, "ROOT BONES detached — child Bones preserved", Toast.LENGTH_SHORT).show()
-                glView.requestRender()
-            } else {
-                Toast.makeText(context, "No ROOT BONES to detach", Toast.LENGTH_SHORT).show()
-            }
-        }
         addAction("ADD BONES", GlossyIcon.ADD) {
             val rig = manualRigSession.snapshot()
             if (rig == null) {
@@ -7862,6 +7854,14 @@ class FullscreenEditor(
                     updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
                     Toast.makeText(context, "Child Bone added to " + parent.name, Toast.LENGTH_SHORT).show()
                 }
+            }
+        }
+        addAction("DETACH", GlossyIcon.MOVE) {
+            if (manualRigSession.setSceneObjectParent(null)) {
+                Toast.makeText(context, "ROOT BONES detached — child Bones preserved", Toast.LENGTH_SHORT).show()
+                glView.requestRender()
+            } else {
+                Toast.makeText(context, "No ROOT BONES to detach", Toast.LENGTH_SHORT).show()
             }
         }
         addAction("HANDLE", GlossyIcon.TRANSFORM) {
