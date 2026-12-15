@@ -362,6 +362,7 @@ class ManualRigSession {
                     name = joint.name + " Mirror",
                     position = mirrored(joint.position),
                     parentJointId = joint.parentJointId?.let { idMap[it] ?: it },
+                    sceneTreeParentId = joint.sceneTreeParentId?.let { idMap[it] ?: it },
                     locked = false
                 )
             }
