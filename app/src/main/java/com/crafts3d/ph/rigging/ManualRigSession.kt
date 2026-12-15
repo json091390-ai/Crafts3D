@@ -17,7 +17,7 @@ class ManualRigSession {
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
 
-    /** Current multi-selection of non-root Bones in stable selection order. */
+    /** Current multi-selection of Bones, including independent Root Bones, in stable selection order. */
     fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
 
     /** Toggle a Bone in the multi-selection while keeping the latest selected Bone active. */
@@ -25,17 +25,6 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
-            if (joint.role == RigJointRole.ROOT) {
-                // Root Bones are selectable from the Scene Tree too, but remain a
-                // single active selection rather than participating in branch multi-select.
-                if (selectedControlId == jointId) {
-                    selectedControlId = null
-                } else {
-                    selectedControlId = jointId
-                }
-                selectedJointIds.clear()
-                return@synchronized true
-            }
             if (!selectedJointIds.add(jointId)) {
                 selectedJointIds.remove(jointId)
                 if (selectedControlId == jointId) selectedControlId = selectedJointIds.lastOrNull()
@@ -56,9 +45,7 @@ class ManualRigSession {
                 selectedControlId = null
                 selectedJointIds.clear()
             } else {
-                selectedJointIds.retainAll(
-                    rig.joints.filter { it.role != RigJointRole.ROOT }.map { it.id }.toSet()
-                )
+                selectedJointIds.retainAll(rig.joints.map { it.id }.toSet())
                 if (!containsControl(rig, selectedControlId)) selectedControlId = null
                 if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
                     selectedControlId = selectedJointIds.last()
@@ -82,10 +69,9 @@ class ManualRigSession {
                 (selectedJointIds.isEmpty() || (controlId != null && selectedJointIds == setOf(controlId)))) return true
             selectedControlId = controlId
             selectedJointIds.clear()
-            if (controlId != null && rig.joints.any {
-                    it.id == controlId && it.role != RigJointRole.ROOT
-                }
-            ) selectedJointIds.add(controlId)
+            if (controlId != null && rig.joints.any { it.id == controlId }) {
+                selectedJointIds.add(controlId)
+            }
             true
         }
         notifyListeners()
