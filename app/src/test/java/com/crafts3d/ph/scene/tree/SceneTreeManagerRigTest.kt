@@ -193,4 +193,48 @@ class SceneTreeManagerRigTest {
         assertTrue(tree.items().single { it.id == item.id }.selected)
     }
 
+    @Test
+    fun rootBonesCanBeLinkedUnderShapeAndDetachedWithoutLosingChildren() {
+        val scene = SceneManager()
+        val shape = SceneObject(name = "Body", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val session = ManualRigSession()
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        assertTrue(session.setRig(rig))
+        val tree = SceneTreeManager(scene, manualRigSession = session)
+        val rootId = rig.rootJoint!!.id
+
+        assertTrue(tree.canSetParent(rootId, shape.id))
+        assertTrue(tree.setParent(rootId, shape.id))
+        assertEquals(shape.id, session.snapshot()!!.sceneObjectParentId)
+        val linkedRows = tree.items()
+        val shapeIndex = linkedRows.indexOfFirst { it.id == shape.id }
+        val rootIndex = linkedRows.indexOfFirst { it.id == rootId }
+        assertTrue(shapeIndex >= 0 && rootIndex > shapeIndex)
+        assertEquals(shape.id, linkedRows[rootIndex].parentId)
+        assertEquals(linkedRows[shapeIndex].depth + 1, linkedRows[rootIndex].depth)
+        assertEquals(rootId, linkedRows[rootIndex + 1].parentId)
+
+        assertTrue(tree.setParent(rootId, null))
+        assertNull(session.snapshot()!!.sceneObjectParentId)
+        assertEquals(0, tree.items().single { it.id == rootId }.depth)
+        assertEquals(rootId, tree.items().single { it.name == "Joint 2" }.parentId)
+    }
+
+    @Test
+    fun rootBonesRejectCameraAndGroupAsSceneParents() {
+        val scene = SceneManager()
+        val group = scene.addGroup("Group")!!
+        val camera = scene.addCamera()!!
+        val rig = ManualRig.create(Vector3())!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val tree = SceneTreeManager(scene, manualRigSession = session)
+
+        assertFalse(tree.canSetParent(rig.rootJoint!!.id, group.id))
+        assertFalse(tree.canSetParent(rig.rootJoint!!.id, camera.id))
+        assertNull(session.snapshot()!!.sceneObjectParentId)
+    }
+
 }
