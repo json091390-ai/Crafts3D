@@ -47,6 +47,26 @@ class ManualRigTest {
     }
 
     @Test
+    fun createsOneIndependentBoneHandleForEachSelectedJointAtomically() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), name = "Bone 01")!!
+            .appendJoint(Vector3(0f, 2f, 0f), name = "Bone 02")!!
+            .appendJoint(Vector3(1f, 3f, 0f), name = "Bone 03")!!
+        val selectedIds = rig.joints.filter { it.name == "Bone 01" || it.name == "Bone 03" }.map { it.id }
+
+        val converted = rig.createBoneHandlesForJoints(selectedIds)
+            ?: error("Multi-bone handle creation failed")
+
+        assertEquals(2, converted.boneHandles.size)
+        assertEquals(selectedIds.toSet(), converted.boneHandles.map { it.sourceJointId }.toSet())
+        assertTrue(converted.boneHandles.all { handle -> handle.id !in converted.joints.map { it.id } })
+        assertTrue(converted.isValid())
+        assertNull(converted.createBoneHandlesForJoints(listOf(rig.rootJoint!!.id)))
+        assertNull(converted.createBoneHandlesForJoints(listOf(selectedIds.first())))
+        assertEquals(2, converted.boneHandles.size)
+    }
+
+    @Test
     fun rejectsNonFinitePositionsAndInvalidRootLockState() {
         assertNull(ManualRig.create(Vector3(Float.NaN, 0f, 0f)))
 

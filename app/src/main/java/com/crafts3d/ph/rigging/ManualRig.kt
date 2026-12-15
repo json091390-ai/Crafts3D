@@ -167,6 +167,48 @@ data class ManualRig(
         return copy(boneHandles = boneHandles + handle).takeIf { it.isValid() }
     }
 
+    /**
+     * Creates one independent top-level Bone Handle for every selected non-root joint.
+     * The operation is atomic: invalid IDs, root selection, or an existing handle
+     * rejects the whole request instead of partially converting the selection.
+     */
+    fun createBoneHandlesForJoints(
+        sourceJointIds: Collection<String>,
+        offset: Float = 0.45f
+    ): ManualRig? {
+        val selectedIds = sourceJointIds.toList()
+        if (selectedIds.isEmpty() || selectedIds.any { it.isBlank() } ||
+            selectedIds.distinct().size != selectedIds.size ||
+            !offset.isFinite() || offset <= 0f || !isValid()
+        ) return null
+
+        val selected = selectedIds.map { id -> joints.firstOrNull { it.id == id } ?: return null }
+        if (selected.any { it.role == RigJointRole.ROOT || boneHandles.any { handle -> handle.sourceJointId == it.id } }) {
+            return null
+        }
+
+        var updated: ManualRig = this
+        for (joint in selected) {
+            val parent = joints.firstOrNull { it.id == joint.parentJointId } ?: return null
+            val dx = joint.position.x - parent.position.x
+            val dy = joint.position.y - parent.position.y
+            val dz = joint.position.z - parent.position.z
+            val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            if (!length.isFinite() || length <= 0.000001f) return null
+            val handlePosition = Vector3(
+                joint.position.x + dx / length * offset,
+                joint.position.y + dy / length * offset,
+                joint.position.z + dz / length * offset
+            )
+            updated = updated.createBoneHandleForJoint(
+                sourceJointId = joint.id,
+                position = handlePosition,
+                name = joint.name.replace(" ", "") + "HandleBone"
+            ) ?: return null
+        }
+        return updated.takeIf { it.isValid() }
+    }
+
     fun isValid(): Boolean = ManualRigValidator.isValid(this)
 
     companion object {
