@@ -171,15 +171,26 @@ class SceneTreeManagerRigTest {
         )!!
         val session = ManualRigSession()
         assertTrue(session.setRig(rig))
-        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+        val scene = SceneManager()
+        val lights = LightManager()
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val light = lights.addLight(com.crafts3d.ph.scene.LightType.POINT, "Test Light")
+        val tree = SceneTreeManager(scene, lights, session)
 
         val item = tree.items().single { it.id == rig.boneHandles.single().id }
         assertEquals("BONE HANDLE", item.typeLabel)
         assertNull(item.parentId)
         assertEquals(0, item.depth)
         assertFalse(tree.canDragForParent(item.id))
+
+        assertTrue(tree.select(shape.id))
+        assertTrue(tree.select(light.id))
         assertTrue(tree.select(item.id))
         assertEquals(item.id, session.selectedId())
+        assertNull(scene.selectedObjectId())
+        assertNull(lights.selectedLightId())
+        assertTrue(tree.items().single { it.id == item.id }.selected)
     }
 
 }
