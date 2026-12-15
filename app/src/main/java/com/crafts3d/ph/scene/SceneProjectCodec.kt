@@ -184,6 +184,21 @@ object SceneProjectCodec {
                 parentObject.type != SceneObjectType.CHARACTER
             ) return null
         }
+        if (manualRig != null) {
+            val rigJointIds = manualRig.joints.map { it.id }.toSet()
+            for (joint in manualRig.joints) {
+                val externalParentId = joint.sceneTreeParentId
+                if (joint.sceneTreeParentOverride && externalParentId != null &&
+                    externalParentId !in rigJointIds
+                ) {
+                    val parentObject = restored.firstOrNull { it.id == externalParentId } ?: return null
+                    if (parentObject.type != SceneObjectType.SHAPE &&
+                        parentObject.type != SceneObjectType.OBJECT &&
+                        parentObject.type != SceneObjectType.CHARACTER
+                    ) return null
+                }
+            }
+        }
         val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
         if (!pathMotion.isValid(pathMotionTargetIds)) return null
         if (animation.activeStateId != null) {
