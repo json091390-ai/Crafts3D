@@ -351,7 +351,7 @@ class ManualRigSessionTest {
         assertTrue(session.mirrorSelectedJointSubtrees(session.selectedJointIds(), centerX = 0f))
 
         val updated = session.snapshot()!!
-        assertEquals(8, updated.joints.size)
+        assertEquals(9, updated.joints.size)
         val mirroredLeftArm = updated.joints.single { it.name == "Left Arm Mirror" }
         val mirroredLeftHand = updated.joints.single { it.name == "Left Hand Mirror" }
         val mirroredRightArm = updated.joints.single { it.name == "Right Arm Mirror" }
