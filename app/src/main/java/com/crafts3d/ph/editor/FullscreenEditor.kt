@@ -143,7 +143,7 @@ class FullscreenEditor(
             }
         },
         onObjectTransformCommitted = { objectId, transform ->
-            syncManualRigParentTransform(objectId)
+            syncManualRigParentTransform()
             recordAnimationTransform(objectId, transform)
         },
         onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
@@ -4129,15 +4129,16 @@ class FullscreenEditor(
     }
 
     /** Carry all linked rig points by the Shape's committed world-transform delta. */
-    private fun syncManualRigParentTransform(objectId: String) {
+    private fun syncManualRigParentTransform() {
         val rig = manualRigSession.snapshot() ?: return
-        if (rig.sceneObjectParentId != objectId) return
-        val currentWorld = scene.worldMatrix(objectId) ?: return
+        val parentId = rig.sceneObjectParentId ?: return
+        val currentWorld = scene.worldMatrix(parentId) ?: return
         val previousWorld = manualRigParentWorldMatrix
         if (previousWorld == null) {
             manualRigParentWorldMatrix = currentWorld
             return
         }
+        if (previousWorld.contentEquals(currentWorld)) return
         val inversePrevious = FloatArray(16)
         if (!Matrix.invertM(inversePrevious, 0, previousWorld, 0)) return
         val delta = FloatArray(16)
