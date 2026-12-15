@@ -80,6 +80,11 @@ class TransformInspector(
 
     fun refresh() {
         val selected = scene.selectedObject()
+        if (selected != null && rigJointName != null) {
+            rigJointName = null
+            rigJointPosition = null
+            onRigJointPositionChanged = null
+        }
         val rigMode = rigJointName != null && rigJointPosition != null
         if (!rigMode && selected?.id != lastSelectedId) {
             dirtyFields.clear()
