@@ -29,7 +29,11 @@ data class RigJoint(
      * A true override with a null ID places the Bone at Scene Tree root.
      */
     val sceneTreeParentOverride: Boolean = false,
-    val sceneTreeParentId: String? = null
+    val sceneTreeParentId: String? = null,
+    /** Editable local Euler rotation in degrees. */
+    val rotation: Vector3 = Vector3(0f, 0f, 0f),
+    /** Editable local scale; zero components are not permitted. */
+    val scale: Vector3 = Vector3(1f, 1f, 1f)
 )
 
 data class RigIkHandle(
@@ -293,7 +297,9 @@ object ManualRigValidator {
             rig.joints.map { it.id }.distinct().size != rig.joints.size
         ) return false
         if (rig.joints.any {
-                it.name.isBlank() || !it.position.isFinite() ||
+                it.name.isBlank() || !it.position.isFinite() || !it.rotation.isFinite() ||
+                    !it.scale.isFinite() || kotlin.math.abs(it.scale.x) < 0.000001f ||
+                    kotlin.math.abs(it.scale.y) < 0.000001f || kotlin.math.abs(it.scale.z) < 0.000001f ||
                     it.sceneTreeParentId?.isBlank() == true ||
                     (!it.sceneTreeParentOverride && it.sceneTreeParentId != null)
             }) return false

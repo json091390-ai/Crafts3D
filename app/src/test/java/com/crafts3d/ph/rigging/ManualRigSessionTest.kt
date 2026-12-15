@@ -138,6 +138,60 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun fullTransformInspectorUpdatesLockedRootAndDescendantHierarchy() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val selectedRoot = rig.rootJoint!!
+
+        assertTrue(session.setJointTransform(
+            selectedRoot.id,
+            Vector3(1f, 0f, 0f),
+            Vector3(0f, 0f, 90f),
+            Vector3(2f, 1f, 1f)
+        ))
+
+        val updated = session.snapshot()!!
+        val updatedRoot = updated.joints.single { it.id == selectedRoot.id }
+        val updatedMiddle = updated.joints.single { it.id == middle.endJoints.single().id }
+        val updatedEnd = updated.endJoints.single()
+        assertEquals(Vector3(1f, 0f, 0f), updatedRoot.position)
+        assertEquals(Vector3(0f, 0f, 90f), updatedRoot.rotation)
+        assertEquals(Vector3(2f, 1f, 1f), updatedRoot.scale)
+        assertEquals(0f, updatedMiddle.position.x, 0.0001f)
+        assertEquals(0f, updatedMiddle.position.y, 0.0001f)
+        assertEquals(-1f, updatedEnd.position.x, 0.0001f)
+        assertEquals(0f, updatedEnd.position.y, 0.0001f)
+        assertTrue(updatedRoot.locked)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun fullTransformInspectorSupportsChildBoneAndRejectsZeroScale() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rig = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val child = rig.endJoints.single()
+
+        assertTrue(session.setJointTransform(
+            child.id,
+            Vector3(0.5f, 1f, 0f),
+            Vector3(15f, 20f, 25f),
+            Vector3(1.5f, 1f, 0.75f)
+        ))
+        val updated = session.snapshot()!!.joints.single { it.id == child.id }
+        assertEquals(Vector3(0.5f, 1f, 0f), updated.position)
+        assertEquals(Vector3(15f, 20f, 25f), updated.rotation)
+        assertEquals(Vector3(1.5f, 1f, 0.75f), updated.scale)
+        assertFalse(session.setJointTransform(
+            child.id, updated.position, updated.rotation, Vector3(1f, 0f, 1f)
+        ))
+    }
+
+    @Test
     fun lockedRootCanBeManuallyMovedButRejectsNonFiniteJointPosition() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
