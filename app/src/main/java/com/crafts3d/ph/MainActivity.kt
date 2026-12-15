@@ -27,6 +27,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val openZipDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && ::editor.isInitialized) {
+            editor.importZipFrom(uri, contentResolver)
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +50,8 @@ class MainActivity : AppCompatActivity() {
         editor = FullscreenEditor(
             context = this,
             onSaveRequested = { fileName -> createProjectDocument.launch(fileName) },
-            onLoadRequested = { openProjectDocument.launch(arrayOf("*/*")) }
+            onLoadRequested = { openProjectDocument.launch(arrayOf("*/*")) },
+            onImportZipRequested = { openZipDocument.launch(arrayOf("*/*")) }
         )
         setContentView(editor)
     }

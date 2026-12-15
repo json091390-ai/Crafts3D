@@ -65,6 +65,7 @@ import com.crafts3d.ph.scene.LightPreset
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import com.crafts3d.ph.scene.SceneProjectCodec
+import com.crafts3d.ph.scene.importer.ZipModelImporter
 import com.crafts3d.ph.scene.CameraCompositionMode
 import com.crafts3d.ph.scene.CameraCompositionProfile
 import com.crafts3d.ph.modeling.library.ShapeLibrary
@@ -79,7 +80,8 @@ import com.crafts3d.ph.ui.GlossyIconView
 class FullscreenEditor(
     context: Context,
     private val onSaveRequested: (String) -> Unit = {},
-    private val onLoadRequested: () -> Unit = {}
+    private val onLoadRequested: () -> Unit = {},
+    private val onImportZipRequested: () -> Unit = {}
 ) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
@@ -707,6 +709,9 @@ class FullscreenEditor(
         ).apply { visibility = View.GONE }
         addView(sceneTree, sceneTreeParams())
         addView(projectMenuIcon())
+        addView(iconButton("ZIP", "Import ZIP") {
+            requestImportZip()
+        }, floatingHistoryIconParams(108))
         addView(iconButton("☷", "Scene Tree") {
             val opening = sceneTree.visibility != View.VISIBLE
             sceneTree.visibility = if (opening) View.VISIBLE else View.GONE
@@ -1040,6 +1045,71 @@ class FullscreenEditor(
 
     /** Ask the Activity to launch Android's SAF open-document picker. */
     fun requestLoadProject() = onLoadRequested()
+
+    /** Ask the Activity to open a ZIP containing supported 3D model files. */
+    fun requestImportZip() = onImportZipRequested()
+
+    /** Import supported OBJ/glTF/GLB meshes from a ZIP into the current scene. */
+    fun importZipFrom(uri: Uri, resolver: ContentResolver) {
+        Toast.makeText(context, "Reading 3D models from ZIP…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val imported = runCatching {
+                val input = resolver.openInputStream(uri) ?: error("Unable to open ZIP file")
+                input.use { ZipModelImporter.read(it) }
+            }
+            Handler(Looper.getMainLooper()).post {
+                val meshes = imported.getOrNull()
+                if (meshes == null) {
+                    Toast.makeText(
+                        context,
+                        imported.exceptionOrNull()?.message?.take(120) ?: "ZIP import failed",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@post
+                }
+                val added = mutableListOf<String>()
+                val success = runCatching {
+                    scene.performHistoryAction {
+                        var valid = true
+                        for (mesh in meshes) {
+                            if (mesh.positions.size < 9 || mesh.positions.size % 9 != 0 ||
+                                mesh.positions.size > 900_000 || !mesh.positions.all { it.isFinite() }
+                            ) {
+                                valid = false
+                                break
+                            }
+                            val item = SceneObject(
+                                name = mesh.name.ifBlank { "Imported Model" },
+                                type = SceneObjectType.OBJECT,
+                                meshPositions = mesh.positions,
+                                materialColor = 0xFF6699CC.toInt()
+                            )
+                            if (!scene.addObject(item)) {
+                                valid = false
+                                break
+                            }
+                            added += item.id
+                        }
+                        if (!valid) added.forEach { scene.removeObject(it) }
+                        valid
+                    }
+                }.getOrDefault(false)
+                if (!success) {
+                    Toast.makeText(context, "Import failed — scene was kept unchanged", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                added.firstOrNull()?.let { scene.selectObject(it) }
+                refreshSelectionState()
+                if (::sceneTree.isInitialized) sceneTree.refresh()
+                glView.requestRender()
+                Toast.makeText(
+                    context,
+                    "Imported ${added.size} model mesh${if (added.size == 1) "" else "es"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }.start()
+    }
 
     /** Current project Path Motion data, exposed for the upcoming editor controls. */
     fun pathMotionProjectSnapshot(): PathMotionProjectData = pathMotionStore.snapshot()
