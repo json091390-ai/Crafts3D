@@ -239,4 +239,27 @@ class SceneTreeManagerRigTest {
         assertNull(session.snapshot()!!.sceneObjectParentId)
     }
 
+    @Test
+    fun sceneTreeCheckboxesMultiSelectBonesWithoutChangingHierarchy() {
+        val scene = SceneManager()
+        val session = ManualRigSession()
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Bone 1")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Bone 2")!!
+        assertTrue(session.setRig(rig))
+        val bone1 = rig.joints.single { it.name == "Bone 1" }
+        val bone2 = rig.joints.single { it.name == "Bone 2" }
+        val tree = SceneTreeManager(scene, manualRigSession = session)
+
+        assertTrue(tree.toggleJointSelection(bone1.id))
+        assertTrue(tree.toggleJointSelection(bone2.id))
+        assertEquals(listOf(bone1.id, bone2.id), session.selectedJointIds())
+        val rows = tree.items()
+        assertTrue(rows.single { it.id == bone1.id }.selected)
+        assertTrue(rows.single { it.id == bone2.id }.selected)
+        assertEquals(rig.joints.single { it.id == bone2.id }.parentJointId,
+            rows.single { it.id == bone2.id }.parentId)
+        assertNull(scene.selectedObjectId())
+    }
+
 }
