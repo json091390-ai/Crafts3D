@@ -3856,31 +3856,71 @@ class FullscreenEditor(
 
         addAction("ROOT") {
             val selected = scene.selectedObject()
-            val position = selected?.let { scene.worldTransform(it.id)?.position }
-                ?: com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
-            val rig = ManualRig.create(position)
-            if (rig == null) {
-                Toast.makeText(context, "Could not create ROOT", Toast.LENGTH_SHORT).show()
+            val supportedShape = selected?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            }
+            if (supportedShape == null) {
+                Toast.makeText(context, "Select a Shape, Object, or Character first", Toast.LENGTH_SHORT).show()
             } else {
-                activateRig(rig)
-                Toast.makeText(context, "ROOT created and anchored", Toast.LENGTH_SHORT).show()
+                val position = scene.worldTransform(supportedShape.id)?.position
+                val rig = position?.let { ManualRig.create(it) }
+                if (rig == null) {
+                    Toast.makeText(context, "Could not create ROOT for this Shape", Toast.LENGTH_SHORT).show()
+                } else {
+                    activateRig(rig)
+                    Toast.makeText(context, "ROOT BONES created for " + supportedShape.name, Toast.LENGTH_SHORT).show()
+                }
             }
         }
-        addAction("CHILD") {
+        addAction("ROOT LINK") {
+            val rig = manualRigSession.snapshot()
+            val target = scene.selectedObject()?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            } ?: lastNonCameraSelectionId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            }
+            if (rig?.rootJoint == null || target == null) {
+                Toast.makeText(context, "Select a Shape and create ROOT BONES first", Toast.LENGTH_SHORT).show()
+            } else if (manualRigSession.setSceneObjectParent(target.id)) {
+                Toast.makeText(context, "ROOT BONES linked to " + target.name, Toast.LENGTH_SHORT).show()
+                glView.requestRender()
+            } else {
+                Toast.makeText(context, "Could not link ROOT BONES to this Shape", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("DETACH") {
+            if (manualRigSession.setSceneObjectParent(null)) {
+                Toast.makeText(context, "ROOT BONES detached — child Bones preserved", Toast.LENGTH_SHORT).show()
+                glView.requestRender()
+            } else {
+                Toast.makeText(context, "No ROOT BONES to detach", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("ADD BONES") {
             val rig = manualRigSession.snapshot()
             if (rig == null) {
                 Toast.makeText(context, "Create ROOT first", Toast.LENGTH_SHORT).show()
             } else {
-                val tip = rig.endJoints.singleOrNull()
-                val next = tip?.position?.let {
+                val selectedJoint = rig.joints.firstOrNull { it.id == manualRigSession.selectedId() }
+                val parent = selectedJoint ?: rig.endJoints.singleOrNull()
+                val next = parent?.position?.let {
                     com.crafts3d.ph.scene.Vector3(it.x, it.y + 1f, it.z)
                 }
-                val updated = next?.let { rig.appendJoint(it) }
+                val updated = if (parent != null && next != null) {
+                    rig.appendJointTo(parent.id, next, "Bone " + rig.joints.size)
+                } else null
                 if (updated == null) {
-                    Toast.makeText(context, "Could not add CHILD", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Select a Bone or create ROOT first", Toast.LENGTH_SHORT).show()
                 } else {
                     activateRig(updated)
-                    Toast.makeText(context, "CHILD joint added", Toast.LENGTH_SHORT).show()
+                    updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
+                    Toast.makeText(context, "Child Bone added to " + parent.name, Toast.LENGTH_SHORT).show()
                 }
             }
         }
