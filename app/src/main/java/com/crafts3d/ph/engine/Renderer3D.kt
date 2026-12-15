@@ -1793,18 +1793,23 @@ class Renderer3D(
         selectedRigJointId = selectedJointId
     }
 
+    /** Project a rig joint into the active viewport for rotation-ring dragging. */
+    fun projectManualRigJointPosition(position: com.crafts3d.ph.scene.Vector3): FloatArray? =
+        projectPathPoint(position)
+
     /** Hit-test the active Move gizmo at the currently selected rig joint. */
     fun pickManualRigJointGizmoAxis(screenX: Float, screenY: Float): AxisHit? {
         val rig = manualRigOverlay ?: return null
         val selected = rig.joints.firstOrNull { it.id == selectedRigJointId } ?: return null
         if (selected.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return null
+        val rotate = transformMode == TransformMode.ROTATE
         return pickGizmoAxisAtPosition(
             screenX, screenY, selected.position,
-            rotationMode = false,
+            rotationMode = rotate,
             scaleMode = false,
             globalAxis = true,
             gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
-            includeOtherHandles = false
+            includeOtherHandles = rotate
         )
     }
 
@@ -1851,14 +1856,18 @@ class Renderer3D(
         val joint = rig.joints.firstOrNull { it.id == selectedRigJointId } ?: return
         if (joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return
         val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
-        if (displayMode != TransformMode.MOVE) return
+        if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE) return
         val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, joint.position.x, joint.position.y, joint.position.z)
         Matrix.scaleM(model, 0, scale, scale, scale)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        if (displayMode == TransformMode.ROTATE) {
+            drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
+        } else {
+            drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
