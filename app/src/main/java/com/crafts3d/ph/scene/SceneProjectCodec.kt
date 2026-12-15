@@ -187,10 +187,7 @@ object SceneProjectCodec {
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
         if (manualRig?.sceneObjectParentId != null) {
             val parentObject = restored.firstOrNull { it.id == manualRig.sceneObjectParentId } ?: return null
-            if (parentObject.type != SceneObjectType.SHAPE &&
-                parentObject.type != SceneObjectType.OBJECT &&
-                parentObject.type != SceneObjectType.CHARACTER
-            ) return null
+            // All Scene Object types are valid Scene Tree parents for ROOT BONES.
         }
         if (manualRig == null && restored.any {
                 it.sceneTreeParentOverride && it.sceneTreeParentId != null
@@ -208,10 +205,7 @@ object SceneProjectCodec {
                     externalParentId !in rigJointIds
                 ) {
                     val parentObject = restored.firstOrNull { it.id == externalParentId } ?: return null
-                    if (parentObject.type != SceneObjectType.SHAPE &&
-                        parentObject.type != SceneObjectType.OBJECT &&
-                        parentObject.type != SceneObjectType.CHARACTER
-                    ) return null
+                    // All Scene Object types are valid Scene Tree parents for Bones.
                 }
             }
         }
