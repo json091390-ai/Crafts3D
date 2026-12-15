@@ -4013,7 +4013,7 @@ class FullscreenEditor(
                 } else {
                     activateRig(updated)
                     updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
-                    Toast.makeText(context, "Child Bone added to " + parent.name, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Child Bone added to " + (parent?.name ?: "Bone"), Toast.LENGTH_SHORT).show()
                 }
             }
         }
