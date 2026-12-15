@@ -35,7 +35,9 @@ class TransformInspector(
     private var lastSelectedId: String? = null
     private var rigJointName: String? = null
     private var rigJointPosition: Vector3? = null
-    private var onRigJointPositionChanged: ((Vector3) -> Unit)? = null
+    private var rigJointRotation: Vector3? = null
+    private var rigJointScale: Vector3? = null
+    private var onRigJointTransformChanged: ((Vector3, Vector3, Vector3) -> Unit)? = null
 
     init {
         orientation = VERTICAL
@@ -65,28 +67,34 @@ class TransformInspector(
         refresh()
     }
 
-    fun showRigJoint(name: String, position: Vector3, onPositionChanged: (Vector3) -> Unit) {
+    fun showRigJoint(
+        name: String,
+        position: Vector3,
+        rotation: Vector3,
+        scale: Vector3,
+        onTransformChanged: (Vector3, Vector3, Vector3) -> Unit
+    ) {
         rigJointName = name
         rigJointPosition = position
-        onRigJointPositionChanged = onPositionChanged
+        rigJointRotation = rotation
+        rigJointScale = scale
+        onRigJointTransformChanged = onTransformChanged
         refresh()
     }
 
     fun clearRigJoint() {
         rigJointName = null
         rigJointPosition = null
-        onRigJointPositionChanged = null
+        rigJointRotation = null
+        rigJointScale = null
+        onRigJointTransformChanged = null
         refresh()
     }
 
     fun refresh() {
         val selected = scene.selectedObject()
-        if (selected != null && rigJointName != null) {
-            rigJointName = null
-            rigJointPosition = null
-            onRigJointPositionChanged = null
-        }
-        val rigMode = rigJointName != null && rigJointPosition != null
+        val rigMode = rigJointName != null && rigJointPosition != null &&
+            rigJointRotation != null && rigJointScale != null && onRigJointTransformChanged != null
         if (!rigMode && selected?.id != lastSelectedId) {
             dirtyFields.clear()
             suppressCommit = true
@@ -99,7 +107,8 @@ class TransformInspector(
             if (!input.hasFocus()) {
                 val vector = when {
                     rigMode && key.startsWith("location") -> rigJointPosition
-                    rigMode -> null
+                    rigMode && key.startsWith("rotation") -> rigJointRotation
+                    rigMode && key.startsWith("scale") -> rigJointScale
                     key.startsWith("location") -> selected?.transform?.position
                     key.startsWith("rotation") -> selected?.transform?.rotation
                     else -> selected?.transform?.scale
@@ -109,7 +118,7 @@ class TransformInspector(
                 refreshing = true
                 input.setText(value?.let(::formatValue) ?: "")
                 input.error = null
-                input.isEnabled = if (rigMode) key.startsWith("location") else selected != null && !selected.locked
+                input.isEnabled = if (rigMode) true else selected != null && !selected.locked
                 refreshing = false
             }
         }
@@ -211,9 +220,10 @@ class TransformInspector(
     private fun commit(key: String, input: EditText, showError: Boolean = true) {
         if (refreshing || suppressCommit) return
         val rigPosition = rigJointPosition
-        val rigCallback = onRigJointPositionChanged
-        if (rigPosition != null && rigCallback != null) {
-            if (!key.startsWith("location")) return
+        val rigRotation = rigJointRotation
+        val rigScale = rigJointScale
+        val rigCallback = onRigJointTransformChanged
+        if (rigPosition != null && rigRotation != null && rigScale != null && rigCallback != null) {
             val value = input.text.toString().trim().toFloatOrNull() ?: run {
                 if (showError) input.error = "Enter a valid number"
                 return
@@ -222,10 +232,19 @@ class TransformInspector(
                 if (showError) input.error = "Enter a finite number"
                 return
             }
+            if (key.startsWith("scale") && kotlin.math.abs(value) < 0.001f) {
+                if (showError) input.error = "Scale cannot be zero"
+                return
+            }
             input.error = null
-            val updatedPosition = rigPosition.withAxis(key.substringAfterLast("_"), value)
-            rigCallback(updatedPosition)
-            this.rigJointPosition = updatedPosition
+            val axis = key.substringAfterLast("_")
+            val updatedPosition = if (key.startsWith("location")) rigPosition.withAxis(axis, value) else rigPosition
+            val updatedRotation = if (key.startsWith("rotation")) rigRotation.withAxis(axis, value) else rigRotation
+            val updatedScale = if (key.startsWith("scale")) rigScale.withAxis(axis, value) else rigScale
+            rigCallback(updatedPosition, updatedRotation, updatedScale)
+            rigJointPosition = updatedPosition
+            rigJointRotation = updatedRotation
+            rigJointScale = updatedScale
             dirtyFields.add(key)
             onTransformChanged()
             if (!input.hasFocus()) refresh()
