@@ -255,40 +255,55 @@ class ManualRigSession {
         return changed
     }
 
-    /** Delete only the selected non-root bone; direct children are reparented to its parent. */
+    /**
+     * Delete the selected Bone. Child Bones are preserved: deleting a non-root
+     * reparents its direct children to the old parent; deleting a Root promotes
+     * its direct children to independent Root Bones rather than cascading deletion.
+     */
     fun deleteJoint(jointId: String): Boolean {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
-            val parentId = selected.parentJointId ?: return false
+            val parentId = selected.parentJointId
             val branchRootId = rootForJoint(rig, jointId)?.id ?: return false
             val directChildren = rig.joints.filter { it.parentJointId == jointId }
             val remaining = rig.joints.filterNot { it.id == jointId }.map { joint ->
                 if (joint.parentJointId == jointId) {
-                    joint.copy(
-                        parentJointId = parentId,
-                        // Scene Tree overrides take precedence over the solver chain.
-                        // Reparent an overridden child away from the deleted Bone too,
-                        // otherwise it becomes an unreachable row while still rendering.
-                        sceneTreeParentId = if (
-                            joint.sceneTreeParentOverride && joint.sceneTreeParentId == jointId
-                        ) parentId else joint.sceneTreeParentId
-                    )
-                } else {
-                    joint
-                }
+                    if (parentId == null) {
+                        joint.copy(
+                            parentJointId = null,
+                            role = RigJointRole.ROOT,
+                            locked = true,
+                            sceneTreeParentOverride = false,
+                            sceneTreeParentId = null
+                        )
+                    } else {
+                        joint.copy(
+                            parentJointId = parentId,
+                            sceneTreeParentId = if (
+                                joint.sceneTreeParentOverride && joint.sceneTreeParentId == jointId
+                            ) parentId else joint.sceneTreeParentId
+                        )
+                    }
+                } else joint
+            }
+            if (remaining.isEmpty()) {
+                activeRig = null
+                selectedControlId = null
+                selectedJointIds.clear()
+                return@synchronized true
             }
             val parentIds = remaining.mapNotNull { it.parentJointId }.toSet()
             val updatedJoints = remaining.map { joint ->
                 when {
-                    joint.role == RigJointRole.ROOT -> joint
+                    joint.parentJointId == null -> joint.copy(role = RigJointRole.ROOT, locked = true)
                     joint.id in parentIds -> joint.copy(role = RigJointRole.MIDDLE)
                     else -> joint.copy(role = RigJointRole.END)
                 }
             }
             val updatedRigForBranchLookup = rig.copy(joints = updatedJoints)
             val replacementTarget = directChildren.firstOrNull()?.let { first ->
-                var leaf = first
+                var leaf = updatedJoints.firstOrNull { it.id == first.id } ?: first
                 while (true) {
                     val next = updatedJoints.firstOrNull { it.parentJointId == leaf.id } ?: break
                     leaf = next
@@ -303,18 +318,20 @@ class ManualRigSession {
                     if (handle.targetJointId != jointId) handle
                     else replacementTarget?.let { handle.copy(targetJointId = it) }
                 },
-                poleTargets = rig.poleTargets.map { pole ->
-                    if (pole.targetJointId == jointId) pole.copy(targetJointId = parentId) else pole
+                poleTargets = rig.poleTargets.mapNotNull { pole ->
+                    if (pole.targetJointId != jointId) pole
+                    else directChildren.firstOrNull()?.let { pole.copy(targetJointId = it.id) }
                 },
                 boneHandles = rig.boneHandles.filterNot { it.sourceJointId == jointId }
             )
             if (!updated.isValid()) return false
             activeRig = updated
             if (selectedControlId == jointId) {
-                selectedControlId = parentId
+                val replacementSelection = if (parentId == null) directChildren.firstOrNull()?.id else parentId
+                selectedControlId = replacementSelection
                 selectedJointIds.clear()
-                if (updatedJoints.any { it.id == parentId && it.role != RigJointRole.ROOT }) {
-                    selectedJointIds.add(parentId)
+                if (replacementSelection != null && updatedJoints.any { it.id == replacementSelection }) {
+                    selectedJointIds.add(replacementSelection)
                 }
             } else {
                 selectedJointIds.remove(jointId)
