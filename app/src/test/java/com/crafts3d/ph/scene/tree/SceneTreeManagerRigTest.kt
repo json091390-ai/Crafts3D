@@ -213,6 +213,7 @@ class SceneTreeManagerRigTest {
         val rootIndex = linkedRows.indexOfFirst { it.id == rootId }
         assertTrue(shapeIndex >= 0 && rootIndex > shapeIndex)
         assertEquals(shape.id, linkedRows[rootIndex].parentId)
+        assertTrue(linkedRows[shapeIndex].hasChildren)
         assertEquals(linkedRows[shapeIndex].depth + 1, linkedRows[rootIndex].depth)
         assertEquals(rootId, linkedRows[rootIndex + 1].parentId)
 
