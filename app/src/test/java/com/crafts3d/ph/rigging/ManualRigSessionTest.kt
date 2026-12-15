@@ -138,13 +138,30 @@ class ManualRigSessionTest {
     }
 
     @Test
-    fun movingRootOrUsingNonFiniteJointPositionIsRejected() {
+    fun lockedRootCanBeManuallyMovedButRejectsNonFiniteJointPosition() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
         assertTrue(session.setRig(rig))
-        assertFalse(session.moveJoint(rig.rootJoint!!.id, Vector3(1f, 0f, 0f)))
+        val rootId = rig.rootJoint!!.id
+        assertTrue(session.snapshot()!!.rootJoint!!.locked)
+        assertTrue(session.moveJoint(rootId, Vector3(1f, 0f, 0f)))
+        assertEquals(Vector3(1f, 0f, 0f), session.snapshot()!!.rootJoint!!.position)
         assertFalse(session.moveJoint(rig.joints.last().id, Vector3(Float.NaN, 0f, 0f)))
-        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
+    fun boneHandleKeepsManuallyPositionedLockedRootAnchored() {
+        val root = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+            .appendJoint(Vector3(0f, 2f, 0f))!!
+        val source = root.endJoints.single()
+        val rig = root.createBoneHandleForJoint(source.id, Vector3(0.4f, 2f, 0f), "Bone Handle")!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val rootPosition = Vector3(2f, 1f, 0f)
+        assertTrue(session.moveJoint(rig.rootJoint!!.id, rootPosition))
+        assertTrue(session.moveBoneHandle(rig.boneHandles.single().id, Vector3(1f, 2f, 0f)))
+        assertEquals(rootPosition, session.snapshot()!!.rootJoint!!.position)
     }
 
     @Test
@@ -265,19 +282,20 @@ class ManualRigSessionTest {
     }
 
     @Test
-    fun rootLockCanBeToggledAndControlsDirectRootMovement() {
+    fun rootLockCanBeToggledWithoutDisablingManualRootMovement() {
         val rig = ManualRig.create(Vector3())!!.appendJoint(Vector3(0f, 1f, 0f))!!
         val session = ManualRigSession()
         assertTrue(session.setRig(rig))
         val rootId = rig.rootJoint!!.id
 
         assertTrue(session.snapshot()!!.rootJoint!!.locked)
-        assertTrue(session.toggleRootLock())
-        assertFalse(session.snapshot()!!.rootJoint!!.locked)
         assertTrue(session.moveJoint(rootId, Vector3(1f, 0f, 0f)))
         assertTrue(session.toggleRootLock())
-        assertFalse(session.moveJoint(rootId, Vector3(2f, 0f, 0f)))
+        assertFalse(session.snapshot()!!.rootJoint!!.locked)
+        assertTrue(session.moveJoint(rootId, Vector3(2f, 0f, 0f)))
+        assertTrue(session.toggleRootLock())
         assertTrue(session.snapshot()!!.rootJoint!!.locked)
+        assertTrue(session.moveJoint(rootId, Vector3(3f, 0f, 0f)))
     }
 
     @Test
