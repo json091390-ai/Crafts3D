@@ -1070,23 +1070,31 @@ class FullscreenEditor(
                 val added = mutableListOf<String>()
                 val success = runCatching {
                     scene.performHistoryAction {
-                        meshes.forEach { mesh ->
-                            require(mesh.positions.size >= 9 && mesh.positions.size % 9 == 0)
-                            require(mesh.positions.all { it.isFinite() })
+                        var valid = true
+                        for (mesh in meshes) {
+                            if (mesh.positions.size < 9 || mesh.positions.size % 9 != 0 ||
+                                mesh.positions.size > 900_000 || !mesh.positions.all { it.isFinite() }
+                            ) {
+                                valid = false
+                                break
+                            }
                             val item = SceneObject(
                                 name = mesh.name.ifBlank { "Imported Model" },
                                 type = SceneObjectType.OBJECT,
                                 meshPositions = mesh.positions,
                                 materialColor = 0xFF6699CC.toInt()
                             )
-                            check(scene.addObject(item)) { "Could not add ${mesh.name} to the scene" }
+                            if (!scene.addObject(item)) {
+                                valid = false
+                                break
+                            }
                             added += item.id
                         }
+                        if (!valid) added.forEach { scene.removeObject(it) }
+                        valid
                     }
-                    true
                 }.getOrDefault(false)
                 if (!success) {
-                    added.forEach { scene.removeObject(it) }
                     Toast.makeText(context, "Import failed — scene was kept unchanged", Toast.LENGTH_LONG).show()
                     return@post
                 }
