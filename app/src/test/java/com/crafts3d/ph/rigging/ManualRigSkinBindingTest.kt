@@ -153,4 +153,20 @@ class ManualRigSkinBindingTest {
         assertEquals(2f, moved[5], 0.0001f)
     }
 
+
+    @Test
+    fun detachingOneIndependentBonePreservesOtherAttachments() {
+        val first = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rig = first.addRootJoint(Vector3(2f, 0f, 0f), "Root 2")!!
+        val ids = rig.rootJoints.map { it.id }
+        val binding = ManualRigSkinBinding.create(
+            "plane", listOf(0f, 0f, 0f, 2f, 0f, 0f), rig,
+            pointControlJointIds = ids
+        )!!
+        val remaining = binding.withoutPointControls(listOf(ids.first()))
+        assertNotNull(remaining)
+        assertEquals(listOf(ids.last()), remaining!!.attachedPointControlIds)
+        assertEquals(null, remaining.withoutPointControls(ids.last()))
+    }
+
 }
