@@ -87,8 +87,7 @@ class ManualRigSession {
         if (parentObjectId?.isBlank() == true) return false
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
-            val root = rig.rootJoint ?: return false
-            if (root.parentJointId != null) return false
+            if (rig.rootJoints.isEmpty() || rig.rootJoints.any { it.parentJointId != null }) return false
             if (rig.sceneObjectParentId == parentObjectId) return true
             val updated = rig.copy(sceneObjectParentId = parentObjectId)
             if (!updated.isValid()) return false
@@ -108,9 +107,9 @@ class ManualRigSession {
         synchronized(lock) {
             val rig = activeRig ?: return@synchronized false
             val joint = rig.joints.firstOrNull { it.id == jointId } ?: return@synchronized false
-            val root = rig.rootJoint ?: return@synchronized false
-            if (joint.id == root.id) return@synchronized false
-            val parentId = parentJointId ?: root.id
+            if (joint.role == RigJointRole.ROOT) return@synchronized false
+            val branchRoot = rootForJoint(rig, jointId) ?: return@synchronized false
+            val parentId = parentJointId ?: branchRoot.id
             if (parentId == joint.id || rig.joints.none { it.id == parentId } ||
                 joint.parentJointId == parentId) return@synchronized false
             val byId = rig.joints.associateBy { it.id }
@@ -133,7 +132,7 @@ class ManualRigSession {
         if (!canSetJointParent(jointId, requestedParentId)) return false
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
-            val parentId = requestedParentId ?: rig.rootJoint?.id ?: return false
+            val parentId = requestedParentId ?: rootForJoint(rig, jointId)?.id ?: return false
             val updated = rig.copy(joints = reparentedJoints(rig, jointId, parentId))
             if (!updated.isValid()) return false
             activeRig = updated
@@ -141,6 +140,17 @@ class ManualRigSession {
         }
         if (changed) notifyListeners()
         return changed
+    }
+
+    private fun rootForJoint(rig: ManualRig, jointId: String): RigJoint? {
+        val byId = rig.joints.associateBy { it.id }
+        var current = byId[jointId] ?: return null
+        val visited = mutableSetOf<String>()
+        while (current.role != RigJointRole.ROOT) {
+            if (!visited.add(current.id)) return null
+            current = current.parentJointId?.let(byId::get) ?: return null
+        }
+        return current
     }
 
     private fun reparentedJoints(rig: ManualRig, jointId: String, parentId: String): List<RigJoint> {
@@ -180,7 +190,9 @@ class ManualRigSession {
     fun toggleRootLock(): Boolean {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
-            val root = rig.rootJoint ?: return false
+            val root = rig.joints.firstOrNull {
+                it.id == selectedControlId && it.role == RigJointRole.ROOT
+            } ?: rig.rootJoint ?: return false
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 if (joint.id == root.id) joint.copy(locked = !root.locked) else joint
             })
