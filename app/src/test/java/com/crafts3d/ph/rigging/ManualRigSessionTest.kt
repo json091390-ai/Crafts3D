@@ -370,4 +370,24 @@ class ManualRigSessionTest {
         assertTrue(updated.isValid())
     }
 
+    @Test
+    fun boneMultiSelectionCanBeToggledAndSelectingControlClearsIt() {
+        val rig = rigWithHandle()
+        val middle = rig.joints.single { it.role == RigJointRole.END }
+        val extended = rig.appendJoint(Vector3(0f, 2f, 0f))!!
+        val end = extended.endJoints.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(extended))
+
+        assertTrue(session.toggleJointSelection(middle.id))
+        assertTrue(session.toggleJointSelection(end.id))
+        assertEquals(listOf(middle.id, end.id), session.selectedJointIds())
+        assertEquals(end.id, session.selectedId())
+
+        assertTrue(session.toggleJointSelection(middle.id))
+        assertEquals(listOf(end.id), session.selectedJointIds())
+        assertTrue(session.select(extended.ikHandles.single().id))
+        assertTrue(session.selectedJointIds().isEmpty())
+    }
+
 }
