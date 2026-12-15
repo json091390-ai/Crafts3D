@@ -42,6 +42,23 @@ class ManualRigSession {
         return changed
     }
 
+    /** Link or detach the rig root beneath a real Scene object without changing bone world positions. */
+    fun setSceneObjectParent(parentObjectId: String?): Boolean {
+        if (parentObjectId?.isBlank() == true) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val root = rig.rootJoint ?: return false
+            if (root.parentJointId != null) return false
+            if (rig.sceneObjectParentId == parentObjectId) return true
+            val updated = rig.copy(sceneObjectParentId = parentObjectId)
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /**
      * Reparents a bone using Scene Tree Parent/Unparent semantics. A null parent
      * means attach directly beneath the rig root, keeping the skeleton connected.
