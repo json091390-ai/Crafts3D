@@ -4137,7 +4137,18 @@ class FullscreenEditor(
                 val attachedBinding = manualRigSkinBinding
                 val removesAttachedPoint = selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT &&
                     selectedJoint.id in attachedBinding?.attachedPointControlIds.orEmpty()
+                val directlyAttachedShapeIds = scene.allObjects()
+                    .filter {
+                        it.type == com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
+                            it.sceneTreeParentOverride &&
+                            it.sceneTreeParentId == selectedJoint.id
+                    }
+                    .map { it.id }
+                    .toSet()
                 if (manualRigSession.deleteJoint(selectedJoint.id)) {
+                    if (directlyAttachedShapeIds.isNotEmpty()) {
+                        scene.performHistoryAction { scene.removeObjectsOnly(directlyAttachedShapeIds) }
+                    }
                     if (removesAttachedPoint && attachedBinding != null) {
                         val updatedBinding = attachedBinding.withoutPointControls(listOf(selectedJoint.id))
                         scene.updateMeshPositions(attachedBinding.objectId, attachedBinding.originalMesh())
