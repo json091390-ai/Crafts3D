@@ -192,6 +192,9 @@ object SceneProjectCodec {
                 parentObject.type != SceneObjectType.CHARACTER
             ) return null
         }
+        if (manualRig == null && restored.any {
+                it.sceneTreeParentOverride && it.sceneTreeParentId != null
+            }) return null
         if (manualRig != null) {
             val rigJointIds = manualRig.joints.map { it.id }.toSet()
             for (item in restored) {
