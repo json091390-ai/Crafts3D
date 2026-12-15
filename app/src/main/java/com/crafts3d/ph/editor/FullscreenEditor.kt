@@ -4269,12 +4269,34 @@ class FullscreenEditor(
                             val length = kotlin.math.sqrt(px * px + py * py + pz * pz)
                             if (length > 0.000001f) Matrix.setRotateM(rotation, 0, 180f, px / length, py / length, pz / length)
                         }
+                        // Match the bone's axial stretch as well as its direction change.
+                        // The scale is applied only along the previous segment axis, so
+                        // attached objects inherit bone-length changes without being
+                        // uniformly enlarged in unrelated directions.
+                        val axialScale = FloatArray(16)
+                        Matrix.setIdentityM(axialScale, 0)
+                        val ux = oldX / oldLength
+                        val uy = oldY / oldLength
+                        val uz = oldZ / oldLength
+                        val axialRatio = (newLength / oldLength).coerceIn(0.001f, 1000f)
+                        val stretch = axialRatio - 1f
+                        axialScale[0] = 1f + stretch * ux * ux
+                        axialScale[1] = stretch * ux * uy
+                        axialScale[2] = stretch * ux * uz
+                        axialScale[4] = stretch * uy * ux
+                        axialScale[5] = 1f + stretch * uy * uy
+                        axialScale[6] = stretch * uy * uz
+                        axialScale[8] = stretch * uz * ux
+                        axialScale[9] = stretch * uz * uy
+                        axialScale[10] = 1f + stretch * uz * uz
+                        val rotateAndStretch = FloatArray(16)
+                        Matrix.multiplyMM(rotateAndStretch, 0, rotation, 0, axialScale, 0)
                         val toPivot = FloatArray(16)
                         val rotated = FloatArray(16)
                         val fromPivot = FloatArray(16)
                         Matrix.setIdentityM(toPivot, 0)
                         Matrix.translateM(toPivot, 0, deltaPosition.x, deltaPosition.y, deltaPosition.z)
-                        Matrix.multiplyMM(rotated, 0, toPivot, 0, rotation, 0)
+                        Matrix.multiplyMM(rotated, 0, toPivot, 0, rotateAndStretch, 0)
                         Matrix.setIdentityM(fromPivot, 0)
                         Matrix.translateM(fromPivot, 0, -oldPosition.x, -oldPosition.y, -oldPosition.z)
                         Matrix.multiplyMM(delta, 0, rotated, 0, fromPivot, 0)
