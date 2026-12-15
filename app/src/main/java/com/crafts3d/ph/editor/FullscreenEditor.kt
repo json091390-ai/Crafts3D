@@ -4042,24 +4042,25 @@ class FullscreenEditor(
             if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
                 Toast.makeText(context, "Select a child Bone or its Bone Handle to delete", Toast.LENGTH_SHORT).show()
             } else {
-                // Scene Tree children attached to this Bone must not retain a dangling
-                // parent ID after the Bone is removed. Reparent only those direct
-                // editor-tree children to the deleted Bone's former parent.
-                val formerParentId = selectedJoint.parentJointId
-                val attachedSceneChildren = scene.allObjects().filter {
-                    it.sceneTreeParentOverride && it.sceneTreeParentId == selectedJoint.id
-                }
-                if (manualRigSession.deleteJoint(selectedJoint.id)) {
-                    attachedSceneChildren.forEach { child ->
-                        scene.setSceneTreeParentOverride(child.id, formerParentId)
+                // Only Shapes directly parented to this exact Bone are removed.
+                // Do not recurse through child Bones or their attached Shapes.
+                val directlyAttachedShapeIds = scene.allObjects()
+                    .filter {
+                        it.type == com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
+                            it.sceneTreeParentOverride &&
+                            it.sceneTreeParentId == selectedJoint.id
                     }
-                    // The rig-session listener refreshes SCList immediately when the
-                    // Bone is removed, before these Scene Object parent overrides are
-                    // rewritten. Refresh again after the reparenting transaction so
-                    // surviving Shapes reappear under their new valid Scene Tree parent.
+                    .map { it.id }
+                    .toSet()
+                if (manualRigSession.deleteJoint(selectedJoint.id)) {
+                    if (directlyAttachedShapeIds.isNotEmpty()) {
+                        scene.performHistoryAction {
+                            scene.removeObjectsOnly(directlyAttachedShapeIds)
+                        }
+                    }
                     if (::sceneTree.isInitialized) sceneTree.refresh()
                     if (::transformInspector.isInitialized) transformInspector.refresh()
-                    Toast.makeText(context, "Selected Bone deleted — child Bones and attached objects preserved", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Selected Bone and its directly attached Shape(s) deleted", Toast.LENGTH_SHORT).show()
                     glView.requestRender()
                 } else {
                     Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
