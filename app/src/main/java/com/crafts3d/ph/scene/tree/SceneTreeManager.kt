@@ -50,7 +50,7 @@ class SceneTreeManager(
             currentRig?.sceneObjectParentId +
             currentRig?.joints.orEmpty().map { joint ->
                 if (joint.sceneTreeParentOverride) joint.sceneTreeParentId
-                else joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) currentRig.sceneObjectParentId else null
+                else joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) currentRig?.sceneObjectParentId else null
             }).filterNotNull().toSet()
 
         val queryMatches = if (searchQuery.isBlank()) objectIds else all
