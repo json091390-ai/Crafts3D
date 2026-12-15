@@ -494,10 +494,14 @@ class SceneManager {
     }
 
     /** Apply a world-space position while keeping the object's local rotation and scale. */
-    fun updateWorldPosition(id: String, worldPosition: Vector3): Boolean = synchronized(lock) {
+    fun updateWorldPosition(
+        id: String,
+        worldPosition: Vector3,
+        allowLocked: Boolean = false
+    ): Boolean = synchronized(lock) {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
-        if (current.locked || !isFiniteVector(worldPosition)) return@synchronized false
+        if ((!allowLocked && current.locked) || !isFiniteVector(worldPosition)) return@synchronized false
         val parentId = current.parentId
         if (parentId == null) {
             objects[id] = current.copy(transform = current.transform.copy(position = worldPosition))
