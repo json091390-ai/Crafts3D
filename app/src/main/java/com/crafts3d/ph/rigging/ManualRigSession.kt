@@ -177,11 +177,12 @@ class ManualRigSession {
                     leaf = next
                 }
                 leaf.id
-            } ?: parentId
+            } ?: updatedJoints.firstOrNull { it.role == RigJointRole.END }?.id
             val updated = rig.copy(
                 joints = updatedJoints,
-                ikHandles = rig.ikHandles.map { handle ->
-                    if (handle.targetJointId == jointId) handle.copy(targetJointId = replacementTarget) else handle
+                ikHandles = rig.ikHandles.mapNotNull { handle ->
+                    if (handle.targetJointId != jointId) handle
+                    else replacementTarget?.let { handle.copy(targetJointId = it) }
                 },
                 poleTargets = rig.poleTargets.map { pole ->
                     if (pole.targetJointId == jointId) pole.copy(targetJointId = parentId) else pole
