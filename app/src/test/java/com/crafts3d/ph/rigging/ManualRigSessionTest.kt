@@ -333,6 +333,40 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun mirroringMultipleSelectedBonesCopiesEachBranchAtomically() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(1f, 1f, 0f), "Left Arm")!!
+        val leftArm = rig.joints.single { it.name == "Left Arm" }
+        val withLeftHand = rig.appendJointTo(leftArm.id, Vector3(2f, 2f, 0f), "Left Hand")!!
+        val withRightArm = withLeftHand.appendJointTo(
+            withLeftHand.rootJoint!!.id, Vector3(-1f, 1f, 0f), "Right Arm"
+        )!!
+        val rightArm = withRightArm.joints.single { it.name == "Right Arm" }
+        val completeRig = withRightArm.appendJointTo(rightArm.id, Vector3(-2f, 2f, 0f), "Right Hand")!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(completeRig))
+        assertTrue(session.toggleJointSelection(leftArm.id))
+        assertTrue(session.toggleJointSelection(rightArm.id))
+
+        assertTrue(session.mirrorSelectedJointSubtrees(session.selectedJointIds(), centerX = 0f))
+
+        val updated = session.snapshot()!!
+        assertEquals(8, updated.joints.size)
+        val mirroredLeftArm = updated.joints.single { it.name == "Left Arm Mirror" }
+        val mirroredLeftHand = updated.joints.single { it.name == "Left Hand Mirror" }
+        val mirroredRightArm = updated.joints.single { it.name == "Right Arm Mirror" }
+        val mirroredRightHand = updated.joints.single { it.name == "Right Hand Mirror" }
+        assertEquals(completeRig.rootJoint!!.id, mirroredLeftArm.parentJointId)
+        assertEquals(mirroredLeftArm.id, mirroredLeftHand.parentJointId)
+        assertEquals(completeRig.rootJoint!!.id, mirroredRightArm.parentJointId)
+        assertEquals(mirroredRightArm.id, mirroredRightHand.parentJointId)
+        assertEquals(-leftArm.position.x, mirroredLeftArm.position.x)
+        assertEquals(-rightArm.position.x, mirroredRightArm.position.x)
+        assertEquals(setOf(mirroredLeftArm.id, mirroredRightArm.id), session.selectedJointIds().toSet())
+        assertTrue(updated.isValid())
+    }
+
+    @Test
     fun linkedRigWorldTransformMovesBonesAndIndependentControlsTogether() {
         val rig = rigWithHandle().copy(sceneObjectParentId = "shape-parent")
         val session = ManualRigSession()
