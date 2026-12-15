@@ -390,4 +390,20 @@ class ManualRigSessionTest {
         assertTrue(session.selectedJointIds().isEmpty())
     }
 
+    @Test
+    fun rootLockTargetsTheSelectedIndependentRootBranch() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Torso")!!
+            .addRootJoint(Vector3(2f, 0f, 0f), "Shoulder Root")!!
+        val shoulderRoot = rig.rootJoints.single { it.name == "Shoulder Root" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.select(shoulderRoot.id))
+
+        assertTrue(session.toggleRootLock())
+        val updated = session.snapshot()!!
+        assertTrue(updated.rootJoints.single { it.name == "Root Joint" }.locked)
+        assertFalse(updated.rootJoints.single { it.name == "Shoulder Root" }.locked)
+    }
+
 }
