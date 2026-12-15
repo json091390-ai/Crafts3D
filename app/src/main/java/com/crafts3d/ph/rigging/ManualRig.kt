@@ -22,7 +22,14 @@ data class RigJoint(
     val parentJointId: String? = null,
     val role: RigJointRole,
     /** Root joints are anchored by the rig system, not by SceneObject.locked. */
-    val locked: Boolean = role == RigJointRole.ROOT
+    val locked: Boolean = role == RigJointRole.ROOT,
+    /**
+     * Optional Scene Tree-only parent override. The IK parentJointId remains the
+     * authoritative bone connection; this field changes only the editor hierarchy.
+     * A true override with a null ID places the Bone at Scene Tree root.
+     */
+    val sceneTreeParentOverride: Boolean = false,
+    val sceneTreeParentId: String? = null
 )
 
 data class RigIkHandle(
