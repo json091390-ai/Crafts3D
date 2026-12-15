@@ -202,9 +202,11 @@ class SceneTreeManagerRigTest {
         val session = ManualRigSession()
         val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
             .appendJoint(Vector3(0f, 1f, 0f))!!
+            .addRootJoint(Vector3(2f, 0f, 0f), "Shoulder Root")!!
         assertTrue(session.setRig(rig))
         val tree = SceneTreeManager(scene, manualRigSession = session)
         val rootId = rig.rootJoint!!.id
+        val shoulderRootId = rig.rootJoints.single { it.name == "Shoulder Root" }.id
 
         assertTrue(tree.canSetParent(rootId, shape.id))
         assertTrue(tree.setParent(rootId, shape.id))
@@ -217,10 +219,13 @@ class SceneTreeManagerRigTest {
         assertTrue(linkedRows[shapeIndex].hasChildren)
         assertEquals(linkedRows[shapeIndex].depth + 1, linkedRows[rootIndex].depth)
         assertEquals(rootId, linkedRows[rootIndex + 1].parentId)
+        assertEquals(shape.id, linkedRows.single { it.id == shoulderRootId }.parentId)
+        assertEquals(linkedRows[shapeIndex].depth + 1, linkedRows.single { it.id == shoulderRootId }.depth)
 
         assertTrue(tree.setParent(rootId, null))
         assertNull(session.snapshot()!!.sceneObjectParentId)
         assertEquals(0, tree.items().single { it.id == rootId }.depth)
+        assertEquals(0, tree.items().single { it.id == shoulderRootId }.depth)
         assertEquals(rootId, tree.items().single { it.name == "Joint 2" }.parentId)
     }
 
