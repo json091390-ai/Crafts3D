@@ -134,15 +134,54 @@ class SceneTreeManagerRigTest {
 
         assertTrue(tree.canSetParent(end.id, root.id))
         assertTrue(tree.setParent(end.id, root.id))
-        assertEquals(root.id, session.snapshot()!!.joints.single { it.id == end.id }.parentJointId)
-        assertEquals(end.position, session.snapshot()!!.joints.single { it.id == end.id }.position)
+        val afterEndReparent = session.snapshot()!!.joints.single { it.id == end.id }
+        assertEquals(middle.id, afterEndReparent.parentJointId)
+        assertTrue(afterEndReparent.sceneTreeParentOverride)
+        assertEquals(root.id, afterEndReparent.sceneTreeParentId)
+        assertEquals(end.position, afterEndReparent.position)
 
         assertTrue(tree.setParent(middle.id, end.id))
-        assertEquals(end.id, session.snapshot()!!.joints.single { it.id == middle.id }.parentJointId)
+        val afterMiddleReparent = session.snapshot()!!.joints.single { it.id == middle.id }
+        assertEquals(root.id, afterMiddleReparent.parentJointId)
+        assertEquals(end.id, afterMiddleReparent.sceneTreeParentId)
         assertTrue(tree.setParent(middle.id, null))
-        assertEquals(root.id, session.snapshot()!!.joints.single { it.id == middle.id }.parentJointId)
-        assertEquals(middle.position, session.snapshot()!!.joints.single { it.id == middle.id }.position)
-        assertEquals(root.id, tree.items().single { it.id == middle.id }.parentId)
+        val afterUnparent = session.snapshot()!!.joints.single { it.id == middle.id }
+        assertEquals(root.id, afterUnparent.parentJointId)
+        assertTrue(afterUnparent.sceneTreeParentOverride)
+        assertNull(afterUnparent.sceneTreeParentId)
+        assertEquals(middle.position, afterUnparent.position)
+        assertNull(tree.items().single { it.id == middle.id }.parentId)
+    }
+
+    @Test
+    fun childBoneCanBeParentedToSceneObjectWithoutChangingItsIkConnection() {
+        val scene = SceneManager()
+        val shape = SceneObject(name = "Body", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Bone")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Lower Bone")!!
+        val upper = rig.joints.single { it.name == "Upper Bone" }
+        val lower = rig.joints.single { it.name == "Lower Bone" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val tree = SceneTreeManager(scene, manualRigSession = session)
+
+        assertTrue(tree.canSetParent(lower.id, shape.id))
+        assertTrue(tree.setParent(lower.id, shape.id))
+        val moved = session.snapshot()!!.joints.single { it.id == lower.id }
+        assertEquals(upper.id, moved.parentJointId)
+        assertEquals(shape.id, moved.sceneTreeParentId)
+        assertTrue(moved.sceneTreeParentOverride)
+        assertEquals(lower.position, moved.position)
+        assertEquals(shape.id, tree.items().single { it.id == lower.id }.parentId)
+
+        assertTrue(tree.setParent(lower.id, null))
+        val unparented = session.snapshot()!!.joints.single { it.id == lower.id }
+        assertEquals(upper.id, unparented.parentJointId)
+        assertNull(unparented.sceneTreeParentId)
+        assertTrue(unparented.sceneTreeParentOverride)
+        assertEquals(lower.position, unparented.position)
     }
 
     @Test
