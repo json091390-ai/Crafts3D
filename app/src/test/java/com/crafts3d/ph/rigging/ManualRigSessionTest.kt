@@ -81,6 +81,46 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun rotatingBoneTurnsDescendantsAroundItsPivotAndPreservesLengths() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val selected = rig.joints.first { it.parentJointId == rig.rootJoint!!.id }
+        val end = rig.endJoints.single()
+
+        assertTrue(session.rotateJoint(selected.id, 0f, 0f, 1f, 90f))
+
+        val updated = session.snapshot()!!
+        val newSelected = updated.joints.single { it.id == selected.id }
+        val newEnd = updated.joints.single { it.id == end.id }
+        assertEquals(selected.position, newSelected.position)
+        assertEquals(-1f, newEnd.position.x, 0.0001f)
+        assertEquals(1f, newEnd.position.y, 0.0001f)
+        val length = kotlin.math.sqrt(
+            (newEnd.position.x - newSelected.position.x).let { it * it } +
+                (newEnd.position.y - newSelected.position.y).let { it * it } +
+                (newEnd.position.z - newSelected.position.z).let { it * it }
+        )
+        assertEquals(1f, length, 0.0001f)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun rotatingBoneRejectsInvalidAxisAndNonFiniteAngle() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val selected = rig.joints.first { it.parentJointId == rig.rootJoint!!.id }
+        assertFalse(session.rotateJoint(selected.id, 0f, 0f, 0f, 90f))
+        assertFalse(session.rotateJoint(selected.id, 0f, 0f, 1f, Float.NaN))
+        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
     fun movingRootOrUsingNonFiniteJointPositionIsRejected() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
