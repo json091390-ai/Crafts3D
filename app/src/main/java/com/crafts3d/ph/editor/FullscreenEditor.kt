@@ -114,9 +114,8 @@ class FullscreenEditor(
     private data class RigJointRotationDrag(
         val jointId: String,
         val axis: com.crafts3d.ph.input.AxisHit,
-        val pivotX: Float,
-        val pivotY: Float,
-        var lastAngle: Float
+        val pivot: com.crafts3d.ph.scene.Vector3,
+        var lastVector: com.crafts3d.ph.scene.Vector3
     )
     private var rigJointRotationDrag: RigJointRotationDrag? = null
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
@@ -320,12 +319,20 @@ class FullscreenEditor(
                             jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.ROTATION_RING &&
                             jointAxisHit.axis != null
                         ) {
-                            val pivot = renderer.projectManualRigJointPosition(selectedRigJoint.position)
-                            if (pivot != null) {
-                                val angle = kotlin.math.atan2(event.y - pivot[1], event.x - pivot[0])
+                            val axisVector = com.crafts3d.ph.scene.Vector3(
+                                jointAxisHit.worldAxisX, jointAxisHit.worldAxisY, jointAxisHit.worldAxisZ
+                            )
+                            val pivot = selectedRigJoint.position
+                            val hit = renderer.screenToPlane(event.x, event.y, pivot, axisVector)
+                            val initialVector = hit?.let {
+                                com.crafts3d.ph.scene.Vector3(
+                                    it.x - pivot.x, it.y - pivot.y, it.z - pivot.z
+                                )
+                            }
+                            if (initialVector != null) {
                                 rigTouchCaptured = true
                                 rigJointRotationDrag = RigJointRotationDrag(
-                                    selectedRigJoint.id, jointAxisHit, pivot[0], pivot[1], angle
+                                    selectedRigJoint.id, jointAxisHit, pivot, initialVector
                                 )
                                 true
                             } else false
@@ -382,19 +389,38 @@ class FullscreenEditor(
                     MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
                         val rotationDrag = rigJointRotationDrag
                         if (captured && rotationDrag != null) {
-                            val angle = kotlin.math.atan2(
-                                event.y - rotationDrag.pivotY, event.x - rotationDrag.pivotX
+                            val axisVector = com.crafts3d.ph.scene.Vector3(
+                                rotationDrag.axis.worldAxisX,
+                                rotationDrag.axis.worldAxisY,
+                                rotationDrag.axis.worldAxisZ
                             )
-                            var delta = angle - rotationDrag.lastAngle
-                            while (delta > Math.PI) delta -= (2.0 * Math.PI).toFloat()
-                            while (delta < -Math.PI) delta += (2.0 * Math.PI).toFloat()
-                            rotationDrag.lastAngle = angle
-                            val rotated = manualRigSession.rotateJoint(
+                            val hit = renderer.screenToPlane(
+                                event.x, event.y, rotationDrag.pivot, axisVector
+                            )
+                            val currentVector = hit?.let {
+                                com.crafts3d.ph.scene.Vector3(
+                                    it.x - rotationDrag.pivot.x,
+                                    it.y - rotationDrag.pivot.y,
+                                    it.z - rotationDrag.pivot.z
+                                )
+                            }
+                            val previous = rotationDrag.lastVector
+                            val deltaRadians = if (currentVector != null) {
+                                val crossX = previous.y * currentVector.z - previous.z * currentVector.y
+                                val crossY = previous.z * currentVector.x - previous.x * currentVector.z
+                                val crossZ = previous.x * currentVector.y - previous.y * currentVector.x
+                                val dot = previous.x * currentVector.x +
+                                    previous.y * currentVector.y + previous.z * currentVector.z
+                                val signed = axisVector.x * crossX + axisVector.y * crossY + axisVector.z * crossZ
+                                kotlin.math.atan2(signed, dot)
+                            } else 0f
+                            if (currentVector != null) rotationDrag.lastVector = currentVector
+                            val rotated = currentVector != null && manualRigSession.rotateJoint(
                                 rotationDrag.jointId,
                                 rotationDrag.axis.worldAxisX,
                                 rotationDrag.axis.worldAxisY,
                                 rotationDrag.axis.worldAxisZ,
-                                Math.toDegrees(delta.toDouble()).toFloat()
+                                Math.toDegrees(deltaRadians.toDouble()).toFloat()
                             )
                             if (rotated) {
                                 val liveRig = manualRigSession.snapshot()
