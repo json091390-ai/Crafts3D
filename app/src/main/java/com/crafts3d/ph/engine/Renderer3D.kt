@@ -1796,11 +1796,13 @@ class Renderer3D(
     /** Hit-test the active Move gizmo at the currently selected rig joint. */
     fun pickManualRigJointGizmoAxis(screenX: Float, screenY: Float): AxisHit? {
         val rig = manualRigOverlay ?: return null
-        val selected = rig.joints.firstOrNull { it.id == selectedRigJointId } ?: return null
-        if (selected.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return null
+        val selectedJoint = rig.joints.firstOrNull { it.id == selectedRigJointId }
+        val selectedHandle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
+        val selectedPosition = selectedHandle?.position ?: selectedJoint?.position ?: return null
+        if (selectedJoint?.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return null
         val rotate = transformMode == TransformMode.ROTATE
         return pickGizmoAxisAtPosition(
-            screenX, screenY, selected.position,
+            screenX, screenY, selectedPosition,
             rotationMode = rotate,
             scaleMode = false,
             globalAxis = true,
@@ -1839,6 +1841,7 @@ class Renderer3D(
         // IK handles and pole targets have larger, controller-like hit areas.
         rig.ikHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
         rig.poleTargets.forEach { consider(it.id, it.position, hitRadiusPx) }
+        rig.boneHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
         // Joint hit targets are slightly smaller than the independent controls.
         val jointRadius = hitRadiusPx * (ManualRigVisuals.JOINT_HIT_DIAMETER_DP /
             ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP)
@@ -1849,13 +1852,15 @@ class Renderer3D(
     /** Draws the standard XYZ Move gizmo at the selected non-root bone. */
     private fun drawSelectedRigJointGizmo() {
         val rig = manualRigOverlay ?: return
-        val joint = rig.joints.firstOrNull { it.id == selectedRigJointId } ?: return
-        if (joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return
+        val joint = rig.joints.firstOrNull { it.id == selectedRigJointId }
+        val handle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
+        val position = handle?.position ?: joint?.position ?: return
+        if (joint?.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return
         val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
         if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE) return
         val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
         Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, joint.position.x, joint.position.y, joint.position.z)
+        Matrix.translateM(model, 0, position.x, position.y, position.z)
         Matrix.scaleM(model, 0, scale, scale, scale)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
@@ -1938,6 +1943,23 @@ class Renderer3D(
                 floatBuffer(handleColors),
                 geometry.handleLineVertexCount,
                 GLES30.GL_LINES
+            )
+        }
+        geometry.boneHandleGeometry.forEach { handle ->
+            val color = if (handle.jointId == selectedRigJointId) ManualRigVisuals.SELECTED_JOINT_COLOR
+                else ManualRigVisuals.BONE_HANDLE_COLOR
+            val colors = FloatArray(handle.positions.size) { index ->
+                when (index % 3) {
+                    0 -> android.graphics.Color.red(color) / 255f
+                    1 -> android.graphics.Color.green(color) / 255f
+                    else -> android.graphics.Color.blue(color) / 255f
+                }
+            }
+            drawGeometry(
+                floatBuffer(handle.positions),
+                floatBuffer(colors),
+                handle.positions.size / 3,
+                GLES30.GL_TRIANGLES
             )
         }
         GLES30.glLineWidth(1f)
