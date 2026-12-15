@@ -24,6 +24,29 @@ class SceneProjectCodecManualRigTest {
         assertEquals(12, JSONObject(encoded).getInt("schemaVersion"))
     }
 
+    @Test fun roundTripsRigSceneTreeParentReference() {
+        val identity = ProjectIdentity.create("Rig Scene Link")
+        val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+            .copy(sceneObjectParentId = mesh.id)
+
+        val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        assertEquals(mesh.id, decoded!!.manualRig!!.sceneObjectParentId)
+        assertEquals(rig, decoded.manualRig)
+    }
+
+    @Test fun rejectsRigSceneParentThatDoesNotExist() {
+        val identity = ProjectIdentity.create("Invalid Rig Scene Link")
+        val mesh = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
+        val rig = ManualRig.create(Vector3())!!.copy(sceneObjectParentId = "missing-shape")
+        val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
+        assertNull(SceneProjectCodec.decode(encoded))
+    }
+
     @Test fun legacyProjectWithoutRigStillLoads() {
         val identity = ProjectIdentity.create("Legacy No Rig")
         val mesh = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
