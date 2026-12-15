@@ -92,6 +92,7 @@ class SceneTreeManager(
     private fun rigItems(): List<SceneTreeItem> {
         val rig = manualRigSession?.snapshot() ?: return emptyList()
         val selectedId = manualRigSession.selectedId()
+        val selectedJointIds = manualRigSession.selectedJointIds().toSet()
         val query = searchQuery
         val children = rig.joints.groupBy { it.parentJointId }
         val handlesByJoint = rig.ikHandles.groupBy { it.targetJointId }
@@ -121,7 +122,7 @@ class SceneTreeManager(
                 parentId = joint.parentJointId,
                 visible = true,
                 locked = joint.locked,
-                selected = selectedId == joint.id,
+                selected = selectedId == joint.id || joint.id in selectedJointIds,
                 depth = depth,
                 hasChildren = descendants.isNotEmpty() || controls.isNotEmpty(),
                 ancestorContinues = List(depth) { false },
@@ -195,6 +196,11 @@ class SceneTreeManager(
             scene.selectObject(id)
         }
     }
+    fun toggleJointSelection(id: String): Boolean {
+        val session = manualRigSession ?: return false
+        return session.toggleJointSelection(id)
+    }
+
     fun toggleVisibility(id: String): Boolean {
         if (isRigElement(id)) return false
         return scene.performHistoryAction {
