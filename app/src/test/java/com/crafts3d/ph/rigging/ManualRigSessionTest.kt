@@ -70,10 +70,11 @@ class ManualRigSessionTest {
         val newEnd = updated.joints.single { it.id == oldEnd.id }
         assertEquals(Vector3(2f, 1f, 0f), newMiddle.position)
         assertEquals(Vector3(2f, 2f, 0f), newEnd.position)
-        assertEquals(1f, kotlin.math.hypot(
-            newMiddle.position.x - updated.rootJoint!!.position.x,
-            newMiddle.position.y - updated.rootJoint!!.position.y
-        ), 0.0001f)
+        val firstBoneLength = kotlin.math.sqrt(
+            (newMiddle.position.x - updated.rootJoint!!.position.x).let { it * it } +
+                (newMiddle.position.y - updated.rootJoint!!.position.y).let { it * it }
+        )
+        assertEquals(1f, firstBoneLength, 0.0001f)
         assertEquals(oldEnd.position.y - movedJoint.position.y,
             newEnd.position.y - newMiddle.position.y, 0.0001f)
         assertTrue(updated.isValid())
