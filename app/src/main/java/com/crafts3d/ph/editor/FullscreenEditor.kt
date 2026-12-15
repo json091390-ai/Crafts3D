@@ -7947,7 +7947,9 @@ class FullscreenEditor(
         }
         addAction("BIND", GlossyIcon.SHAPE_LIBRARY) {
             val rig = manualRigSession.snapshot()
-            val item = scene.selectedObject()
+            val item = scene.selectedObject() ?: rig?.sceneObjectParentId?.let { parentId ->
+                scene.allObjects().firstOrNull { it.id == parentId }
+            }
             if (manualRigSkinBinding != null) {
                 Toast.makeText(context, "UNBIND the current mesh before binding another", Toast.LENGTH_SHORT).show()
             } else if (rig == null || item == null) {
