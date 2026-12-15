@@ -533,7 +533,9 @@ class ManualRigSession {
         rotation: com.crafts3d.ph.scene.Vector3,
         scale: com.crafts3d.ph.scene.Vector3
     ): Boolean {
-        if (!position.isFinite() || !rotation.isFinite() || !scale.isFinite() ||
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite() ||
+            !rotation.x.isFinite() || !rotation.y.isFinite() || !rotation.z.isFinite() ||
+            !scale.x.isFinite() || !scale.y.isFinite() || !scale.z.isFinite() ||
             kotlin.math.abs(scale.x) < 0.000001f ||
             kotlin.math.abs(scale.y) < 0.000001f ||
             kotlin.math.abs(scale.z) < 0.000001f) return false
@@ -574,9 +576,6 @@ class ManualRigSession {
                     x2 * cz - y2 * sz, x2 * sz + y2 * cz, z2
                 )
             }
-            val dx = position.x - pivot.x
-            val dy = position.y - pivot.y
-            val dz = position.z - pivot.z
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 when {
                     joint.id == jointId -> joint.copy(
