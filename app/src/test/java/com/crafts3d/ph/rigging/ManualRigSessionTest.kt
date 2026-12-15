@@ -168,33 +168,38 @@ class ManualRigSessionTest {
     }
 
     @Test
-    fun movingBoneHandleMovesBoundBoneSubtreeAndKeepsControlOffset() {
+    fun movingBoneHandleSolvesThreeSegmentChainAndKeepsRootAndLengths() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
-        val first = root.appendJoint(Vector3(0f, 1f, 0f))!!
-        val rig = first.appendJoint(Vector3(0f, 2f, 0f))!!
+        val upper = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val forearm = upper.appendJoint(Vector3(0f, 2f, 0f))!!
+        val rig = forearm.appendJoint(Vector3(0f, 3f, 0f))!!
+        val chain = rig.joints.sortedBy { it.position.y }
         val source = rig.endJoints.single()
         val withHandle = rig.createBoneHandleForJoint(
-            source.id, Vector3(0.45f, 2f, 0f), "LeftHandleBone"
+            source.id, Vector3(0.45f, 3f, 0f), "LeftHandleBone"
         )!!
         val session = ManualRigSession()
         assertTrue(session.setRig(withHandle))
         val handle = withHandle.boneHandles.single()
-        val next = Vector3(1.45f, 2f, 0f)
+        val target = Vector3(1f, 2f, 0f)
 
-        assertTrue(session.moveBoneHandle(handle.id, next))
+        assertTrue(session.moveBoneHandle(handle.id, target))
 
         val updated = session.snapshot()!!
-        val movedSource = updated.joints.single { it.id == source.id }
-        val movedParent = updated.joints.single { it.id == source.parentJointId }
-        assertEquals(next, updated.boneHandles.single().position)
-        assertEquals(Vector3(1f, 2f, 0f), movedSource.position)
-        assertEquals(Vector3(1f, 1f, 0f), movedParent.position)
-        assertEquals(1f, kotlin.math.sqrt(
-            (movedSource.position.x - movedParent.position.x).let { it * it } +
-                (movedSource.position.y - movedParent.position.y).let { it * it } +
-                (movedSource.position.z - movedParent.position.z).let { it * it }
-        ), 0.0001f)
+        val updatedById = updated.joints.associateBy { it.id }
+        assertEquals(target, updated.boneHandles.single().position)
+        assertEquals(Vector3(0f, 0f, 0f), updatedById[chain.first().id]!!.position)
+        val updatedPositions = chain.map { updatedById[it.id]!!.position }
+        for (index in 0 until updatedPositions.lastIndex) {
+            val a = updatedPositions[index]
+            val b = updatedPositions[index + 1]
+            val length = kotlin.math.sqrt(
+                (b.x - a.x) * (b.x - a.x) +
+                    (b.y - a.y) * (b.y - a.y) +
+                    (b.z - a.z) * (b.z - a.z)
+            )
+            assertEquals(1f, length, 0.0001f)
+        }
         assertTrue(updated.isValid())
     }
-
 }
