@@ -55,5 +55,9 @@ data class SceneObject(
     /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
     val smoothSurface: Boolean = false,
     /** Present only for CAMERA scene objects; stores their independent view/perspective. */
-    val cameraPerspective: CameraPerspectiveState? = null
+    val cameraPerspective: CameraPerspectiveState? = null,
+    /** Optional Scene Tree-only parent override; transform parenting remains parentId. */
+    val sceneTreeParentOverride: Boolean = false,
+    /** Scene Tree parent ID; may refer to a RigJoint when override is true. */
+    val sceneTreeParentId: String? = null
 )
