@@ -37,6 +37,23 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun boneHandleCanBeSelectedWithoutChangingRigData() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(
+            source.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val handle = rig.boneHandles.single()
+
+        assertTrue(session.select(handle.id))
+        assertEquals(handle.id, session.selectedId())
+        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
     fun movingIkHandleUpdatesOnlyTheIndependentHandle() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
