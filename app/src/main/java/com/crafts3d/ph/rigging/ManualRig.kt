@@ -66,24 +66,39 @@ data class ManualRig(
         name: String = "Joint ${joints.size + 1}",
         id: String = UUID.randomUUID().toString()
     ): ManualRig? {
-        if (!position.isFinite() || !isValid()) return null
         val tip = endJoints.singleOrNull() ?: return null
-        if (id.isBlank() || joints.any { it.id == id } || name.isBlank()) return null
-        val updated = joints.map {
-            if (it.id == tip.id && it.role != RigJointRole.ROOT) it.copy(role = RigJointRole.MIDDLE) else it
+        return appendJointTo(tip.id, position, name, id)
+    }
+
+    /**
+     * Adds a child to an explicitly selected joint. This supports branching
+     * skeletons such as a torso with separate arm and leg chains.
+     */
+    fun appendJointTo(
+        parentJointId: String,
+        position: Vector3,
+        name: String = "Joint ${joints.size + 1}",
+        id: String = UUID.randomUUID().toString()
+    ): ManualRig? {
+        if (!position.isFinite() || !isValid() || parentJointId.isBlank()) return null
+        val parent = joints.firstOrNull { it.id == parentJointId } ?: return null
+        if (parent.role == RigJointRole.END && parent.id !in endJoints.map { it.id }) return null
+        if (id.isBlank() || joints.any { it.id == id } || name.isBlank() ||
+            ikHandles.any { it.id == id } || poleTargets.any { it.id == id }) return null
+        val updated = joints.map { joint ->
+            when {
+                joint.id == parent.id && joint.role != RigJointRole.ROOT ->
+                    joint.copy(role = RigJointRole.MIDDLE)
+                else -> joint
+            }
         } + RigJoint(
             id = id,
             name = name.trim(),
             position = position,
-            parentJointId = tip.id,
+            parentJointId = parent.id,
             role = RigJointRole.END
         )
-        // IK handles belong to the active chain tip. When a new tip is
-        // appended, carry existing end-effector handles forward to that tip.
-        val updatedHandles = ikHandles.map { handle ->
-            if (handle.targetJointId == tip.id) handle.copy(targetJointId = id) else handle
-        }
-        return copy(joints = updated, ikHandles = updatedHandles).takeIf { it.isValid() }
+        return copy(joints = updated).takeIf { it.isValid() }
     }
 
     /** Adds an independently selectable control outside the endpoint, linked by ID. */
@@ -92,9 +107,21 @@ data class ManualRig(
         name: String = "IK Handle",
         id: String = UUID.randomUUID().toString()
     ): ManualRig? {
-        if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
         val end = endJoints.singleOrNull() ?: return null
-        if (ikHandles.any { it.id == id } || joints.any { it.id == id }) return null
+        return createIkHandleForJoint(end.id, position, name, id)
+    }
+
+    /** Creates an IK control for one explicitly selected branch endpoint. */
+    fun createIkHandleForJoint(
+        targetJointId: String,
+        position: Vector3,
+        name: String = "IK Handle",
+        id: String = UUID.randomUUID().toString()
+    ): ManualRig? {
+        if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
+        val end = endJoints.firstOrNull { it.id == targetJointId } ?: return null
+        if (ikHandles.any { it.id == id } || joints.any { it.id == id } ||
+            poleTargets.any { it.id == id }) return null
         val handle = RigIkHandle(
             id = id,
             name = name.trim(),
