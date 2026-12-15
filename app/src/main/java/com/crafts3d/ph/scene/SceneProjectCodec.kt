@@ -221,6 +221,7 @@ object SceneProjectCodec {
             }
         }
         return JSONObject().put("id", rig.id).put("name", rig.name)
+            .put("sceneObjectParentId", rig.sceneObjectParentId ?: JSONObject.NULL)
             .put("joints", joints).put("ikHandles", handles).put("poleTargets", poles)
             .put("boneHandles", boneHandles)
     }
@@ -266,10 +267,13 @@ object SceneProjectCodec {
                 position = readVector(item.optJSONObject("position") ?: return null)
             )
         }
+        val sceneParentValue = value.opt("sceneObjectParentId")
+        val sceneObjectParentId = if (sceneParentValue == null || sceneParentValue === JSONObject.NULL) null
+            else sceneParentValue as? String ?: return null
         return ManualRig(
             id = value.optString("id"), name = value.optString("name"),
             joints = joints, ikHandles = handles, poleTargets = poles,
-            boneHandles = boneHandles
+            boneHandles = boneHandles, sceneObjectParentId = sceneObjectParentId
         ).takeIf { it.isValid() }
     }
 
