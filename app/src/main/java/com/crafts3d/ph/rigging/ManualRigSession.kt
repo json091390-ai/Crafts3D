@@ -10,18 +10,44 @@ class ManualRigSession {
     private val lock = Any()
     private var activeRig: ManualRig? = null
     private var selectedControlId: String? = null
+    private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
 
     fun snapshot(): ManualRig? = synchronized(lock) { activeRig }
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
 
+    /** Returns the current multi-selection of non-root bones in stable insertion order. */
+    fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
+
+    /** Toggles one non-root bone while keeping the latest selected bone active. */
+    fun toggleJointSelection(jointId: String): Boolean {
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            if (joint.role == RigJointRole.ROOT) return false
+            if (!selectedJointIds.add(jointId)) {
+                selectedJointIds.remove(jointId)
+                if (selectedControlId == jointId) selectedControlId = selectedJointIds.lastOrNull()
+            } else selectedControlId = jointId
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun setRig(rig: ManualRig?): Boolean {
         if (rig != null && !rig.isValid()) return false
         val changed = synchronized(lock) {
             activeRig = rig
-            if (rig == null || !containsControl(rig, selectedControlId)) {
+            if (rig == null) {
                 selectedControlId = null
+                selectedJointIds.clear()
+            } else {
+                selectedJointIds.retainAll(rig.joints.filter { it.role != RigJointRole.ROOT }.map { it.id }.toSet())
+                if (!containsControl(rig, selectedControlId)) selectedControlId = null
+                if (selectedControlId == null && selectedJointIds.isNotEmpty()) selectedControlId = selectedJointIds.last()
+                if (selectedControlId != null && rig.joints.none { it.id == selectedControlId }) selectedJointIds.clear()
             }
             true
         }
@@ -34,8 +60,10 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             if (controlId != null && !containsControl(rig, controlId)) return false
-            if (selectedControlId == controlId) return true
+            if (selectedControlId == controlId && (controlId == null || selectedJointIds == setOf(controlId))) return true
             selectedControlId = controlId
+            selectedJointIds.clear()
+            if (controlId != null && rig.joints.any { it.id == controlId && it.role != RigJointRole.ROOT }) selectedJointIds.add(controlId)
             true
         }
         notifyListeners()
