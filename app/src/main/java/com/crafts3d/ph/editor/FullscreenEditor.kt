@@ -4030,9 +4030,17 @@ class FullscreenEditor(
         }
         addAction("DELETE BONES", GlossyIcon.DELETE) {
             val selectedId = manualRigSession.selectedId()
-            val selectedJoint = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
+            val rigSnapshot = manualRigSession.snapshot()
+            // HANDLE creation selects the independent control automatically. If the
+            // user invokes DELETE BONES immediately, resolve that control back to its
+            // source Bone so only the intended Bone (and its own Handle) is removed.
+            val selectedBoneHandle = rigSnapshot?.boneHandles?.firstOrNull { it.id == selectedId }
+            val selectedJoint = rigSnapshot?.joints?.firstOrNull { it.id == selectedId }
+                ?: selectedBoneHandle?.sourceJointId?.let { sourceId ->
+                    rigSnapshot.joints.firstOrNull { it.id == sourceId }
+                }
             if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
-                Toast.makeText(context, "Select a child Bone to delete", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Select a child Bone or its Bone Handle to delete", Toast.LENGTH_SHORT).show()
             } else {
                 // Scene Tree children attached to this Bone must not retain a dangling
                 // parent ID after the Bone is removed. Reparent only those direct
