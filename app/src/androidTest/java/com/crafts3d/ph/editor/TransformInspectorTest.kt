@@ -11,11 +11,71 @@ import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.SceneObjectType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TransformInspectorTest {
+    @Test
+    fun fieldsAreDisabledWithoutSelectionAndReenabledForSelectedObject() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val scene = SceneManager()
+            val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+            assertTrue(scene.addObject(shape))
+
+            val inspector = TransformInspector(context, scene, onTransformChanged = {})
+            val fields = mutableListOf<EditText>()
+            collectEditTexts(inspector, fields)
+            assertEquals(9, fields.size)
+            assertTrue(fields.all { !it.isEnabled })
+
+            assertTrue(scene.selectObject(shape.id))
+            inspector.refresh()
+            assertTrue(fields.all { it.isEnabled })
+
+            assertTrue(scene.selectObject(null))
+            inspector.refresh()
+            assertTrue(fields.all { !it.isEnabled })
+        }
+    }
+
+    @Test
+    fun refreshShowsLatestGizmoTransformValuesWhenFieldIsNotFocused() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val scene = SceneManager()
+            val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+            assertTrue(scene.addObject(shape))
+            assertTrue(scene.selectObject(shape.id))
+            val inspector = TransformInspector(context, scene, onTransformChanged = {})
+            val fields = mutableListOf<EditText>()
+            collectEditTexts(inspector, fields)
+
+            val moved = shape.transform.copy(
+                position = shape.transform.position.copy(x = 2.5f, y = -1.25f, z = 4f),
+                rotation = shape.transform.rotation.copy(x = 15f, y = 30f, z = 45f),
+                scale = shape.transform.scale.copy(x = 2f, y = 3f, z = 4f)
+            )
+            assertTrue(scene.updateTransform(shape.id, moved))
+            inspector.refresh()
+
+            assertEquals("2.5", fields[0].text.toString())
+            assertEquals("-1.25", fields[1].text.toString())
+            assertEquals("4", fields[2].text.toString())
+            assertEquals("15", fields[3].text.toString())
+            assertEquals("30", fields[4].text.toString())
+            assertEquals("45", fields[5].text.toString())
+            assertEquals("2", fields[6].text.toString())
+            assertEquals("3", fields[7].text.toString())
+            assertEquals("4", fields[8].text.toString())
+        }
+    }
+
     @Test
     fun locationFieldCommitUpdatesSelectedShapeTransform() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
