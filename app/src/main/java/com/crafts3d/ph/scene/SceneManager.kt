@@ -515,11 +515,26 @@ class SceneManager {
         true
     }
 
+    /**
+     * Change only the editor Scene Tree parent. The transform parentId is left intact,
+     * so parenting an object beneath a Bone never changes its world transform.
+     */
+    fun setSceneTreeParentOverride(id: String, parentId: String?): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (parentId == id || parentId?.isBlank() == true) return@synchronized false
+        if (current.sceneTreeParentOverride && current.sceneTreeParentId == parentId) return@synchronized true
+        objects[id] = current.copy(
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = parentId
+        )
+        true
+    }
+
     fun setParent(id: String, parentId: String?): Boolean = synchronized(lock) {
         shadowRevisionValue++
         if (!canSetParentLocked(id, parentId)) return@synchronized false
         val current = objects[id] ?: return@synchronized false
-        if (current.parentId == parentId) return@synchronized true
+        if (current.parentId == parentId && !current.sceneTreeParentOverride) return@synchronized true
 
         // Keep the existing world matrix unchanged when changing hierarchy.
         val oldWorld = composeWorldMatrixLocked(id, mutableSetOf()) ?: return@synchronized false
@@ -535,7 +550,12 @@ class SceneManager {
         // TRS cannot represent shear. Fail closed rather than silently changing the world pose.
         val newLocalTransform = decomposeTrs(newLocalMatrix) ?: return@synchronized false
         if (!isValidTransform(newLocalTransform)) return@synchronized false
-        objects[id] = current.copy(parentId = parentId, transform = newLocalTransform)
+        objects[id] = current.copy(
+            parentId = parentId,
+            transform = newLocalTransform,
+            sceneTreeParentOverride = false,
+            sceneTreeParentId = null
+        )
         true
     }
 
