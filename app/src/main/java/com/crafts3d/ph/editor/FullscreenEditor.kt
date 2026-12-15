@@ -93,6 +93,8 @@ class FullscreenEditor(
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
     /** Last parent world matrix used to carry linked rig controls with their Shape. */
     private var manualRigParentWorldMatrix: FloatArray? = null
+    /** Last rig joint positions used to propagate bone motion to Scene Tree children. */
+    private var manualRigJointWorldPositions: Map<String, com.crafts3d.ph.scene.Vector3> = emptyMap()
     /** Shape chosen when ROOT was created; retained while rig selection clears scene selection. */
     private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
@@ -262,7 +264,9 @@ class FullscreenEditor(
     init {
         scene.setLightHistoryManager(lightManager)
         manualRigSession.addListener {
-            val linkedParentId = manualRigSession.snapshot()?.sceneObjectParentId
+            val rigSnapshot = manualRigSession.snapshot()
+            syncManualRigBoneChildObjects(rigSnapshot)
+            val linkedParentId = rigSnapshot?.sceneObjectParentId
             if (linkedParentId != null) pendingRigSceneTargetId = linkedParentId
             manualRigParentWorldMatrix = linkedParentId?.let { scene.worldMatrix(it) }
             if (manualRigViewportEnabled) {
@@ -4206,6 +4210,55 @@ class FullscreenEditor(
             }
         }
         if (updated) manualRigParentWorldMatrix = currentWorld
+    }
+
+    /**
+     * Propagate each Bone's world-space movement to Scene Objects parented beneath it
+     * in the unified Scene Tree. Capture all child positions before applying deltas so
+     * nested Scene Objects are not translated twice when their actual object hierarchy
+     * also contains another rig-attached object.
+     */
+    private fun syncManualRigBoneChildObjects(rig: ManualRig?) {
+        if (rig == null) {
+            manualRigJointWorldPositions = emptyMap()
+            return
+        }
+        val previous = manualRigJointWorldPositions
+        if (previous.isNotEmpty()) {
+            val jointDeltas = rig.joints.mapNotNull { joint ->
+                val before = previous[joint.id] ?: return@mapNotNull null
+                val dx = joint.position.x - before.x
+                val dy = joint.position.y - before.y
+                val dz = joint.position.z - before.z
+                if (kotlin.math.abs(dx) + kotlin.math.abs(dy) + kotlin.math.abs(dz) < 0.000001f) {
+                    null
+                } else {
+                    joint.id to com.crafts3d.ph.scene.Vector3(dx, dy, dz)
+                }
+            }.toMap()
+            if (jointDeltas.isNotEmpty()) {
+                val attached = scene.allObjects().filter {
+                    it.sceneTreeParentOverride && it.sceneTreeParentId in jointDeltas
+                }
+                val startingWorldPositions = attached.mapNotNull { item ->
+                    scene.worldTransform(item.id)?.position?.let { item.id to it }
+                }.toMap()
+                attached.forEach { item ->
+                    val start = startingWorldPositions[item.id] ?: return@forEach
+                    val delta = jointDeltas[item.sceneTreeParentId] ?: return@forEach
+                    scene.updateWorldPosition(
+                        item.id,
+                        com.crafts3d.ph.scene.Vector3(
+                            start.x + delta.x,
+                            start.y + delta.y,
+                            start.z + delta.z
+                        ),
+                        allowLocked = true
+                    )
+                }
+            }
+        }
+        manualRigJointWorldPositions = rig.joints.associate { it.id to it.position }
     }
 
     /** Applies deformation from the immutable rest mesh after each successful IK solve. */
