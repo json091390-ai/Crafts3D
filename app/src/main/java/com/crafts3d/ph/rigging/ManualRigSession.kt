@@ -88,7 +88,7 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             if (rig.rootJoints.isEmpty() || rig.rootJoints.any { it.parentJointId != null }) return false
-            if (rig.sceneObjectParentId == parentObjectId) return true
+            if (rig.sceneObjectParentId == parentObjectId && rig.rootJoints.none { it.sceneTreeParentOverride }) return true
             val updated = rig.copy(
                 sceneObjectParentId = parentObjectId,
                 joints = rig.joints.map { joint ->
