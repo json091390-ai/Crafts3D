@@ -91,6 +91,8 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Immutable rest-pose binding for the currently attached mesh. */
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
+    /** Last parent world matrix used to carry linked rig controls with their Shape. */
+    private var manualRigParentWorldMatrix: FloatArray? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
     private lateinit var manualRigControls: HorizontalScrollView
@@ -141,6 +143,7 @@ class FullscreenEditor(
             }
         },
         onObjectTransformCommitted = { objectId, transform ->
+            syncManualRigParentTransform(objectId)
             recordAnimationTransform(objectId, transform)
         },
         onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
@@ -253,6 +256,8 @@ class FullscreenEditor(
     init {
         scene.setLightHistoryManager(lightManager)
         manualRigSession.addListener {
+            val linkedParentId = manualRigSession.snapshot()?.sceneObjectParentId
+            manualRigParentWorldMatrix = linkedParentId?.let { scene.worldMatrix(it) }
             if (manualRigViewportEnabled) {
                 renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
             }
@@ -4121,6 +4126,36 @@ class FullscreenEditor(
             if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 1e-6f) return null
             joint.id to com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
         }
+    }
+
+    /** Carry all linked rig points by the Shape's committed world-transform delta. */
+    private fun syncManualRigParentTransform(objectId: String) {
+        val rig = manualRigSession.snapshot() ?: return
+        if (rig.sceneObjectParentId != objectId) return
+        val currentWorld = scene.worldMatrix(objectId) ?: return
+        val previousWorld = manualRigParentWorldMatrix
+        if (previousWorld == null) {
+            manualRigParentWorldMatrix = currentWorld
+            return
+        }
+        val inversePrevious = FloatArray(16)
+        if (!Matrix.invertM(inversePrevious, 0, previousWorld, 0)) return
+        val delta = FloatArray(16)
+        Matrix.multiplyMM(delta, 0, currentWorld, 0, inversePrevious, 0)
+        if (delta.any { !it.isFinite() }) return
+        val updated = manualRigSession.transformWorldPositions { position ->
+            val out = FloatArray(4)
+            Matrix.multiplyMV(
+                out, 0, delta, 0,
+                floatArrayOf(position.x, position.y, position.z, 1f), 0
+            )
+            if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 0.000001f) {
+                position
+            } else {
+                com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+            }
+        }
+        if (updated) manualRigParentWorldMatrix = currentWorld
     }
 
     /** Applies deformation from the immutable rest mesh after each successful IK solve. */
