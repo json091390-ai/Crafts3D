@@ -4261,11 +4261,16 @@ class FullscreenEditor(
                             Matrix.setRotateM(rotation, 0, angle, ax / crossLength, ay / crossLength, az / crossLength)
                         } else if (dot < -0.999999f) {
                             // A 180-degree turn has no unique cross-product axis; choose a stable perpendicular.
-                            val axisX = if (kotlin.math.abs(oldX) < kotlin.math.abs(oldY)) 1f else 0f
-                            val axisY = if (axisX == 0f) 1f else 0f
-                            val px = oldY * axisY - oldZ * 0f
-                            val py = oldZ * axisX - oldX * 0f
-                            val pz = oldX * 0f - oldY * axisX
+                            val ux = oldX / oldLength
+                            val uy = oldY / oldLength
+                            val uz = oldZ / oldLength
+                            val refX = if (kotlin.math.abs(ux) <= kotlin.math.abs(uy) &&
+                                kotlin.math.abs(ux) <= kotlin.math.abs(uz)) 1f else 0f
+                            val refY = if (refX == 0f && kotlin.math.abs(uy) <= kotlin.math.abs(uz)) 1f else 0f
+                            val refZ = if (refX == 0f && refY == 0f) 1f else 0f
+                            val px = uy * refZ - uz * refY
+                            val py = uz * refX - ux * refZ
+                            val pz = ux * refY - uy * refX
                             val length = kotlin.math.sqrt(px * px + py * py + pz * pz)
                             if (length > 0.000001f) Matrix.setRotateM(rotation, 0, 180f, px / length, py / length, pz / length)
                         }
