@@ -86,7 +86,23 @@ class SceneTreeManager(
                     isLight = true
                 )
             }
-        return objectItems + lightItems + rigItems()
+        val rigRows = rigItems()
+        val rigRowsByParent = rigRows.groupBy { it.parentId }
+        val combinedRows = mutableListOf<SceneTreeItem>()
+        val emittedRigIds = mutableSetOf<String>()
+        fun appendRigChildren(parentId: String?) {
+            rigRowsByParent[parentId].orEmpty().forEach { rigItem ->
+                if (!emittedRigIds.add(rigItem.id)) return@forEach
+                combinedRows += rigItem
+                appendRigChildren(rigItem.id)
+            }
+        }
+        objectItems.forEach { objectItem ->
+            combinedRows += objectItem
+            appendRigChildren(objectItem.id)
+        }
+        appendRigChildren(null)
+        return combinedRows + lightItems
     }
 
     private fun rigItems(): List<SceneTreeItem> {
@@ -118,7 +134,7 @@ class SceneTreeManager(
                     RigJointRole.MIDDLE -> "JOINT"
                     RigJointRole.END -> "END JOINT"
                 },
-                parentId = joint.parentJointId,
+                parentId = joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) rig.sceneObjectParentId else null,
                 visible = true,
                 locked = joint.locked,
                 selected = selectedId == joint.id,
@@ -150,7 +166,7 @@ class SceneTreeManager(
                 }
             }
         }
-        rig.rootJoint?.let { append(it, 0) }
+        rig.rootJoint?.let { append(it, if (rig.sceneObjectParentId == null) 0 else 1) }
         rig.boneHandles.forEach { handle ->
             if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
                 id = handle.id, name = handle.name, typeLabel = "BONE HANDLE",
@@ -213,8 +229,17 @@ class SceneTreeManager(
     }
     fun canSetParent(id: String, parentId: String?): Boolean {
         val session = manualRigSession
-        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
-            if (parentId != null && session.snapshot()?.joints?.none { it.id == parentId } == true) return false
+        val rig = session?.snapshot()
+        val joint = rig?.joints?.firstOrNull { it.id == id }
+        if (joint != null) {
+            if (joint.role == RigJointRole.ROOT) {
+                if (parentId == null) return true
+                val parent = scene.allObjects().firstOrNull { it.id == parentId } ?: return false
+                return parent.type == com.crafts3d.ph.scene.SceneObjectType.SHAPE ||
+                    parent.type == com.crafts3d.ph.scene.SceneObjectType.OBJECT ||
+                    parent.type == com.crafts3d.ph.scene.SceneObjectType.CHARACTER
+            }
+            if (parentId != null && rig.joints.none { it.id == parentId }) return false
             return session.canSetJointParent(id, parentId)
         }
         return !isRigElement(id) && (parentId == null || !isRigElement(parentId)) &&
@@ -222,7 +247,10 @@ class SceneTreeManager(
     }
     fun setParent(id: String, parentId: String?): Boolean {
         val session = manualRigSession
-        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
+        val joint = session?.snapshot()?.joints?.firstOrNull { it.id == id }
+        if (joint != null) {
+            if (joint.role == RigJointRole.ROOT) return canSetParent(id, parentId) &&
+                session.setSceneObjectParent(parentId)
             return if (parentId == null) session.unparentJoint(id)
             else session.parentJoint(id, parentId)
         }
