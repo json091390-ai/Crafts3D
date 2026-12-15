@@ -104,6 +104,29 @@ class SceneProjectCodecManualRigTest {
         assertEquals(linkedMesh, restored)
     }
 
+    @Test fun rejectsCyclesAcrossSceneObjectsAndRigBones() {
+        val identity = ProjectIdentity.create("Cross Tree Cycle")
+        val mesh = SceneObject(
+            name = "Body Mesh",
+            type = SceneObjectType.SHAPE,
+            projectId = identity.id,
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = "upper-bone"
+        )
+        val baseRig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Bone")!!
+        val upper = baseRig.joints.single { it.name == "Upper Bone" }
+        val rig = baseRig.copy(joints = baseRig.joints.map {
+            if (it.id == upper.id) it.copy(
+                sceneTreeParentOverride = true,
+                sceneTreeParentId = mesh.id
+            ) else it
+        })
+
+        val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
+        assertNull(SceneProjectCodec.decode(encoded))
+    }
+
     @Test fun rejectsSceneObjectTreeParentThatReferencesMissingBone() {
         val identity = ProjectIdentity.create("Missing Bone Parent")
         val mesh = SceneObject(
