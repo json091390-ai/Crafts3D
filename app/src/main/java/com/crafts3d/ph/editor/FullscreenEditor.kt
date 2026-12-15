@@ -70,6 +70,8 @@ import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.rigging.ManualRig
+import com.crafts3d.ph.rigging.ManualRigSolver
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -87,17 +89,37 @@ class FullscreenEditor(
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
     private val manualRigSession = ManualRigSession()
+    /** Immutable rest-pose binding for the currently attached mesh. */
+    private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
+    private lateinit var manualRigControls: HorizontalScrollView
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
         val handleId: String,
+        val isBoneHandle: Boolean = false,
         val planePoint: com.crafts3d.ph.scene.Vector3,
         val planeNormal: com.crafts3d.ph.scene.Vector3,
         val grabOffset: com.crafts3d.ph.scene.Vector3
     )
     private var rigHandleDrag: RigHandleDrag? = null
+    private data class RigJointAxisDrag(
+        val jointId: String,
+        val isBoneHandle: Boolean = false,
+        val axis: com.crafts3d.ph.input.AxisHit,
+        val startX: Float,
+        val startY: Float,
+        val startPosition: com.crafts3d.ph.scene.Vector3
+    )
+    private var rigJointAxisDrag: RigJointAxisDrag? = null
+    private data class RigJointRotationDrag(
+        val jointId: String,
+        val axis: com.crafts3d.ph.input.AxisHit,
+        val pivot: com.crafts3d.ph.scene.Vector3,
+        var lastVector: com.crafts3d.ph.scene.Vector3
+    )
+    private var rigJointRotationDrag: RigJointRotationDrag? = null
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -281,22 +303,73 @@ class FullscreenEditor(
             } else {
                 val capturedRigGesture = rigTouchCaptured
                 val pathHandled = if (capturedRigGesture) false else pathViewportEditor.onTouch(event)
-                val rigHitId = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat())
-                } else null
+                val activeRigForGizmo = manualRigSession.snapshot()
+                val selectedRigJoint = activeRigForGizmo?.joints
+                    ?.firstOrNull { it.id == manualRigSession.selectedId() }
+                val selectedBoneHandle = activeRigForGizmo?.boneHandles
+                    ?.firstOrNull { it.id == manualRigSession.selectedId() }
+                val jointAxisHit = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN &&
+                    (selectedRigJoint != null || selectedBoneHandle != null)
+                ) renderer.pickManualRigJointGizmoAxis(event.x, event.y) else null
+                val rigHitId = if (!pathHandled && jointAxisHit == null &&
+                    event.actionMasked == MotionEvent.ACTION_DOWN
+                ) renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat()) else null
                 val rigHandled = when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         rigTouchCaptured = false
                         rigHandleDrag = null
-                        if (rigHitId == null) false else {
+                        rigJointAxisDrag = null
+                        rigJointRotationDrag = null
+                        if (jointAxisHit != null && selectedRigJoint != null &&
+                            jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.ROTATION_RING &&
+                            jointAxisHit.axis != null
+                        ) {
+                            val axisVector = com.crafts3d.ph.scene.Vector3(
+                                jointAxisHit.worldAxisX, jointAxisHit.worldAxisY, jointAxisHit.worldAxisZ
+                            )
+                            val pivot = selectedRigJoint.position
+                            val hit = renderer.screenToPlane(event.x, event.y, pivot, axisVector)
+                            val initialVector = hit?.let {
+                                com.crafts3d.ph.scene.Vector3(
+                                    it.x - pivot.x, it.y - pivot.y, it.z - pivot.z
+                                )
+                            }
+                            if (initialVector != null) {
+                                rigTouchCaptured = true
+                                rigJointRotationDrag = RigJointRotationDrag(
+                                    selectedRigJoint.id, jointAxisHit, pivot, initialVector
+                                )
+                                true
+                            } else false
+                        } else if (jointAxisHit != null &&
+                            (selectedRigJoint != null || selectedBoneHandle != null) &&
+                            jointAxisHit.axis != null &&
+                            jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.AXIS
+                        ) {
+                            val selectedId = selectedBoneHandle?.id ?: selectedRigJoint!!.id
+                            val selectedPosition = selectedBoneHandle?.position ?: selectedRigJoint!!.position
+                            rigTouchCaptured = true
+                            rigJointAxisDrag = RigJointAxisDrag(
+                                jointId = selectedId,
+                                isBoneHandle = selectedBoneHandle != null,
+                                axis = jointAxisHit,
+                                startX = event.x,
+                                startY = event.y,
+                                startPosition = selectedPosition
+                            )
+                            true
+                        } else if (rigHitId == null) false else {
                             scene.clearSelection()
                             lightManager.selectLight(null)
                             manualRigSession.select(rigHitId).also { selected ->
                                 rigTouchCaptured = selected
                                 if (selected) {
-                                    val handle = manualRigSession.snapshot()
-                                        ?.ikHandles?.firstOrNull { it.id == rigHitId }
-                                    if (handle != null) {
+                                    renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                    val liveRigForHandle = manualRigSession.snapshot()
+                                    val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
+                                    val boneHandle = liveRigForHandle?.boneHandles?.firstOrNull { it.id == rigHitId }
+                                    val controlPosition = handle?.position ?: boneHandle?.position
+                                    if (controlPosition != null) {
                                         val state = camera.snapshot()
                                         val yaw = Math.toRadians(state.yaw.toDouble())
                                         val pitch = Math.toRadians(state.pitch.toDouble())
@@ -307,16 +380,17 @@ class FullscreenEditor(
                                             kotlin.math.cos(yaw).toFloat() * horizontal
                                         )
                                         val hit = renderer.screenToPlane(
-                                            event.x, event.y, handle.position, normal
-                                        ) ?: handle.position
+                                            event.x, event.y, controlPosition, normal
+                                        ) ?: controlPosition
                                         rigHandleDrag = RigHandleDrag(
-                                            handleId = handle.id,
-                                            planePoint = handle.position,
+                                            handleId = rigHitId,
+                                            isBoneHandle = boneHandle != null,
+                                            planePoint = controlPosition,
                                             planeNormal = normal,
                                             grabOffset = com.crafts3d.ph.scene.Vector3(
-                                                handle.position.x - hit.x,
-                                                handle.position.y - hit.y,
-                                                handle.position.z - hit.z
+                                                controlPosition.x - hit.x,
+                                                controlPosition.y - hit.y,
+                                                controlPosition.z - hit.z
                                             )
                                         )
                                     }
@@ -325,25 +399,121 @@ class FullscreenEditor(
                         }
                     }
                     MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
+                        val rotationDrag = rigJointRotationDrag
+                        if (captured && rotationDrag != null) {
+                            val axisVector = com.crafts3d.ph.scene.Vector3(
+                                rotationDrag.axis.worldAxisX,
+                                rotationDrag.axis.worldAxisY,
+                                rotationDrag.axis.worldAxisZ
+                            )
+                            val hit = renderer.screenToPlane(
+                                event.x, event.y, rotationDrag.pivot, axisVector
+                            )
+                            val currentVector = hit?.let {
+                                com.crafts3d.ph.scene.Vector3(
+                                    it.x - rotationDrag.pivot.x,
+                                    it.y - rotationDrag.pivot.y,
+                                    it.z - rotationDrag.pivot.z
+                                )
+                            }
+                            val previous = rotationDrag.lastVector
+                            val deltaRadians = if (currentVector != null) {
+                                val crossX = previous.y * currentVector.z - previous.z * currentVector.y
+                                val crossY = previous.z * currentVector.x - previous.x * currentVector.z
+                                val crossZ = previous.x * currentVector.y - previous.y * currentVector.x
+                                val dot = previous.x * currentVector.x +
+                                    previous.y * currentVector.y + previous.z * currentVector.z
+                                val signed = axisVector.x * crossX + axisVector.y * crossY + axisVector.z * crossZ
+                                kotlin.math.atan2(signed, dot)
+                            } else 0f
+                            if (currentVector != null) rotationDrag.lastVector = currentVector
+                            val rotated = currentVector != null && manualRigSession.rotateJoint(
+                                rotationDrag.jointId,
+                                rotationDrag.axis.worldAxisX,
+                                rotationDrag.axis.worldAxisY,
+                                rotationDrag.axis.worldAxisZ,
+                                Math.toDegrees(deltaRadians.toDouble()).toFloat()
+                            )
+                            if (rotated) {
+                                val liveRig = manualRigSession.snapshot()
+                                if (liveRig != null) {
+                                    renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
+                                    applyManualRigSkinning(liveRig)
+                                    glView.requestRender()
+                                }
+                            }
+                        } else {
+                        val axisDrag = rigJointAxisDrag
+                        if (captured && axisDrag != null) {
+                            val hit = axisDrag.axis
+                            val projectedPixels =
+                                (event.x - axisDrag.startX) * hit.screenUnitX +
+                                    (event.y - axisDrag.startY) * hit.screenUnitY
+                            val worldDelta = projectedPixels * hit.worldUnitsPerPixel
+                            val targetPosition = com.crafts3d.ph.scene.Vector3(
+                                axisDrag.startPosition.x + hit.worldAxisX * worldDelta,
+                                axisDrag.startPosition.y + hit.worldAxisY * worldDelta,
+                                axisDrag.startPosition.z + hit.worldAxisZ * worldDelta
+                            )
+                            val moved = if (axisDrag.isBoneHandle) {
+                                manualRigSession.moveBoneHandle(axisDrag.jointId, targetPosition)
+                            } else {
+                                manualRigSession.moveJoint(axisDrag.jointId, targetPosition)
+                            }
+                            if (moved) {
+                                val liveRig = manualRigSession.snapshot()
+                                if (liveRig != null) {
+                                    renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
+                                    applyManualRigSkinning(liveRig)
+                                    glView.requestRender()
+                                }
+                            }
+                        } else {
                         val drag = rigHandleDrag
                         if (captured && drag != null) {
                             renderer.screenToPlane(
                                 event.x, event.y, drag.planePoint, drag.planeNormal
                             )?.let { hit ->
-                                manualRigSession.moveIkHandle(
-                                    drag.handleId,
-                                    com.crafts3d.ph.scene.Vector3(
-                                        hit.x + drag.grabOffset.x,
-                                        hit.y + drag.grabOffset.y,
-                                        hit.z + drag.grabOffset.z
-                                    )
+                                val targetPosition = com.crafts3d.ph.scene.Vector3(
+                                    hit.x + drag.grabOffset.x,
+                                    hit.y + drag.grabOffset.y,
+                                    hit.z + drag.grabOffset.z
                                 )
+                                val moved = if (drag.isBoneHandle) {
+                                    manualRigSession.moveBoneHandle(drag.handleId, targetPosition)
+                                } else {
+                                    manualRigSession.moveIkHandle(drag.handleId, targetPosition)
+                                }
+                                if (moved) {
+                                    val liveRig = manualRigSession.snapshot()
+                                    if (drag.isBoneHandle && liveRig != null) {
+                                        applyManualRigSkinning(liveRig)
+                                        renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
+                                        glView.requestRender()
+                                    } else {
+                                        // Existing IK Handle continues to drive the IK solver.
+                                        val liveHandle = liveRig?.ikHandles?.firstOrNull { it.id == drag.handleId }
+                                        val liveSolve = if (liveRig != null && liveHandle != null) {
+                                            ManualRigSolver.solve(liveRig, liveHandle.id)
+                                        } else null
+                                        if (liveSolve != null) {
+                                            manualRigSession.setRig(liveSolve.rig)
+                                            applyManualRigSkinning(liveSolve.rig)
+                                            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                            glView.requestRender()
+                                        }
+                                    }
+                                }
                             }
+                        }
+                        }
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
                         rigTouchCaptured = false
                         rigHandleDrag = null
+                        rigJointAxisDrag = null
+                        rigJointRotationDrag = null
                     }
                     else -> capturedRigGesture
                 }
@@ -403,6 +573,10 @@ class FullscreenEditor(
                         if (manualRigViewportEnabled) manualRigSession.selectedId() else null
                     )
                     isSelected = manualRigViewportEnabled
+                    if (::manualRigControls.isInitialized) {
+                        manualRigControls.visibility = if (manualRigViewportEnabled) View.VISIBLE else View.GONE
+                        if (manualRigViewportEnabled) manualRigControls.bringToFront()
+                    }
                     viewportHint.visibility = View.GONE
                     glView.requestRender()
                 }
@@ -420,6 +594,8 @@ class FullscreenEditor(
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
+        manualRigControls = buildManualRigControls().apply { visibility = View.GONE }
+        addView(manualRigControls, manualRigControlsParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
         addView(cameraListPanel, cameraListPanelParams())
         cameraSettingsPanel = buildCameraSettingsPanel()
@@ -459,6 +635,9 @@ class FullscreenEditor(
                 enterCameraFpv(id)
             },
             onSceneChanged = {
+                // Keep the single Scene Tree, rig overlay and shared selection in sync
+                // after bone Parent/Unparent gestures as well as ordinary scene edits.
+                renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
                 glView.requestRender()
                 if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
                 pruneDeletedObjectEditingState()
@@ -1190,6 +1369,7 @@ class FullscreenEditor(
                     sceneTree.visibility = View.GONE
                     transformInspector.visibility = View.GONE
                     refreshLightsPanel()
+                    manualRigSkinBinding = null
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -2239,7 +2419,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId())
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId(), manualRigSession.snapshot())
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -2278,6 +2458,7 @@ class FullscreenEditor(
                 val previousPathMotion = pathMotionStore.snapshot()
                 val previousLights = lightManager.allLights()
                 val previousSelectedLightId = lightManager.selectedLightId()
+                val previousManualRig = manualRigSession.snapshot()
                 val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
                 val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
@@ -2292,13 +2473,14 @@ class FullscreenEditor(
                     pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
                 val lightsRestored = sceneReplaced &&
                     lightManager.restoreLights(document!!.lights, document.selectedLightId)
-                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
+                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored && manualRigSession.setRig(document!!.manualRig)
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
+                    manualRigSession.setRig(previousManualRig)
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
@@ -3633,6 +3815,235 @@ class FullscreenEditor(
             button.isSelected = mode == meshSelectionState.mode()
             button.invalidate()
         }
+    }
+
+
+    /** Floating, functional Manual IK controls for the live 3D viewport. */
+    private fun buildManualRigControls(): HorizontalScrollView {
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = roundedBackground(Color.argb(225, 13, 20, 33), 12)
+            elevation = dp(8).toFloat()
+        }
+
+        fun addAction(label: String, action: () -> Unit) {
+            val button = TextView(context).apply {
+                text = label
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(9), dp(10), dp(9), dp(10))
+                background = roundedBackground(Color.rgb(37, 53, 75), 8)
+                setOnClickListener { action() }
+            }
+            panel.addView(button, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)).apply {
+                marginEnd = dp(5)
+            })
+        }
+
+        fun activateRig(rig: ManualRig) {
+            if (!manualRigSession.setRig(rig)) {
+                Toast.makeText(context, "Could not update Manual Rig", Toast.LENGTH_SHORT).show()
+                return
+            }
+            manualRigViewportEnabled = true
+            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
+            glView.requestRender()
+        }
+
+        addAction("ROOT") {
+            val selected = scene.selectedObject()
+            val position = selected?.let { scene.worldTransform(it.id)?.position }
+                ?: com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
+            val rig = ManualRig.create(position)
+            if (rig == null) {
+                Toast.makeText(context, "Could not create ROOT", Toast.LENGTH_SHORT).show()
+            } else {
+                activateRig(rig)
+                Toast.makeText(context, "ROOT created and anchored", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("CHILD") {
+            val rig = manualRigSession.snapshot()
+            if (rig == null) {
+                Toast.makeText(context, "Create ROOT first", Toast.LENGTH_SHORT).show()
+            } else {
+                val tip = rig.endJoints.singleOrNull()
+                val next = tip?.position?.let {
+                    com.crafts3d.ph.scene.Vector3(it.x, it.y + 1f, it.z)
+                }
+                val updated = next?.let { rig.appendJoint(it) }
+                if (updated == null) {
+                    Toast.makeText(context, "Could not add CHILD", Toast.LENGTH_SHORT).show()
+                } else {
+                    activateRig(updated)
+                    Toast.makeText(context, "CHILD joint added", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("BONE HANDLE") {
+            val rig = manualRigSession.snapshot()
+            val selectedJointId = manualRigSession.selectedId()
+            val joint = rig?.joints?.firstOrNull { it.id == selectedJointId }
+            if (rig == null || joint == null || joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
+                Toast.makeText(context, "Select a non-root bone first", Toast.LENGTH_SHORT).show()
+            } else {
+                val parent = rig.joints.firstOrNull { it.id == joint.parentJointId }
+                val dx = joint.position.x - (parent?.position?.x ?: joint.position.x - 1f)
+                val dy = joint.position.y - (parent?.position?.y ?: joint.position.y)
+                val dz = joint.position.z - (parent?.position?.z ?: joint.position.z)
+                val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.0001f)
+                val offset = 0.45f
+                val handlePosition = com.crafts3d.ph.scene.Vector3(
+                    joint.position.x + dx / length * offset,
+                    joint.position.y + dy / length * offset,
+                    joint.position.z + dz / length * offset
+                )
+                val handleName = joint.name.replace(" ", "") + "HandleBone"
+                val updated = rig.createBoneHandleForJoint(joint.id, handlePosition, handleName)
+                if (updated == null) {
+                    Toast.makeText(context, "Could not create Bone Handle", Toast.LENGTH_SHORT).show()
+                } else {
+                    activateRig(updated)
+                    updated.boneHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
+                    Toast.makeText(context, "Bone Handle created — drag the sphere to move the bound bone", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("HANDLE") {
+            val rig = manualRigSession.snapshot()
+            val tip = rig?.endJoints?.singleOrNull()
+            val handlePosition = tip?.position?.let {
+                com.crafts3d.ph.scene.Vector3(it.x + 0.65f, it.y, it.z)
+            }
+            val updated = if (rig != null && handlePosition != null) rig.createIkHandle(handlePosition) else null
+            if (updated == null) {
+                Toast.makeText(context, "Add a CHILD before creating an IK HANDLE", Toast.LENGTH_SHORT).show()
+            } else {
+                activateRig(updated)
+                updated.ikHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
+                Toast.makeText(context, "IK HANDLE created — drag the green control", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("BIND") {
+            val rig = manualRigSession.snapshot()
+            val item = scene.selectedObject()
+            if (manualRigSkinBinding != null) {
+                Toast.makeText(context, "UNBIND the current mesh before binding another", Toast.LENGTH_SHORT).show()
+            } else if (rig == null || item == null) {
+                Toast.makeText(context, "Select a mesh and create a rig first", Toast.LENGTH_SHORT).show()
+            } else if (item.type == SceneObjectType.CAMERA || item.type == SceneObjectType.GROUP) {
+                Toast.makeText(context, "Select a mesh object, not a Camera or Group", Toast.LENGTH_SHORT).show()
+            } else if (item.meshTopology != null) {
+                Toast.makeText(context, "Bind currently supports triangle meshes; convert topology mesh first", Toast.LENGTH_LONG).show()
+            } else {
+                val positions = item.meshPositions ?: run {
+                    val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate().apply { position(0) }
+                    buildList { while (buffer.hasRemaining()) add(buffer.get()) }
+                }
+                val localJoints = manualRigJointPositionsInObjectSpace(item.id, rig)
+                val binding = localJoints?.let {
+                    com.crafts3d.ph.rigging.ManualRigSkinBinding.create(item.id, positions, rig, it)
+                }
+                if (binding == null) {
+                    Toast.makeText(context, "Could not bind this mesh to the rig", Toast.LENGTH_SHORT).show()
+                } else {
+                    manualRigSkinBinding = binding
+                    if (scene.updateMeshPositions(item.id, binding.originalMesh())) {
+                        Toast.makeText(context, "Mesh bound to Manual Rig", Toast.LENGTH_SHORT).show()
+                        glView.requestRender()
+                    } else {
+                        manualRigSkinBinding = null
+                        Toast.makeText(context, "Mesh binding failed", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        addAction("UNBIND") {
+            val binding = manualRigSkinBinding
+            if (binding == null) {
+                Toast.makeText(context, "No mesh is bound", Toast.LENGTH_SHORT).show()
+            } else if (scene.updateMeshPositions(binding.objectId, binding.originalMesh())) {
+                manualRigSkinBinding = null
+                glView.requestRender()
+                Toast.makeText(context, "Original mesh restored", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Could not restore the original mesh", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("SOLVE") {
+            val rig = manualRigSession.snapshot()
+            val handle = rig?.ikHandles?.lastOrNull()
+            val solved = if (rig != null && handle != null) {
+                ManualRigSolver.solve(rig, handle.id)
+            } else null
+            if (solved == null) {
+                Toast.makeText(context, "Create ROOT, CHILD and HANDLE first", Toast.LENGTH_SHORT).show()
+            } else {
+                activateRig(solved.rig)
+                applyManualRigSkinning(solved.rig)
+                val message = if (solved.reachedTarget) "IK solved" else "IK solved — target is out of reach"
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("CLEAR") {
+            manualRigSkinBinding?.let { binding ->
+                scene.updateMeshPositions(binding.objectId, binding.originalMesh())
+            }
+            manualRigSkinBinding = null
+            manualRigSession.setRig(null)
+            renderer.setManualRigOverlay(null, null)
+            glView.requestRender()
+            Toast.makeText(context, "Manual Rig cleared", Toast.LENGTH_SHORT).show()
+        }
+        return HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(panel, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+    }
+
+    /** Converts the rig's world-space joints into the bound object's local space. */
+    private fun manualRigJointPositionsInObjectSpace(
+        objectId: String,
+        rig: ManualRig
+    ): Map<String, com.crafts3d.ph.scene.Vector3>? {
+        val world = scene.worldMatrix(objectId) ?: return null
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return null
+        return rig.joints.associate { joint ->
+            val out = FloatArray(4)
+            Matrix.multiplyMV(
+                out, 0, inverse, 0,
+                floatArrayOf(joint.position.x, joint.position.y, joint.position.z, 1f), 0
+            )
+            if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 1e-6f) return null
+            joint.id to com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+        }
+    }
+
+    /** Applies deformation from the immutable rest mesh after each successful IK solve. */
+    private fun applyManualRigSkinning(rig: ManualRig) {
+        val binding = manualRigSkinBinding ?: return
+        val currentJoints = manualRigJointPositionsInObjectSpace(binding.objectId, rig) ?: return
+        val deformed = binding.deform(currentJoints) ?: return
+        if (!scene.updateMeshPositions(binding.objectId, deformed)) {
+            Toast.makeText(context, "IK solved, but mesh deformation could not be applied", Toast.LENGTH_SHORT).show()
+        }
+        glView.requestRender()
+    }
+
+    private fun manualRigControlsParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP
+        setMargins(0, dp(62), 0, 0)
     }
 
     private fun buildHint(): View {

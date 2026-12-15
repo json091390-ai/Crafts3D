@@ -41,12 +41,22 @@ data class RigPoleTarget(
     val position: Vector3
 )
 
+/** Independent top-level sphere control bound to a source bone by stable joint ID. */
+data class RigBoneHandle(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "Bone Handle",
+    val sourceJointId: String,
+    /** World-space control position; it may be offset from the mesh and source bone. */
+    val position: Vector3
+)
+
 data class ManualRig(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "Manual Rig",
     val joints: List<RigJoint>,
     val ikHandles: List<RigIkHandle> = emptyList(),
-    val poleTargets: List<RigPoleTarget> = emptyList()
+    val poleTargets: List<RigPoleTarget> = emptyList(),
+    val boneHandles: List<RigBoneHandle> = emptyList()
 ) {
     val rootJoint: RigJoint?
         get() = joints.singleOrNull { it.role == RigJointRole.ROOT }
@@ -66,19 +76,44 @@ data class ManualRig(
         name: String = "Joint ${joints.size + 1}",
         id: String = UUID.randomUUID().toString()
     ): ManualRig? {
-        if (!position.isFinite() || !isValid()) return null
         val tip = endJoints.singleOrNull() ?: return null
-        if (id.isBlank() || joints.any { it.id == id } || name.isBlank()) return null
-        val updated = joints.map {
-            if (it.id == tip.id && it.role != RigJointRole.ROOT) it.copy(role = RigJointRole.MIDDLE) else it
+        return appendJointTo(tip.id, position, name, id)
+    }
+
+    /**
+     * Adds a child to an explicitly selected joint. This supports branching
+     * skeletons such as a torso with separate arm and leg chains.
+     */
+    fun appendJointTo(
+        parentJointId: String,
+        position: Vector3,
+        name: String = "Joint ${joints.size + 1}",
+        id: String = UUID.randomUUID().toString()
+    ): ManualRig? {
+        if (!position.isFinite() || !isValid() || parentJointId.isBlank()) return null
+        val parent = joints.firstOrNull { it.id == parentJointId } ?: return null
+        if (parent.role == RigJointRole.END && parent.id !in endJoints.map { it.id }) return null
+        if (id.isBlank() || joints.any { it.id == id } || name.isBlank() ||
+            ikHandles.any { it.id == id } || poleTargets.any { it.id == id }) return null
+        val updated = joints.map { joint ->
+            when {
+                joint.id == parent.id && joint.role != RigJointRole.ROOT ->
+                    joint.copy(role = RigJointRole.MIDDLE)
+                else -> joint
+            }
         } + RigJoint(
             id = id,
             name = name.trim(),
             position = position,
-            parentJointId = tip.id,
+            parentJointId = parent.id,
             role = RigJointRole.END
         )
-        return copy(joints = updated).takeIf { it.isValid() }
+        // If the previous chain tip already had an IK handle, keep that control
+        // attached to the new endpoint so extending the chain does not invalidate the rig.
+        val retargetedHandles = ikHandles.map { handle ->
+            if (handle.targetJointId == parent.id) handle.copy(targetJointId = id) else handle
+        }
+        return copy(joints = updated, ikHandles = retargetedHandles).takeIf { it.isValid() }
     }
 
     /** Adds an independently selectable control outside the endpoint, linked by ID. */
@@ -87,9 +122,21 @@ data class ManualRig(
         name: String = "IK Handle",
         id: String = UUID.randomUUID().toString()
     ): ManualRig? {
-        if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
         val end = endJoints.singleOrNull() ?: return null
-        if (ikHandles.any { it.id == id } || joints.any { it.id == id }) return null
+        return createIkHandleForJoint(end.id, position, name, id)
+    }
+
+    /** Creates an IK control for one explicitly selected branch endpoint. */
+    fun createIkHandleForJoint(
+        targetJointId: String,
+        position: Vector3,
+        name: String = "IK Handle",
+        id: String = UUID.randomUUID().toString()
+    ): ManualRig? {
+        if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
+        val end = endJoints.firstOrNull { it.id == targetJointId } ?: return null
+        if (ikHandles.any { it.id == id } || joints.any { it.id == id } ||
+            poleTargets.any { it.id == id } || boneHandles.any { it.id == id }) return null
         val handle = RigIkHandle(
             id = id,
             name = name.trim(),
@@ -97,6 +144,27 @@ data class ManualRig(
             position = position
         )
         return copy(ikHandles = ikHandles + handle).takeIf { it.isValid() }
+    }
+
+    /**
+     * Creates an independent Bone Handle for a selected non-root bone. The caller
+     * supplies a nearby, clear world-space position; the binding itself is ID-based.
+     */
+    fun createBoneHandleForJoint(
+        sourceJointId: String,
+        position: Vector3,
+        name: String = "BoneHandle",
+        id: String = UUID.randomUUID().toString()
+    ): ManualRig? {
+        if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
+        val source = joints.firstOrNull { it.id == sourceJointId } ?: return null
+        if (source.role == RigJointRole.ROOT) return null
+        // Each source joint may have only one independent Bone Handle control.
+        if (boneHandles.any { it.sourceJointId == source.id }) return null
+        if (joints.any { it.id == id } || ikHandles.any { it.id == id } ||
+            poleTargets.any { it.id == id } || boneHandles.any { it.id == id }) return null
+        val handle = RigBoneHandle(id, name.trim(), source.id, position)
+        return copy(boneHandles = boneHandles + handle).takeIf { it.isValid() }
     }
 
     fun isValid(): Boolean = ManualRigValidator.isValid(this)
@@ -129,10 +197,12 @@ object ManualRigVisuals {
     const val HIERARCHY_LINE_WIDTH_PX = 6f
     const val IK_HANDLE_HIT_SIZE_DP = 44f
     const val IK_HANDLE_WORLD_SIZE = 0.16f
+    const val BONE_HANDLE_WORLD_RADIUS = 0.13f
 
     const val JOINT_COLOR: Int = 0xFF38A9E8.toInt()
     const val HIERARCHY_LINE_COLOR: Int = 0xFFC4C9D1.toInt()
     const val IK_HANDLE_COLOR: Int = 0xFF22C55E.toInt()
+    const val BONE_HANDLE_COLOR: Int = 0xFF14B8A6.toInt()
     const val SELECTED_JOINT_COLOR: Int = 0xFFF59E0B.toInt()
     const val ROOT_LOCKED_COLOR: Int = 0xFFEF4444.toInt()
 }
@@ -180,7 +250,7 @@ object ManualRigValidator {
             if (root.role != RigJointRole.ROOT) return false
         }
 
-        val allControlIds = rig.ikHandles.map { it.id } + rig.poleTargets.map { it.id }
+        val allControlIds = rig.ikHandles.map { it.id } + rig.poleTargets.map { it.id } + rig.boneHandles.map { it.id }
         if (allControlIds.any { it.isBlank() } || allControlIds.distinct().size != allControlIds.size) return false
         if (allControlIds.any { controlId -> byId.containsKey(controlId) }) return false
         if (rig.ikHandles.any {
@@ -191,6 +261,12 @@ object ManualRigValidator {
         if (rig.poleTargets.any {
                 it.name.isBlank() || !it.position.isFinite() ||
                     it.targetJointId !in byId
+            }
+        ) return false
+        if (rig.boneHandles.map { it.sourceJointId }.distinct().size != rig.boneHandles.size) return false
+        if (rig.boneHandles.any {
+                it.name.isBlank() || !it.position.isFinite() ||
+                    it.sourceJointId !in byId || byId[it.sourceJointId]?.role == RigJointRole.ROOT
             }
         ) return false
         return true

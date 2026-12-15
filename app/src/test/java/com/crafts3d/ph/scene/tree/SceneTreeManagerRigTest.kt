@@ -41,6 +41,32 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
+    fun sceneTreeAlwaysReflectsLatestRigBonesAndSharedSelection() {
+        val session = ManualRigSession()
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+        val firstRig = rigWithHandle()
+        assertTrue(session.setRig(firstRig))
+
+        val firstRows = tree.items().filter { it.isRigElement }
+        assertEquals(firstRig.joints.map { it.id } + firstRig.ikHandles.map { it.id },
+            firstRows.map { it.id })
+
+        val expandedRig = firstRig.appendJoint(Vector3(0f, 3f, 0f), name = "Extra Bone")!!
+        assertTrue(session.setRig(expandedRig))
+        val extraBone = expandedRig.joints.single { it.name == "Extra Bone" }
+
+        // The same Scene Tree manager reads the current rig snapshot; it must not
+        // retain a stale list after a bone is added or the selection changes.
+        val updatedRows = tree.items().filter { it.isRigElement }
+        assertTrue(updatedRows.any { it.id == extraBone.id && it.name == "Extra Bone" })
+        assertEquals(expandedRig.joints.size + expandedRig.ikHandles.size, updatedRows.size)
+
+        assertTrue(tree.select(extraBone.id))
+        assertEquals(extraBone.id, session.selectedId())
+        assertTrue(tree.items().single { it.id == extraBone.id }.selected)
+    }
+
+    @Test
     fun selectingLockedRootClearsSceneAndLightSelectionButKeepsRootSelectable() {
         val scene = SceneManager()
         val lights = LightManager()
@@ -73,4 +99,98 @@ class SceneTreeManagerRigTest {
         assertFalse(tree.setParent(rootId, null))
         assertTrue(session.snapshot() == rig)
     }
+
+    @Test
+    fun onlyBonesAndSceneObjectsCanStartHierarchyDrag() {
+        val scene = SceneManager()
+        val lights = LightManager()
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        assertTrue(session.setRig(rig))
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val light = lights.addLight(com.crafts3d.ph.scene.LightType.POINT, "Test Light")
+        val tree = SceneTreeManager(scene, lights, session)
+
+        assertTrue(tree.canDragForParent(rig.rootJoint!!.id))
+        assertTrue(tree.canDragForParent(rig.endJoints.single().id))
+        assertFalse(tree.canDragForParent(rig.ikHandles.single().id))
+        assertTrue(tree.canDragForParent(shape.id))
+        assertFalse(tree.canDragForParent(light.id))
+    }
+
+    @Test
+    fun boneParentAndUnparentUseSceneTreeHierarchyAndPreserveWorldPositions() {
+        val session = ManualRigSession()
+        val rootRig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val withMiddle = rootRig.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = withMiddle.appendJoint(Vector3(0f, 2f, 0f))!!
+        assertTrue(session.setRig(rig))
+        val root = rig.rootJoint!!
+        val middle = rig.joints.first { it.parentJointId == root.id }
+        val end = rig.endJoints.single()
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+
+        assertTrue(tree.canSetParent(end.id, root.id))
+        assertTrue(tree.setParent(end.id, root.id))
+        assertEquals(root.id, session.snapshot()!!.joints.single { it.id == end.id }.parentJointId)
+        assertEquals(end.position, session.snapshot()!!.joints.single { it.id == end.id }.position)
+
+        assertTrue(tree.setParent(middle.id, end.id))
+        assertEquals(end.id, session.snapshot()!!.joints.single { it.id == middle.id }.parentJointId)
+        assertTrue(tree.setParent(middle.id, null))
+        assertEquals(root.id, session.snapshot()!!.joints.single { it.id == middle.id }.parentJointId)
+        assertEquals(middle.position, session.snapshot()!!.joints.single { it.id == middle.id }.position)
+        assertEquals(root.id, tree.items().single { it.id == middle.id }.parentId)
+    }
+
+    @Test
+    fun boneParentingRejectsCyclesSelfParentAndRootReparent() {
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        assertTrue(session.setRig(rig))
+        val root = rig.rootJoint!!
+        val middle = rig.joints.first { it.parentJointId == root.id }
+        val end = rig.endJoints.single()
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+
+        assertFalse(tree.canSetParent(middle.id, middle.id))
+        assertFalse(tree.setParent(middle.id, end.id))
+        assertFalse(tree.setParent(root.id, middle.id))
+        assertEquals(rig, session.snapshot())
+    }
+
+
+    @Test
+    fun boneHandleAppearsAsIndependentTopLevelSceneTreeItem() {
+        val chain = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = chain.endJoints.single()
+        val rig = chain.createBoneHandleForJoint(
+            source.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val scene = SceneManager()
+        val lights = LightManager()
+        val shape = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val light = lights.addLight(com.crafts3d.ph.scene.LightType.POINT, "Test Light")
+        val tree = SceneTreeManager(scene, lights, session)
+
+        val item = tree.items().single { it.id == rig.boneHandles.single().id }
+        assertEquals("BONE HANDLE", item.typeLabel)
+        assertNull(item.parentId)
+        assertEquals(0, item.depth)
+        assertFalse(tree.canDragForParent(item.id))
+
+        assertTrue(tree.select(shape.id))
+        assertTrue(tree.select(light.id))
+        assertTrue(tree.select(item.id))
+        assertEquals(item.id, session.selectedId())
+        assertNull(scene.selectedObjectId())
+        assertNull(lights.selectedLightId())
+        assertTrue(tree.items().single { it.id == item.id }.selected)
+    }
+
 }

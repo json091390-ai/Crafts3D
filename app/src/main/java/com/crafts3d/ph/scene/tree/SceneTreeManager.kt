@@ -151,6 +151,15 @@ class SceneTreeManager(
             }
         }
         rig.rootJoint?.let { append(it, 0) }
+        rig.boneHandles.forEach { handle ->
+            if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
+                id = handle.id, name = handle.name, typeLabel = "BONE HANDLE",
+                parentId = null, visible = true, locked = false,
+                selected = selectedId == handle.id, depth = 0,
+                hasChildren = false, ancestorContinues = emptyList(),
+                isLastSibling = true, isRigElement = true
+            )
+        }
         return result
     }
 
@@ -171,7 +180,8 @@ class SceneTreeManager(
     fun select(id: String): Boolean {
         val rig = manualRigSession?.snapshot()
         if (rig != null && (rig.joints.any { it.id == id } ||
-                rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id })) {
+                rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id } ||
+                rig.boneHandles.any { it.id == id })) {
             scene.clearSelection()
             lights?.selectLight(null)
             return manualRigSession?.select(id) ?: false
@@ -201,9 +211,24 @@ class SceneTreeManager(
                 manager.toggleLightLock(id) else scene.toggleLock(id)
         }
     }
-    fun canSetParent(id: String, parentId: String?) = !isRigElement(id) && (parentId == null || !isRigElement(parentId)) && scene.canSetParent(id, parentId)
-    fun setParent(id: String, parentId: String?) =
-        if (!canSetParent(id, parentId)) false else scene.performHistoryAction { scene.setParent(id, parentId) }
+    fun canSetParent(id: String, parentId: String?): Boolean {
+        val session = manualRigSession
+        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
+            if (parentId != null && session.snapshot()?.joints?.none { it.id == parentId } == true) return false
+            return session.canSetJointParent(id, parentId)
+        }
+        return !isRigElement(id) && (parentId == null || !isRigElement(parentId)) &&
+            scene.canSetParent(id, parentId)
+    }
+    fun setParent(id: String, parentId: String?): Boolean {
+        val session = manualRigSession
+        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
+            return if (parentId == null) session.unparentJoint(id)
+            else session.parentJoint(id, parentId)
+        }
+        return if (!canSetParent(id, parentId)) false
+        else scene.performHistoryAction { scene.setParent(id, parentId) }
+    }
     fun rename(id: String, name: String): Boolean {
         if (isRigElement(id)) return false
         val light = lights?.allLights()?.firstOrNull { it.id == id }
@@ -230,10 +255,17 @@ class SceneTreeManager(
         return if (manager != null && manager.allLights().any { it.id == id })
             manager.removeLight(id) != null else scene.performHistoryAction { scene.removeSubtree(id) }
     }
+    /** Only bones (not IK handles or pole controls) may participate in hierarchy drag-and-drop. */
+    fun canDragForParent(id: String): Boolean {
+        if (manualRigSession?.snapshot()?.joints?.any { it.id == id } == true) return true
+        if (isRigElement(id) || isDefaultCamera(id)) return false
+        return lights?.allLights()?.none { it.id == id } ?: true
+    }
+
     fun isRigElement(id: String): Boolean {
         val rig = manualRigSession?.snapshot() ?: return false
         return rig.joints.any { it.id == id } || rig.ikHandles.any { it.id == id } ||
-            rig.poleTargets.any { it.id == id }
+            rig.poleTargets.any { it.id == id } || rig.boneHandles.any { it.id == id }
     }
     fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
 }

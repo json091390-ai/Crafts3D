@@ -54,7 +54,7 @@ class SceneTreeAdapter(
                 setPadding(0, 0, renderer.dp(1), 0)
                 background = renderer.rowBackground(item.selected)
                 tag = item.id
-                isLongClickable = !item.isLight && !item.isRigElement
+                isLongClickable = manager.canDragForParent(item.id)
                 setOnDragListener { target, event ->
                     when (event.action) {
                         DragEvent.ACTION_DRAG_STARTED -> event.clipDescription?.hasMimeType("text/plain") == true
@@ -80,7 +80,7 @@ class SceneTreeAdapter(
                     }
                 }
                 setOnLongClickListener { view ->
-                    if (item.isLight || item.isRigElement) return@setOnLongClickListener false
+                    if (!manager.canDragForParent(item.id)) return@setOnLongClickListener false
                     val clip = ClipData.newPlainText("scene-object-id", item.id)
                     val started = view.startDragAndDrop(clip, View.DragShadowBuilder(view), null, 0)
                     if (!started) Toast.makeText(context, "Could not start drag", Toast.LENGTH_SHORT).show()
