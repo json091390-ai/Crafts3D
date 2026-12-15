@@ -353,4 +353,21 @@ class ManualRigSessionTest {
         }
     }
 
+    @Test
+    fun deletingOnlyEndBoneRemovesItsNowInvalidIkTargetWithoutDeletingRoot() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Only Bone")!!
+            .let { it.createIkHandle(Vector3(1f, 1f, 0f))!! }
+        val onlyBone = rig.joints.single { it.role == RigJointRole.END }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.deleteJoint(onlyBone.id))
+        val updated = session.snapshot()!!
+        assertEquals(1, updated.joints.size)
+        assertEquals(rig.rootJoint!!.id, updated.rootJoint!!.id)
+        assertTrue(updated.ikHandles.isEmpty())
+        assertTrue(updated.isValid())
+    }
+
 }
