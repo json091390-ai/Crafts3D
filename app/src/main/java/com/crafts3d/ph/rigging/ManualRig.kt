@@ -61,12 +61,15 @@ data class ManualRig(
     val sceneObjectParentId: String? = null
 ) {
     val rootJoint: RigJoint?
-        get() = joints.singleOrNull { it.role == RigJointRole.ROOT }
+        get() = rootJoints.firstOrNull()
+
+    val rootJoints: List<RigJoint>
+        get() = joints.filter { it.role == RigJointRole.ROOT }
 
     val endJoints: List<RigJoint>
         get() {
             val parentIds = joints.mapNotNull { it.parentJointId }.toSet()
-            return joints.filter { it.id !in parentIds }
+            return joints.filter { it.role != RigJointRole.ROOT && it.id !in parentIds }
         }
 
     /**
@@ -78,7 +81,9 @@ data class ManualRig(
         name: String = "Joint ${joints.size + 1}",
         id: String = UUID.randomUUID().toString()
     ): ManualRig? {
-        val tip = endJoints.singleOrNull() ?: return null
+        val tip = endJoints.singleOrNull() ?: run {
+            if (endJoints.isEmpty()) rootJoint else null
+        } ?: return null
         return appendJointTo(tip.id, position, name, id)
     }
 
@@ -116,6 +121,27 @@ data class ManualRig(
             if (handle.targetJointId == parent.id) handle.copy(targetJointId = id) else handle
         }
         return copy(joints = updated, ikHandles = retargetedHandles).takeIf { it.isValid() }
+    }
+
+    /** Add another independent root branch, e.g. a shoulder or leg rig root. */
+    fun addRootJoint(
+        position: Vector3,
+        name: String = "Root Joint",
+        id: String = UUID.randomUUID().toString()
+    ): ManualRig? {
+        if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
+        if (joints.any { it.id == id } || ikHandles.any { it.id == id } ||
+            poleTargets.any { it.id == id } || boneHandles.any { it.id == id }
+        ) return null
+        val root = RigJoint(
+            id = id,
+            name = name.trim(),
+            position = position,
+            parentJointId = null,
+            role = RigJointRole.ROOT,
+            locked = true
+        )
+        return copy(joints = joints + root).takeIf { it.isValid() }
     }
 
     /** Adds an independently selectable control outside the endpoint, linked by ID. */
@@ -262,9 +288,7 @@ object ManualRigValidator {
         if (rig.joints.any { it.name.isBlank() || !it.position.isFinite() }) return false
 
         val roots = rig.joints.filter { it.role == RigJointRole.ROOT }
-        if (roots.size != 1) return false
-        val root = roots.single()
-        if (root.parentJointId != null) return false
+        if (roots.isEmpty() || roots.any { it.parentJointId != null }) return false
 
         val byId = rig.joints.associateBy { it.id }
         if (rig.joints.any { joint ->
@@ -273,28 +297,26 @@ object ManualRigValidator {
             }
         ) return false
 
-        // Reject cycles and disconnected joints.
+        // Reject cycles and disconnected joints; each branch must terminate at one ROOT.
         for (joint in rig.joints) {
             val visited = mutableSetOf<String>()
             var current: RigJoint? = joint
-            while (current != null && current.id != root.id) {
+            while (current != null && current.role != RigJointRole.ROOT) {
                 if (!visited.add(current.id)) return false
                 current = current.parentJointId?.let(byId::get) ?: return false
             }
-            if (current?.id != root.id) return false
+            if (current == null || current.parentJointId != null) return false
         }
 
         val parentIds = rig.joints.mapNotNull { it.parentJointId }.toSet()
-        val leaves = rig.joints.filter { it.id !in parentIds }
+        val leaves = rig.joints.filter { it.role != RigJointRole.ROOT && it.id !in parentIds }
         val leafIds = leaves.map { it.id }.toSet()
-        if (leaves.isEmpty()) return false
-        if (rig.joints.size == 1) {
-            if (root.role != RigJointRole.ROOT) return false
-        } else {
-            if (leaves.any { it.role != RigJointRole.END }) return false
-            if (rig.joints.any { it.id != root.id && it.id !in leafIds && it.role != RigJointRole.MIDDLE }) return false
-            if (root.role != RigJointRole.ROOT) return false
-        }
+        if (leaves.isEmpty() && rig.joints.any { it.role != RigJointRole.ROOT }) return false
+        if (leaves.any { it.role != RigJointRole.END }) return false
+        if (rig.joints.any {
+                it.role != RigJointRole.ROOT && it.id !in leafIds && it.role != RigJointRole.MIDDLE
+            }
+        ) return false
 
         val allControlIds = rig.ikHandles.map { it.id } + rig.poleTargets.map { it.id } + rig.boneHandles.map { it.id }
         if (allControlIds.any { it.isBlank() } || allControlIds.distinct().size != allControlIds.size) return false
