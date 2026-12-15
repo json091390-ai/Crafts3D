@@ -4296,7 +4296,7 @@ class FullscreenEditor(
             }
             if (jointDeltas.isNotEmpty()) {
                 val attached = scene.allObjects().filter {
-                    it.sceneTreeParentOverride && it.sceneTreeParentId in jointDeltas.keys
+                    it.sceneTreeParentOverride && it.sceneTreeParentId?.let(jointDeltas::containsKey) == true
                 }
                 val startingWorldMatrices = attached.mapNotNull { item ->
                     scene.worldMatrix(item.id)?.let { item.id to it }
