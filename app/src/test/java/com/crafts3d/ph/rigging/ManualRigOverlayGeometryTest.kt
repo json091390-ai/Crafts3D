@@ -50,7 +50,7 @@ class ManualRigOverlayGeometryTest {
     }
 
     @Test
-    fun boneHandleReplacesItsSourceJointSphereAndParentLinkWithSeparateSphere() {
+    fun boneHandleKeepsSourceJointSphereAndParentLinkWhileAddingSeparateSphere() {
         val chain = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f))!!
         val source = chain.endJoints.single()
@@ -60,9 +60,13 @@ class ManualRigOverlayGeometryTest {
 
         val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
 
-        assertEquals(1, geometry.joints.size)
-        assertEquals(0, geometry.hierarchyLineVertexCount)
+        assertEquals(2, geometry.joints.size)
+        assertEquals(2, geometry.hierarchyLineVertexCount)
         assertEquals(1, geometry.boneHandleGeometry.size)
+        assertEquals(source.id, geometry.joints.last().jointId)
+        assertTrue(geometry.hierarchyLinePositions.contentEquals(
+            floatArrayOf(0f, 0f, 0f, 0f, 1f, 0f)
+        ))
         val spherePositions = geometry.boneHandleGeometry.single().positions
         assertTrue(spherePositions.isNotEmpty())
         val maxX = spherePositions.filterIndexed { index, _ -> index % 3 == 0 }.maxOrNull()!!
