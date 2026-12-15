@@ -45,9 +45,10 @@ object ManualRigOverlayGeometryBuilder {
         require(boneHandleRadius.isFinite() && boneHandleRadius > 0f)
 
         val joints = rig.joints.associateBy { it.id }
-        val convertedJointIds = rig.boneHandles.map { it.sourceJointId }.toSet()
         val sphereVertices = ArrayList<Float>()
-        val jointGeometry = rig.joints.filterNot { it.id in convertedJointIds }.map { joint ->
+        // A Bone Handle is an independent control, not a replacement for its source Bone.
+        // Keep the source joint sphere and its parent connection visible after HANDLE creation.
+        val jointGeometry = rig.joints.map { joint ->
             val vertices = ArrayList<Float>()
             appendSphere(vertices, joint.position, jointRadius)
             sphereVertices.addAll(vertices)
@@ -57,7 +58,7 @@ object ManualRigOverlayGeometryBuilder {
         val links = ArrayList<Float>()
         rig.joints.forEach { joint ->
             val parent = joint.parentJointId?.let(joints::get) ?: return@forEach
-            if (joint.id !in convertedJointIds) appendLine(links, parent.position, joint.position)
+            appendLine(links, parent.position, joint.position)
         }
 
         val boneHandleGeometry = rig.boneHandles.map { handle ->
