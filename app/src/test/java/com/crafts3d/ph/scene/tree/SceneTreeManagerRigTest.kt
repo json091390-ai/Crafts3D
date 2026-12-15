@@ -67,6 +67,22 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
+    fun treeCheckboxCanSelectMultipleBonesWithoutChangingRigHierarchy() {
+        val session = ManualRigSession()
+        val rig = rigWithHandle()
+        assertTrue(session.setRig(rig))
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+        val bones = rig.joints.filter { it.role != com.crafts3d.ph.rigging.RigJointRole.ROOT }
+
+        assertTrue(tree.toggleJointSelection(bones[0].id))
+        assertTrue(tree.toggleJointSelection(bones[1].id))
+        assertEquals(listOf(bones[0].id, bones[1].id), session.selectedJointIds())
+        val selectedRows = tree.items().filter { it.isRigElement && it.selected }.map { it.id }
+        assertTrue(selectedRows.containsAll(listOf(bones[0].id, bones[1].id)))
+        assertEquals(rig.joints, session.snapshot()!!.joints)
+    }
+
+    @Test
     fun selectingLockedRootClearsSceneAndLightSelectionButKeepsRootSelectable() {
         val scene = SceneManager()
         val lights = LightManager()
