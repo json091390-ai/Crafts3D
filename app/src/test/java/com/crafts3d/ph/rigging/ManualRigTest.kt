@@ -101,4 +101,20 @@ class ManualRigTest {
         assertEquals(0, rig.boneHandles.size)
     }
 
+    @Test
+    fun supportsAdditionalIndependentRootBranchesInOneRig() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Torso")!!
+            .addRootJoint(Vector3(2f, 1f, 0f), "Shoulder Root")!!
+        val shoulderRoot = rig.rootJoints.single { it.name == "Shoulder Root" }
+        val withShoulder = rig.appendJointTo(
+            shoulderRoot.id, Vector3(3f, 1f, 0f), "Shoulder Bone"
+        )!!
+
+        assertEquals(2, withShoulder.rootJoints.size)
+        assertEquals(2, withShoulder.endJoints.size)
+        assertEquals(shoulderRoot.id, withShoulder.joints.single { it.name == "Shoulder Bone" }.parentJointId)
+        assertTrue(withShoulder.isValid())
+    }
+
 }
