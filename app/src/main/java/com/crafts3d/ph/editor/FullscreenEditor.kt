@@ -3860,7 +3860,7 @@ class FullscreenEditor(
             }
             val button = GlossyIconView(
                 context, icon, label,
-                graphicSizeDp = 18f,
+                graphicSizeDp = 20f,
                 minimumTouchTargetDp = 44
             ).apply {
                 isClickable = false
