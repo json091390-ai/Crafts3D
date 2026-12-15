@@ -109,6 +109,7 @@ class SceneTreeManager(
     private fun rigItems(): List<SceneTreeItem> {
         val rig = manualRigSession?.snapshot() ?: return emptyList()
         val selectedId = manualRigSession.selectedId()
+        val selectedJointIds = manualRigSession.selectedJointIds().toSet()
         val query = searchQuery
         val children = rig.joints.groupBy { it.parentJointId }
         val handlesByJoint = rig.ikHandles.groupBy { it.targetJointId }
@@ -138,7 +139,7 @@ class SceneTreeManager(
                 parentId = joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) rig.sceneObjectParentId else null,
                 visible = true,
                 locked = joint.locked,
-                selected = selectedId == joint.id,
+                selected = selectedId == joint.id || joint.id in selectedJointIds,
                 depth = depth,
                 hasChildren = descendants.isNotEmpty() || controls.isNotEmpty(),
                 ancestorContinues = List(depth) { false },
@@ -212,6 +213,17 @@ class SceneTreeManager(
             scene.selectObject(id)
         }
     }
+    /** Multi-select a Bone from its separate Scene Tree checkbox. */
+    fun toggleJointSelection(id: String): Boolean {
+        val session = manualRigSession ?: return false
+        val changed = session.toggleJointSelection(id)
+        if (changed) {
+            scene.clearSelection()
+            lights?.selectLight(null)
+        }
+        return changed
+    }
+
     fun toggleVisibility(id: String): Boolean {
         if (isRigElement(id)) return false
         return scene.performHistoryAction {
