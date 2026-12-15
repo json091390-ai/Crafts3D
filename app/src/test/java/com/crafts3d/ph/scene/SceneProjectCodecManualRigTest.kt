@@ -78,6 +78,46 @@ class SceneProjectCodecManualRigTest {
         assertNull(SceneProjectCodec.decode(encoded))
     }
 
+    @Test fun roundTripsSceneObjectParentedUnderBoneWithoutChangingTransformParent() {
+        val identity = ProjectIdentity.create("Object Under Bone")
+        val mesh = SceneObject(
+            name = "Body Mesh",
+            type = SceneObjectType.SHAPE,
+            projectId = identity.id
+        )
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Bone")!!
+        val upper = rig.joints.single { it.name == "Upper Bone" }
+        val linkedMesh = mesh.copy(
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = upper.id
+        )
+
+        val encoded = SceneProjectCodec.encode(identity, listOf(linkedMesh), manualRig = rig)
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        val restored = decoded!!.objects.single()
+        assertNull(restored.parentId)
+        assertTrue(restored.sceneTreeParentOverride)
+        assertEquals(upper.id, restored.sceneTreeParentId)
+        assertEquals(linkedMesh, restored)
+    }
+
+    @Test fun rejectsSceneObjectTreeParentThatReferencesMissingBone() {
+        val identity = ProjectIdentity.create("Missing Bone Parent")
+        val mesh = SceneObject(
+            name = "Body Mesh",
+            type = SceneObjectType.SHAPE,
+            projectId = identity.id,
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = "missing-bone"
+        )
+        val rig = ManualRig.create(Vector3())!!
+        val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
+        assertNull(SceneProjectCodec.decode(encoded))
+    }
+
     @Test fun rejectsRigSceneParentThatDoesNotExist() {
         val identity = ProjectIdentity.create("Invalid Rig Scene Link")
         val mesh = SceneObject(name = "Cube", type = SceneObjectType.SHAPE, projectId = identity.id)
