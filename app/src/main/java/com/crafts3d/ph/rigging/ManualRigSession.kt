@@ -262,6 +262,105 @@ class ManualRigSession {
         return changed
     }
 
+    /**
+     * Mirror every selected Bone branch in one atomic operation. Overlapping selections
+     * are collapsed to their highest selected ancestor so no descendant is duplicated twice.
+     */
+    fun mirrorSelectedJointSubtrees(jointIds: Collection<String>, centerX: Float = 0f): Boolean {
+        if (!centerX.isFinite()) return false
+        val requestedIds = jointIds.filter { it.isNotBlank() }.distinct()
+        if (requestedIds.isEmpty()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val selected = requestedIds.map { id ->
+                rig.joints.firstOrNull { it.id == id } ?: return false
+            }
+            if (selected.any { it.role == RigJointRole.ROOT }) return false
+            val byId = rig.joints.associateBy { it.id }
+            val selectedIds = selected.map { it.id }.toSet()
+            val topLevelSelections = selected.filter { joint ->
+                var parent = joint.parentJointId?.let(byId::get)
+                val visited = mutableSetOf<String>()
+                var hasSelectedAncestor = false
+                while (parent != null && visited.add(parent.id)) {
+                    if (parent.id in selectedIds) { hasSelectedAncestor = true; break }
+                    parent = parent.parentJointId?.let(byId::get)
+                }
+                !hasSelectedAncestor
+            }
+            val byParent = rig.joints.groupBy { it.parentJointId }
+            val subtree = linkedMapOf<String, RigJoint>()
+            fun collect(id: String) {
+                if (subtree.containsKey(id)) return
+                val joint = byId[id] ?: return
+                subtree[id] = joint
+                byParent[id].orEmpty().forEach { collect(it.id) }
+            }
+            topLevelSelections.forEach { collect(it.id) }
+            if (subtree.isEmpty()) return false
+            val idMap = subtree.keys.associateWith { java.util.UUID.randomUUID().toString() }
+            fun mirrored(position: com.crafts3d.ph.scene.Vector3) =
+                com.crafts3d.ph.scene.Vector3(centerX * 2f - position.x, position.y, position.z)
+            val clones = subtree.values.map { joint ->
+                joint.copy(
+                    id = idMap.getValue(joint.id),
+                    name = joint.name + " Mirror",
+                    position = mirrored(joint.position),
+                    parentJointId = joint.parentJointId?.let { idMap[it] ?: it },
+                    locked = false
+                )
+            }
+            val allJoints = rig.joints + clones
+            val parentIds = allJoints.mapNotNull { it.parentJointId }.toSet()
+            val normalizedJoints = allJoints.map { joint ->
+                when {
+                    joint.role == RigJointRole.ROOT -> joint
+                    joint.id in parentIds -> joint.copy(role = RigJointRole.MIDDLE)
+                    else -> joint.copy(role = RigJointRole.END)
+                }
+            }
+            val mirroredBoneHandles = rig.boneHandles.filter { it.sourceJointId in idMap }.map { handle ->
+                handle.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = handle.name + " Mirror",
+                    sourceJointId = idMap.getValue(handle.sourceJointId),
+                    position = mirrored(handle.position)
+                )
+            }
+            val mirroredIkHandles = rig.ikHandles.filter { it.targetJointId in idMap }.map { handle ->
+                handle.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = handle.name + " Mirror",
+                    targetJointId = idMap.getValue(handle.targetJointId),
+                    position = mirrored(handle.position)
+                )
+            }
+            val mirroredPoles = rig.poleTargets.filter { it.targetJointId in idMap }.map { pole ->
+                pole.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = pole.name + " Mirror",
+                    targetJointId = idMap.getValue(pole.targetJointId),
+                    position = mirrored(pole.position)
+                )
+            }
+            val updated = rig.copy(
+                joints = normalizedJoints,
+                ikHandles = rig.ikHandles + mirroredIkHandles,
+                poleTargets = rig.poleTargets + mirroredPoles,
+                boneHandles = rig.boneHandles + mirroredBoneHandles
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            val mirroredSelection = requestedIds.mapNotNull { idMap[it] }
+            selectedControlId = mirroredSelection.lastOrNull()
+            selectedJointIds.clear()
+            selectedJointIds.addAll(mirroredSelection)
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Mirror the selected bone and its complete descendant branch across the local X centerline. */
     fun mirrorJointSubtree(jointId: String, centerX: Float = 0f): Boolean {
         if (!centerX.isFinite()) return false
