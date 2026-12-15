@@ -159,11 +159,19 @@ object SceneProjectCodec {
                 } else null,
                 materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null,
                 smoothSurface = item.optBoolean("smoothSurface", false),
-                cameraPerspective = cameraPerspective
+                cameraPerspective = cameraPerspective,
+                sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
+                sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
+                }
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
-        if (restored.any { it.id.isBlank() || it.name.isBlank() || it.parentId == it.id }) return null
+        if (restored.any {
+                it.id.isBlank() || it.name.isBlank() || it.parentId == it.id ||
+                    it.sceneTreeParentId?.isBlank() == true ||
+                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null)
+            }) return null
         val byId = restored.associateBy { it.id }
         if (restored.any { it.parentId != null && !byId.containsKey(it.parentId) }) return null
         for (item in restored) {
@@ -186,6 +194,11 @@ object SceneProjectCodec {
         }
         if (manualRig != null) {
             val rigJointIds = manualRig.joints.map { it.id }.toSet()
+            for (item in restored) {
+                if (item.sceneTreeParentOverride && item.sceneTreeParentId != null &&
+                    item.sceneTreeParentId !in rigJointIds
+                ) return null
+            }
             for (joint in manualRig.joints) {
                 val externalParentId = joint.sceneTreeParentId
                 if (joint.sceneTreeParentOverride && externalParentId != null &&
@@ -196,6 +209,31 @@ object SceneProjectCodec {
                         parentObject.type != SceneObjectType.OBJECT &&
                         parentObject.type != SceneObjectType.CHARACTER
                     ) return null
+                }
+            }
+        }
+        // Validate the unified editor hierarchy (Scene Objects + rig joints) for cycles.
+        if (manualRig != null) {
+            val objectById = restored.associateBy { it.id }
+            val jointById = manualRig.joints.associateBy { it.id }
+            fun treeParentOf(id: String): String? {
+                objectById[id]?.let { item ->
+                    return if (item.sceneTreeParentOverride) item.sceneTreeParentId else item.parentId
+                }
+                jointById[id]?.let { joint ->
+                    return if (joint.sceneTreeParentOverride) joint.sceneTreeParentId
+                    else joint.parentJointId ?: if (joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT)
+                        manualRig.sceneObjectParentId else null
+                }
+                return null
+            }
+            val allTreeIds = objectById.keys + jointById.keys
+            for (id in allTreeIds) {
+                val visitedTreeIds = mutableSetOf<String>()
+                var parentId = treeParentOf(id)
+                while (parentId != null) {
+                    if (parentId == id || parentId !in allTreeIds || !visitedTreeIds.add(parentId)) return null
+                    parentId = treeParentOf(parentId)
                 }
             }
         }
