@@ -168,6 +168,29 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun movingBoneHandleLeavesUnrelatedSiblingBranchUntouched() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val arm = root.appendJointTo(root.rootJoint!!.id, Vector3(0f, 1f, 0f), "Arm")!!
+        val leg = arm.appendJointTo(root.rootJoint!!.id, Vector3(1f, 0f, 0f), "Leg")!!
+        val armEnd = arm.joints.first { it.name == "Arm" }
+        val legEnd = leg.joints.first { it.name == "Leg" }
+        val withHandle = leg.createBoneHandleForJoint(
+            armEnd.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandle))
+        val originalLegPosition = legEnd.position
+        val target = Vector3(0.7f, 0.7f, 0f)
+
+        assertTrue(session.moveBoneHandle(withHandle.boneHandles.single().id, target))
+
+        val updated = session.snapshot()!!
+        assertEquals(originalLegPosition, updated.joints.single { it.id == legEnd.id }.position)
+        assertEquals(Vector3(0f, 0f, 0f), updated.rootJoint!!.position)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
     fun movingBoneHandleSolvesThreeSegmentChainAndKeepsRootAndLengths() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
         val upper = root.appendJoint(Vector3(0f, 1f, 0f))!!
