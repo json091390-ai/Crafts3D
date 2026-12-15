@@ -4213,10 +4213,11 @@ class FullscreenEditor(
     }
 
     /**
-     * Propagate each Bone's world-space movement to Scene Objects parented beneath it
-     * in the unified Scene Tree. Capture all child positions before applying deltas so
-     * nested Scene Objects are not translated twice when their actual object hierarchy
-     * also contains another rig-attached object.
+     * Propagate each Bone's world-space frame change to Scene Objects parented beneath it.
+     * A joint's incoming segment supplies its frame direction. The shortest-arc rotation
+     * between the previous and current segment rotates attached objects around that joint;
+     * root joints, which have no incoming segment, retain translation-only behavior.
+     * World matrices are captured before updates so nested attachments are not double-applied.
      */
     private fun syncManualRigBoneChildObjects(rig: ManualRig?) {
         if (rig == null) {
@@ -4225,36 +4226,87 @@ class FullscreenEditor(
         }
         val previous = manualRigJointWorldPositions
         if (previous.isNotEmpty()) {
-            val jointDeltas = rig.joints.mapNotNull { joint ->
-                val before = previous[joint.id] ?: return@mapNotNull null
-                val dx = joint.position.x - before.x
-                val dy = joint.position.y - before.y
-                val dz = joint.position.z - before.z
-                if (kotlin.math.abs(dx) + kotlin.math.abs(dy) + kotlin.math.abs(dz) < 0.000001f) {
-                    null
+            val currentById = rig.joints.associateBy { it.id }
+            val jointDeltas = mutableMapOf<String, FloatArray>()
+            rig.joints.forEach { joint ->
+                val oldPosition = previous[joint.id] ?: return@forEach
+                val deltaPosition = joint.position
+                val parentOld = joint.parentJointId?.let(previous::get)
+                val parentNew = joint.parentJointId?.let { currentById[it]?.position }
+                val delta = FloatArray(16)
+                Matrix.setIdentityM(delta, 0)
+                if (parentOld != null && parentNew != null) {
+                    val oldX = oldPosition.x - parentOld.x
+                    val oldY = oldPosition.y - parentOld.y
+                    val oldZ = oldPosition.z - parentOld.z
+                    val newX = deltaPosition.x - parentNew.x
+                    val newY = deltaPosition.y - parentNew.y
+                    val newZ = deltaPosition.z - parentNew.z
+                    val oldLength = kotlin.math.sqrt(oldX * oldX + oldY * oldY + oldZ * oldZ)
+                    val newLength = kotlin.math.sqrt(newX * newX + newY * newY + newZ * newZ)
+                    if (oldLength > 0.000001f && newLength > 0.000001f) {
+                        val ax = oldY * newZ - oldZ * newY
+                        val ay = oldZ * newX - oldX * newZ
+                        val az = oldX * newY - oldY * newX
+                        val crossLength = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
+                        val dot = (oldX * newX + oldY * newY + oldZ * newZ) /
+                            (oldLength * newLength)
+                        val rotation = FloatArray(16)
+                        Matrix.setIdentityM(rotation, 0)
+                        if (crossLength > 0.000001f) {
+                            val angle = Math.toDegrees(kotlin.math.atan2(
+                                crossLength.toDouble(),
+                                dot.coerceIn(-1f, 1f).toDouble()
+                            )).toFloat()
+                            Matrix.setRotateM(rotation, 0, angle, ax / crossLength, ay / crossLength, az / crossLength)
+                        } else if (dot < -0.999999f) {
+                            // A 180-degree turn has no unique cross-product axis; choose a stable perpendicular.
+                            val axisX = if (kotlin.math.abs(oldX) < kotlin.math.abs(oldY)) 1f else 0f
+                            val axisY = if (axisX == 0f) 1f else 0f
+                            val px = oldY * axisY - oldZ * 0f
+                            val py = oldZ * axisX - oldX * 0f
+                            val pz = oldX * 0f - oldY * axisX
+                            val length = kotlin.math.sqrt(px * px + py * py + pz * pz)
+                            if (length > 0.000001f) Matrix.setRotateM(rotation, 0, 180f, px / length, py / length, pz / length)
+                        }
+                        val toPivot = FloatArray(16)
+                        val rotated = FloatArray(16)
+                        val fromPivot = FloatArray(16)
+                        Matrix.setIdentityM(toPivot, 0)
+                        Matrix.translateM(toPivot, 0, deltaPosition.x, deltaPosition.y, deltaPosition.z)
+                        Matrix.multiplyMM(rotated, 0, toPivot, 0, rotation, 0)
+                        Matrix.setIdentityM(fromPivot, 0)
+                        Matrix.translateM(fromPivot, 0, -oldPosition.x, -oldPosition.y, -oldPosition.z)
+                        Matrix.multiplyMM(delta, 0, rotated, 0, fromPivot, 0)
+                    } else {
+                        Matrix.translateM(delta, 0,
+                            deltaPosition.x - oldPosition.x,
+                            deltaPosition.y - oldPosition.y,
+                            deltaPosition.z - oldPosition.z)
+                    }
                 } else {
-                    joint.id to com.crafts3d.ph.scene.Vector3(dx, dy, dz)
+                    Matrix.translateM(delta, 0,
+                        deltaPosition.x - oldPosition.x,
+                        deltaPosition.y - oldPosition.y,
+                        deltaPosition.z - oldPosition.z)
                 }
-            }.toMap()
+                if (!delta.contentEquals(FloatArray(16).also { Matrix.setIdentityM(it, 0) })) {
+                    jointDeltas[joint.id] = delta
+                }
+            }
             if (jointDeltas.isNotEmpty()) {
                 val attached = scene.allObjects().filter {
-                    it.sceneTreeParentOverride && it.sceneTreeParentId?.let(jointDeltas::containsKey) == true
+                    it.sceneTreeParentOverride && it.sceneTreeParentId in jointDeltas.keys
                 }
-                val startingWorldPositions = attached.mapNotNull { item ->
-                    scene.worldTransform(item.id)?.position?.let { item.id to it }
+                val startingWorldMatrices = attached.mapNotNull { item ->
+                    scene.worldMatrix(item.id)?.let { item.id to it }
                 }.toMap()
                 attached.forEach { item ->
-                    val start = startingWorldPositions[item.id] ?: return@forEach
+                    val start = startingWorldMatrices[item.id] ?: return@forEach
                     val delta = item.sceneTreeParentId?.let(jointDeltas::get) ?: return@forEach
-                    scene.updateWorldPosition(
-                        item.id,
-                        com.crafts3d.ph.scene.Vector3(
-                            start.x + delta.x,
-                            start.y + delta.y,
-                            start.z + delta.z
-                        ),
-                        allowLocked = true
-                    )
+                    val desiredWorld = FloatArray(16)
+                    Matrix.multiplyMM(desiredWorld, 0, delta, 0, start, 0)
+                    scene.updateWorldMatrix(item.id, desiredWorld, allowLocked = true)
                 }
             }
         }
