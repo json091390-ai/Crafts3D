@@ -3886,30 +3886,21 @@ class FullscreenEditor(
         }
         addAction("BONE HANDLE") {
             val rig = manualRigSession.snapshot()
-            val selectedJointId = manualRigSession.selectedId()
-            val joint = rig?.joints?.firstOrNull { it.id == selectedJointId }
-            if (rig == null || joint == null || joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
-                Toast.makeText(context, "Select a non-root bone first", Toast.LENGTH_SHORT).show()
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty {
+                listOfNotNull(manualRigSession.selectedId()?.takeIf { id ->
+                    rig?.joints?.any { it.id == id && it.role != com.crafts3d.ph.rigging.RigJointRole.ROOT } == true
+                })
+            }
+            if (rig == null || selectedIds.isEmpty()) {
+                Toast.makeText(context, "Select one or more non-root Bones in Scene Tree", Toast.LENGTH_SHORT).show()
             } else {
-                val parent = rig.joints.firstOrNull { it.id == joint.parentJointId }
-                val dx = joint.position.x - (parent?.position?.x ?: joint.position.x - 1f)
-                val dy = joint.position.y - (parent?.position?.y ?: joint.position.y)
-                val dz = joint.position.z - (parent?.position?.z ?: joint.position.z)
-                val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.0001f)
-                val offset = 0.45f
-                val handlePosition = com.crafts3d.ph.scene.Vector3(
-                    joint.position.x + dx / length * offset,
-                    joint.position.y + dy / length * offset,
-                    joint.position.z + dz / length * offset
-                )
-                val handleName = joint.name.replace(" ", "") + "HandleBone"
-                val updated = rig.createBoneHandleForJoint(joint.id, handlePosition, handleName)
+                val updated = rig.createBoneHandlesForJoints(selectedIds)
                 if (updated == null) {
-                    Toast.makeText(context, "Could not create Bone Handle", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Could not create Bone Handles — check that every selected Bone is eligible", Toast.LENGTH_SHORT).show()
                 } else {
                     activateRig(updated)
                     updated.boneHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
-                    Toast.makeText(context, "Bone Handle created — drag the sphere to move the bound bone", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, selectedIds.size.toString() + " independent Bone Handle(s) created", Toast.LENGTH_SHORT).show()
                 }
             }
         }
