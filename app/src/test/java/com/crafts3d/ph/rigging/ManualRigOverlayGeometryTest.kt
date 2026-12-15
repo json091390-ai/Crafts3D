@@ -63,7 +63,10 @@ class ManualRigOverlayGeometryTest {
         assertEquals(1, geometry.joints.size)
         assertEquals(0, geometry.hierarchyLineVertexCount)
         assertEquals(1, geometry.boneHandleGeometry.size)
-        assertTrue(geometry.boneHandleGeometry.single().positions.isNotEmpty())
+        val spherePositions = geometry.boneHandleGeometry.single().positions
+        assertTrue(spherePositions.isNotEmpty())
+        val maxX = spherePositions.filterIndexed { index, _ -> index % 3 == 0 }.maxOrNull()!!
+        assertEquals(0.45f + 0.1f, maxX, 0.0001f)
     }
 
 }
