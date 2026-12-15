@@ -151,6 +151,15 @@ class SceneTreeManager(
             }
         }
         rig.rootJoint?.let { append(it, 0) }
+        rig.boneHandles.forEach { handle ->
+            if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
+                id = handle.id, name = handle.name, typeLabel = "BONE HANDLE",
+                parentId = null, visible = true, locked = false,
+                selected = selectedId == handle.id, depth = 0,
+                hasChildren = false, ancestorContinues = emptyList(),
+                isLastSibling = true, isRigElement = true
+            )
+        }
         return result
     }
 
@@ -171,7 +180,8 @@ class SceneTreeManager(
     fun select(id: String): Boolean {
         val rig = manualRigSession?.snapshot()
         if (rig != null && (rig.joints.any { it.id == id } ||
-                rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id })) {
+                rig.ikHandles.any { it.id == id } || rig.poleTargets.any { it.id == id } ||
+                rig.boneHandles.any { it.id == id })) {
             scene.clearSelection()
             lights?.selectLight(null)
             return manualRigSession?.select(id) ?: false
@@ -255,7 +265,7 @@ class SceneTreeManager(
     fun isRigElement(id: String): Boolean {
         val rig = manualRigSession?.snapshot() ?: return false
         return rig.joints.any { it.id == id } || rig.ikHandles.any { it.id == id } ||
-            rig.poleTargets.any { it.id == id }
+            rig.poleTargets.any { it.id == id } || rig.boneHandles.any { it.id == id }
     }
     fun isDefaultCamera(id: String) = scene.isDefaultCamera(id)
 }
