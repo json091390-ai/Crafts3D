@@ -69,6 +69,58 @@ class SceneManagerHistoryTest {
     }
 
     @Test
+    fun deletingSceneObjectAlsoRemovesSceneTreeOnlyDescendants() {
+        val scene = SceneManager()
+        val shape = SceneObject(name = "Parent Shape", type = SceneObjectType.SHAPE)
+        val child = SceneObject(
+            name = "Bone Child Shape",
+            type = SceneObjectType.SHAPE,
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = shape.id
+        )
+        val grandchild = SceneObject(
+            name = "Nested Child",
+            type = SceneObjectType.SHAPE,
+            parentId = child.id
+        )
+        assertTrue(scene.addObject(shape))
+        assertTrue(scene.addObject(child))
+        assertTrue(scene.addObject(grandchild))
+
+        assertTrue(scene.removeSubtree(shape.id))
+
+        assertNull(scene.getObject(shape.id))
+        assertNull(scene.getObject(child.id))
+        assertNull(scene.getObject(grandchild.id))
+    }
+
+    @Test
+    fun deletingLinkedShapeRemovesBoneTreeObjectsAndDetachesRemainingRig() {
+        val scene = SceneManager()
+        val shape = SceneObject(name = "Character Shape", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(shape))
+        val rigSession = com.crafts3d.ph.rigging.ManualRigSession()
+        val rig = com.crafts3d.ph.rigging.ManualRig.create(Vector3())!!
+        assertTrue(rigSession.setRig(rig))
+        assertTrue(rigSession.setSceneObjectParent(shape.id))
+        val boneChild = SceneObject(
+            name = "Bone Attached Shape",
+            type = SceneObjectType.SHAPE,
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = rig.rootJoint!!.id
+        )
+        assertTrue(scene.addObject(boneChild))
+        val manager = SceneTreeManager(scene, manualRigSession = rigSession)
+
+        assertTrue(manager.delete(shape.id))
+
+        assertNull(scene.getObject(shape.id))
+        assertNull(scene.getObject(boneChild.id))
+        assertNull(rigSession.snapshot()?.sceneObjectParentId)
+        assertEquals(rig.rootJoint!!.id, rigSession.snapshot()?.rootJoint?.id)
+    }
+
+    @Test
     fun meshGeometryAndObjectPropertiesAreRestoredTogether() {
         val scene = SceneManager()
         val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)
