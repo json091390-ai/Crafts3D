@@ -287,10 +287,7 @@ class SceneTreeManager(
         if (joint != null) {
             if (parentId != null && rig.joints.none { it.id == parentId }) {
                 val parent = scene.allObjects().firstOrNull { it.id == parentId } ?: return false
-                if (parent.type != com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
-                    parent.type != com.crafts3d.ph.scene.SceneObjectType.OBJECT &&
-                    parent.type != com.crafts3d.ph.scene.SceneObjectType.CHARACTER
-                ) return false
+                // Every Scene Object type can own a Bone in the editor hierarchy.
             }
             return canReparentUnified(id, parentId) &&
                 (session?.canSetJointSceneTreeParent(id, parentId) ?: false)
