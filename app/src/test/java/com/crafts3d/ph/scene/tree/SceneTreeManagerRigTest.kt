@@ -160,4 +160,26 @@ class SceneTreeManagerRigTest {
         assertEquals(rig, session.snapshot())
     }
 
+
+    @Test
+    fun boneHandleAppearsAsIndependentTopLevelSceneTreeItem() {
+        val chain = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = chain.endJoints.single()
+        val rig = chain.createBoneHandleForJoint(
+            source.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val tree = SceneTreeManager(SceneManager(), manualRigSession = session)
+
+        val item = tree.items().single { it.id == rig.boneHandles.single().id }
+        assertEquals("BONE HANDLE", item.typeLabel)
+        assertNull(item.parentId)
+        assertEquals(0, item.depth)
+        assertFalse(tree.canDragForParent(item.id))
+        assertTrue(tree.select(item.id))
+        assertEquals(item.id, session.selectedId())
+    }
+
 }
