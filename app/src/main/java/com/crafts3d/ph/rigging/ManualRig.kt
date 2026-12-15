@@ -56,7 +56,9 @@ data class ManualRig(
     val joints: List<RigJoint>,
     val ikHandles: List<RigIkHandle> = emptyList(),
     val poleTargets: List<RigPoleTarget> = emptyList(),
-    val boneHandles: List<RigBoneHandle> = emptyList()
+    val boneHandles: List<RigBoneHandle> = emptyList(),
+    /** Scene object that owns the root bone in the Main Viewport Scene Tree. */
+    val sceneObjectParentId: String? = null
 ) {
     val rootJoint: RigJoint?
         get() = joints.singleOrNull { it.role == RigJointRole.ROOT }
@@ -209,7 +211,8 @@ object ManualRigVisuals {
 
 object ManualRigValidator {
     fun isValid(rig: ManualRig): Boolean {
-        if (rig.id.isBlank() || rig.name.isBlank() || rig.joints.isEmpty()) return false
+        if (rig.id.isBlank() || rig.name.isBlank() || rig.joints.isEmpty() ||
+            rig.sceneObjectParentId?.isBlank() == true) return false
         if (rig.joints.map { it.id }.any { it.isBlank() } ||
             rig.joints.map { it.id }.distinct().size != rig.joints.size
         ) return false
