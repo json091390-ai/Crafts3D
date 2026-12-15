@@ -103,6 +103,14 @@ class FullscreenEditor(
         val grabOffset: com.crafts3d.ph.scene.Vector3
     )
     private var rigHandleDrag: RigHandleDrag? = null
+    private data class RigJointAxisDrag(
+        val jointId: String,
+        val axis: com.crafts3d.ph.input.AxisHit,
+        val startX: Float,
+        val startY: Float,
+        val startPosition: com.crafts3d.ph.scene.Vector3
+    )
+    private var rigJointAxisDrag: RigJointAxisDrag? = null
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -286,19 +294,39 @@ class FullscreenEditor(
             } else {
                 val capturedRigGesture = rigTouchCaptured
                 val pathHandled = if (capturedRigGesture) false else pathViewportEditor.onTouch(event)
-                val rigHitId = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat())
-                } else null
+                val selectedRigJoint = manualRigSession.snapshot()?.joints
+                    ?.firstOrNull { it.id == manualRigSession.selectedId() }
+                val jointAxisHit = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN &&
+                    selectedRigJoint != null
+                ) renderer.pickManualRigJointGizmoAxis(event.x, event.y) else null
+                val rigHitId = if (!pathHandled && jointAxisHit == null &&
+                    event.actionMasked == MotionEvent.ACTION_DOWN
+                ) renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat()) else null
                 val rigHandled = when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         rigTouchCaptured = false
                         rigHandleDrag = null
-                        if (rigHitId == null) false else {
+                        rigJointAxisDrag = null
+                        if (jointAxisHit != null && selectedRigJoint != null &&
+                            jointAxisHit.axis != null &&
+                            jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.AXIS
+                        ) {
+                            rigTouchCaptured = true
+                            rigJointAxisDrag = RigJointAxisDrag(
+                                jointId = selectedRigJoint.id,
+                                axis = jointAxisHit,
+                                startX = event.x,
+                                startY = event.y,
+                                startPosition = selectedRigJoint.position
+                            )
+                            true
+                        } else if (rigHitId == null) false else {
                             scene.clearSelection()
                             lightManager.selectLight(null)
                             manualRigSession.select(rigHitId).also { selected ->
                                 rigTouchCaptured = selected
                                 if (selected) {
+                                    renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
                                     val handle = manualRigSession.snapshot()
                                         ?.ikHandles?.firstOrNull { it.id == rigHitId }
                                     if (handle != null) {
@@ -330,6 +358,30 @@ class FullscreenEditor(
                         }
                     }
                     MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
+                        val axisDrag = rigJointAxisDrag
+                        if (captured && axisDrag != null) {
+                            val hit = axisDrag.axis
+                            val projectedPixels =
+                                (event.x - axisDrag.startX) * hit.screenUnitX +
+                                    (event.y - axisDrag.startY) * hit.screenUnitY
+                            val worldDelta = projectedPixels * hit.worldUnitsPerPixel
+                            val moved = manualRigSession.moveJoint(
+                                axisDrag.jointId,
+                                com.crafts3d.ph.scene.Vector3(
+                                    axisDrag.startPosition.x + hit.worldAxisX * worldDelta,
+                                    axisDrag.startPosition.y + hit.worldAxisY * worldDelta,
+                                    axisDrag.startPosition.z + hit.worldAxisZ * worldDelta
+                                )
+                            )
+                            if (moved) {
+                                val liveRig = manualRigSession.snapshot()
+                                if (liveRig != null) {
+                                    renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
+                                    applyManualRigSkinning(liveRig)
+                                    glView.requestRender()
+                                }
+                            }
+                        } else {
                         val drag = rigHandleDrag
                         if (captured && drag != null) {
                             renderer.screenToPlane(
@@ -364,10 +416,12 @@ class FullscreenEditor(
                                 }
                             }
                         }
+                        }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
                         rigTouchCaptured = false
                         rigHandleDrag = null
+                        rigJointAxisDrag = null
                     }
                     else -> capturedRigGesture
                 }
