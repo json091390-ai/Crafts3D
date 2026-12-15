@@ -263,6 +263,7 @@ object ManualRigValidator {
                     it.targetJointId !in byId
             }
         ) return false
+        if (rig.boneHandles.map { it.sourceJointId }.distinct().size != rig.boneHandles.size) return false
         if (rig.boneHandles.any {
                 it.name.isBlank() || !it.position.isFinite() ||
                     it.sourceJointId !in byId || byId[it.sourceJointId]?.role == RigJointRole.ROOT
