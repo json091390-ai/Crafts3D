@@ -32,6 +32,9 @@ class TransformInspector(
     private var refreshing = false
     private var suppressCommit = false
     private var lastSelectedId: String? = null
+    private var rigJointName: String? = null
+    private var rigJointPosition: Vector3? = null
+    private var onRigJointPositionChanged: ((Vector3) -> Unit)? = null
 
     init {
         orientation = VERTICAL
@@ -61,34 +64,46 @@ class TransformInspector(
         refresh()
     }
 
+    fun showRigJoint(name: String, position: Vector3, onPositionChanged: (Vector3) -> Unit) {
+        rigJointName = name
+        rigJointPosition = position
+        onRigJointPositionChanged = onPositionChanged
+        refresh()
+    }
+
+    fun clearRigJoint() {
+        rigJointName = null
+        rigJointPosition = null
+        onRigJointPositionChanged = null
+        refresh()
+    }
+
     fun refresh() {
         val selected = scene.selectedObject()
-        if (selected?.id != lastSelectedId) {
+        val rigMode = rigJointName != null && rigJointPosition != null
+        if (!rigMode && selected?.id != lastSelectedId) {
             dirtyFields.clear()
             suppressCommit = true
             fields.values.forEach { it.clearFocus() }
             suppressCommit = false
             lastSelectedId = selected?.id
         }
-        objectName.text = selected?.name ?: "No object selected"
+        objectName.text = rigJointName ?: selected?.name ?: "No object selected"
         fields.forEach { (key, input) ->
             if (!input.hasFocus()) {
-                val transform = selected?.transform
                 val vector = when {
-                    key.startsWith("location") -> transform?.position
-                    key.startsWith("rotation") -> transform?.rotation
-                    else -> transform?.scale
+                    rigMode && key.startsWith("location") -> rigJointPosition
+                    rigMode -> null
+                    key.startsWith("location") -> selected?.transform?.position
+                    key.startsWith("rotation") -> selected?.transform?.rotation
+                    else -> selected?.transform?.scale
                 }
                 val axis = key.substringAfterLast("_")
-                val value = when (axis) {
-                    "x" -> vector?.x
-                    "y" -> vector?.y
-                    else -> vector?.z
-                }
+                val value = when (axis) { "x" -> vector?.x; "y" -> vector?.y; else -> vector?.z }
                 refreshing = true
                 input.setText(value?.let(::formatValue) ?: "")
                 input.error = null
-                input.isEnabled = selected != null && !selected.locked
+                input.isEnabled = if (rigMode) key.startsWith("location") else selected != null && !selected.locked
                 refreshing = false
             }
         }
@@ -175,6 +190,27 @@ class TransformInspector(
 
     private fun commit(key: String, input: EditText, showError: Boolean = true) {
         if (refreshing || suppressCommit) return
+        val rigPosition = rigJointPosition
+        val rigCallback = onRigJointPositionChanged
+        if (rigPosition != null && rigCallback != null) {
+            if (!key.startsWith("location")) return
+            val value = input.text.toString().trim().toFloatOrNull() ?: run {
+                if (showError) input.error = "Enter a valid number"
+                return
+            }
+            if (!value.isFinite()) {
+                if (showError) input.error = "Enter a finite number"
+                return
+            }
+            input.error = null
+            val updatedPosition = rigPosition.withAxis(key.substringAfterLast("_"), value)
+            rigCallback(updatedPosition)
+            this.rigJointPosition = updatedPosition
+            dirtyFields.add(key)
+            onTransformChanged()
+            if (!input.hasFocus()) refresh()
+            return
+        }
         val selected = scene.selectedObject() ?: run {
             if (!input.hasFocus()) refresh()
             return

@@ -1799,7 +1799,6 @@ class Renderer3D(
         val selectedJoint = rig.joints.firstOrNull { it.id == selectedRigJointId }
         val selectedHandle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val selectedPosition = selectedHandle?.position ?: selectedJoint?.position ?: return null
-        if (selectedJoint?.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return null
         val rotate = selectedHandle == null && transformMode == TransformMode.ROTATE
         return pickGizmoAxisAtPosition(
             screenX, screenY, selectedPosition,
@@ -1855,7 +1854,6 @@ class Renderer3D(
         val joint = rig.joints.firstOrNull { it.id == selectedRigJointId }
         val handle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val position = handle?.position ?: joint?.position ?: return
-        if (joint?.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return
         val displayMode = if (handle != null || transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
         if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE) return
         val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
