@@ -34,7 +34,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 12
+    const val CURRENT_SCHEMA_VERSION = 13
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -80,7 +80,9 @@ object SceneProjectCodec {
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
-                .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL))
+                .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
+                .put("sceneTreeParentOverride", item.sceneTreeParentOverride)
+                .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -159,11 +161,19 @@ object SceneProjectCodec {
                 } else null,
                 materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null,
                 smoothSurface = item.optBoolean("smoothSurface", false),
-                cameraPerspective = cameraPerspective
+                cameraPerspective = cameraPerspective,
+                sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
+                sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
+                }
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
-        if (restored.any { it.id.isBlank() || it.name.isBlank() || it.parentId == it.id }) return null
+        if (restored.any {
+                it.id.isBlank() || it.name.isBlank() || it.parentId == it.id ||
+                    it.sceneTreeParentId?.isBlank() == true ||
+                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null)
+            }) return null
         val byId = restored.associateBy { it.id }
         if (restored.any { it.parentId != null && !byId.containsKey(it.parentId) }) return null
         for (item in restored) {
@@ -177,6 +187,55 @@ object SceneProjectCodec {
         val objectIds = restored.map { it.id }.toSet()
         if (lights.any { it.parentObjectId != null && it.parentObjectId !in objectIds }) return null
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
+        if (manualRig?.sceneObjectParentId != null) {
+            val parentObject = restored.firstOrNull { it.id == manualRig.sceneObjectParentId } ?: return null
+            // All Scene Object types are valid Scene Tree parents for ROOT BONES.
+        }
+        if (manualRig == null && restored.any {
+                it.sceneTreeParentOverride && it.sceneTreeParentId != null
+            }) return null
+        if (manualRig != null) {
+            val rigJointIds = manualRig.joints.map { it.id }.toSet()
+            for (item in restored) {
+                if (item.sceneTreeParentOverride && item.sceneTreeParentId != null &&
+                    item.sceneTreeParentId !in rigJointIds
+                ) return null
+            }
+            for (joint in manualRig.joints) {
+                val externalParentId = joint.sceneTreeParentId
+                if (joint.sceneTreeParentOverride && externalParentId != null &&
+                    externalParentId !in rigJointIds
+                ) {
+                    val parentObject = restored.firstOrNull { it.id == externalParentId } ?: return null
+                    // All Scene Object types are valid Scene Tree parents for Bones.
+                }
+            }
+        }
+        // Validate the unified editor hierarchy (Scene Objects + rig joints) for cycles.
+        if (manualRig != null) {
+            val objectById = restored.associateBy { it.id }
+            val jointById = manualRig.joints.associateBy { it.id }
+            fun treeParentOf(id: String): String? {
+                objectById[id]?.let { item ->
+                    return if (item.sceneTreeParentOverride) item.sceneTreeParentId else item.parentId
+                }
+                jointById[id]?.let { joint ->
+                    return if (joint.sceneTreeParentOverride) joint.sceneTreeParentId
+                    else joint.parentJointId ?: if (joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT)
+                        manualRig.sceneObjectParentId else null
+                }
+                return null
+            }
+            val allTreeIds = objectById.keys + jointById.keys
+            for (id in allTreeIds) {
+                val visitedTreeIds = mutableSetOf<String>()
+                var parentId = treeParentOf(id)
+                while (parentId != null) {
+                    if (parentId == id || parentId !in allTreeIds || !visitedTreeIds.add(parentId)) return null
+                    parentId = treeParentOf(parentId)
+                }
+            }
+        }
         val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
         if (!pathMotion.isValid(pathMotionTargetIds)) return null
         if (animation.activeStateId != null) {
@@ -199,7 +258,9 @@ object SceneProjectCodec {
                     .put("position", vectorJson(joint.position))
                     .put("parentJointId", joint.parentJointId ?: JSONObject.NULL)
                     .put("role", joint.role.name)
-                    .put("locked", joint.locked))
+                    .put("locked", joint.locked)
+                    .put("sceneTreeParentOverride", joint.sceneTreeParentOverride)
+                    .put("sceneTreeParentId", joint.sceneTreeParentId ?: JSONObject.NULL))
             }
         }
         val handles = JSONArray().apply {
@@ -221,6 +282,7 @@ object SceneProjectCodec {
             }
         }
         return JSONObject().put("id", rig.id).put("name", rig.name)
+            .put("sceneObjectParentId", rig.sceneObjectParentId ?: JSONObject.NULL)
             .put("joints", joints).put("ikHandles", handles).put("poleTargets", poles)
             .put("boneHandles", boneHandles)
     }
@@ -241,7 +303,11 @@ object SceneProjectCodec {
                 id = item.optString("id"), name = item.optString("name"),
                 position = readVector(item.optJSONObject("position") ?: return null),
                 parentJointId = if (parent == null || parent === JSONObject.NULL) null else parent as? String ?: return null,
-                role = role, locked = item.optBoolean("locked", false)
+                role = role, locked = item.optBoolean("locked", false),
+                sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
+                sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
+                }
             )
         }
         val handles = ArrayList<RigIkHandle>(handlesJson.length())
@@ -266,10 +332,13 @@ object SceneProjectCodec {
                 position = readVector(item.optJSONObject("position") ?: return null)
             )
         }
+        val sceneParentValue = value.opt("sceneObjectParentId")
+        val sceneObjectParentId = if (sceneParentValue == null || sceneParentValue === JSONObject.NULL) null
+            else sceneParentValue as? String ?: return null
         return ManualRig(
             id = value.optString("id"), name = value.optString("name"),
             joints = joints, ikHandles = handles, poleTargets = poles,
-            boneHandles = boneHandles
+            boneHandles = boneHandles, sceneObjectParentId = sceneObjectParentId
         ).takeIf { it.isValid() }
     }
 

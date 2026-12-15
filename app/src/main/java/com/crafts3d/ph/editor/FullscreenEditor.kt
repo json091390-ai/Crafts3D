@@ -91,6 +91,10 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Immutable rest-pose binding for the currently attached mesh. */
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
+    /** Last parent world matrix used to carry linked rig controls with their Shape. */
+    private var manualRigParentWorldMatrix: FloatArray? = null
+    /** Shape chosen when ROOT was created; retained while rig selection clears scene selection. */
+    private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
     private lateinit var manualRigControls: HorizontalScrollView
@@ -141,6 +145,7 @@ class FullscreenEditor(
             }
         },
         onObjectTransformCommitted = { objectId, transform ->
+            syncManualRigParentTransform()
             recordAnimationTransform(objectId, transform)
         },
         onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
@@ -253,6 +258,9 @@ class FullscreenEditor(
     init {
         scene.setLightHistoryManager(lightManager)
         manualRigSession.addListener {
+            val linkedParentId = manualRigSession.snapshot()?.sceneObjectParentId
+            if (linkedParentId != null) pendingRigSceneTargetId = linkedParentId
+            manualRigParentWorldMatrix = linkedParentId?.let { scene.worldMatrix(it) }
             if (manualRigViewportEnabled) {
                 renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
             }
@@ -3828,17 +3836,19 @@ class FullscreenEditor(
             elevation = dp(8).toFloat()
         }
 
-        fun addAction(label: String, action: () -> Unit) {
-            val button = TextView(context).apply {
-                text = label
-                textSize = 10f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(dp(9), dp(10), dp(9), dp(10))
-                background = roundedBackground(Color.rgb(37, 53, 75), 8)
+        fun addAction(
+            label: String,
+            icon: GlossyIcon = GlossyIcon.TRANSFORM,
+            action: () -> Unit
+        ) {
+            val button = GlossyIconView(
+                context, icon, label,
+                graphicSizeDp = 20f,
+                minimumTouchTargetDp = 44
+            ).apply {
                 setOnClickListener { action() }
             }
-            panel.addView(button, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)).apply {
+            panel.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(5)
             })
         }
@@ -3854,83 +3864,203 @@ class FullscreenEditor(
             glView.requestRender()
         }
 
-        addAction("ROOT") {
+        addAction("ROOT", GlossyIcon.SHAPE_LIBRARY) {
             val selected = scene.selectedObject()
-            val position = selected?.let { scene.worldTransform(it.id)?.position }
-                ?: com.crafts3d.ph.scene.Vector3(0f, 0f, 0f)
-            val rig = ManualRig.create(position)
-            if (rig == null) {
-                Toast.makeText(context, "Could not create ROOT", Toast.LENGTH_SHORT).show()
+            val supportedShape = selected?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            }
+            if (supportedShape == null) {
+                Toast.makeText(context, "Select a Shape, Object, or Character first", Toast.LENGTH_SHORT).show()
             } else {
-                activateRig(rig)
-                Toast.makeText(context, "ROOT created and anchored", Toast.LENGTH_SHORT).show()
+                val position = scene.worldTransform(supportedShape.id)?.position
+                val existingRig = manualRigSession.snapshot()
+                val parentMatches = existingRig == null ||
+                    existingRig.sceneObjectParentId == null ||
+                    existingRig.sceneObjectParentId == supportedShape.id
+                val rig = if (position == null || !parentMatches) null else if (existingRig == null) {
+                    ManualRig.create(position)
+                } else {
+                    existingRig.addRootJoint(
+                        position,
+                        "Root Bones " + (existingRig.rootJoints.size + 1)
+                    )
+                }
+                pendingRigSceneTargetId = supportedShape.id
+                if (rig == null) {
+                    Toast.makeText(
+                        context,
+                        if (parentMatches) "Could not create ROOT for this Shape"
+                        else "This rig is linked to another Shape. Detach it before adding a root here.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    activateRig(rig)
+                    rig.rootJoints.lastOrNull()?.let { manualRigSession.select(it.id) }
+                    Toast.makeText(
+                        context,
+                        if (existingRig == null) "ROOT BONES created for " + supportedShape.name
+                        else "Additional ROOT BONES created for " + supportedShape.name,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
-        addAction("CHILD") {
+        addAction("ROOT LINK", GlossyIcon.GROUP) {
+            val rig = manualRigSession.snapshot()
+            val target = scene.selectedObject()?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            } ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            } ?: lastNonCameraSelectionId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            }
+            if (rig?.rootJoint == null || target == null) {
+                Toast.makeText(context, "Select a Shape and create ROOT BONES first", Toast.LENGTH_SHORT).show()
+            } else if (manualRigSession.setSceneObjectParent(target.id)) {
+                pendingRigSceneTargetId = target.id
+                Toast.makeText(context, "ROOT BONES linked to " + target.name, Toast.LENGTH_SHORT).show()
+                glView.requestRender()
+            } else {
+                Toast.makeText(context, "Could not link ROOT BONES to this Shape", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("ADD BONES", GlossyIcon.ADD) {
             val rig = manualRigSession.snapshot()
             if (rig == null) {
                 Toast.makeText(context, "Create ROOT first", Toast.LENGTH_SHORT).show()
             } else {
-                val tip = rig.endJoints.singleOrNull()
-                val next = tip?.position?.let {
+                val selectedJoint = rig.joints.firstOrNull { it.id == manualRigSession.selectedId() }
+                val parent = selectedJoint ?: rig.endJoints.singleOrNull()
+                val next = parent?.position?.let {
                     com.crafts3d.ph.scene.Vector3(it.x, it.y + 1f, it.z)
                 }
-                val updated = next?.let { rig.appendJoint(it) }
+                val updated = if (parent != null && next != null) {
+                    rig.appendJointTo(parent.id, next, "Bone " + rig.joints.size)
+                } else null
                 if (updated == null) {
-                    Toast.makeText(context, "Could not add CHILD", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Select a Bone or create ROOT first", Toast.LENGTH_SHORT).show()
                 } else {
                     activateRig(updated)
-                    Toast.makeText(context, "CHILD joint added", Toast.LENGTH_SHORT).show()
+                    updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
+                    Toast.makeText(context, "Child Bone added to " + (parent?.name ?: "Bone"), Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        addAction("BONE HANDLE") {
-            val rig = manualRigSession.snapshot()
-            val selectedJointId = manualRigSession.selectedId()
-            val joint = rig?.joints?.firstOrNull { it.id == selectedJointId }
-            if (rig == null || joint == null || joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
-                Toast.makeText(context, "Select a non-root bone first", Toast.LENGTH_SHORT).show()
+        addAction("DETACH", GlossyIcon.MOVE) {
+            if (manualRigSession.setSceneObjectParent(null)) {
+                Toast.makeText(context, "ROOT BONES detached — child Bones preserved", Toast.LENGTH_SHORT).show()
+                glView.requestRender()
             } else {
-                val parent = rig.joints.firstOrNull { it.id == joint.parentJointId }
-                val dx = joint.position.x - (parent?.position?.x ?: joint.position.x - 1f)
-                val dy = joint.position.y - (parent?.position?.y ?: joint.position.y)
-                val dz = joint.position.z - (parent?.position?.z ?: joint.position.z)
-                val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.0001f)
-                val offset = 0.45f
-                val handlePosition = com.crafts3d.ph.scene.Vector3(
-                    joint.position.x + dx / length * offset,
-                    joint.position.y + dy / length * offset,
-                    joint.position.z + dz / length * offset
-                )
-                val handleName = joint.name.replace(" ", "") + "HandleBone"
-                val updated = rig.createBoneHandleForJoint(joint.id, handlePosition, handleName)
+                Toast.makeText(context, "No ROOT BONES to detach", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("HANDLE", GlossyIcon.TRANSFORM) {
+            val rig = manualRigSession.snapshot()
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty {
+                listOfNotNull(manualRigSession.selectedId())
+            }
+            val selectedJoints = rig?.joints?.filter { it.id in selectedIds }.orEmpty()
+            if (rig == null || selectedJoints.isEmpty() ||
+                selectedJoints.any { it.role == com.crafts3d.ph.rigging.RigJointRole.ROOT }
+            ) {
+                Toast.makeText(context, "Select one or more non-root Bones first", Toast.LENGTH_SHORT).show()
+            } else {
+                val updated = rig.createBoneHandlesForJoints(selectedIds)
                 if (updated == null) {
-                    Toast.makeText(context, "Could not create Bone Handle", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Could not create Bone Handles for the selected Bones", Toast.LENGTH_SHORT).show()
                 } else {
                     activateRig(updated)
                     updated.boneHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
-                    Toast.makeText(context, "Bone Handle created — drag the sphere to move the bound bone", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        "Created " + selectedIds.size + " independent Bone Handle(s)",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
-        addAction("HANDLE") {
+        addAction("IK HANDLE", GlossyIcon.MOVE) {
             val rig = manualRigSession.snapshot()
-            val tip = rig?.endJoints?.singleOrNull()
+            val selected = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+            val tip = selected?.takeIf { it.role == com.crafts3d.ph.rigging.RigJointRole.END }
+                ?: rig?.endJoints?.singleOrNull()
             val handlePosition = tip?.position?.let {
                 com.crafts3d.ph.scene.Vector3(it.x + 0.65f, it.y, it.z)
             }
-            val updated = if (rig != null && handlePosition != null) rig.createIkHandle(handlePosition) else null
+            val updated = if (rig != null && tip != null && handlePosition != null) {
+                rig.createIkHandleForJoint(tip.id, handlePosition)
+            } else null
             if (updated == null) {
-                Toast.makeText(context, "Add a CHILD before creating an IK HANDLE", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Select an END Bone before creating an IK HANDLE", Toast.LENGTH_SHORT).show()
             } else {
                 activateRig(updated)
                 updated.ikHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
                 Toast.makeText(context, "IK HANDLE created — drag the green control", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("BIND") {
+        addAction("LOCK", GlossyIcon.LOCK) {
+            if (manualRigSession.toggleRootLock()) {
+                val currentRig = manualRigSession.snapshot()
+                val selectedRoot = currentRig?.rootJoints?.firstOrNull {
+                    it.id == manualRigSession.selectedId()
+                } ?: currentRig?.rootJoint
+                val locked = selectedRoot?.locked == true
+                Toast.makeText(context, if (locked) "ROOT BONES locked" else "ROOT BONES unlocked", Toast.LENGTH_SHORT).show()
+                glView.requestRender()
+            } else {
+                Toast.makeText(context, "Create ROOT BONES first", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("DELETE BONES", GlossyIcon.DELETE) {
+            val selectedId = manualRigSession.selectedId()
+            val selectedJoint = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
+            if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
+                Toast.makeText(context, "Select a child Bone to delete", Toast.LENGTH_SHORT).show()
+            } else if (manualRigSession.deleteJoint(selectedJoint.id)) {
+                Toast.makeText(context, "Selected Bone deleted — child Bones preserved", Toast.LENGTH_SHORT).show()
+                glView.requestRender()
+            } else {
+                Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("MIRROR BONES", GlossyIcon.LOCAL_AXIS) {
             val rig = manualRigSession.snapshot()
-            val item = scene.selectedObject()
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty {
+                listOfNotNull(manualRigSession.selectedId())
+            }
+            val selectedJoints = rig?.joints?.filter { it.id in selectedIds }.orEmpty()
+            if (selectedJoints.isEmpty() || selectedJoints.any {
+                    it.role == com.crafts3d.ph.rigging.RigJointRole.ROOT
+                }) {
+                Toast.makeText(context, "Select one or more child Bones to mirror", Toast.LENGTH_SHORT).show()
+            } else {
+                val centerX = rig?.sceneObjectParentId
+                    ?.let { scene.worldTransform(it)?.position?.x } ?: 0f
+                if (manualRigSession.mirrorSelectedJointSubtrees(selectedIds, centerX)) {
+                    Toast.makeText(
+                        context,
+                        "Mirrored " + selectedIds.size + " selected Bone branch(es) across local X",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    glView.requestRender()
+                } else {
+                    Toast.makeText(context, "Could not mirror the selected Bone branches", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("BIND", GlossyIcon.SHAPE_LIBRARY) {
+            val rig = manualRigSession.snapshot()
+            val item = scene.selectedObject() ?: rig?.sceneObjectParentId?.let { parentId ->
+                scene.allObjects().firstOrNull { it.id == parentId }
+            }
             if (manualRigSkinBinding != null) {
                 Toast.makeText(context, "UNBIND the current mesh before binding another", Toast.LENGTH_SHORT).show()
             } else if (rig == null || item == null) {
@@ -3962,7 +4092,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("UNBIND") {
+        addAction("UNBIND", GlossyIcon.CLOSE) {
             val binding = manualRigSkinBinding
             if (binding == null) {
                 Toast.makeText(context, "No mesh is bound", Toast.LENGTH_SHORT).show()
@@ -3974,7 +4104,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not restore the original mesh", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("SOLVE") {
+        addAction("SOLVE", GlossyIcon.MOVE) {
             val rig = manualRigSession.snapshot()
             val handle = rig?.ikHandles?.lastOrNull()
             val solved = if (rig != null && handle != null) {
@@ -3989,7 +4119,7 @@ class FullscreenEditor(
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("CLEAR") {
+        addAction("CLEAR", GlossyIcon.DELETE) {
             manualRigSkinBinding?.let { binding ->
                 scene.updateMeshPositions(binding.objectId, binding.originalMesh())
             }
@@ -3999,6 +4129,18 @@ class FullscreenEditor(
             glView.requestRender()
             Toast.makeText(context, "Manual Rig cleared", Toast.LENGTH_SHORT).show()
         }
+        panel.addView(
+            GlossyIconView(
+                context, GlossyIcon.CLOSE, "Close Rigging System panel",
+                graphicSizeDp = 20f,
+                minimumTouchTargetDp = 44
+            ).apply {
+                setOnClickListener {
+                    if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
+                }
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44))
+        )
         return HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
@@ -4028,6 +4170,37 @@ class FullscreenEditor(
             if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 1e-6f) return null
             joint.id to com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
         }
+    }
+
+    /** Carry all linked rig points by the Shape's committed world-transform delta. */
+    private fun syncManualRigParentTransform() {
+        val rig = manualRigSession.snapshot() ?: return
+        val parentId = rig.sceneObjectParentId ?: return
+        val currentWorld = scene.worldMatrix(parentId) ?: return
+        val previousWorld = manualRigParentWorldMatrix
+        if (previousWorld == null) {
+            manualRigParentWorldMatrix = currentWorld
+            return
+        }
+        if (previousWorld.contentEquals(currentWorld)) return
+        val inversePrevious = FloatArray(16)
+        if (!Matrix.invertM(inversePrevious, 0, previousWorld, 0)) return
+        val delta = FloatArray(16)
+        Matrix.multiplyMM(delta, 0, currentWorld, 0, inversePrevious, 0)
+        if (delta.any { !it.isFinite() }) return
+        val updated = manualRigSession.transformWorldPositions { position ->
+            val out = FloatArray(4)
+            Matrix.multiplyMV(
+                out, 0, delta, 0,
+                floatArrayOf(position.x, position.y, position.z, 1f), 0
+            )
+            if (!out.all { it.isFinite() } || kotlin.math.abs(out[3]) < 0.000001f) {
+                position
+            } else {
+                com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
+            }
+        }
+        if (updated) manualRigParentWorldMatrix = currentWorld
     }
 
     /** Applies deformation from the immutable rest mesh after each successful IK solve. */

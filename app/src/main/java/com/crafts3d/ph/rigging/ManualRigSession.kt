@@ -10,18 +10,52 @@ class ManualRigSession {
     private val lock = Any()
     private var activeRig: ManualRig? = null
     private var selectedControlId: String? = null
+    private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
 
     fun snapshot(): ManualRig? = synchronized(lock) { activeRig }
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
 
+    /** Current multi-selection of non-root Bones in stable selection order. */
+    fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
+
+    /** Toggle a Bone in the multi-selection while keeping the latest selected Bone active. */
+    fun toggleJointSelection(jointId: String): Boolean {
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            if (joint.role == RigJointRole.ROOT) return false
+            if (!selectedJointIds.add(jointId)) {
+                selectedJointIds.remove(jointId)
+                if (selectedControlId == jointId) selectedControlId = selectedJointIds.lastOrNull()
+            } else {
+                selectedControlId = jointId
+            }
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun setRig(rig: ManualRig?): Boolean {
         if (rig != null && !rig.isValid()) return false
         val changed = synchronized(lock) {
             activeRig = rig
-            if (rig == null || !containsControl(rig, selectedControlId)) {
+            if (rig == null) {
                 selectedControlId = null
+                selectedJointIds.clear()
+            } else {
+                selectedJointIds.retainAll(
+                    rig.joints.filter { it.role != RigJointRole.ROOT }.map { it.id }.toSet()
+                )
+                if (!containsControl(rig, selectedControlId)) selectedControlId = null
+                if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
+                    selectedControlId = selectedJointIds.last()
+                }
+                if (selectedControlId != null && rig.joints.none { it.id == selectedControlId }) {
+                    selectedJointIds.clear()
+                }
             }
             true
         }
@@ -34,11 +68,41 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             if (controlId != null && !containsControl(rig, controlId)) return false
-            if (selectedControlId == controlId) return true
+            if (selectedControlId == controlId &&
+                (selectedJointIds.isEmpty() || (controlId != null && selectedJointIds == setOf(controlId)))) return true
             selectedControlId = controlId
+            selectedJointIds.clear()
+            if (controlId != null && rig.joints.any {
+                    it.id == controlId && it.role != RigJointRole.ROOT
+                }
+            ) selectedJointIds.add(controlId)
             true
         }
         notifyListeners()
+        return changed
+    }
+
+    /** Link or detach the rig root beneath a real Scene object without changing bone world positions. */
+    fun setSceneObjectParent(parentObjectId: String?): Boolean {
+        if (parentObjectId?.isBlank() == true) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.rootJoints.isEmpty() || rig.rootJoints.any { it.parentJointId != null }) return false
+            if (rig.sceneObjectParentId == parentObjectId && rig.rootJoints.none { it.sceneTreeParentOverride }) return true
+            val updated = rig.copy(
+                sceneObjectParentId = parentObjectId,
+                joints = rig.joints.map { joint ->
+                    if (joint.role == RigJointRole.ROOT) joint.copy(
+                        sceneTreeParentOverride = false,
+                        sceneTreeParentId = null
+                    ) else joint
+                }
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
         return changed
     }
 
@@ -51,9 +115,9 @@ class ManualRigSession {
         synchronized(lock) {
             val rig = activeRig ?: return@synchronized false
             val joint = rig.joints.firstOrNull { it.id == jointId } ?: return@synchronized false
-            val root = rig.rootJoint ?: return@synchronized false
-            if (joint.id == root.id) return@synchronized false
-            val parentId = parentJointId ?: root.id
+            if (joint.role == RigJointRole.ROOT) return@synchronized false
+            val branchRoot = rootForJoint(rig, jointId) ?: return@synchronized false
+            val parentId = parentJointId ?: branchRoot.id
             if (parentId == joint.id || rig.joints.none { it.id == parentId } ||
                 joint.parentJointId == parentId) return@synchronized false
             val byId = rig.joints.associateBy { it.id }
@@ -66,6 +130,53 @@ class ManualRigSession {
             rig.copy(joints = reparentedJoints(rig, jointId, parentId)).isValid()
         }
 
+    /**
+     * Scene Tree parenting is intentionally separate from the IK connection graph.
+     * Reparenting a Bone here never rewires its solver chain or changes its world pose.
+     * parentId may identify another Bone, a valid Scene Object (validated by the tree
+     * manager), or null to place the Bone at Scene Tree root.
+     */
+    fun canSetJointSceneTreeParent(jointId: String, parentId: String?): Boolean =
+        synchronized(lock) {
+            val rig = activeRig ?: return@synchronized false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return@synchronized false
+            if (parentId == jointId) return@synchronized false
+            if (joint.sceneTreeParentOverride && joint.sceneTreeParentId == parentId) return@synchronized false
+            val byId = rig.joints.associateBy { it.id }
+            var cursorId = parentId
+            val visited = mutableSetOf<String>()
+            while (cursorId != null) {
+                if (cursorId == jointId || !visited.add(cursorId)) return@synchronized false
+                val cursor = byId[cursorId] ?: break
+                cursorId = if (cursor.sceneTreeParentOverride) {
+                    cursor.sceneTreeParentId
+                } else {
+                    cursor.parentJointId ?: if (cursor.role == RigJointRole.ROOT) rig.sceneObjectParentId else null
+                }
+            }
+            true
+        }
+
+    fun setJointSceneTreeParent(jointId: String, parentId: String?): Boolean {
+        if (!canSetJointSceneTreeParent(jointId, parentId)) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val index = rig.joints.indexOfFirst { it.id == jointId }
+            if (index < 0) return false
+            val updatedJoints = rig.joints.toMutableList()
+            updatedJoints[index] = updatedJoints[index].copy(
+                sceneTreeParentOverride = true,
+                sceneTreeParentId = parentId
+            )
+            val updated = rig.copy(joints = updatedJoints)
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun parentJoint(jointId: String, parentJointId: String): Boolean =
         setJointParentInternal(jointId, parentJointId)
 
@@ -76,7 +187,7 @@ class ManualRigSession {
         if (!canSetJointParent(jointId, requestedParentId)) return false
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
-            val parentId = requestedParentId ?: rig.rootJoint?.id ?: return false
+            val parentId = requestedParentId ?: rootForJoint(rig, jointId)?.id ?: return false
             val updated = rig.copy(joints = reparentedJoints(rig, jointId, parentId))
             if (!updated.isValid()) return false
             activeRig = updated
@@ -84,6 +195,17 @@ class ManualRigSession {
         }
         if (changed) notifyListeners()
         return changed
+    }
+
+    private fun rootForJoint(rig: ManualRig, jointId: String): RigJoint? {
+        val byId = rig.joints.associateBy { it.id }
+        var current = byId[jointId] ?: return null
+        val visited = mutableSetOf<String>()
+        while (current.role != RigJointRole.ROOT) {
+            if (!visited.add(current.id)) return null
+            current = current.parentJointId?.let(byId::get) ?: return null
+        }
+        return current
     }
 
     private fun reparentedJoints(rig: ManualRig, jointId: String, parentId: String): List<RigJoint> {
@@ -99,6 +221,290 @@ class ManualRigSession {
         }
     }
 
+    /** Apply a world-space transform delta to every joint and independent rig control. */
+    fun transformWorldPositions(
+        transform: (com.crafts3d.ph.scene.Vector3) -> com.crafts3d.ph.scene.Vector3
+    ): Boolean {
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val updated = rig.copy(
+                joints = rig.joints.map { it.copy(position = transform(it.position)) },
+                ikHandles = rig.ikHandles.map { it.copy(position = transform(it.position)) },
+                poleTargets = rig.poleTargets.map { it.copy(position = transform(it.position)) },
+                boneHandles = rig.boneHandles.map { it.copy(position = transform(it.position)) }
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /** Toggle the root's position lock; child-bone editing remains available either way. */
+    fun toggleRootLock(): Boolean {
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val root = rig.joints.firstOrNull {
+                it.id == selectedControlId && it.role == RigJointRole.ROOT
+            } ?: rig.rootJoint ?: return false
+            val updated = rig.copy(joints = rig.joints.map { joint ->
+                if (joint.id == root.id) joint.copy(locked = !root.locked) else joint
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /** Delete only the selected non-root bone; direct children are reparented to its parent. */
+    fun deleteJoint(jointId: String): Boolean {
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            val parentId = selected.parentJointId ?: return false
+            val branchRootId = rootForJoint(rig, jointId)?.id ?: return false
+            val directChildren = rig.joints.filter { it.parentJointId == jointId }
+            val remaining = rig.joints.filterNot { it.id == jointId }.map { joint ->
+                if (joint.parentJointId == jointId) joint.copy(parentJointId = parentId) else joint
+            }
+            val parentIds = remaining.mapNotNull { it.parentJointId }.toSet()
+            val updatedJoints = remaining.map { joint ->
+                when {
+                    joint.role == RigJointRole.ROOT -> joint
+                    joint.id in parentIds -> joint.copy(role = RigJointRole.MIDDLE)
+                    else -> joint.copy(role = RigJointRole.END)
+                }
+            }
+            val updatedRigForBranchLookup = rig.copy(joints = updatedJoints)
+            val replacementTarget = directChildren.firstOrNull()?.let { first ->
+                var leaf = first
+                while (true) {
+                    val next = updatedJoints.firstOrNull { it.parentJointId == leaf.id } ?: break
+                    leaf = next
+                }
+                leaf.id
+            } ?: updatedJoints.firstOrNull {
+                it.role == RigJointRole.END && rootForJoint(updatedRigForBranchLookup, it.id)?.id == branchRootId
+            }?.id
+            val updated = rig.copy(
+                joints = updatedJoints,
+                ikHandles = rig.ikHandles.mapNotNull { handle ->
+                    if (handle.targetJointId != jointId) handle
+                    else replacementTarget?.let { handle.copy(targetJointId = it) }
+                },
+                poleTargets = rig.poleTargets.map { pole ->
+                    if (pole.targetJointId == jointId) pole.copy(targetJointId = parentId) else pole
+                },
+                boneHandles = rig.boneHandles.filterNot { it.sourceJointId == jointId }
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            if (selectedControlId == jointId) {
+                selectedControlId = parentId
+                selectedJointIds.clear()
+                if (updatedJoints.any { it.id == parentId && it.role != RigJointRole.ROOT }) {
+                    selectedJointIds.add(parentId)
+                }
+            } else {
+                selectedJointIds.remove(jointId)
+            }
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /**
+     * Mirror every selected Bone branch in one atomic operation. Overlapping selections
+     * are collapsed to their highest selected ancestor so no descendant is duplicated twice.
+     */
+    fun mirrorSelectedJointSubtrees(jointIds: Collection<String>, centerX: Float = 0f): Boolean {
+        if (!centerX.isFinite()) return false
+        val requestedIds = jointIds.filter { it.isNotBlank() }.distinct()
+        if (requestedIds.isEmpty()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val selected = requestedIds.map { id ->
+                rig.joints.firstOrNull { it.id == id } ?: return false
+            }
+            if (selected.any { it.role == RigJointRole.ROOT }) return false
+            val byId = rig.joints.associateBy { it.id }
+            val selectedIds = selected.map { it.id }.toSet()
+            val topLevelSelections = selected.filter { joint ->
+                var parent = joint.parentJointId?.let(byId::get)
+                val visited = mutableSetOf<String>()
+                var hasSelectedAncestor = false
+                while (parent != null && visited.add(parent.id)) {
+                    if (parent.id in selectedIds) { hasSelectedAncestor = true; break }
+                    parent = parent.parentJointId?.let(byId::get)
+                }
+                !hasSelectedAncestor
+            }
+            val byParent = rig.joints.groupBy { it.parentJointId }
+            val subtree = linkedMapOf<String, RigJoint>()
+            fun collect(id: String) {
+                if (subtree.containsKey(id)) return
+                val joint = byId[id] ?: return
+                subtree[id] = joint
+                byParent[id].orEmpty().forEach { collect(it.id) }
+            }
+            topLevelSelections.forEach { collect(it.id) }
+            if (subtree.isEmpty()) return false
+            val idMap = subtree.keys.associateWith { java.util.UUID.randomUUID().toString() }
+            fun mirrored(position: com.crafts3d.ph.scene.Vector3) =
+                com.crafts3d.ph.scene.Vector3(centerX * 2f - position.x, position.y, position.z)
+            val clones = subtree.values.map { joint ->
+                joint.copy(
+                    id = idMap.getValue(joint.id),
+                    name = joint.name + " Mirror",
+                    position = mirrored(joint.position),
+                    parentJointId = joint.parentJointId?.let { idMap[it] ?: it },
+                    sceneTreeParentId = joint.sceneTreeParentId?.let { idMap[it] ?: it },
+                    locked = false
+                )
+            }
+            val allJoints = rig.joints + clones
+            val parentIds = allJoints.mapNotNull { it.parentJointId }.toSet()
+            val normalizedJoints = allJoints.map { joint ->
+                when {
+                    joint.role == RigJointRole.ROOT -> joint
+                    joint.id in parentIds -> joint.copy(role = RigJointRole.MIDDLE)
+                    else -> joint.copy(role = RigJointRole.END)
+                }
+            }
+            val mirroredBoneHandles = rig.boneHandles.filter { it.sourceJointId in idMap }.map { handle ->
+                handle.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = handle.name + " Mirror",
+                    sourceJointId = idMap.getValue(handle.sourceJointId),
+                    position = mirrored(handle.position)
+                )
+            }
+            val mirroredIkHandles = rig.ikHandles.filter { it.targetJointId in idMap }.map { handle ->
+                handle.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = handle.name + " Mirror",
+                    targetJointId = idMap.getValue(handle.targetJointId),
+                    position = mirrored(handle.position)
+                )
+            }
+            val mirroredPoles = rig.poleTargets.filter { it.targetJointId in idMap }.map { pole ->
+                pole.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = pole.name + " Mirror",
+                    targetJointId = idMap.getValue(pole.targetJointId),
+                    position = mirrored(pole.position)
+                )
+            }
+            val updated = rig.copy(
+                joints = normalizedJoints,
+                ikHandles = rig.ikHandles + mirroredIkHandles,
+                poleTargets = rig.poleTargets + mirroredPoles,
+                boneHandles = rig.boneHandles + mirroredBoneHandles
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            val mirroredSelection = requestedIds.mapNotNull { idMap[it] }
+            selectedControlId = mirroredSelection.lastOrNull()
+            selectedJointIds.clear()
+            selectedJointIds.addAll(mirroredSelection)
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /** Mirror the selected bone and its complete descendant branch across the local X centerline. */
+    fun mirrorJointSubtree(jointId: String, centerX: Float = 0f): Boolean {
+        if (!centerX.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            if (selected.role == RigJointRole.ROOT && selected.locked) return false
+            val byParent = rig.joints.groupBy { it.parentJointId }
+            val subtree = mutableListOf<RigJoint>()
+            val visited = mutableSetOf<String>()
+            fun collect(id: String) {
+                if (!visited.add(id)) return
+                val joint = rig.joints.firstOrNull { it.id == id } ?: return
+                subtree += joint
+                byParent[id].orEmpty().forEach { collect(it.id) }
+            }
+            collect(jointId)
+            if (subtree.isEmpty()) return false
+            val idMap = subtree.associate { it.id to java.util.UUID.randomUUID().toString() }
+            val clones = subtree.map { joint ->
+                joint.copy(
+                    id = idMap.getValue(joint.id),
+                    name = joint.name + " Mirror",
+                    position = com.crafts3d.ph.scene.Vector3(
+                        centerX * 2f - joint.position.x, joint.position.y, joint.position.z
+                    ),
+                    parentJointId = if (joint.id == selected.id) selected.parentJointId
+                        else joint.parentJointId?.let { idMap[it] },
+                    sceneTreeParentId = joint.sceneTreeParentId?.let { idMap[it] ?: it },
+                    locked = false
+                )
+            }
+            val allJoints = rig.joints + clones
+            val parentIds = allJoints.mapNotNull { it.parentJointId }.toSet()
+            val normalizedJoints = allJoints.map { joint ->
+                when {
+                    joint.role == RigJointRole.ROOT -> joint
+                    joint.id in parentIds -> joint.copy(role = RigJointRole.MIDDLE)
+                    else -> joint.copy(role = RigJointRole.END)
+                }
+            }
+            val mirroredBoneHandles = rig.boneHandles.filter { it.sourceJointId in idMap }.map { handle ->
+                handle.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = handle.name + " Mirror",
+                    sourceJointId = idMap.getValue(handle.sourceJointId),
+                    position = com.crafts3d.ph.scene.Vector3(
+                        centerX * 2f - handle.position.x, handle.position.y, handle.position.z
+                    )
+                )
+            }
+            val mirroredIkHandles = rig.ikHandles.filter { it.targetJointId in idMap }.map { handle ->
+                handle.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = handle.name + " Mirror",
+                    targetJointId = idMap.getValue(handle.targetJointId),
+                    position = com.crafts3d.ph.scene.Vector3(
+                        centerX * 2f - handle.position.x, handle.position.y, handle.position.z
+                    )
+                )
+            }
+            val mirroredPoles = rig.poleTargets.filter { it.targetJointId in idMap }.map { pole ->
+                pole.copy(
+                    id = java.util.UUID.randomUUID().toString(),
+                    name = pole.name + " Mirror",
+                    targetJointId = idMap.getValue(pole.targetJointId),
+                    position = com.crafts3d.ph.scene.Vector3(
+                        centerX * 2f - pole.position.x, pole.position.y, pole.position.z
+                    )
+                )
+            }
+            val updated = rig.copy(
+                joints = normalizedJoints,
+                ikHandles = rig.ikHandles + mirroredIkHandles,
+                poleTargets = rig.poleTargets + mirroredPoles,
+                boneHandles = rig.boneHandles + mirroredBoneHandles
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            selectedControlId = idMap.getValue(selected.id)
+            selectedJointIds.clear()
+            selectedJointIds.add(idMap.getValue(selected.id))
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /**
      * Moves a selected joint in world space and carries all descendants by the
      * same delta, preserving the existing bone lengths and branch offsets.
@@ -108,7 +514,7 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
-            if (selected.role == RigJointRole.ROOT) return false
+            if (selected.role == RigJointRole.ROOT && selected.locked) return false
             val dx = position.x - selected.position.x
             val dy = position.y - selected.position.y
             val dz = position.z - selected.position.z

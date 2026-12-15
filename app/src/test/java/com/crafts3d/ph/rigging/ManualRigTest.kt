@@ -47,12 +47,14 @@ class ManualRigTest {
     }
 
     @Test
-    fun rejectsNonFinitePositionsAndInvalidRootLockState() {
+    fun rejectsNonFinitePositionsAndAllowsExplicitRootUnlock() {
         assertNull(ManualRig.create(Vector3(Float.NaN, 0f, 0f)))
 
         val rig = ManualRig.create(Vector3())!!
         val unlockedRoot = rig.copy(joints = rig.joints.map { it.copy(locked = false) })
-        assertFalse(unlockedRoot.isValid())
+        assertTrue(unlockedRoot.isValid())
+        val relockedRoot = unlockedRoot.copy(joints = unlockedRoot.joints.map { it.copy(locked = true) })
+        assertTrue(relockedRoot.isValid())
     }
 
     @Test
@@ -77,4 +79,42 @@ class ManualRigTest {
         val invalid = ManualRig(joints = listOf(root, first, second))
         assertFalse(invalid.isValid())
     }
+    @Test
+    fun createsIndependentBoneHandlesForEverySelectedBoneAtomically() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Bone 1")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Bone 2")!!
+            .appendJoint(Vector3(0f, 3f, 0f), "Bone 3")!!
+        val bone1 = rig.joints.single { it.name == "Bone 1" }
+        val bone3 = rig.joints.single { it.name == "Bone 3" }
+
+        val updated = rig.createBoneHandlesForJoints(listOf(bone1.id, bone3.id))
+        assertNotNull(updated)
+        assertEquals(listOf(bone1.id, bone3.id), updated!!.boneHandles.map { it.sourceJointId })
+        assertEquals(2, updated.boneHandles.size)
+        assertTrue(updated.boneHandles.none { handle -> updated.joints.any { it.id == handle.id } })
+        assertTrue(updated.isValid())
+
+        val alreadyHandled = updated.createBoneHandlesForJoints(listOf(bone1.id, bone3.id))
+        assertNull(alreadyHandled)
+        assertNull(rig.createBoneHandlesForJoints(listOf(bone1.id, rig.rootJoint!!.id)))
+        assertEquals(0, rig.boneHandles.size)
+    }
+
+    @Test
+    fun supportsAdditionalIndependentRootBranchesInOneRig() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Torso")!!
+            .addRootJoint(Vector3(2f, 1f, 0f), "Shoulder Root")!!
+        val shoulderRoot = rig.rootJoints.single { it.name == "Shoulder Root" }
+        val withShoulder = rig.appendJointTo(
+            shoulderRoot.id, Vector3(3f, 1f, 0f), "Shoulder Bone"
+        )!!
+
+        assertEquals(2, withShoulder.rootJoints.size)
+        assertEquals(2, withShoulder.endJoints.size)
+        assertEquals(shoulderRoot.id, withShoulder.joints.single { it.name == "Shoulder Bone" }.parentJointId)
+        assertTrue(withShoulder.isValid())
+    }
+
 }

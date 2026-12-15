@@ -62,4 +62,30 @@ class ManualRigSolverTest {
         assertEquals(null, ManualRigSolver.solve(rig, "missing"))
         assertEquals(null, ManualRigSolver.solve(rig, rig.ikHandles.single().id, maxIterations = 0))
     }
+    @Test
+    fun solvesSecondRootBranchWithoutMovingFirstRootOrItsBones() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Left Bone 1")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Left Bone 2")!!
+            .addRootJoint(Vector3(5f, 0f, 0f), "Right Root")!!
+        val rightRoot = rig.rootJoints.single { it.name == "Right Root" }
+        val withRightChain = rig.appendJointTo(rightRoot.id, Vector3(5f, 1f, 0f), "Right Bone 1")!!
+            .appendJointTo(rig.joints.last().id, Vector3(5f, 2f, 0f), "Right Bone 2")!!
+        val leftBranchBefore = withRightChain.joints.filter { it.id !in withRightChain.rootJoints.map { root -> root.id } &&
+            it.id !in withRightChain.joints.filter { joint -> joint.name.startsWith("Right") }.map { joint -> joint.id }
+        }.associate { it.id to it.position }
+        val targetId = withRightChain.joints.single { it.name == "Right Bone 2" }.id
+
+        val result = ManualRigSolver.solveToTarget(withRightChain, targetId, Vector3(6f, 1f, 0f))
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        assertEquals(Vector3(0f, 0f, 0f), solved.rootJoints.single { it.name == "Root Joint" }.position)
+        assertEquals(Vector3(5f, 0f, 0f), solved.rootJoints.single { it.name == "Right Root" }.position)
+        leftBranchBefore.forEach { (id, position) ->
+            assertEquals(position, solved.joints.single { it.id == id }.position)
+        }
+        assertTrue(solved.isValid())
+    }
+
 }

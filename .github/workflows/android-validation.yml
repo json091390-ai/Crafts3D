@@ -10,6 +10,7 @@ on:
   pull_request:
     branches:
       - baseline/build114
+      - feature/crafts3d-functional-ik-rigging
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:

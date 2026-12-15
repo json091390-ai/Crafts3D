@@ -18,52 +18,69 @@ class SceneTreeManager(
     fun toggleExpanded(id: String) { if (!collapsedIds.add(id)) collapsedIds.remove(id) }
     fun isExpanded(id: String): Boolean = id !in collapsedIds
 
+    private fun treeParentOf(id: String): String? {
+        val rig = manualRigSession?.snapshot()
+        rig?.joints?.firstOrNull { it.id == id }?.let { joint ->
+            return if (joint.sceneTreeParentOverride) joint.sceneTreeParentId
+            else joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) rig?.sceneObjectParentId else null
+        }
+        val item = scene.allObjects().firstOrNull { it.id == id } ?: return null
+        return if (item.sceneTreeParentOverride) item.sceneTreeParentId else item.parentId
+    }
+
+    private fun canReparentUnified(childId: String, parentId: String?): Boolean {
+        if (childId == parentId) return false
+        var cursor = parentId
+        val visited = mutableSetOf<String>()
+        while (cursor != null) {
+            if (cursor == childId || !visited.add(cursor)) return false
+            cursor = treeParentOf(cursor)
+        }
+        return true
+    }
+
     fun items(): List<SceneTreeItem> {
         val all = scene.allObjects()
         val selected = scene.selectedObjectId()
         val activeCamera = scene.activeCameraId()
-        val parentIds = all.mapNotNull { it.parentId }.toSet()
-        val visibleIds = if (searchQuery.isBlank()) null else all
-            .filter { it.name.contains(searchQuery, ignoreCase = true) }
-            .map { it.id }.toSet()
-        val byParent = all.groupBy { it.parentId }
-        val byId = all.associateBy { it.id }
-        val flat = mutableListOf<Triple<SceneObject, Int, List<String>>>()
-        val visited = mutableSetOf<String>()
+        val currentRig = manualRigSession?.snapshot()
+        val objectIds = all.map { it.id }.toSet()
+        val parentIds = (all.mapNotNull { if (it.sceneTreeParentOverride) it.sceneTreeParentId else it.parentId } +
+            currentRig?.joints.orEmpty().map { joint ->
+                if (joint.sceneTreeParentOverride) joint.sceneTreeParentId
+                else joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) currentRig?.sceneObjectParentId else null
+            }).filterNotNull().toSet()
 
-        fun append(parent: String?, depth: Int, ancestors: List<String>) {
-            byParent[parent].orEmpty().forEach { item ->
-                if (!visited.add(item.id)) return@forEach
-                if (visibleIds == null || item.id in visibleIds ||
-                    hasMatchingDescendant(item.id, byParent, visibleIds, mutableSetOf())
-                ) flat += Triple(item, depth, ancestors)
-                if (item.id !in collapsedIds) append(item.id, depth + 1, ancestors + item.id)
+        val queryMatches = if (searchQuery.isBlank()) objectIds else all
+            .filter { it.name.contains(searchQuery, ignoreCase = true) }.map { it.id }.toSet()
+        val visibleObjectIds = queryMatches.toMutableSet()
+        if (searchQuery.isNotBlank()) {
+            queryMatches.forEach { matched ->
+                var parent = treeParentOf(matched)
+                val visited = mutableSetOf<String>()
+                while (parent != null && visited.add(parent)) {
+                    if (parent in objectIds) visibleObjectIds += parent
+                    parent = treeParentOf(parent)
+                }
             }
         }
-        append(null, 0, emptyList())
-
-        val objectItems = flat.mapIndexed { index, entry ->
-            val item = entry.first
-            val depth = entry.second
-            val ancestors = entry.third
-            val ancestorContinues = ancestors.map { ancestorId ->
-                val ancestor = byId[ancestorId]
-                val hasLaterSibling = ancestor?.let { ancestorObject ->
-                    flat.drop(index + 1).any {
-                        it.first.parentId == ancestorObject.parentId && it.first.id != ancestorId
-                    }
-                } ?: false
-                val hasLaterDescendant = flat.drop(index + 1).any { ancestorId in it.third }
-                hasLaterSibling || hasLaterDescendant
-            }
+        val objectRows = all.filter { it.id in visibleObjectIds }.map { item ->
             SceneTreeItem(
-                item.id, item.name, item.type.name, item.parentId,
-                item.visible, item.locked, item.id == selected, depth,
-                item.id in parentIds, ancestorContinues,
-                !flat.drop(index + 1).any { it.first.parentId == item.parentId },
-                item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA && item.id == activeCamera
+                id = item.id,
+                name = item.name,
+                typeLabel = item.type.name,
+                parentId = if (item.sceneTreeParentOverride) item.sceneTreeParentId else item.parentId,
+                visible = item.visible,
+                locked = item.locked,
+                selected = item.id == selected,
+                depth = 0,
+                hasChildren = item.id in parentIds,
+                ancestorContinues = emptyList(),
+                isLastSibling = false,
+                activeCamera = item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA && item.id == activeCamera
             )
         }
+        val rigRows = rigItems()
         val lightItems = lights?.allLights().orEmpty()
             .filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
             .map { light ->
@@ -86,21 +103,58 @@ class SceneTreeManager(
                     isLight = true
                 )
             }
-        return objectItems + lightItems + rigItems()
+
+        val rowsByParent = (objectRows + rigRows).groupBy { it.parentId }
+        val combinedRows = mutableListOf<SceneTreeItem>()
+        val visited = mutableSetOf<String>()
+        fun append(parentId: String?, depth: Int, ancestors: List<String>) {
+            rowsByParent[parentId].orEmpty().forEachIndexed { index, row ->
+                if (!visited.add(row.id)) return@forEachIndexed
+                val siblings = rowsByParent[parentId].orEmpty()
+                val isLast = index == siblings.lastIndex
+                combinedRows += row.copy(
+                    depth = depth,
+                    hasChildren = row.hasChildren || row.id in parentIds,
+                    ancestorContinues = ancestors.map { ancestorId ->
+                        val ancestorRows = rowsByParent[treeParentOf(ancestorId)].orEmpty()
+                        ancestorRows.indexOfFirst { it.id == ancestorId } < ancestorRows.lastIndex
+                    },
+                    isLastSibling = isLast
+                )
+                if (row.id !in collapsedIds) append(row.id, depth + 1, ancestors + row.id)
+            }
+        }
+        append(null, 0, emptyList())
+        return combinedRows + lightItems
     }
 
     private fun rigItems(): List<SceneTreeItem> {
         val rig = manualRigSession?.snapshot() ?: return emptyList()
         val selectedId = manualRigSession.selectedId()
+        val selectedJointIds = manualRigSession.selectedJointIds().toSet()
         val query = searchQuery
-        val children = rig.joints.groupBy { it.parentJointId }
+        fun treeParent(joint: RigJoint): String? = when {
+            joint.sceneTreeParentOverride -> joint.sceneTreeParentId
+            joint.parentJointId != null -> joint.parentJointId
+            joint.role == RigJointRole.ROOT -> rig.sceneObjectParentId
+            else -> null
+        }
+        val children = rig.joints.groupBy(::treeParent)
         val handlesByJoint = rig.ikHandles.groupBy { it.targetJointId }
         val polesByJoint = rig.poleTargets.groupBy { it.targetJointId }
+        fun treeDepth(joint: RigJoint): Int {
+            var depth = 0
+            var parentId = treeParent(joint)
+            val visited = mutableSetOf<String>()
+            while (parentId != null && visited.add(parentId)) {
+                depth++
+                val parent = rig.joints.firstOrNull { it.id == parentId } ?: break
+                parentId = treeParent(parent)
+            }
+            return depth
+        }
         val result = mutableListOf<SceneTreeItem>()
-        val visited = mutableSetOf<String>()
-
-        fun append(joint: RigJoint, depth: Int) {
-            if (!visited.add(joint.id)) return
+        rig.joints.forEach { joint ->
             val descendants = children[joint.id].orEmpty()
             val controls = handlesByJoint[joint.id].orEmpty().map { it.id } +
                 polesByJoint[joint.id].orEmpty().map { it.id }
@@ -118,24 +172,23 @@ class SceneTreeManager(
                     RigJointRole.MIDDLE -> "JOINT"
                     RigJointRole.END -> "END JOINT"
                 },
-                parentId = joint.parentJointId,
+                parentId = treeParent(joint),
                 visible = true,
                 locked = joint.locked,
-                selected = selectedId == joint.id,
-                depth = depth,
+                selected = selectedId == joint.id || joint.id in selectedJointIds,
+                depth = treeDepth(joint),
                 hasChildren = descendants.isNotEmpty() || controls.isNotEmpty(),
-                ancestorContinues = List(depth) { false },
+                ancestorContinues = List(treeDepth(joint)) { false },
                 isLastSibling = false,
                 isRigElement = true
             )
             if (joint.id !in collapsedIds) {
-                descendants.forEach { append(it, depth + 1) }
                 rig.ikHandles.filter { it.targetJointId == joint.id }.forEach { handle ->
                     if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
                         id = handle.id, name = handle.name, typeLabel = "IK HANDLE",
                         parentId = joint.id, visible = true, locked = false,
-                        selected = selectedId == handle.id, depth = depth + 1,
-                        hasChildren = false, ancestorContinues = List(depth + 1) { false },
+                        selected = selectedId == handle.id, depth = treeDepth(joint) + 1,
+                        hasChildren = false, ancestorContinues = List(treeDepth(joint) + 1) { false },
                         isLastSibling = false, isRigElement = true
                     )
                 }
@@ -143,14 +196,13 @@ class SceneTreeManager(
                     if (query.isBlank() || pole.name.contains(query, true)) result += SceneTreeItem(
                         id = pole.id, name = pole.name, typeLabel = "POLE TARGET",
                         parentId = joint.id, visible = true, locked = false,
-                        selected = selectedId == pole.id, depth = depth + 1,
-                        hasChildren = false, ancestorContinues = List(depth + 1) { false },
+                        selected = selectedId == pole.id, depth = treeDepth(joint) + 1,
+                        hasChildren = false, ancestorContinues = List(treeDepth(joint) + 1) { false },
                         isLastSibling = false, isRigElement = true
                     )
                 }
             }
         }
-        rig.rootJoint?.let { append(it, 0) }
         rig.boneHandles.forEach { handle ->
             if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
                 id = handle.id, name = handle.name, typeLabel = "BONE HANDLE",
@@ -195,6 +247,17 @@ class SceneTreeManager(
             scene.selectObject(id)
         }
     }
+    /** Multi-select a Bone from its separate Scene Tree checkbox. */
+    fun toggleJointSelection(id: String): Boolean {
+        val session = manualRigSession ?: return false
+        val changed = session.toggleJointSelection(id)
+        if (changed) {
+            scene.clearSelection()
+            lights?.selectLight(null)
+        }
+        return changed
+    }
+
     fun toggleVisibility(id: String): Boolean {
         if (isRigElement(id)) return false
         return scene.performHistoryAction {
@@ -204,6 +267,10 @@ class SceneTreeManager(
         }
     }
     fun toggleLock(id: String): Boolean {
+        val joint = manualRigSession?.snapshot()?.joints?.firstOrNull { it.id == id }
+        if (joint != null) {
+            return joint.role == RigJointRole.ROOT && (manualRigSession?.toggleRootLock() ?: false)
+        }
         if (isRigElement(id)) return false
         return scene.performHistoryAction {
             val manager = lights
@@ -213,22 +280,53 @@ class SceneTreeManager(
     }
     fun canSetParent(id: String, parentId: String?): Boolean {
         val session = manualRigSession
-        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
-            if (parentId != null && session.snapshot()?.joints?.none { it.id == parentId } == true) return false
-            return session.canSetJointParent(id, parentId)
+        val rig = session?.snapshot()
+        val joint = rig?.joints?.firstOrNull { it.id == id }
+        if (joint != null) {
+            if (parentId != null && rig.joints.none { it.id == parentId }) {
+                val parent = scene.allObjects().firstOrNull { it.id == parentId } ?: return false
+                // Every Scene Object type can own a Bone in the editor hierarchy.
+            }
+            return canReparentUnified(id, parentId) &&
+                (session?.canSetJointSceneTreeParent(id, parentId) ?: false)
         }
-        return !isRigElement(id) && (parentId == null || !isRigElement(parentId)) &&
-            scene.canSetParent(id, parentId)
+        if (isRigElement(id)) return false
+        val sceneObject = scene.allObjects().firstOrNull { it.id == id } ?: return false
+        val parentIsJoint = parentId != null && rig?.joints?.any { it.id == parentId } == true
+        if (parentId != null && isRigElement(parentId) && !parentIsJoint) return false
+        if (!canReparentUnified(id, parentId)) return false
+        return when {
+            parentIsJoint -> true
+            parentId == null && sceneObject.sceneTreeParentOverride -> true
+            else -> scene.canSetParent(id, parentId)
+        }
     }
+
     fun setParent(id: String, parentId: String?): Boolean {
         val session = manualRigSession
-        if (session?.snapshot()?.joints?.any { it.id == id } == true) {
-            return if (parentId == null) session.unparentJoint(id)
-            else session.parentJoint(id, parentId)
+        val rig = session?.snapshot()
+        val joint = rig?.joints?.firstOrNull { it.id == id }
+        if (joint != null) {
+            if (!canSetParent(id, parentId)) return false
+            val parentIsSceneObject = parentId != null && scene.allObjects().any { it.id == parentId }
+            if (joint.role == RigJointRole.ROOT && !joint.sceneTreeParentOverride &&
+                (parentId == null || parentIsSceneObject)
+            ) return session?.setSceneObjectParent(parentId) == true
+            return session?.setJointSceneTreeParent(id, parentId) == true
         }
-        return if (!canSetParent(id, parentId)) false
-        else scene.performHistoryAction { scene.setParent(id, parentId) }
+        if (!canSetParent(id, parentId)) return false
+        val parentIsJoint = parentId != null && rig?.joints?.any { it.id == parentId } == true
+        val sceneObject = scene.allObjects().firstOrNull { it.id == id } ?: return false
+        return scene.performHistoryAction {
+            when {
+                parentIsJoint -> scene.setSceneTreeParentOverride(id, parentId)
+                parentId == null && sceneObject.sceneTreeParentOverride ->
+                    scene.setSceneTreeParentOverride(id, null)
+                else -> scene.setParent(id, parentId)
+            }
+        }
     }
+
     fun rename(id: String, name: String): Boolean {
         if (isRigElement(id)) return false
         val light = lights?.allLights()?.firstOrNull { it.id == id }
