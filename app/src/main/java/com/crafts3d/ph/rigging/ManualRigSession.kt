@@ -69,7 +69,7 @@ class ManualRigSession {
             val rig = activeRig ?: return false
             if (controlId != null && !containsControl(rig, controlId)) return false
             if (selectedControlId == controlId &&
-                (controlId == null || selectedJointIds == setOf(controlId))) return true
+                (selectedJointIds.isEmpty() || (controlId != null && selectedJointIds == setOf(controlId)))) return true
             selectedControlId = controlId
             selectedJointIds.clear()
             if (controlId != null && rig.joints.any {
@@ -231,7 +231,15 @@ class ManualRigSession {
             )
             if (!updated.isValid()) return false
             activeRig = updated
-            if (selectedControlId == jointId) selectedControlId = parentId
+            if (selectedControlId == jointId) {
+                selectedControlId = parentId
+                selectedJointIds.clear()
+                if (updatedJoints.any { it.id == parentId && it.role != RigJointRole.ROOT }) {
+                    selectedJointIds.add(parentId)
+                }
+            } else {
+                selectedJointIds.remove(jointId)
+            }
             true
         }
         if (changed) notifyListeners()
@@ -317,6 +325,8 @@ class ManualRigSession {
             if (!updated.isValid()) return false
             activeRig = updated
             selectedControlId = idMap.getValue(selected.id)
+            selectedJointIds.clear()
+            selectedJointIds.add(idMap.getValue(selected.id))
             true
         }
         if (changed) notifyListeners()
