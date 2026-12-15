@@ -292,12 +292,37 @@ object ManualRigValidator {
         if (rig.joints.map { it.id }.any { it.isBlank() } ||
             rig.joints.map { it.id }.distinct().size != rig.joints.size
         ) return false
-        if (rig.joints.any { it.name.isBlank() || !it.position.isFinite() }) return false
+        if (rig.joints.any {
+                it.name.isBlank() || !it.position.isFinite() ||
+                    it.sceneTreeParentId?.isBlank() == true ||
+                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null) ||
+                    (it.sceneTreeParentOverride && it.role == RigJointRole.ROOT)
+            }) return false
 
         val roots = rig.joints.filter { it.role == RigJointRole.ROOT }
         if (roots.isEmpty() || roots.any { it.parentJointId != null }) return false
 
         val byId = rig.joints.associateBy { it.id }
+
+        // Validate the independent Scene Tree graph without altering IK parent links.
+        for (joint in rig.joints) {
+            val visitedTreeIds = mutableSetOf<String>()
+            var treeParentId: String? = if (joint.sceneTreeParentOverride) {
+                joint.sceneTreeParentId
+            } else {
+                joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) rig.sceneObjectParentId else null
+            }
+            while (treeParentId != null) {
+                if (treeParentId == joint.id || !visitedTreeIds.add(treeParentId)) return false
+                val treeParent = byId[treeParentId] ?: break // A Scene Object is an external tree parent.
+                treeParentId = if (treeParent.sceneTreeParentOverride) {
+                    treeParent.sceneTreeParentId
+                } else {
+                    treeParent.parentJointId ?: if (treeParent.role == RigJointRole.ROOT) rig.sceneObjectParentId else null
+                }
+            }
+        }
+
         if (rig.joints.any { joint ->
                 joint.role != RigJointRole.ROOT &&
                     (joint.parentJointId == null || joint.parentJointId !in byId || joint.parentJointId == joint.id)
