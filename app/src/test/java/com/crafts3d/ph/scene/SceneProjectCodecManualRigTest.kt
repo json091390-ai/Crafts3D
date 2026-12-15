@@ -11,10 +11,12 @@ class SceneProjectCodecManualRigTest {
     @Test fun roundTripsManualRigJointsAndControls() {
         val identity = ProjectIdentity.create("Rig Persistence")
         val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)
-        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val chain = ManualRig.create(Vector3(0f, 0f, 0f))!!
             .appendJoint(Vector3(0f, 1f, 0f))!!
             .appendJoint(Vector3(0f, 2f, 0f))!!
-            .createIkHandle(Vector3(1f, 2f, 0f))!!\n            .createBoneHandleForJoint(\n                endJointId = "", position = Vector3()\n            )!!
+        val endId = chain.endJoints.single().id
+        val rig = chain.createIkHandle(Vector3(1f, 2f, 0f))!!
+            .createBoneHandleForJoint(endId, Vector3(1.4f, 2f, 0f), "LeftHandleBone")!!
         val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
