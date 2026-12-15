@@ -225,4 +225,26 @@ class ManualRigSessionTest {
         }
         assertTrue(updated.isValid())
     }
+    @Test
+    fun oneSourceJointCannotHaveMultipleBoneHandles() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val chain = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = chain.joints.last()
+        val withHandle = chain.createBoneHandleForJoint(
+            source.id, Vector3(0.4f, 1f, 0f), "LeftHandleBone"
+        )!!
+        assertNull(
+            withHandle.createBoneHandleForJoint(
+                source.id, Vector3(0.5f, 1f, 0f), "DuplicateHandle"
+            )
+        )
+        val duplicate = withHandle.copy(
+            boneHandles = withHandle.boneHandles + withHandle.boneHandles.single().copy(
+                id = "duplicate-control-id",
+                name = "DuplicateHandle"
+            )
+        )
+        assertFalse(duplicate.isValid())
+    }
+
 }
