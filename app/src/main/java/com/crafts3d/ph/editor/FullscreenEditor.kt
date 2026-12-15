@@ -96,6 +96,20 @@ class FullscreenEditor(
     private var manualRigParentWorldMatrix: FloatArray? = null
     /** Last rig joint positions used to propagate bone motion to Scene Tree children. */
     private var manualRigJointWorldPositions: Map<String, com.crafts3d.ph.scene.Vector3> = emptyMap()
+    /** Bone Handle IK changes joint direction, but must not rotate attached Scene Objects. */
+    private var suppressManualRigBoneChildRotation = false
+
+    private fun moveBoneHandlePreservingChildOrientation(
+        handleId: String,
+        position: com.crafts3d.ph.scene.Vector3
+    ): Boolean {
+        suppressManualRigBoneChildRotation = true
+        return try {
+            manualRigSession.moveBoneHandle(handleId, position)
+        } finally {
+            suppressManualRigBoneChildRotation = false
+        }
+    }
     /** Shape chosen when ROOT was created; retained while rig selection clears scene selection. */
     private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
@@ -487,7 +501,7 @@ class FullscreenEditor(
                                 axisDrag.startPosition.z + hit.worldAxisZ * worldDelta
                             )
                             val moved = if (axisDrag.isBoneHandle) {
-                                manualRigSession.moveBoneHandle(axisDrag.jointId, targetPosition)
+                                moveBoneHandlePreservingChildOrientation(axisDrag.jointId, targetPosition)
                             } else {
                                 manualRigSession.moveJoint(axisDrag.jointId, targetPosition)
                             }
@@ -512,7 +526,7 @@ class FullscreenEditor(
                                     hit.z + drag.grabOffset.z
                                 )
                                 val moved = if (drag.isBoneHandle) {
-                                    manualRigSession.moveBoneHandle(drag.handleId, targetPosition)
+                                    moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
                                 } else {
                                     manualRigSession.moveIkHandle(drag.handleId, targetPosition)
                                 }
@@ -660,7 +674,9 @@ class FullscreenEditor(
             context = context,
             scene = scene,
             onSelectionChanged = {
-                // Selecting a camera for editing never changes the Active Camera.
+                // Scene Tree selection may target a virtual Bone rather than a SceneObject.
+                // Refresh the rig inspector first; ordinary object selection clears rig mode.
+                refreshManualRigTransformInspector()
                 syncCameraFocusToSelection()
                 refreshSelectionState()
             },
@@ -4281,6 +4297,19 @@ class FullscreenEditor(
                 val parentNew = joint.parentJointId?.let { currentById[it]?.position }
                 val delta = FloatArray(16)
                 Matrix.setIdentityM(delta, 0)
+                if (suppressManualRigBoneChildRotation) {
+                    // Bone Handle dragging is a positional IK operation. Carry attached
+                    // objects with the Bone's translation only; do not inherit the
+                    // transient segment-direction rotation produced by the IK solver.
+                    Matrix.translateM(
+                        delta, 0,
+                        deltaPosition.x - oldPosition.x,
+                        deltaPosition.y - oldPosition.y,
+                        deltaPosition.z - oldPosition.z
+                    )
+                    jointDeltas[joint.id] = delta
+                    return@forEach
+                }
                 if (parentOld != null && parentNew != null) {
                     val oldX = oldPosition.x - parentOld.x
                     val oldY = oldPosition.y - parentOld.y
