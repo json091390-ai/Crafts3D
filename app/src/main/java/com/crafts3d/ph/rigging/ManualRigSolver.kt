@@ -11,10 +11,29 @@ object ManualRigSolver {
     data class Result(val rig: ManualRig, val reachedTarget: Boolean, val iterations: Int)
 
     fun solve(rig: ManualRig, handleId: String, maxIterations: Int = 24, tolerance: Float = 0.001f): Result? {
-        if (!rig.isValid() || maxIterations <= 0 || !tolerance.isFinite() || tolerance <= 0f) return null
+        if (!rig.isValid()) return null
         val handle = rig.ikHandles.firstOrNull { it.id == handleId } ?: return null
+        return solveToTarget(rig, handle.targetJointId, handle.position, maxIterations, tolerance)
+    }
+
+    /**
+     * Solves the root-to-joint chain toward an arbitrary world-space target.
+     * Used by independent Bone Handles without creating or conflating an IK Handle.
+     * Only joints on the selected ancestry chain are repositioned; sibling branches
+     * are left untouched. The root anchor and every chain segment length are preserved.
+     */
+    fun solveToTarget(
+        rig: ManualRig,
+        targetJointId: String,
+        target: Vector3,
+        maxIterations: Int = 24,
+        tolerance: Float = 0.001f
+    ): Result? {
+        if (!rig.isValid() || !target.x.isFinite() || !target.y.isFinite() ||
+            !target.z.isFinite() || maxIterations <= 0 || !tolerance.isFinite() || tolerance <= 0f
+        ) return null
         val byId = rig.joints.associateBy { it.id }
-        val end = byId[handle.targetJointId] ?: return null
+        val end = byId[targetJointId] ?: return null
         val chain = mutableListOf<RigJoint>()
         var current: RigJoint? = end
         while (current != null) {
@@ -29,7 +48,6 @@ object ManualRigSolver {
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
         val root = points.first()
         val totalLength = lengths.sum()
-        val target = handle.position
         if (distance(root, target) >= totalLength) {
             val direction = normalized(subtract(target, root)) ?: return null
             for (i in 1 until points.size) points[i] = add(points[i - 1], scale(direction, lengths[i - 1]))
