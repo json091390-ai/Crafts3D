@@ -34,7 +34,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 12
+    const val CURRENT_SCHEMA_VERSION = 13
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -206,7 +206,9 @@ object SceneProjectCodec {
                     .put("position", vectorJson(joint.position))
                     .put("parentJointId", joint.parentJointId ?: JSONObject.NULL)
                     .put("role", joint.role.name)
-                    .put("locked", joint.locked))
+                    .put("locked", joint.locked)
+                    .put("sceneTreeParentOverride", joint.sceneTreeParentOverride)
+                    .put("sceneTreeParentId", joint.sceneTreeParentId ?: JSONObject.NULL))
             }
         }
         val handles = JSONArray().apply {
@@ -249,7 +251,11 @@ object SceneProjectCodec {
                 id = item.optString("id"), name = item.optString("name"),
                 position = readVector(item.optJSONObject("position") ?: return null),
                 parentJointId = if (parent == null || parent === JSONObject.NULL) null else parent as? String ?: return null,
-                role = role, locked = item.optBoolean("locked", false)
+                role = role, locked = item.optBoolean("locked", false),
+                sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
+                sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
+                }
             )
         }
         val handles = ArrayList<RigIkHandle>(handlesJson.length())
