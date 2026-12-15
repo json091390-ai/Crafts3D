@@ -122,6 +122,53 @@ class ManualRigSession {
             rig.copy(joints = reparentedJoints(rig, jointId, parentId)).isValid()
         }
 
+    /**
+     * Scene Tree parenting is intentionally separate from the IK connection graph.
+     * Reparenting a Bone here never rewires its solver chain or changes its world pose.
+     * parentId may identify another Bone, a valid Scene Object (validated by the tree
+     * manager), or null to place the Bone at Scene Tree root.
+     */
+    fun canSetJointSceneTreeParent(jointId: String, parentId: String?): Boolean =
+        synchronized(lock) {
+            val rig = activeRig ?: return@synchronized false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return@synchronized false
+            if (joint.role == RigJointRole.ROOT || parentId == jointId) return@synchronized false
+            if (joint.sceneTreeParentOverride && joint.sceneTreeParentId == parentId) return@synchronized false
+            val byId = rig.joints.associateBy { it.id }
+            var cursorId = parentId
+            val visited = mutableSetOf<String>()
+            while (cursorId != null) {
+                if (cursorId == jointId || !visited.add(cursorId)) return@synchronized false
+                val cursor = byId[cursorId] ?: break
+                cursorId = if (cursor.sceneTreeParentOverride) {
+                    cursor.sceneTreeParentId
+                } else {
+                    cursor.parentJointId ?: if (cursor.role == RigJointRole.ROOT) rig.sceneObjectParentId else null
+                }
+            }
+            true
+        }
+
+    fun setJointSceneTreeParent(jointId: String, parentId: String?): Boolean {
+        if (!canSetJointSceneTreeParent(jointId, parentId)) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val index = rig.joints.indexOfFirst { it.id == jointId }
+            if (index < 0) return false
+            val updatedJoints = rig.joints.toMutableList()
+            updatedJoints[index] = updatedJoints[index].copy(
+                sceneTreeParentOverride = true,
+                sceneTreeParentId = parentId
+            )
+            val updated = rig.copy(joints = updatedJoints)
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun parentJoint(jointId: String, parentJointId: String): Boolean =
         setJointParentInternal(jointId, parentJointId)
 
