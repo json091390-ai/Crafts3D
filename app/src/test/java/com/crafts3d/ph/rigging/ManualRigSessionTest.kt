@@ -54,6 +54,27 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun boneMultiSelectionCanBeToggledAndSelectingControlClearsIt() {
+        val root = ManualRig.create(Vector3())!!
+        val first = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = first.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val bones = rig.joints.filter { it.role != RigJointRole.ROOT }
+
+        assertTrue(session.toggleJointSelection(bones[0].id))
+        assertTrue(session.toggleJointSelection(bones[1].id))
+        assertEquals(listOf(bones[0].id, bones[1].id), session.selectedJointIds())
+        assertEquals(bones[1].id, session.selectedId())
+        assertTrue(session.toggleJointSelection(bones[1].id))
+        assertEquals(listOf(bones[0].id), session.selectedJointIds())
+        assertEquals(bones[0].id, session.selectedId())
+        assertFalse(session.toggleJointSelection(root.rootJoint!!.id))
+        assertTrue(session.select(bones[1].id))
+        assertEquals(listOf(bones[1].id), session.selectedJointIds())
+    }
+
+    @Test
     fun movingIkHandleUpdatesOnlyTheIndependentHandle() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
