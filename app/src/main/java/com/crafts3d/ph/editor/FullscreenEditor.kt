@@ -4060,11 +4060,26 @@ class FullscreenEditor(
             }
         }
         addAction("DETACH", GlossyIcon.MOVE) {
-            if (manualRigSession.setSceneObjectParent(null)) {
-                Toast.makeText(context, "ROOT BONES detached — child Bones preserved", Toast.LENGTH_SHORT).show()
+            val binding = manualRigSkinBinding
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty {
+                listOfNotNull(manualRigSession.selectedId())
+            }
+            val attachedSelection = selectedIds.filter { it in binding?.attachedPointControlIds.orEmpty() }
+            if (binding != null && attachedSelection.isNotEmpty()) {
+                val updatedBinding = binding.withoutPointControls(attachedSelection)
+                if (scene.updateMeshPositions(binding.objectId, binding.originalMesh())) {
+                    manualRigSkinBinding = updatedBinding
+                    if (updatedBinding != null) manualRigSession.snapshot()?.let(::applyManualRigSkinning)
+                    Toast.makeText(context, "Detached " + attachedSelection.size + " Independent Bone(s) from the Shape", Toast.LENGTH_SHORT).show()
+                    glView.requestRender()
+                } else {
+                    Toast.makeText(context, "Could not restore the mesh while detaching Bones", Toast.LENGTH_SHORT).show()
+                }
+            } else if (manualRigSession.setSceneObjectParent(null)) {
+                Toast.makeText(context, "ROOT BONES detached from the Shape — Child Bones preserved", Toast.LENGTH_SHORT).show()
                 glView.requestRender()
             } else {
-                Toast.makeText(context, "No ROOT BONES to detach", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Select attached Independent Bones or a linked Root Bone first", Toast.LENGTH_SHORT).show()
             }
         }
         addAction("HANDLE", GlossyIcon.TRANSFORM) {
