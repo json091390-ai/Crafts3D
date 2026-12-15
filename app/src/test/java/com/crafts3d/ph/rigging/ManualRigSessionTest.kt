@@ -332,4 +332,25 @@ class ManualRigSessionTest {
         assertEquals(hand.position, updated.joints.single { it.id == hand.id }.position)
     }
 
+    @Test
+    fun linkedRigWorldTransformMovesBonesAndIndependentControlsTogether() {
+        val rig = rigWithHandle().copy(sceneObjectParentId = "shape-parent")
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.transformWorldPositions { position ->
+            Vector3(position.x + 3f, position.y + 2f, position.z - 1f)
+        })
+        val updated = session.snapshot()!!
+        assertEquals("shape-parent", updated.sceneObjectParentId)
+        rig.joints.forEach { original ->
+            val moved = updated.joints.single { it.id == original.id }
+            assertEquals(Vector3(original.position.x + 3f, original.position.y + 2f, original.position.z - 1f), moved.position)
+        }
+        rig.ikHandles.forEach { original ->
+            val moved = updated.ikHandles.single { it.id == original.id }
+            assertEquals(Vector3(original.position.x + 3f, original.position.y + 2f, original.position.z - 1f), moved.position)
+        }
+    }
+
 }
