@@ -177,6 +177,13 @@ object SceneProjectCodec {
         val objectIds = restored.map { it.id }.toSet()
         if (lights.any { it.parentObjectId != null && it.parentObjectId !in objectIds }) return null
         if (activeCameraId != null && restored.none { it.id == activeCameraId && it.type == SceneObjectType.CAMERA }) return null
+        if (manualRig?.sceneObjectParentId != null) {
+            val parentObject = restored.firstOrNull { it.id == manualRig.sceneObjectParentId } ?: return null
+            if (parentObject.type != SceneObjectType.SHAPE &&
+                parentObject.type != SceneObjectType.OBJECT &&
+                parentObject.type != SceneObjectType.CHARACTER
+            ) return null
+        }
         val pathMotionTargetIds = restored.asSequence().filter { it.type != SceneObjectType.GROUP && !(it.type == SceneObjectType.CAMERA && it.id == CameraPerspectiveState.DEFAULT_CAMERA_ID) }.map { it.id }.toSet()
         if (!pathMotion.isValid(pathMotionTargetIds)) return null
         if (animation.activeStateId != null) {
