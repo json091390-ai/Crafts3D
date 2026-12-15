@@ -18,6 +18,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -384,6 +385,7 @@ class FullscreenEditor(
                                 if (selected) {
                                     renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
                                     val liveRigForHandle = manualRigSession.snapshot()
+                                    refreshManualRigTransformInspector(liveRigForHandle)
                                     val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
                                     val boneHandle = liveRigForHandle?.boneHandles?.firstOrNull { it.id == rigHitId }
                                     val controlPosition = handle?.position ?: boneHandle?.position
@@ -457,6 +459,7 @@ class FullscreenEditor(
                                 if (liveRig != null) {
                                     renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
                                     applyManualRigSkinning(liveRig)
+                                    refreshManualRigTransformInspector(liveRig)
                                     glView.requestRender()
                                 }
                             }
@@ -483,6 +486,7 @@ class FullscreenEditor(
                                 if (liveRig != null) {
                                     renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
                                     applyManualRigSkinning(liveRig)
+                                    refreshManualRigTransformInspector(liveRig)
                                     glView.requestRender()
                                 }
                             }
@@ -3837,6 +3841,25 @@ class FullscreenEditor(
     }
 
 
+    private fun refreshManualRigTransformInspector(rig: ManualRig? = manualRigSession.snapshot()) {
+        if (!::transformInspector.isInitialized) return
+        val joint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+        if (joint == null) {
+            transformInspector.clearRigJoint()
+            return
+        }
+        transformInspector.showRigJoint(joint.name, joint.position) { position ->
+            if (manualRigSession.moveJoint(joint.id, position)) {
+                val updated = manualRigSession.snapshot()
+                if (updated != null) {
+                    renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
+                    glView.requestRender()
+                    refreshManualRigTransformInspector(updated)
+                }
+            }
+        }
+    }
+
     /** Floating, functional Manual IK controls for the live 3D viewport. */
     private fun buildManualRigControls(): ScrollView {
         val panel = LinearLayout(context).apply {
@@ -3847,39 +3870,45 @@ class FullscreenEditor(
             elevation = dp(8).toFloat()
         }
 
-        fun addAction(
-            label: String,
-            icon: GlossyIcon = GlossyIcon.TRANSFORM,
-            action: () -> Unit
-        ) {
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+        val grid = GridLayout(context).apply {
+            columnCount = 3
+            rowCount = 4
+            alignmentMode = GridLayout.ALIGN_BOUNDS
+            useDefaultMargins = false
+        }
+
+        fun addAction(label: String, icon: GlossyIcon = GlossyIcon.TRANSFORM, iconOnly: Boolean = false, action: () -> Unit) {
+            val tile = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
-                setPadding(dp(2), 0, dp(8), 0)
-                setOnClickListener { action() }
+                setPadding(dp(2), dp(3), dp(2), dp(3))
+                background = roundedBackground(Color.argb(185, 38, 51, 70), 7)
                 contentDescription = label
+                setOnClickListener { action() }
             }
-            val button = GlossyIconView(
-                context, icon, label,
-                graphicSizeDp = 20f,
-                minimumTouchTargetDp = 44
-            ).apply {
+            val glyph = GlossyIconView(context, icon, label, graphicSizeDp = if (iconOnly) 20f else 17f, minimumTouchTargetDp = 32).apply {
                 isClickable = false
                 isFocusable = false
             }
-            val title = TextView(context).apply {
-                text = label
-                textSize = 12f
-                setTextColor(Color.rgb(230, 237, 248))
-                gravity = Gravity.CENTER_VERTICAL
-                maxLines = 1
-                setPadding(dp(8), 0, 0, 0)
+            tile.addView(glyph, LinearLayout.LayoutParams(dp(34), dp(if (iconOnly) 38 else 30)))
+            if (!iconOnly) {
+                val title = TextView(context).apply {
+                    text = label
+                    textSize = 8.5f
+                    setTextColor(Color.rgb(230, 237, 248))
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    includeFontPadding = false
+                }
+                tile.addView(title, LinearLayout.LayoutParams(-1, dp(17)))
             }
-            row.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)))
-            row.addView(title, LinearLayout.LayoutParams(0, dp(44), 1f))
-            panel.addView(row, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))
+            grid.addView(tile, GridLayout.LayoutParams().apply {
+                width = dp(67)
+                height = dp(55)
+                setMargins(dp(2), dp(2), dp(2), dp(2))
+            })
         }
 
         fun activateRig(rig: ManualRig) {
@@ -4014,25 +4043,6 @@ class FullscreenEditor(
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-            }
-        }
-        addAction("IK HANDLE", GlossyIcon.MOVE) {
-            val rig = manualRigSession.snapshot()
-            val selected = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
-            val tip = selected?.takeIf { it.role == com.crafts3d.ph.rigging.RigJointRole.END }
-                ?: rig?.endJoints?.singleOrNull()
-            val handlePosition = tip?.position?.let {
-                com.crafts3d.ph.scene.Vector3(it.x + 0.65f, it.y, it.z)
-            }
-            val updated = if (rig != null && tip != null && handlePosition != null) {
-                rig.createIkHandleForJoint(tip.id, handlePosition)
-            } else null
-            if (updated == null) {
-                Toast.makeText(context, "Select an END Bone before creating an IK HANDLE", Toast.LENGTH_SHORT).show()
-            } else {
-                activateRig(updated)
-                updated.ikHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
-                Toast.makeText(context, "IK HANDLE created — drag the green control", Toast.LENGTH_SHORT).show()
             }
         }
         addAction("LOCK", GlossyIcon.LOCK) {
@@ -4175,22 +4185,18 @@ class FullscreenEditor(
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("CLOSE", GlossyIcon.CLOSE) {
+        addAction("CLOSE", GlossyIcon.CLOSE, iconOnly = true) {
             if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
         }
+        panel.addView(grid, LinearLayout.LayoutParams(dp(219), LayoutParams.WRAP_CONTENT))
         return ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             isFillViewport = false
             clipToPadding = false
-            setPadding(dp(8), 0, dp(8), 0)
-            addView(panel, android.view.ViewGroup.LayoutParams(
-                dp(168),
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            addView(panel, android.view.ViewGroup.LayoutParams(dp(235), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
-
-    /** Converts the rig's world-space joints into the bound object's local space. */
     private fun manualRigJointPositionsInObjectSpace(
         objectId: String,
         rig: ManualRig
@@ -4379,9 +4385,9 @@ class FullscreenEditor(
         glView.requestRender()
     }
 
-    private fun manualRigControlsParams() = LayoutParams(dp(184), dp(280)).apply {
-        gravity = Gravity.TOP or Gravity.START
-        setMargins(dp(8), dp(62), 0, 0)
+    private fun manualRigControlsParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP or Gravity.END
+        setMargins(0, dp(62), dp(10), 0)
     }
 
     private fun buildHint(): View {
