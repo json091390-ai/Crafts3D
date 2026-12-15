@@ -159,6 +159,8 @@ data class ManualRig(
         if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
         val source = joints.firstOrNull { it.id == sourceJointId } ?: return null
         if (source.role == RigJointRole.ROOT) return null
+        // Each source joint may have only one independent Bone Handle control.
+        if (boneHandles.any { it.sourceJointId == source.id }) return null
         if (joints.any { it.id == id } || ikHandles.any { it.id == id } ||
             poleTargets.any { it.id == id } || boneHandles.any { it.id == id }) return null
         val handle = RigBoneHandle(id, name.trim(), source.id, position)
