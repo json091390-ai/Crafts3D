@@ -4033,9 +4033,23 @@ class FullscreenEditor(
             val selectedJoint = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
             if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
                 Toast.makeText(context, "Select a child Bone to delete", Toast.LENGTH_SHORT).show()
-            } else if (manualRigSession.deleteJoint(selectedJoint.id)) {
-                Toast.makeText(context, "Selected Bone deleted — child Bones preserved", Toast.LENGTH_SHORT).show()
-                glView.requestRender()
+            } else {
+                // Scene Tree children attached to this Bone must not retain a dangling
+                // parent ID after the Bone is removed. Reparent only those direct
+                // editor-tree children to the deleted Bone's former parent.
+                val formerParentId = selectedJoint.parentJointId
+                val attachedSceneChildren = scene.allObjects().filter {
+                    it.sceneTreeParentOverride && it.sceneTreeParentId == selectedJoint.id
+                }
+                if (manualRigSession.deleteJoint(selectedJoint.id)) {
+                    attachedSceneChildren.forEach { child ->
+                        scene.setSceneTreeParentOverride(child.id, formerParentId)
+                    }
+                    Toast.makeText(context, "Selected Bone deleted — child Bones and attached objects preserved", Toast.LENGTH_SHORT).show()
+                    glView.requestRender()
+                } else {
+                    Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
+                }
             } else {
                 Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
             }
