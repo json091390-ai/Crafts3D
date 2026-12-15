@@ -217,37 +217,19 @@ class ManualRigSession {
     }
 
     /**
-     * Moves a Bone Handle and translates its bound source-bone subtree by the
-     * same world-space delta. The control remains at its own offset position.
+     * Moves an independent Bone Handle as an IK target. FABRIK solves only the
+     * bound joint's root ancestry chain; the root stays anchored, segment lengths
+     * remain fixed, and sibling branches are not translated with the target.
      */
     fun moveBoneHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
-            val source = rig.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
-            if (source.role == RigJointRole.ROOT) return false
-            val dx = position.x - handle.position.x
-            val dy = position.y - handle.position.y
-            val dz = position.z - handle.position.z
-            val byParent = rig.joints.groupBy { it.parentJointId }
-            val affected = mutableSetOf<String>()
-            fun collect(id: String) {
-                if (!affected.add(id)) return
-                byParent[id].orEmpty().forEach { collect(it.id) }
-            }
-            // Move the selected bone segment as a unit: include its parent joint
-            // and the selected joint subtree so the controlled segment keeps its length.
-            collect(source.parentJointId ?: source.id)
-            val updated = rig.copy(
-                joints = rig.joints.map { joint ->
-                    if (joint.id !in affected) joint else joint.copy(
-                        position = com.crafts3d.ph.scene.Vector3(
-                            joint.position.x + dx, joint.position.y + dy, joint.position.z + dz
-                        )
-                    )
-                },
-                boneHandles = rig.boneHandles.map { current ->
+            val solved = ManualRigSolver.solveToTarget(rig, handle.sourceJointId, position)?.rig
+                ?: return false
+            val updated = solved.copy(
+                boneHandles = solved.boneHandles.map { current ->
                     if (current.id == handleId) current.copy(position = position) else current
                 }
             )
