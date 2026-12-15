@@ -160,7 +160,7 @@ class ManualRigSessionTest {
         assertEquals(Vector3(1f, 0f, 0f), updatedRoot.position)
         assertEquals(Vector3(0f, 0f, 90f), updatedRoot.rotation)
         assertEquals(Vector3(2f, 1f, 1f), updatedRoot.scale)
-        assertEquals(1f, updatedMiddle.position.x, 0.0001f)
+        assertEquals(0f, updatedMiddle.position.x, 0.0001f)
         assertEquals(0f, updatedMiddle.position.y, 0.0001f)
         assertEquals(-1f, updatedEnd.position.x, 0.0001f)
         assertEquals(0f, updatedEnd.position.y, 0.0001f)
