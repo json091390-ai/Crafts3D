@@ -166,4 +166,35 @@ class ManualRigSessionTest {
         session.setRig(null)
         assertEquals(2, notifications)
     }
+
+    @Test
+    fun movingBoneHandleMovesBoundBoneSubtreeAndKeepsControlOffset() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val first = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = first.appendJoint(Vector3(0f, 2f, 0f))!!
+        val source = rig.endJoints.single()
+        val withHandle = rig.createBoneHandleForJoint(
+            source.id, Vector3(0.45f, 2f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandle))
+        val handle = withHandle.boneHandles.single()
+        val next = Vector3(1.45f, 2f, 0f)
+
+        assertTrue(session.moveBoneHandle(handle.id, next))
+
+        val updated = session.snapshot()!!
+        val movedSource = updated.joints.single { it.id == source.id }
+        val movedParent = updated.joints.single { it.id == source.parentJointId }
+        assertEquals(next, updated.boneHandles.single().position)
+        assertEquals(Vector3(1f, 2f, 0f), movedSource.position)
+        assertEquals(Vector3(1f, 1f, 0f), movedParent.position)
+        assertEquals(1f, kotlin.math.sqrt(
+            (movedSource.position.x - movedParent.position.x).let { it * it } +
+                (movedSource.position.y - movedParent.position.y).let { it * it } +
+                (movedSource.position.z - movedParent.position.z).let { it * it }
+        ), 0.0001f)
+        assertTrue(updated.isValid())
+    }
+
 }
