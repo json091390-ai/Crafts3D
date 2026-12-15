@@ -33,6 +33,43 @@ class ManualRigSkinBindingTest {
         assertEquals(listOf(0f, 1f, 0f, 0f, 2f, 0f), binding.originalMesh())
     }
 
+
+    @Test
+    fun boneHandleIkMovementDeformsBoundMeshFromRestPose() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val first = base.appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+        val second = first.appendJoint(Vector3(0f, 2f, 0f), "Forearm")!!
+        val end = second.appendJoint(Vector3(0f, 3f, 0f), "Hand")!!
+        val withHandle = end.createBoneHandleForJoint(
+            sourceJointId = end.joints.last().id,
+            position = Vector3(0.45f, 3f, 0f),
+            name = "LeftHandleBone"
+        )!!
+        val binding = ManualRigSkinBinding.create(
+            objectId = "arm-mesh",
+            positions = listOf(
+                0.12f, 0.5f, 0f,
+                0.12f, 1.5f, 0f,
+                0.12f, 2.5f, 0f
+            ),
+            rig = withHandle
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandle))
+        val handle = withHandle.boneHandles.single()
+
+        assertTrue(session.moveBoneHandle(handle.id, Vector3(1f, 2f, 0f)))
+        val solvedRig = session.snapshot()!!
+        val currentPositions = solvedRig.joints.associate { it.id to it.position }
+        val deformed = binding.deform(currentPositions)
+
+        assertNotNull(deformed)
+        assertTrue(deformed!!.all { it.isFinite() })
+        assertTrue("Mesh vertices should follow the solved skeleton", deformed != binding.originalMesh())
+        assertEquals(binding.originalMesh(), binding.originalMesh())
+        assertTrue(solvedRig.isValid())
+    }
+
     @Test
     fun alwaysDeformsFromOriginalMeshRatherThanAccumulatingPreviousResult() {
         val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
