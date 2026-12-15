@@ -99,6 +99,41 @@ class ManualRigSession {
         }
     }
 
+    /**
+     * Moves a selected joint in world space and carries all descendants by the
+     * same delta, preserving the existing bone lengths and branch offsets.
+     */
+    fun moveJoint(jointId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            if (selected.role == RigJointRole.ROOT) return false
+            val dx = position.x - selected.position.x
+            val dy = position.y - selected.position.y
+            val dz = position.z - selected.position.z
+            val byParent = rig.joints.groupBy { it.parentJointId }
+            val affected = mutableSetOf<String>()
+            fun collect(id: String) {
+                if (!affected.add(id)) return
+                byParent[id].orEmpty().forEach { collect(it.id) }
+            }
+            collect(jointId)
+            val updated = rig.copy(joints = rig.joints.map { joint ->
+                if (joint.id !in affected) joint else joint.copy(
+                    position = com.crafts3d.ph.scene.Vector3(
+                        joint.position.x + dx, joint.position.y + dy, joint.position.z + dz
+                    )
+                )
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Moves an independent IK Handle in world space; joints remain untouched. */
     fun moveIkHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
