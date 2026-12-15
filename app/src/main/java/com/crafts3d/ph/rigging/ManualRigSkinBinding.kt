@@ -121,39 +121,52 @@ class ManualRigSkinBinding private constructor(
             val rest = jointPositionsInMeshSpace.toMap()
             if (rest.values.any { !it.isFinite() }) return null
             val vertexCount = positions.size / 3
+            // Render meshes may duplicate the same geometric vertex for separate
+            // triangle faces (common on hard-edged primitives such as a Cube).
+            // Build influence weights per unique position, then apply each weight
+            // to every duplicate index so deformation cannot split face seams.
+            val vertexIndicesByPosition = linkedMapOf<Triple<Float, Float, Float>, MutableList<Int>>()
+            for (index in 0 until vertexCount) {
+                val offset = index * 3
+                val key = Triple(positions[offset], positions[offset + 1], positions[offset + 2])
+                vertexIndicesByPosition.getOrPut(key) { mutableListOf() }.add(index)
+            }
+            val uniqueVertices = vertexIndicesByPosition.keys.map { key ->
+                val point = Vector3(key.first, key.second, key.third)
+                key to point
+            }
             val pointWeights = pointIds.associateWith { id ->
                 val control = rest[id]!!
-                val sorted = (0 until vertexCount).map { index ->
-                    val offset = index * 3
-                    val vertex = Vector3(positions[offset], positions[offset + 1], positions[offset + 2])
-                    index to distanceSquared(vertex, control)
+                val sorted = uniqueVertices.map { (key, point) ->
+                    key to distanceSquared(point, control)
                 }.sortedBy { it.second }
                 val nearestDistance = sorted.first().second
-                val nearestVertex = Vector3(
-                    positions[sorted.first().first * 3],
-                    positions[sorted.first().first * 3 + 1],
-                    positions[sorted.first().first * 3 + 2]
-                )
+                val nearestKey = sorted.first().first
+                val nearestVertex = Vector3(nearestKey.first, nearestKey.second, nearestKey.third)
                 val localSpacingSquared = sorted.asSequence().drop(1)
                     .map { pair ->
-                        val offset = pair.first * 3
-                        distanceSquared(
-                            nearestVertex,
-                            Vector3(positions[offset], positions[offset + 1], positions[offset + 2])
-                        )
+                        val key = pair.first
+                        distanceSquared(nearestVertex, Vector3(key.first, key.second, key.third))
                     }.firstOrNull { it > 1e-6f } ?: 1e-4f
                 val influenceRadiusSquared = if (nearestDistance <= 1e-6f) {
                     localSpacingSquared * 1.56f
                 } else {
                     nearestDistance * 4f
                 }
-                // Pin the nearest vertex and smoothly include up to three nearby
-                // vertices, using local mesh spacing rather than a global mesh radius.
-                val nearest = sorted.take(minOf(4, vertexCount))
+                // Select up to four unique geometric vertices, then mirror each
+                // influence onto all face-local duplicates of that vertex.
+                val nearest = sorted.take(minOf(4, uniqueVertices.size))
                     .filter { it.second <= max(influenceRadiusSquared, 1e-6f) }
                 val raw = nearest.map { 1f / max(it.second, 1e-5f) }
                 val sum = raw.sum().coerceAtLeast(1e-6f)
-                nearest.mapIndexed { index, pair -> pair.first to (raw[index] / sum) }.toMap()
+                buildMap {
+                    nearest.forEachIndexed { index, pair ->
+                        val weight = raw[index] / sum
+                        vertexIndicesByPosition[pair.first].orEmpty().forEach { vertexIndex ->
+                            put(vertexIndex, weight)
+                        }
+                    }
+                }
             }
             return ManualRigSkinBinding(objectId, positions.toList(), rest, bones, pointIds, pointWeights)
         }
