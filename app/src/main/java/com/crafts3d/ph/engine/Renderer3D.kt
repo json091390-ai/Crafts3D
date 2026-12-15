@@ -1078,6 +1078,7 @@ class Renderer3D(
         drawPathEndpointGizmo()
         drawLightGizmos()
         drawManualRigOverlay()
+        drawSelectedRigJointGizmo()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -1792,6 +1793,21 @@ class Renderer3D(
         selectedRigJointId = selectedJointId
     }
 
+    /** Hit-test the active Move gizmo at the currently selected rig joint. */
+    fun pickManualRigJointGizmoAxis(screenX: Float, screenY: Float): AxisHit? {
+        val rig = manualRigOverlay ?: return null
+        val selected = rig.joints.firstOrNull { it.id == selectedRigJointId } ?: return null
+        if (selected.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return null
+        return pickGizmoAxisAtPosition(
+            screenX, screenY, selected.position,
+            rotationMode = false,
+            scaleMode = false,
+            globalAxis = true,
+            gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
+            includeOtherHandles = false
+        )
+    }
+
     /**
      * Returns the closest visible Manual Rig control under a viewport touch.
      * The hit radius is supplied in physical pixels by the Android editor so
@@ -1827,6 +1843,23 @@ class Renderer3D(
             ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP)
         rig.joints.forEach { consider(it.id, it.position, jointRadius) }
         return bestId
+    }
+
+    /** Draws the standard XYZ Move gizmo at the selected non-root bone. */
+    private fun drawSelectedRigJointGizmo() {
+        val rig = manualRigOverlay ?: return
+        val joint = rig.joints.firstOrNull { it.id == selectedRigJointId } ?: return
+        if (joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return
+        val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        if (displayMode != TransformMode.MOVE) return
+        val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, joint.position.x, joint.position.y, joint.position.z)
+        Matrix.scaleM(model, 0, scale, scale, scale)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     /**
