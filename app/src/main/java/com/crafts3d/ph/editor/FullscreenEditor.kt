@@ -148,6 +148,10 @@ class FullscreenEditor(
             syncManualRigParentTransform()
             recordAnimationTransform(objectId, transform)
         },
+        onObjectTransformChanged = { _, _ ->
+            // Carry the linked rig during the live Gizmo drag, not only on ACTION_UP.
+            syncManualRigParentTransform()
+        },
         onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
         onVertexBoxPreviewChanged = { rect -> post { vertexBoxOverlay.setSelectionRect(rect) } },
         onFaceBoxSelection = { objectId, rect -> renderer.facesInsideScreenRect(objectId, rect) }
@@ -627,6 +631,7 @@ class FullscreenEditor(
                 transformInspector.refresh()
             },
             onTransformCommitted = {
+                syncManualRigParentTransform()
                 scene.selectedObject()?.let { recordAnimationTransform(it.id, it.transform) }
             }
         ).apply { visibility = View.GONE }
