@@ -38,7 +38,9 @@ class CameraInputController(
     private val onObjectTransformCommitted: ((String, Transform3D) -> Unit)? = null,
     private val onVertexBoxSelection: ((String, VertexSelectionRect) -> FloatArray)? = null,
     private val onVertexBoxPreviewChanged: ((VertexSelectionRect?) -> Unit)? = null,
-    private val onFaceBoxSelection: ((String, VertexSelectionRect) -> List<FloatArray>)? = null
+    private val onFaceBoxSelection: ((String, VertexSelectionRect) -> List<FloatArray>)? = null,
+    /** Called during each live object-transform frame so dependent rig controls follow immediately. */
+    private val onObjectTransformChanged: ((String, Transform3D) -> Unit)? = null
 ) {
     private var lastX = 0f
     private var lastY = 0f
@@ -441,6 +443,13 @@ class CameraInputController(
                             }
                         } else {
                             camera.orbit(dx, dy)
+                        }
+                    }
+                    if (objectTransformed) {
+                        val transformedId = gestureObjectId
+                        val liveTransform = transformedId?.let { scene.getObject(it)?.transform }
+                        if (transformedId != null && liveTransform != null) {
+                            onObjectTransformChanged?.invoke(transformedId, liveTransform)
                         }
                     }
                     lastX = event.x
