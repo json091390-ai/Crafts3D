@@ -26,7 +26,9 @@ class SceneManagerHistoryTest {
         assertFalse(scene.updateWorldPosition(child.id, Vector3(4f, 5f, 6f)))
         assertTrue(scene.updateWorldPosition(child.id, Vector3(4f, 5f, 6f), allowLocked = true))
 
-        assertEquals(Vector3(4f, 5f, 6f), scene.worldTransform(child.id)?.position)
+        // This object has no transform parent in this isolated unit test. Read its stored
+        // local transform directly so the test does not invoke Android's Matrix runtime.
+        assertEquals(Vector3(4f, 5f, 6f), scene.getObject(child.id)?.transform?.position)
         assertTrue(scene.getObject(child.id)?.locked == true)
     }
 
