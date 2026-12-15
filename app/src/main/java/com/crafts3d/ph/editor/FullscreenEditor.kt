@@ -2867,6 +2867,18 @@ class FullscreenEditor(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(2), dp(4), dp(2))
         }
+        panel.addView(
+            GlossyIconView(
+                context, GlossyIcon.CLOSE, "Close Rigging System panel",
+                graphicSizeDp = 20f,
+                minimumTouchTargetDp = 44
+            ).apply {
+                setOnClickListener {
+                    if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
+                }
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44))
+        )
         return HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
@@ -3828,17 +3840,19 @@ class FullscreenEditor(
             elevation = dp(8).toFloat()
         }
 
-        fun addAction(label: String, action: () -> Unit) {
-            val button = TextView(context).apply {
-                text = label
-                textSize = 10f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(dp(9), dp(10), dp(9), dp(10))
-                background = roundedBackground(Color.rgb(37, 53, 75), 8)
+        fun addAction(
+            label: String,
+            icon: GlossyIcon = GlossyIcon.TRANSFORM,
+            action: () -> Unit
+        ) {
+            val button = GlossyIconView(
+                context, icon, label,
+                graphicSizeDp = 20f,
+                minimumTouchTargetDp = 44
+            ).apply {
                 setOnClickListener { action() }
             }
-            panel.addView(button, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)).apply {
+            panel.addView(button, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(5)
             })
         }
@@ -3854,7 +3868,7 @@ class FullscreenEditor(
             glView.requestRender()
         }
 
-        addAction("ROOT") {
+        addAction("ROOT", GlossyIcon.SHAPE_LIBRARY) {
             val selected = scene.selectedObject()
             val supportedShape = selected?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
@@ -3874,7 +3888,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("ROOT LINK") {
+        addAction("ROOT LINK", GlossyIcon.GROUP) {
             val rig = manualRigSession.snapshot()
             val target = scene.selectedObject()?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
@@ -3894,7 +3908,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not link ROOT BONES to this Shape", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("DETACH") {
+        addAction("DETACH", GlossyIcon.MOVE) {
             if (manualRigSession.setSceneObjectParent(null)) {
                 Toast.makeText(context, "ROOT BONES detached — child Bones preserved", Toast.LENGTH_SHORT).show()
                 glView.requestRender()
@@ -3902,7 +3916,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "No ROOT BONES to detach", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("ADD BONES") {
+        addAction("ADD BONES", GlossyIcon.ADD) {
             val rig = manualRigSession.snapshot()
             if (rig == null) {
                 Toast.makeText(context, "Create ROOT first", Toast.LENGTH_SHORT).show()
@@ -7850,7 +7864,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("HANDLE") {
+        addAction("HANDLE", GlossyIcon.TRANSFORM) {
             val rig = manualRigSession.snapshot()
             val selectedJointId = manualRigSession.selectedId()
             val joint = rig?.joints?.firstOrNull { it.id == selectedJointId }
@@ -7879,7 +7893,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("IK HANDLE") {
+        addAction("IK HANDLE", GlossyIcon.MOVE) {
             val rig = manualRigSession.snapshot()
             val tip = rig?.endJoints?.singleOrNull()
             val handlePosition = tip?.position?.let {
@@ -7894,7 +7908,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "IK HANDLE created — drag the green control", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("LOCK") {
+        addAction("LOCK", GlossyIcon.LOCK) {
             if (manualRigSession.toggleRootLock()) {
                 val locked = manualRigSession.snapshot()?.rootJoint?.locked == true
                 Toast.makeText(context, if (locked) "ROOT BONES locked" else "ROOT BONES unlocked", Toast.LENGTH_SHORT).show()
@@ -7903,7 +7917,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "Create ROOT BONES first", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("DELETE BONES") {
+        addAction("DELETE BONES", GlossyIcon.DELETE) {
             val selectedId = manualRigSession.selectedId()
             val selectedJoint = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
             if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
@@ -7915,7 +7929,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("MIRROR BONES") {
+        addAction("MIRROR BONES", GlossyIcon.LOCAL_AXIS) {
             val selectedId = manualRigSession.selectedId()
             val selectedJoint = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
             if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
@@ -7931,7 +7945,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("BIND") {
+        addAction("BIND", GlossyIcon.SHAPE_LIBRARY) {
             val rig = manualRigSession.snapshot()
             val item = scene.selectedObject()
             if (manualRigSkinBinding != null) {
@@ -7965,7 +7979,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("UNBIND") {
+        addAction("UNBIND", GlossyIcon.CLOSE) {
             val binding = manualRigSkinBinding
             if (binding == null) {
                 Toast.makeText(context, "No mesh is bound", Toast.LENGTH_SHORT).show()
@@ -7977,7 +7991,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not restore the original mesh", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("SOLVE") {
+        addAction("SOLVE", GlossyIcon.MOVE) {
             val rig = manualRigSession.snapshot()
             val handle = rig?.ikHandles?.lastOrNull()
             val solved = if (rig != null && handle != null) {
@@ -7992,7 +8006,7 @@ class FullscreenEditor(
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("CLEAR") {
+        addAction("CLEAR", GlossyIcon.DELETE) {
             manualRigSkinBinding?.let { binding ->
                 scene.updateMeshPositions(binding.objectId, binding.originalMesh())
             }
