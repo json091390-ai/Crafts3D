@@ -112,6 +112,19 @@ class SceneTreeAdapter(
             }
             row.addView(rowLead, LinearLayout.LayoutParams(renderer.dp(item.depth * 12 + 44), renderer.dp(30)))
 
+            if (item.isRigElement && (item.typeLabel == "JOINT" || item.typeLabel == "END JOINT")) {
+                val multiSelect = renderer.text(if (item.selected) "☑" else "☐", 14f).apply {
+                    gravity = Gravity.CENTER
+                    contentDescription = if (item.selected) "Deselect Bone" else "Select Bone"
+                    setOnClickListener {
+                        manager.toggleJointSelection(item.id)
+                        onSelectionChanged()
+                        onChanged()
+                    }
+                }
+                row.addView(multiSelect, LinearLayout.LayoutParams(renderer.dp(26), renderer.dp(28)))
+            }
+
             val select = renderer.text(item.name, 11f).apply {
                 isSingleLine = true
                 ellipsize = android.text.TextUtils.TruncateAt.END
