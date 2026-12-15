@@ -295,8 +295,7 @@ object ManualRigValidator {
         if (rig.joints.any {
                 it.name.isBlank() || !it.position.isFinite() ||
                     it.sceneTreeParentId?.isBlank() == true ||
-                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null) ||
-                    (it.sceneTreeParentOverride && it.role == RigJointRole.ROOT)
+                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null)
             }) return false
 
         val roots = rig.joints.filter { it.role == RigJointRole.ROOT }
