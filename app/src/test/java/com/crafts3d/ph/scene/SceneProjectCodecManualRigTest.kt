@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SceneProjectCodecManualRigTest {
@@ -21,7 +22,7 @@ class SceneProjectCodecManualRigTest {
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(rig, decoded!!.manualRig)
-        assertEquals(12, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(13, JSONObject(encoded).getInt("schemaVersion"))
     }
 
     @Test fun roundTripsRigSceneTreeParentReference() {
@@ -37,6 +38,44 @@ class SceneProjectCodecManualRigTest {
         assertNotNull(decoded)
         assertEquals(mesh.id, decoded!!.manualRig!!.sceneObjectParentId)
         assertEquals(rig, decoded.manualRig)
+    }
+
+    @Test fun roundTripsIndependentBoneSceneTreeParentOverride() {
+        val identity = ProjectIdentity.create("Bone Tree Parent")
+        val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)
+        val baseRig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Bone")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Lower Bone")!!
+        val lower = baseRig.endJoints.single()
+        val rig = baseRig.copy(joints = baseRig.joints.map {
+            if (it.id == lower.id) it.copy(
+                sceneTreeParentOverride = true,
+                sceneTreeParentId = mesh.id
+            ) else it
+        })
+
+        val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
+        val decoded = SceneProjectCodec.decode(encoded)
+
+        assertNotNull(decoded)
+        val restoredLower = decoded!!.manualRig!!.joints.single { it.id == lower.id }
+        assertEquals(lower.parentJointId, restoredLower.parentJointId)
+        assertTrue(restoredLower.sceneTreeParentOverride)
+        assertEquals(mesh.id, restoredLower.sceneTreeParentId)
+        assertEquals(rig, decoded.manualRig)
+    }
+
+    @Test fun rejectsBoneSceneTreeParentThatDoesNotExist() {
+        val identity = ProjectIdentity.create("Invalid Bone Tree Parent")
+        val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)
+        val baseRig = ManualRig.create(Vector3())!!.appendJoint(Vector3(0f, 1f, 0f))!!
+        val end = baseRig.endJoints.single()
+        val rig = baseRig.copy(joints = baseRig.joints.map {
+            if (it.id == end.id) it.copy(sceneTreeParentOverride = true, sceneTreeParentId = "missing-object")
+            else it
+        })
+        val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
+        assertNull(SceneProjectCodec.decode(encoded))
     }
 
     @Test fun rejectsRigSceneParentThatDoesNotExist() {
