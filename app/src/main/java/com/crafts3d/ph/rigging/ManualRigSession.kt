@@ -236,7 +236,9 @@ class ManualRigSession {
                 if (!affected.add(id)) return
                 byParent[id].orEmpty().forEach { collect(it.id) }
             }
-            collect(source.id)
+            // Move the selected bone segment as a unit: include its parent joint
+            // and the selected joint subtree so the controlled segment keeps its length.
+            collect(source.parentJointId ?: source.id)
             val updated = rig.copy(
                 joints = rig.joints.map { joint ->
                     if (joint.id !in affected) joint else joint.copy(
