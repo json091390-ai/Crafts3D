@@ -119,6 +119,45 @@ class SceneManagerCameraHierarchyTest {
         assertEquals(first.id, scene.getObject(second.id)?.parentId)
     }
 
+    @Test
+    fun removeObjectsOnlyDoesNotDeleteOtherBoneBranchesOrShapeDescendants() {
+        val scene = SceneManager()
+        val directShape = SceneObject(
+            name = "Shape on selected Bone",
+            type = SceneObjectType.SHAPE,
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = "selected-bone"
+        )
+        val descendantShape = SceneObject(
+            name = "Shape on child Bone",
+            type = SceneObjectType.SHAPE,
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = "child-bone"
+        )
+        val unrelatedShape = SceneObject(name = "Unrelated Shape", type = SceneObjectType.SHAPE)
+        val meshChild = SceneObject(
+            name = "Object under direct Shape",
+            type = SceneObjectType.OBJECT,
+            parentId = directShape.id
+        )
+        assertTrue(scene.addObject(directShape))
+        assertTrue(scene.addObject(descendantShape))
+        assertTrue(scene.addObject(unrelatedShape))
+        assertTrue(scene.addObject(meshChild))
+
+        assertTrue(scene.removeObjectsOnly(setOf(directShape.id)))
+
+        assertEquals(null, scene.getObject(directShape.id))
+        assertNotNull("A descendant object must not be recursively deleted", scene.getObject(meshChild.id))
+        assertEquals(
+            "Surviving transform children must be detached, not left with a dangling parent",
+            null,
+            scene.getObject(meshChild.id)?.parentId
+        )
+        assertNotNull("A Shape parented to a child Bone must survive", scene.getObject(descendantShape.id))
+        assertNotNull("An unrelated Shape must survive", scene.getObject(unrelatedShape.id))
+    }
+
     private fun assertMatrixClose(expected: FloatArray, actual: FloatArray) {
         assertEquals("Matrix length mismatch", expected.size, actual.size)
         expected.indices.forEach { index ->

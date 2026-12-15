@@ -677,6 +677,46 @@ class SceneManager {
         return isValidTransform(localTransform)
     }
 
+    /**
+     * Remove only the explicitly supplied Scene Objects. Unlike removeSubtree this
+     * never walks descendants, which is required when a Bone owns a Shape in the
+     * editor tree: deleting that Shape must not cascade into other rig branches.
+     *
+     * Surviving transform children are unparented with world transforms preserved;
+     * surviving Scene Tree-only children are detached from the removed virtual item.
+     */
+    fun removeObjectsOnly(ids: Set<String>): Boolean = synchronized(lock) {
+        val existingIds = ids.filterTo(linkedSetOf()) { objects.containsKey(it) }
+        if (existingIds.isEmpty()) return@synchronized false
+        if (CameraPerspectiveState.DEFAULT_CAMERA_ID in existingIds) return@synchronized false
+
+        val survivingChildren = objects.values.filter { item ->
+            item.id !in existingIds && (
+                item.parentId in existingIds ||
+                    (item.sceneTreeParentOverride && item.sceneTreeParentId in existingIds)
+                )
+        }
+        for (child in survivingChildren) {
+            if (child.parentId in existingIds) {
+                // setParent(null) preserves the complete world pose.
+                if (!setParent(child.id, null)) return@synchronized false
+            } else if (child.sceneTreeParentOverride && child.sceneTreeParentId in existingIds) {
+                objects[child.id] = child.copy(
+                    sceneTreeParentOverride = true,
+                    sceneTreeParentId = null
+                )
+            }
+        }
+
+        existingIds.forEach(objects::remove)
+        if (selectedObjectId in existingIds) selectedObjectId = null
+        if (activeCameraId in existingIds) {
+            activeCameraId = CameraPerspectiveState.DEFAULT_CAMERA_ID.takeIf { it in objects }
+        }
+        shadowRevisionValue++
+        true
+    }
+
     fun removeSubtree(
         id: String,
         additionalTreeParentIds: Set<String> = emptySet()
