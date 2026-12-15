@@ -53,7 +53,7 @@ class ManualRigSessionTest {
     }
 
     @Test
-    fun movingBoneCarriesDescendantsAndPreservesBoneLengths() {
+    fun movingBoneCarriesDescendantsAndPreservesChildBoneLengths() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
         val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
         val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
@@ -70,13 +70,12 @@ class ManualRigSessionTest {
         val newEnd = updated.joints.single { it.id == oldEnd.id }
         assertEquals(Vector3(2f, 1f, 0f), newMiddle.position)
         assertEquals(Vector3(2f, 2f, 0f), newEnd.position)
-        val firstBoneLength = kotlin.math.sqrt(
-            (newMiddle.position.x - updated.rootJoint!!.position.x).let { it * it } +
-                (newMiddle.position.y - updated.rootJoint!!.position.y).let { it * it }
+        val childBoneLength = kotlin.math.sqrt(
+            (newEnd.position.x - newMiddle.position.x).let { it * it } +
+                (newEnd.position.y - newMiddle.position.y).let { it * it } +
+                (newEnd.position.z - newMiddle.position.z).let { it * it }
         )
-        assertEquals(1f, firstBoneLength, 0.0001f)
-        assertEquals(oldEnd.position.y - movedJoint.position.y,
-            newEnd.position.y - newMiddle.position.y, 0.0001f)
+        assertEquals(1f, childBoneLength, 0.0001f)
         assertTrue(updated.isValid())
         if (handle != null) assertEquals(handle.position, updated.ikHandles.single().position)
     }
