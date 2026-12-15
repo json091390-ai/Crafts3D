@@ -53,6 +53,44 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun movingBoneCarriesDescendantsAndPreservesBoneLengths() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val movedJoint = rig.joints.first { it.parentJointId == rig.rootJoint!!.id }
+        val oldEnd = rig.endJoints.single()
+        val handle = rig.ikHandles.singleOrNull()
+
+        assertTrue(session.moveJoint(movedJoint.id, Vector3(2f, 1f, 0f)))
+
+        val updated = session.snapshot()!!
+        val newMiddle = updated.joints.single { it.id == movedJoint.id }
+        val newEnd = updated.joints.single { it.id == oldEnd.id }
+        assertEquals(Vector3(2f, 1f, 0f), newMiddle.position)
+        assertEquals(Vector3(2f, 2f, 0f), newEnd.position)
+        assertEquals(1f, kotlin.math.hypot(
+            newMiddle.position.x - updated.rootJoint!!.position.x,
+            newMiddle.position.y - updated.rootJoint!!.position.y
+        ), 0.0001f)
+        assertEquals(oldEnd.position.y - movedJoint.position.y,
+            newEnd.position.y - newMiddle.position.y, 0.0001f)
+        assertTrue(updated.isValid())
+        if (handle != null) assertEquals(handle.position, updated.ikHandles.single().position)
+    }
+
+    @Test
+    fun movingRootOrUsingNonFiniteJointPositionIsRejected() {
+        val rig = rigWithHandle()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertFalse(session.moveJoint(rig.rootJoint!!.id, Vector3(1f, 0f, 0f)))
+        assertFalse(session.moveJoint(rig.joints.last().id, Vector3(Float.NaN, 0f, 0f)))
+        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
     fun movingUnknownHandleOrWithNonFinitePositionIsRejected() {
         val session = ManualRigSession()
         assertTrue(session.setRig(rigWithHandle()))
