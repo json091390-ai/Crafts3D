@@ -4238,14 +4238,14 @@ class FullscreenEditor(
             }.toMap()
             if (jointDeltas.isNotEmpty()) {
                 val attached = scene.allObjects().filter {
-                    it.sceneTreeParentOverride && it.sceneTreeParentId in jointDeltas
+                    it.sceneTreeParentOverride && it.sceneTreeParentId?.let(jointDeltas::containsKey) == true
                 }
                 val startingWorldPositions = attached.mapNotNull { item ->
                     scene.worldTransform(item.id)?.position?.let { item.id to it }
                 }.toMap()
                 attached.forEach { item ->
                     val start = startingWorldPositions[item.id] ?: return@forEach
-                    val delta = jointDeltas[item.sceneTreeParentId] ?: return@forEach
+                    val delta = item.sceneTreeParentId?.let(jointDeltas::get) ?: return@forEach
                     scene.updateWorldPosition(
                         item.id,
                         com.crafts3d.ph.scene.Vector3(
