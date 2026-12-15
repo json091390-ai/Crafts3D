@@ -134,6 +134,69 @@ class ManualRigSession {
         return changed
     }
 
+    /**
+     * Rotates all descendants of a selected joint around that joint's world-space
+     * pivot. The pivot joint and independent IK targets remain fixed.
+     */
+    fun rotateJoint(
+        jointId: String,
+        axisX: Float,
+        axisY: Float,
+        axisZ: Float,
+        degrees: Float
+    ): Boolean {
+        if (!axisX.isFinite() || !axisY.isFinite() || !axisZ.isFinite() ||
+            !degrees.isFinite()) return false
+        val axisLength = kotlin.math.sqrt(axisX * axisX + axisY * axisY + axisZ * axisZ)
+        if (axisLength <= 0.000001f) return false
+        val ux = axisX / axisLength
+        val uy = axisY / axisLength
+        val uz = axisZ / axisLength
+        val radians = Math.toRadians(degrees.toDouble())
+        val cosine = kotlin.math.cos(radians).toFloat()
+        val sine = kotlin.math.sin(radians).toFloat()
+
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val pivotJoint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            if (pivotJoint.role == RigJointRole.ROOT) return false
+            val byParent = rig.joints.groupBy { it.parentJointId }
+            val affected = mutableSetOf<String>()
+            fun collectChildren(parentId: String) {
+                byParent[parentId].orEmpty().forEach { child ->
+                    if (affected.add(child.id)) collectChildren(child.id)
+                }
+            }
+            collectChildren(jointId)
+            if (affected.isEmpty()) return false
+
+            val px = pivotJoint.position.x
+            val py = pivotJoint.position.y
+            val pz = pivotJoint.position.z
+            val updated = rig.copy(joints = rig.joints.map { joint ->
+                if (joint.id !in affected) joint else {
+                    val vx = joint.position.x - px
+                    val vy = joint.position.y - py
+                    val vz = joint.position.z - pz
+                    val dot = ux * vx + uy * vy + uz * vz
+                    val crossX = uy * vz - uz * vy
+                    val crossY = uz * vx - ux * vz
+                    val crossZ = ux * vy - uy * vx
+                    joint.copy(position = com.crafts3d.ph.scene.Vector3(
+                        px + vx * cosine + crossX * sine + ux * dot * (1f - cosine),
+                        py + vy * cosine + crossY * sine + uy * dot * (1f - cosine),
+                        pz + vz * cosine + crossZ * sine + uz * dot * (1f - cosine)
+                    ))
+                }
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Moves an independent IK Handle in world space; joints remain untouched. */
     fun moveIkHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
