@@ -3989,13 +3989,17 @@ class FullscreenEditor(
         }
         addAction("IK HANDLE", GlossyIcon.MOVE) {
             val rig = manualRigSession.snapshot()
-            val tip = rig?.endJoints?.singleOrNull()
+            val selected = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+            val tip = selected?.takeIf { it.role == com.crafts3d.ph.rigging.RigJointRole.END }
+                ?: rig?.endJoints?.singleOrNull()
             val handlePosition = tip?.position?.let {
                 com.crafts3d.ph.scene.Vector3(it.x + 0.65f, it.y, it.z)
             }
-            val updated = if (rig != null && handlePosition != null) rig.createIkHandle(handlePosition) else null
+            val updated = if (rig != null && tip != null && handlePosition != null) {
+                rig.createIkHandleForJoint(tip.id, handlePosition)
+            } else null
             if (updated == null) {
-                Toast.makeText(context, "Add a CHILD before creating an IK HANDLE", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Select an END Bone before creating an IK HANDLE", Toast.LENGTH_SHORT).show()
             } else {
                 activateRig(updated)
                 updated.ikHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
@@ -4004,7 +4008,11 @@ class FullscreenEditor(
         }
         addAction("LOCK", GlossyIcon.LOCK) {
             if (manualRigSession.toggleRootLock()) {
-                val locked = manualRigSession.snapshot()?.rootJoint?.locked == true
+                val currentRig = manualRigSession.snapshot()
+                val selectedRoot = currentRig?.rootJoints?.firstOrNull {
+                    it.id == manualRigSession.selectedId()
+                } ?: currentRig?.rootJoint
+                val locked = selectedRoot?.locked == true
                 Toast.makeText(context, if (locked) "ROOT BONES locked" else "ROOT BONES unlocked", Toast.LENGTH_SHORT).show()
                 glView.requestRender()
             } else {
