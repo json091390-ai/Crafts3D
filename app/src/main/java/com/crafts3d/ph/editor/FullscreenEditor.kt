@@ -4032,18 +4032,27 @@ class FullscreenEditor(
             }
         }
         addAction("MIRROR BONES", GlossyIcon.LOCAL_AXIS) {
-            val selectedId = manualRigSession.selectedId()
-            val selectedJoint = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
-            if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
-                Toast.makeText(context, "Select a child Bone to mirror", Toast.LENGTH_SHORT).show()
+            val rig = manualRigSession.snapshot()
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty {
+                listOfNotNull(manualRigSession.selectedId())
+            }
+            val selectedJoints = rig?.joints?.filter { it.id in selectedIds }.orEmpty()
+            if (selectedJoints.isEmpty() || selectedJoints.any {
+                    it.role == com.crafts3d.ph.rigging.RigJointRole.ROOT
+                }) {
+                Toast.makeText(context, "Select one or more child Bones to mirror", Toast.LENGTH_SHORT).show()
             } else {
-                val centerX = manualRigSession.snapshot()?.sceneObjectParentId
+                val centerX = rig?.sceneObjectParentId
                     ?.let { scene.worldTransform(it)?.position?.x } ?: 0f
-                if (manualRigSession.mirrorJointSubtree(selectedJoint.id, centerX)) {
-                    Toast.makeText(context, "Selected Bone branch mirrored across local X", Toast.LENGTH_SHORT).show()
+                if (manualRigSession.mirrorSelectedJointSubtrees(selectedIds, centerX)) {
+                    Toast.makeText(
+                        context,
+                        "Mirrored " + selectedIds.size + " selected Bone branch(es) across local X",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     glView.requestRender()
                 } else {
-                    Toast.makeText(context, "Could not mirror selected Bone branch", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Could not mirror the selected Bone branches", Toast.LENGTH_SHORT).show()
                 }
             }
         }
