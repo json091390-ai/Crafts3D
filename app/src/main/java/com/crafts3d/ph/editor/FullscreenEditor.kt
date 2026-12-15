@@ -111,6 +111,14 @@ class FullscreenEditor(
         val startPosition: com.crafts3d.ph.scene.Vector3
     )
     private var rigJointAxisDrag: RigJointAxisDrag? = null
+    private data class RigJointRotationDrag(
+        val jointId: String,
+        val axis: com.crafts3d.ph.input.AxisHit,
+        val pivotX: Float,
+        val pivotY: Float,
+        var lastAngle: Float
+    )
+    private var rigJointRotationDrag: RigJointRotationDrag? = null
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -307,7 +315,21 @@ class FullscreenEditor(
                         rigTouchCaptured = false
                         rigHandleDrag = null
                         rigJointAxisDrag = null
+                        rigJointRotationDrag = null
                         if (jointAxisHit != null && selectedRigJoint != null &&
+                            jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.ROTATION_RING &&
+                            jointAxisHit.axis != null
+                        ) {
+                            val pivot = renderer.projectManualRigJointPosition(selectedRigJoint.position)
+                            if (pivot != null) {
+                                val angle = kotlin.math.atan2(event.y - pivot[1], event.x - pivot[0])
+                                rigTouchCaptured = true
+                                rigJointRotationDrag = RigJointRotationDrag(
+                                    selectedRigJoint.id, jointAxisHit, pivot[0], pivot[1], angle
+                                )
+                                true
+                            } else false
+                        } else if (jointAxisHit != null && selectedRigJoint != null &&
                             jointAxisHit.axis != null &&
                             jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.AXIS
                         ) {
@@ -358,6 +380,31 @@ class FullscreenEditor(
                         }
                     }
                     MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
+                        val rotationDrag = rigJointRotationDrag
+                        if (captured && rotationDrag != null) {
+                            val angle = kotlin.math.atan2(
+                                event.y - rotationDrag.pivotY, event.x - rotationDrag.pivotX
+                            )
+                            var delta = angle - rotationDrag.lastAngle
+                            while (delta > Math.PI) delta -= (2.0 * Math.PI).toFloat()
+                            while (delta < -Math.PI) delta += (2.0 * Math.PI).toFloat()
+                            rotationDrag.lastAngle = angle
+                            val rotated = manualRigSession.rotateJoint(
+                                rotationDrag.jointId,
+                                rotationDrag.axis.worldAxisX,
+                                rotationDrag.axis.worldAxisY,
+                                rotationDrag.axis.worldAxisZ,
+                                Math.toDegrees(delta.toDouble()).toFloat()
+                            )
+                            if (rotated) {
+                                val liveRig = manualRigSession.snapshot()
+                                if (liveRig != null) {
+                                    renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
+                                    applyManualRigSkinning(liveRig)
+                                    glView.requestRender()
+                                }
+                            }
+                        } else {
                         val axisDrag = rigJointAxisDrag
                         if (captured && axisDrag != null) {
                             val hit = axisDrag.axis
@@ -417,11 +464,13 @@ class FullscreenEditor(
                             }
                         }
                         }
+                        }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
                         rigTouchCaptured = false
                         rigHandleDrag = null
                         rigJointAxisDrag = null
+                        rigJointRotationDrag = null
                     }
                     else -> capturedRigGesture
                 }
