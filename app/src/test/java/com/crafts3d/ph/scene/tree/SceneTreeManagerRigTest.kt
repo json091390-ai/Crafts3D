@@ -370,4 +370,62 @@ class SceneTreeManagerRigTest {
         assertNull(scene.selectedObjectId())
     }
 
+
+    @Test
+    fun deletingLeafBoneKeepsRemainingRigAndAllBoneAttachedShapesInSceneTree() {
+        val scene = SceneManager()
+        val body = SceneObject(name = "Body", type = SceneObjectType.SHAPE)
+        val upperMesh = SceneObject(name = "Upper Mesh", type = SceneObjectType.SHAPE)
+        val lowerMesh = SceneObject(name = "Lower Mesh", type = SceneObjectType.SHAPE)
+        assertTrue(scene.addObject(body))
+        assertTrue(scene.addObject(upperMesh))
+        assertTrue(scene.addObject(lowerMesh))
+
+        val chain = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Bone 1")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Bone 2")!!
+            .appendJoint(Vector3(0f, 3f, 0f), "Bone 3")!!
+        val root = chain.rootJoint!!
+        val bone1 = chain.joints.single { it.name == "Bone 1" }
+        val bone2 = chain.joints.single { it.name == "Bone 2" }
+        val bone3 = chain.joints.single { it.name == "Bone 3" }
+        val withBone2Handle = chain.createBoneHandleForJoint(
+            bone2.id, Vector3(0.4f, 2f, 0f), "Bone 2 Handle"
+        )!!
+        val completeRig = withBone2Handle.createBoneHandleForJoint(
+            bone3.id, Vector3(0.4f, 3f, 0f), "Bone 3 Handle"
+        )!!
+        val bone2Handle = completeRig.boneHandles.single { it.sourceJointId == bone2.id }
+        val bone3Handle = completeRig.boneHandles.single { it.sourceJointId == bone3.id }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(completeRig))
+        val tree = SceneTreeManager(scene, manualRigSession = session)
+
+        assertTrue(tree.setParent(root.id, body.id))
+        assertTrue(tree.setParent(upperMesh.id, bone1.id))
+        assertTrue(tree.setParent(lowerMesh.id, bone2.id))
+        assertTrue(tree.items().any { it.id == upperMesh.id })
+        assertTrue(tree.items().any { it.id == lowerMesh.id })
+
+        assertTrue(session.select(bone3.id))
+        assertTrue(session.deleteJoint(bone3.id))
+
+        val remainingRig = session.snapshot()!!
+        assertEquals(setOf(root.id, bone1.id, bone2.id), remainingRig.joints.map { it.id }.toSet())
+        assertEquals(listOf(bone2Handle.id), remainingRig.boneHandles.map { it.id })
+        assertTrue(scene.setSceneTreeParentOverride(lowerMesh.id, bone2.id))
+        val rows = tree.items()
+        assertTrue(rows.any { it.id == body.id })
+        assertTrue(rows.any { it.id == upperMesh.id })
+        assertTrue(rows.any { it.id == lowerMesh.id })
+        assertTrue(rows.any { it.id == root.id })
+        assertTrue(rows.any { it.id == bone1.id })
+        assertTrue(rows.any { it.id == bone2.id })
+        assertFalse(rows.any { it.id == bone3.id })
+        assertTrue(rows.any { it.id == bone2Handle.id })
+        assertFalse(rows.any { it.id == bone3Handle.id })
+        assertEquals(bone1.id, rows.single { it.id == upperMesh.id }.parentId)
+        assertEquals(bone2.id, rows.single { it.id == lowerMesh.id }.parentId)
+    }
+
 }
