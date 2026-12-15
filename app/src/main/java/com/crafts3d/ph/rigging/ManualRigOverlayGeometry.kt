@@ -36,11 +36,13 @@ object ManualRigOverlayGeometryBuilder {
     fun build(
         rig: ManualRig,
         jointRadius: Float,
-        handleSize: Float = ManualRigVisuals.IK_HANDLE_WORLD_SIZE
+        handleSize: Float = ManualRigVisuals.IK_HANDLE_WORLD_SIZE,
+        boneHandleRadius: Float = jointRadius * 2f
     ): ManualRigOverlayGeometry {
         require(rig.isValid()) { "Cannot build overlay geometry for an invalid rig." }
         require(jointRadius.isFinite() && jointRadius > 0f)
         require(handleSize.isFinite() && handleSize > 0f)
+        require(boneHandleRadius.isFinite() && boneHandleRadius > 0f)
 
         val joints = rig.joints.associateBy { it.id }
         val convertedJointIds = rig.boneHandles.map { it.sourceJointId }.toSet()
@@ -60,7 +62,7 @@ object ManualRigOverlayGeometryBuilder {
 
         val boneHandleGeometry = rig.boneHandles.map { handle ->
             val vertices = ArrayList<Float>()
-            appendSphere(vertices, handle.position, handleSize.coerceAtLeast(jointRadius * 1.8f))
+            appendSphere(vertices, handle.position, boneHandleRadius)
             ManualRigJointGeometry(handle.id, RigJointRole.END, vertices.toFloatArray())
         }
 
