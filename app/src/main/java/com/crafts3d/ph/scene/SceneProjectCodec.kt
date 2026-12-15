@@ -256,6 +256,8 @@ object SceneProjectCodec {
                     .put("id", joint.id)
                     .put("name", joint.name)
                     .put("position", vectorJson(joint.position))
+                    .put("rotation", vectorJson(joint.rotation))
+                    .put("scale", vectorJson(joint.scale))
                     .put("parentJointId", joint.parentJointId ?: JSONObject.NULL)
                     .put("role", joint.role.name)
                     .put("locked", joint.locked)
@@ -302,6 +304,8 @@ object SceneProjectCodec {
             joints += RigJoint(
                 id = item.optString("id"), name = item.optString("name"),
                 position = readVector(item.optJSONObject("position") ?: return null),
+                rotation = item.optJSONObject("rotation")?.let(::readVector) ?: Vector3(0f, 0f, 0f),
+                scale = item.optJSONObject("scale")?.let(::readVector) ?: Vector3(1f, 1f, 1f),
                 parentJointId = if (parent == null || parent === JSONObject.NULL) null else parent as? String ?: return null,
                 role = role, locked = item.optBoolean("locked", false),
                 sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
