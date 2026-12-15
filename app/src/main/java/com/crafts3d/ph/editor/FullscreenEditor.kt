@@ -3950,49 +3950,6 @@ class FullscreenEditor(
             glView.requestRender()
         }
 
-        addAction("ROOT", GlossyIcon.SHAPE_LIBRARY) {
-            val selected = scene.selectedObject()
-            val supportedShape = selected?.takeIf {
-                it.type == SceneObjectType.SHAPE ||
-                    it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
-            }
-            if (supportedShape == null) {
-                Toast.makeText(context, "Select a Shape, Object, or Character first", Toast.LENGTH_SHORT).show()
-            } else {
-                val position = scene.worldTransform(supportedShape.id)?.position
-                val existingRig = manualRigSession.snapshot()
-                val parentMatches = existingRig == null ||
-                    existingRig.sceneObjectParentId == null ||
-                    existingRig.sceneObjectParentId == supportedShape.id
-                val rig = if (position == null || !parentMatches) null else if (existingRig == null) {
-                    ManualRig.create(position)
-                } else {
-                    existingRig.addRootJoint(
-                        position,
-                        "Root Bones " + (existingRig.rootJoints.size + 1)
-                    )
-                }
-                pendingRigSceneTargetId = supportedShape.id
-                if (rig == null) {
-                    Toast.makeText(
-                        context,
-                        if (parentMatches) "Could not create ROOT for this Shape"
-                        else "This rig is linked to another Shape. Detach it before adding a root here.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    activateRig(rig)
-                    rig.rootJoints.lastOrNull()?.let { manualRigSession.select(it.id) }
-                    Toast.makeText(
-                        context,
-                        if (existingRig == null) "ROOT BONES created for " + supportedShape.name
-                        else "Additional ROOT BONES created for " + supportedShape.name,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
         addAction("ROOT LINK", GlossyIcon.GROUP) {
             val rig = manualRigSession.snapshot()
             val target = scene.selectedObject()?.takeIf {
@@ -4019,24 +3976,84 @@ class FullscreenEditor(
             }
         }
         addAction("ADD BONES", GlossyIcon.ADD) {
+            val selectedObject = scene.selectedObject()?.takeIf {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            }
             val rig = manualRigSession.snapshot()
-            if (rig == null) {
-                Toast.makeText(context, "Create ROOT first", Toast.LENGTH_SHORT).show()
+            val selectedJoint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+            if (selectedJoint == null && selectedObject != null) {
+                val position = scene.worldTransform(selectedObject.id)?.position
+                val updated = if (position == null) null else if (rig == null) {
+                    ManualRig.create(position, rootName = "Root Bones 1")
+                } else {
+                    rig.addRootJoint(position, "Root Bones " + (rig.rootJoints.size + 1))
+                }
+                if (updated == null) {
+                    Toast.makeText(context, "Could not create an independent Root Bone", Toast.LENGTH_SHORT).show()
+                } else {
+                    pendingRigSceneTargetId = selectedObject.id
+                    activateRig(updated)
+                    updated.rootJoints.lastOrNull()?.let { manualRigSession.select(it.id) }
+                    Toast.makeText(context, "Independent Root Bone created. Tap ROOT LINK to connect it to " + selectedObject.name, Toast.LENGTH_LONG).show()
+                }
+            } else if (rig == null) {
+                Toast.makeText(context, "Select a Shape first to create an independent Root Bone", Toast.LENGTH_SHORT).show()
             } else {
-                val selectedJoint = rig.joints.firstOrNull { it.id == manualRigSession.selectedId() }
                 val parent = selectedJoint ?: rig.endJoints.singleOrNull()
                 val next = parent?.position?.let {
                     com.crafts3d.ph.scene.Vector3(it.x, it.y + 1f, it.z)
                 }
                 val updated = if (parent != null && next != null) {
-                    rig.appendJointTo(parent.id, next, "Bone " + rig.joints.size)
+                    rig.appendJointTo(parent.id, next, "Bone " + (rig.joints.size + 1))
                 } else null
                 if (updated == null) {
-                    Toast.makeText(context, "Select a Bone or create ROOT first", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Select a Bone to add a Child Bone, or select a Shape to add a Root Bone", Toast.LENGTH_SHORT).show()
                 } else {
                     activateRig(updated)
                     updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
-                    Toast.makeText(context, "Child Bone added to " + (parent?.name ?: "Bone"), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Child Bone added to " + parent.name, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("ATTACH BONES", GlossyIcon.GROUP) {
+            val rig = manualRigSession.snapshot()
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty {
+                listOfNotNull(manualRigSession.selectedId())
+            }
+            val independentIds = rig?.joints?.filter {
+                it.id in selectedIds && it.parentJointId == null && it.role == com.crafts3d.ph.rigging.RigJointRole.ROOT
+            }?.map { it.id }.orEmpty()
+            val target = scene.selectedObject()?.takeIf {
+                it.type == SceneObjectType.SHAPE || it.type == SceneObjectType.OBJECT || it.type == SceneObjectType.CHARACTER
+            } ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
+                it.type == SceneObjectType.SHAPE || it.type == SceneObjectType.OBJECT || it.type == SceneObjectType.CHARACTER
+            }
+            if (rig == null || independentIds.isEmpty() || target == null) {
+                Toast.makeText(context, "Select independent Root Bones and a Shape first", Toast.LENGTH_SHORT).show()
+            } else if (manualRigSkinBinding != null && manualRigSkinBinding?.objectId != target.id) {
+                Toast.makeText(context, "UNBIND the currently attached Shape before attaching another", Toast.LENGTH_SHORT).show()
+            } else {
+                val positions = target.meshPositions ?: run {
+                    val buffer = PrimitiveMeshFactory.create(target.primitive).positions.duplicate().apply { position(0) }
+                    buildList { while (buffer.hasRemaining()) add(buffer.get()) }
+                }
+                val localJoints = manualRigJointPositionsInObjectSpace(target.id, rig)
+                val binding = localJoints?.let {
+                    com.crafts3d.ph.rigging.ManualRigSkinBinding.create(
+                        target.id, positions, rig, it, independentIds
+                    )
+                }
+                if (binding == null) {
+                    Toast.makeText(context, "Could not attach the selected Independent Bones to this mesh", Toast.LENGTH_SHORT).show()
+                } else if (scene.updateMeshPositions(target.id, binding.originalMesh())) {
+                    manualRigSkinBinding = binding
+                    pendingRigSceneTargetId = target.id
+                    glView.requestRender()
+                    Toast.makeText(context, "Attached " + independentIds.size + " Independent Bone(s) to " + target.name, Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Bone attachment failed", Toast.LENGTH_SHORT).show()
                 }
             }
         }
