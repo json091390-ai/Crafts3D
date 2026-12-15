@@ -3863,6 +3863,8 @@ class FullscreenEditor(
                 val updated = manualRigSession.snapshot()
                 if (updated != null) {
                     renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
+                    syncManualRigBoneChildObjects(updated)
+                    applyManualRigSkinning(updated)
                     glView.requestRender()
                     refreshManualRigTransformInspector(updated)
                 }
