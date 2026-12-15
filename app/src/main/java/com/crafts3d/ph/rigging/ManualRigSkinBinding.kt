@@ -107,12 +107,17 @@ class ManualRigSkinBinding private constructor(
             val vertexCount = positions.size / 3
             val pointWeights = pointIds.associateWith { id ->
                 val control = rest[id]!!
-                val nearest = (0 until vertexCount).map { index ->
+                val sorted = (0 until vertexCount).map { index ->
                     val offset = index * 3
                     val vertex = Vector3(positions[offset], positions[offset + 1], positions[offset + 2])
                     index to distanceSquared(vertex, control)
-                }.sortedBy { it.second }.take(minOf(4, vertexCount))
-                val raw = nearest.map { 1f / max(it.second, 1e-5f) }
+                }.sortedBy { it.second }
+                val nearestDistance = sorted.first().second
+                // Keep the pin local: vertices within twice the nearest-vertex distance
+                // share the control, while distant vertices are not dragged across the mesh.
+                val nearest = sorted.take(minOf(4, vertexCount))
+                    .filter { it.second <= max(nearestDistance * 4f, 1e-6f) }
+                val raw = nearest.map { 1f / max(it.second, 1e-6f) }
                 val sum = raw.sum().coerceAtLeast(1e-6f)
                 nearest.mapIndexed { index, pair -> pair.first to (raw[index] / sum) }.toMap()
             }
