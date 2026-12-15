@@ -330,7 +330,7 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
-    fun rootBonesRejectCameraAndGroupAsSceneParents() {
+    fun RootBonesCanBeParentedUnderGroupsAndCamerasInSceneTree() {
         val scene = SceneManager()
         val group = scene.addGroup("Group")!!
         val camera = scene.addCamera()!!
@@ -338,10 +338,13 @@ class SceneTreeManagerRigTest {
         val session = ManualRigSession()
         assertTrue(session.setRig(rig))
         val tree = SceneTreeManager(scene, manualRigSession = session)
+        val rootId = rig.rootJoint!!.id
 
-        assertFalse(tree.canSetParent(rig.rootJoint!!.id, group.id))
-        assertFalse(tree.canSetParent(rig.rootJoint!!.id, camera.id))
-        assertNull(session.snapshot()!!.sceneObjectParentId)
+        assertTrue(tree.canSetParent(rootId, group.id))
+        assertTrue(tree.setParent(rootId, group.id))
+        assertEquals(group.id, session.snapshot()!!.sceneObjectParentId)
+        assertTrue(tree.setParent(rootId, camera.id))
+        assertEquals(camera.id, session.snapshot()!!.sceneObjectParentId)
     }
 
     @Test
