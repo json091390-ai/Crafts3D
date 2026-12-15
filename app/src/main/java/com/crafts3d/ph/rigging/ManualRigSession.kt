@@ -445,6 +445,7 @@ class ManualRigSession {
                     ),
                     parentJointId = if (joint.id == selected.id) selected.parentJointId
                         else joint.parentJointId?.let { idMap[it] },
+                    sceneTreeParentId = joint.sceneTreeParentId?.let { idMap[it] ?: it },
                     locked = false
                 )
             }
