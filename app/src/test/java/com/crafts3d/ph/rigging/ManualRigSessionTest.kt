@@ -601,4 +601,18 @@ class ManualRigSessionTest {
         assertFalse(updated.rootJoints.single { it.name == "Shoulder Root" }.locked)
     }
 
+
+    @Test
+    fun independentRootBonesCanBeMultiSelectedForShapeAttachment() {
+        val first = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rig = first.addRootJoint(Vector3(2f, 0f, 0f), "Root 2")!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val roots = rig.rootJoints
+        assertTrue(session.toggleJointSelection(roots[0].id))
+        assertTrue(session.toggleJointSelection(roots[1].id))
+        assertEquals(listOf(roots[0].id, roots[1].id), session.selectedJointIds())
+        assertEquals(roots[1].id, session.selectedId())
+    }
+
 }
