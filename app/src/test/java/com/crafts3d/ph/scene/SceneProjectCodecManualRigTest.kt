@@ -14,12 +14,12 @@ class SceneProjectCodecManualRigTest {
         val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
             .appendJoint(Vector3(0f, 1f, 0f))!!
             .appendJoint(Vector3(0f, 2f, 0f))!!
-            .createIkHandle(Vector3(1f, 2f, 0f))!!
+            .createIkHandle(Vector3(1f, 2f, 0f))!!\n            .createBoneHandleForJoint(\n                endJointId = "", position = Vector3()\n            )!!
         val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(rig, decoded!!.manualRig)
-        assertEquals(11, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(12, JSONObject(encoded).getInt("schemaVersion"))
     }
 
     @Test fun legacyProjectWithoutRigStillLoads() {
