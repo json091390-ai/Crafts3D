@@ -3858,8 +3858,8 @@ class FullscreenEditor(
             transformInspector.clearRigJoint()
             return
         }
-        transformInspector.showRigJoint(joint.name, joint.position) { position ->
-            if (manualRigSession.moveJoint(joint.id, position)) {
+        transformInspector.showRigJoint(joint.name, joint.position, joint.rotation, joint.scale) { position, rotation, scale ->
+            if (manualRigSession.setJointTransform(joint.id, position, rotation, scale)) {
                 val updated = manualRigSession.snapshot()
                 if (updated != null) {
                     renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
