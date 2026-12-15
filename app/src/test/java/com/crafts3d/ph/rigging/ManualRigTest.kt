@@ -47,12 +47,14 @@ class ManualRigTest {
     }
 
     @Test
-    fun rejectsNonFinitePositionsAndInvalidRootLockState() {
+    fun rejectsNonFinitePositionsAndAllowsExplicitRootUnlock() {
         assertNull(ManualRig.create(Vector3(Float.NaN, 0f, 0f)))
 
         val rig = ManualRig.create(Vector3())!!
         val unlockedRoot = rig.copy(joints = rig.joints.map { it.copy(locked = false) })
-        assertFalse(unlockedRoot.isValid())
+        assertTrue(unlockedRoot.isValid())
+        val relockedRoot = unlockedRoot.copy(joints = unlockedRoot.joints.map { it.copy(locked = true) })
+        assertTrue(relockedRoot.isValid())
     }
 
     @Test
