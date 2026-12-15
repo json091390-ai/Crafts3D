@@ -155,6 +155,50 @@ class ManualRigSkinBindingTest {
 
 
     @Test
+    fun pointBoneKeepsDuplicatedFaceVerticesWeldedAcrossMeshShapes() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rootId = rig.rootJoint!!.id
+        // Representative render meshes from different topology families:
+        // hard-edged box faces, a flat triangulated surface, and a curved surface.
+        // In each, shared geometric corners may be duplicated per triangle/face.
+        val meshFixtures = listOf(
+            "box" to listOf(
+                0f, 0f, 0f, 0f, 0f, 0f,
+                1f, 0f, 0f, 0f, 1f, 0f,
+                0f, 0f, 1f, 0f, 0f, 1f
+            ),
+            "flat-surface" to listOf(
+                0f, 0f, 0f, 0f, 0f, 0f,
+                1f, 0f, 0f, 0f, 1f, 0f,
+                1f, 0f, 0f, 1f, 0f, 0f
+            ),
+            "curved-surface" to listOf(
+                0f, 0f, 0f, 0f, 0f, 0f,
+                0.7f, 0.7f, 0f, 0f, 0.7f, 0.7f,
+                1f, 0f, 0f, 0f, 1f, 0f
+            )
+        )
+
+        meshFixtures.forEach { (shapeName, positions) ->
+            val binding = ManualRigSkinBinding.create(
+                objectId = shapeName,
+                positions = positions,
+                rig = rig,
+                pointControlJointIds = listOf(rootId)
+            )!!
+            val deformed = binding.deform(
+                mapOf(rootId to Vector3(0f, 1f, 0f))
+            )!!
+
+            // The first two render vertices are the same geometric corner.
+            assertEquals("$shapeName duplicated vertex X must stay welded", deformed[0], deformed[3], 0.0001f)
+            assertEquals("$shapeName duplicated vertex Y must stay welded", deformed[1], deformed[4], 0.0001f)
+            assertEquals("$shapeName duplicated vertex Z must stay welded", deformed[2], deformed[5], 0.0001f)
+            assertTrue("$shapeName deformation must remain finite", deformed.all { it.isFinite() })
+        }
+    }
+
+    @Test
     fun detachingOneIndependentBonePreservesOtherAttachments() {
         val first = ManualRig.create(Vector3(0f, 0f, 0f))!!
         val rig = first.addRootJoint(Vector3(2f, 0f, 0f), "Root 2")!!
