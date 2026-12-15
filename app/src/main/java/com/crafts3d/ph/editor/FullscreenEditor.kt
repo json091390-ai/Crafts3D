@@ -4035,14 +4035,16 @@ class FullscreenEditor(
             } else if (manualRigSkinBinding != null && manualRigSkinBinding?.objectId != target.id) {
                 Toast.makeText(context, "UNBIND the currently attached Shape before attaching another", Toast.LENGTH_SHORT).show()
             } else {
-                val positions = target.meshPositions ?: run {
+                val existingBinding = manualRigSkinBinding?.takeIf { it.objectId == target.id }
+                val positions = existingBinding?.originalMesh() ?: target.meshPositions ?: run {
                     val buffer = PrimitiveMeshFactory.create(target.primitive).positions.duplicate().apply { position(0) }
                     buildList { while (buffer.hasRemaining()) add(buffer.get()) }
                 }
+                val allAttachedIds = (existingBinding?.attachedPointControlIds.orEmpty() + independentIds).distinct()
                 val localJoints = manualRigJointPositionsInObjectSpace(target.id, rig)
                 val binding = localJoints?.let {
                     com.crafts3d.ph.rigging.ManualRigSkinBinding.create(
-                        target.id, positions, rig, it, independentIds
+                        target.id, positions, rig, it, allAttachedIds
                     )
                 }
                 if (binding == null) {
@@ -4051,7 +4053,7 @@ class FullscreenEditor(
                     manualRigSkinBinding = binding
                     pendingRigSceneTargetId = target.id
                     glView.requestRender()
-                    Toast.makeText(context, "Attached " + independentIds.size + " Independent Bone(s) to " + target.name, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Attached " + allAttachedIds.size + " Independent Bone(s) to " + target.name, Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Bone attachment failed", Toast.LENGTH_SHORT).show()
                 }
