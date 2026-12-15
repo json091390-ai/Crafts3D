@@ -106,6 +106,7 @@ class FullscreenEditor(
     private var rigHandleDrag: RigHandleDrag? = null
     private data class RigJointAxisDrag(
         val jointId: String,
+        val isBoneHandle: Boolean = false,
         val axis: com.crafts3d.ph.input.AxisHit,
         val startX: Float,
         val startY: Float,
@@ -302,10 +303,13 @@ class FullscreenEditor(
             } else {
                 val capturedRigGesture = rigTouchCaptured
                 val pathHandled = if (capturedRigGesture) false else pathViewportEditor.onTouch(event)
-                val selectedRigJoint = manualRigSession.snapshot()?.joints
+                val activeRigForGizmo = manualRigSession.snapshot()
+                val selectedRigJoint = activeRigForGizmo?.joints
+                    ?.firstOrNull { it.id == manualRigSession.selectedId() }
+                val selectedBoneHandle = activeRigForGizmo?.boneHandles
                     ?.firstOrNull { it.id == manualRigSession.selectedId() }
                 val jointAxisHit = if (!pathHandled && event.actionMasked == MotionEvent.ACTION_DOWN &&
-                    selectedRigJoint != null
+                    (selectedRigJoint != null || selectedBoneHandle != null)
                 ) renderer.pickManualRigJointGizmoAxis(event.x, event.y) else null
                 val rigHitId = if (!pathHandled && jointAxisHit == null &&
                     event.actionMasked == MotionEvent.ACTION_DOWN
@@ -337,17 +341,21 @@ class FullscreenEditor(
                                 )
                                 true
                             } else false
-                        } else if (jointAxisHit != null && selectedRigJoint != null &&
+                        } else if (jointAxisHit != null &&
+                            (selectedRigJoint != null || selectedBoneHandle != null) &&
                             jointAxisHit.axis != null &&
                             jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.AXIS
                         ) {
+                            val selectedId = selectedBoneHandle?.id ?: selectedRigJoint!!.id
+                            val selectedPosition = selectedBoneHandle?.position ?: selectedRigJoint!!.position
                             rigTouchCaptured = true
                             rigJointAxisDrag = RigJointAxisDrag(
-                                jointId = selectedRigJoint.id,
+                                jointId = selectedId,
+                                isBoneHandle = selectedBoneHandle != null,
                                 axis = jointAxisHit,
                                 startX = event.x,
                                 startY = event.y,
-                                startPosition = selectedRigJoint.position
+                                startPosition = selectedPosition
                             )
                             true
                         } else if (rigHitId == null) false else {
@@ -442,14 +450,16 @@ class FullscreenEditor(
                                 (event.x - axisDrag.startX) * hit.screenUnitX +
                                     (event.y - axisDrag.startY) * hit.screenUnitY
                             val worldDelta = projectedPixels * hit.worldUnitsPerPixel
-                            val moved = manualRigSession.moveJoint(
-                                axisDrag.jointId,
-                                com.crafts3d.ph.scene.Vector3(
-                                    axisDrag.startPosition.x + hit.worldAxisX * worldDelta,
-                                    axisDrag.startPosition.y + hit.worldAxisY * worldDelta,
-                                    axisDrag.startPosition.z + hit.worldAxisZ * worldDelta
-                                )
+                            val targetPosition = com.crafts3d.ph.scene.Vector3(
+                                axisDrag.startPosition.x + hit.worldAxisX * worldDelta,
+                                axisDrag.startPosition.y + hit.worldAxisY * worldDelta,
+                                axisDrag.startPosition.z + hit.worldAxisZ * worldDelta
                             )
+                            val moved = if (axisDrag.isBoneHandle) {
+                                manualRigSession.moveBoneHandle(axisDrag.jointId, targetPosition)
+                            } else {
+                                manualRigSession.moveJoint(axisDrag.jointId, targetPosition)
+                            }
                             if (moved) {
                                 val liveRig = manualRigSession.snapshot()
                                 if (liveRig != null) {
