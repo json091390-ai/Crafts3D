@@ -305,6 +305,35 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun deletingMiddleBonePreservesDescendantHandleAndReparentsItsSource() {
+        val chain = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Bone 1")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Bone 2")!!
+            .appendJoint(Vector3(0f, 3f, 0f), "Bone 3")!!
+        val bone1 = chain.joints.single { it.name == "Bone 1" }
+        val bone2 = chain.joints.single { it.name == "Bone 2" }
+        val bone3 = chain.joints.single { it.name == "Bone 3" }
+        val withHandle = chain.createBoneHandleForJoint(
+            bone3.id, Vector3(0.4f, 3f, 0f), "Bone 3 Handle"
+        )!!
+        val handleId = withHandle.boneHandles.single().id
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandle))
+
+        assertTrue(session.deleteJoint(bone2.id))
+
+        val updated = session.snapshot()!!
+        assertTrue(updated.isValid())
+        assertTrue(updated.joints.none { it.id == bone2.id })
+        assertEquals(bone1.id, updated.joints.single { it.id == bone3.id }.parentJointId)
+        assertEquals(1, updated.boneHandles.size)
+        assertEquals(handleId, updated.boneHandles.single().id)
+        assertEquals(bone3.id, updated.boneHandles.single().sourceJointId)
+        assertEquals(bone1.position, updated.joints.single { it.id == bone1.id }.position)
+        assertEquals(bone3.position, updated.joints.single { it.id == bone3.id }.position)
+    }
+
+    @Test
     fun mirroringSelectedBoneCopiesItsDescendantBranchAndConnections() {
         val chain = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(1f, 1f, 0f), "Left Arm")!!

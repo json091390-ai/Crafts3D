@@ -11,6 +11,28 @@ import com.crafts3d.ph.engine.MeshComponentSelectionState
 
 class SceneManagerHistoryTest {
     @Test
+    fun inheritedBoneMotionCanUpdateLockedSceneTreeChildWithoutUnlockingIt() {
+        val scene = SceneManager()
+        val child = SceneObject(
+            name = "Bone Child",
+            type = SceneObjectType.SHAPE,
+            transform = Transform3D(position = Vector3(1f, 2f, 3f)),
+            locked = true,
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = "rig-bone-id"
+        )
+        assertTrue(scene.addObject(child))
+
+        assertFalse(scene.updateWorldPosition(child.id, Vector3(4f, 5f, 6f)))
+        assertTrue(scene.updateWorldPosition(child.id, Vector3(4f, 5f, 6f), allowLocked = true))
+
+        // This object has no transform parent in this isolated unit test. Read its stored
+        // local transform directly so the test does not invoke Android's Matrix runtime.
+        assertEquals(Vector3(4f, 5f, 6f), scene.getObject(child.id)?.transform?.position)
+        assertTrue(scene.getObject(child.id)?.locked == true)
+    }
+
+    @Test
     fun gizmoTransformUndoRedoRestoresObjectTransform() {
         val scene = SceneManager()
         val cube = SceneObject(name = "Cube", type = SceneObjectType.SHAPE)

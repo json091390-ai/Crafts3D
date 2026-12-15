@@ -450,6 +450,33 @@ class SceneManager {
         decomposeTrs(matrix, rejectShear = false)
     }
 
+    /**
+     * Replaces an object's world matrix while retaining its actual Scene parent.
+     * Used by virtual rig parents: Scene Tree bone links do not participate in the
+     * ordinary SceneObject transform graph, so their world-space motion is applied here.
+     */
+    fun updateWorldMatrix(
+        id: String,
+        worldMatrix: FloatArray,
+        allowLocked: Boolean = false
+    ): Boolean = synchronized(lock) {
+        shadowRevisionValue++
+        val current = objects[id] ?: return@synchronized false
+        if ((!allowLocked && current.locked) || worldMatrix.size < 16 ||
+            worldMatrix.take(16).any { !it.isFinite() }) return@synchronized false
+        val parentWorld = current.parentId?.let {
+            composeWorldMatrixLocked(it, mutableSetOf())
+        } ?: FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+        val inverseParent = FloatArray(16)
+        if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return@synchronized false
+        val localMatrix = FloatArray(16)
+        Matrix.multiplyMM(localMatrix, 0, inverseParent, 0, worldMatrix, 0)
+        val localTransform = decomposeTrs(localMatrix) ?: return@synchronized false
+        if (!isValidTransform(localTransform)) return@synchronized false
+        objects[id] = current.copy(transform = localTransform)
+        true
+    }
+
     /** Apply world-axis rotation/scale while preserving the selected object's world position. */
     fun updateWorldRotation(id: String, rotation: Vector3): Boolean =
         updateWorldTrs(id) { it.copy(rotation = rotation) }
@@ -494,10 +521,14 @@ class SceneManager {
     }
 
     /** Apply a world-space position while keeping the object's local rotation and scale. */
-    fun updateWorldPosition(id: String, worldPosition: Vector3): Boolean = synchronized(lock) {
+    fun updateWorldPosition(
+        id: String,
+        worldPosition: Vector3,
+        allowLocked: Boolean = false
+    ): Boolean = synchronized(lock) {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
-        if (current.locked || !isFiniteVector(worldPosition)) return@synchronized false
+        if ((!allowLocked && current.locked) || !isFiniteVector(worldPosition)) return@synchronized false
         val parentId = current.parentId
         if (parentId == null) {
             objects[id] = current.copy(transform = current.transform.copy(position = worldPosition))

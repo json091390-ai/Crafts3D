@@ -93,6 +93,8 @@ class FullscreenEditor(
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
     /** Last parent world matrix used to carry linked rig controls with their Shape. */
     private var manualRigParentWorldMatrix: FloatArray? = null
+    /** Last rig joint positions used to propagate bone motion to Scene Tree children. */
+    private var manualRigJointWorldPositions: Map<String, com.crafts3d.ph.scene.Vector3> = emptyMap()
     /** Shape chosen when ROOT was created; retained while rig selection clears scene selection. */
     private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
@@ -147,6 +149,10 @@ class FullscreenEditor(
         onObjectTransformCommitted = { objectId, transform ->
             syncManualRigParentTransform()
             recordAnimationTransform(objectId, transform)
+        },
+        onObjectTransformChanged = { _, _ ->
+            // Carry the linked rig during the live Gizmo drag, not only on ACTION_UP.
+            syncManualRigParentTransform()
         },
         onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
         onVertexBoxPreviewChanged = { rect -> post { vertexBoxOverlay.setSelectionRect(rect) } },
@@ -258,7 +264,9 @@ class FullscreenEditor(
     init {
         scene.setLightHistoryManager(lightManager)
         manualRigSession.addListener {
-            val linkedParentId = manualRigSession.snapshot()?.sceneObjectParentId
+            val rigSnapshot = manualRigSession.snapshot()
+            syncManualRigBoneChildObjects(rigSnapshot)
+            val linkedParentId = rigSnapshot?.sceneObjectParentId
             if (linkedParentId != null) pendingRigSceneTargetId = linkedParentId
             manualRigParentWorldMatrix = linkedParentId?.let { scene.worldMatrix(it) }
             if (manualRigViewportEnabled) {
@@ -627,6 +635,7 @@ class FullscreenEditor(
                 transformInspector.refresh()
             },
             onTransformCommitted = {
+                syncManualRigParentTransform()
                 scene.selectedObject()?.let { recordAnimationTransform(it.id, it.transform) }
             }
         ).apply { visibility = View.GONE }
@@ -4024,11 +4033,23 @@ class FullscreenEditor(
             val selectedJoint = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
             if (selectedJoint == null || selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
                 Toast.makeText(context, "Select a child Bone to delete", Toast.LENGTH_SHORT).show()
-            } else if (manualRigSession.deleteJoint(selectedJoint.id)) {
-                Toast.makeText(context, "Selected Bone deleted — child Bones preserved", Toast.LENGTH_SHORT).show()
-                glView.requestRender()
             } else {
-                Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
+                // Scene Tree children attached to this Bone must not retain a dangling
+                // parent ID after the Bone is removed. Reparent only those direct
+                // editor-tree children to the deleted Bone's former parent.
+                val formerParentId = selectedJoint.parentJointId
+                val attachedSceneChildren = scene.allObjects().filter {
+                    it.sceneTreeParentOverride && it.sceneTreeParentId == selectedJoint.id
+                }
+                if (manualRigSession.deleteJoint(selectedJoint.id)) {
+                    attachedSceneChildren.forEach { child ->
+                        scene.setSceneTreeParentOverride(child.id, formerParentId)
+                    }
+                    Toast.makeText(context, "Selected Bone deleted — child Bones and attached objects preserved", Toast.LENGTH_SHORT).show()
+                    glView.requestRender()
+                } else {
+                    Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         addAction("MIRROR BONES", GlossyIcon.LOCAL_AXIS) {
@@ -4201,6 +4222,134 @@ class FullscreenEditor(
             }
         }
         if (updated) manualRigParentWorldMatrix = currentWorld
+    }
+
+    /**
+     * Propagate each Bone's world-space frame change to Scene Objects parented beneath it.
+     * A joint's incoming segment supplies its frame direction. The shortest-arc rotation
+     * between the previous and current segment rotates attached objects around that joint;
+     * root joints, which have no incoming segment, retain translation-only behavior.
+     * World matrices are captured before updates so nested attachments are not double-applied.
+     */
+    private fun syncManualRigBoneChildObjects(rig: ManualRig?) {
+        if (rig == null) {
+            manualRigJointWorldPositions = emptyMap()
+            return
+        }
+        val previous = manualRigJointWorldPositions
+        if (previous.isNotEmpty()) {
+            val currentById = rig.joints.associateBy { it.id }
+            val jointDeltas = mutableMapOf<String, FloatArray>()
+            rig.joints.forEach { joint ->
+                val oldPosition = previous[joint.id] ?: return@forEach
+                val deltaPosition = joint.position
+                val parentOld = joint.parentJointId?.let(previous::get)
+                val parentNew = joint.parentJointId?.let { currentById[it]?.position }
+                val delta = FloatArray(16)
+                Matrix.setIdentityM(delta, 0)
+                if (parentOld != null && parentNew != null) {
+                    val oldX = oldPosition.x - parentOld.x
+                    val oldY = oldPosition.y - parentOld.y
+                    val oldZ = oldPosition.z - parentOld.z
+                    val newX = deltaPosition.x - parentNew.x
+                    val newY = deltaPosition.y - parentNew.y
+                    val newZ = deltaPosition.z - parentNew.z
+                    val oldLength = kotlin.math.sqrt(oldX * oldX + oldY * oldY + oldZ * oldZ)
+                    val newLength = kotlin.math.sqrt(newX * newX + newY * newY + newZ * newZ)
+                    if (oldLength > 0.000001f && newLength > 0.000001f) {
+                        val ax = oldY * newZ - oldZ * newY
+                        val ay = oldZ * newX - oldX * newZ
+                        val az = oldX * newY - oldY * newX
+                        val crossLength = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
+                        val dot = (oldX * newX + oldY * newY + oldZ * newZ) /
+                            (oldLength * newLength)
+                        val rotation = FloatArray(16)
+                        Matrix.setIdentityM(rotation, 0)
+                        if (crossLength > 0.000001f) {
+                            val angle = Math.toDegrees(kotlin.math.atan2(
+                                crossLength.toDouble(),
+                                dot.coerceIn(-1f, 1f).toDouble()
+                            )).toFloat()
+                            Matrix.setRotateM(rotation, 0, angle, ax / crossLength, ay / crossLength, az / crossLength)
+                        } else if (dot < -0.999999f) {
+                            // A 180-degree turn has no unique cross-product axis; choose a stable perpendicular.
+                            val ux = oldX / oldLength
+                            val uy = oldY / oldLength
+                            val uz = oldZ / oldLength
+                            val refX = if (kotlin.math.abs(ux) <= kotlin.math.abs(uy) &&
+                                kotlin.math.abs(ux) <= kotlin.math.abs(uz)) 1f else 0f
+                            val refY = if (refX == 0f && kotlin.math.abs(uy) <= kotlin.math.abs(uz)) 1f else 0f
+                            val refZ = if (refX == 0f && refY == 0f) 1f else 0f
+                            val px = uy * refZ - uz * refY
+                            val py = uz * refX - ux * refZ
+                            val pz = ux * refY - uy * refX
+                            val length = kotlin.math.sqrt(px * px + py * py + pz * pz)
+                            if (length > 0.000001f) Matrix.setRotateM(rotation, 0, 180f, px / length, py / length, pz / length)
+                        }
+                        // Match the bone's axial stretch as well as its direction change.
+                        // The scale is applied only along the previous segment axis, so
+                        // attached objects inherit bone-length changes without being
+                        // uniformly enlarged in unrelated directions.
+                        val axialScale = FloatArray(16)
+                        Matrix.setIdentityM(axialScale, 0)
+                        val ux = oldX / oldLength
+                        val uy = oldY / oldLength
+                        val uz = oldZ / oldLength
+                        val axialRatio = (newLength / oldLength).coerceIn(0.001f, 1000f)
+                        val stretch = axialRatio - 1f
+                        axialScale[0] = 1f + stretch * ux * ux
+                        axialScale[1] = stretch * ux * uy
+                        axialScale[2] = stretch * ux * uz
+                        axialScale[4] = stretch * uy * ux
+                        axialScale[5] = 1f + stretch * uy * uy
+                        axialScale[6] = stretch * uy * uz
+                        axialScale[8] = stretch * uz * ux
+                        axialScale[9] = stretch * uz * uy
+                        axialScale[10] = 1f + stretch * uz * uz
+                        val rotateAndStretch = FloatArray(16)
+                        Matrix.multiplyMM(rotateAndStretch, 0, rotation, 0, axialScale, 0)
+                        val toPivot = FloatArray(16)
+                        val rotated = FloatArray(16)
+                        val fromPivot = FloatArray(16)
+                        Matrix.setIdentityM(toPivot, 0)
+                        Matrix.translateM(toPivot, 0, deltaPosition.x, deltaPosition.y, deltaPosition.z)
+                        Matrix.multiplyMM(rotated, 0, toPivot, 0, rotateAndStretch, 0)
+                        Matrix.setIdentityM(fromPivot, 0)
+                        Matrix.translateM(fromPivot, 0, -oldPosition.x, -oldPosition.y, -oldPosition.z)
+                        Matrix.multiplyMM(delta, 0, rotated, 0, fromPivot, 0)
+                    } else {
+                        Matrix.translateM(delta, 0,
+                            deltaPosition.x - oldPosition.x,
+                            deltaPosition.y - oldPosition.y,
+                            deltaPosition.z - oldPosition.z)
+                    }
+                } else {
+                    Matrix.translateM(delta, 0,
+                        deltaPosition.x - oldPosition.x,
+                        deltaPosition.y - oldPosition.y,
+                        deltaPosition.z - oldPosition.z)
+                }
+                if (!delta.contentEquals(FloatArray(16).also { Matrix.setIdentityM(it, 0) })) {
+                    jointDeltas[joint.id] = delta
+                }
+            }
+            if (jointDeltas.isNotEmpty()) {
+                val attached = scene.allObjects().filter {
+                    it.sceneTreeParentOverride && it.sceneTreeParentId?.let(jointDeltas::containsKey) == true
+                }
+                val startingWorldMatrices = attached.mapNotNull { item ->
+                    scene.worldMatrix(item.id)?.let { item.id to it }
+                }.toMap()
+                attached.forEach { item ->
+                    val start = startingWorldMatrices[item.id] ?: return@forEach
+                    val delta = item.sceneTreeParentId?.let(jointDeltas::get) ?: return@forEach
+                    val desiredWorld = FloatArray(16)
+                    Matrix.multiplyMM(desiredWorld, 0, delta, 0, start, 0)
+                    scene.updateWorldMatrix(item.id, desiredWorld, allowLocked = true)
+                }
+            }
+        }
+        manualRigJointWorldPositions = rig.joints.associate { it.id to it.position }
     }
 
     /** Applies deformation from the immutable rest mesh after each successful IK solve. */

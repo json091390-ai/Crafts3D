@@ -194,7 +194,9 @@ class SceneTreeAdapter(
                 }
             }
             if (item.isLight || !manager.isDefaultCamera(item.id)) {
-                actionIcon(GlossyIcon.DELETE, if (item.isLight) "Delete light" else "Delete object") { manager.delete(item.id) }
+                actionIcon(GlossyIcon.DELETE, if (item.isLight) "Delete light" else "Delete object") {
+                    if (manager.delete(item.id)) onChanged()
+                }
             }
             }
 
