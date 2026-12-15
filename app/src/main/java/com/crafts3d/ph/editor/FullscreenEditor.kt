@@ -3874,7 +3874,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("BONE") {
+        addAction("BONE HANDLE") {
             val rig = manualRigSession.snapshot()
             val selectedJointId = manualRigSession.selectedId()
             val joint = rig?.joints?.firstOrNull { it.id == selectedJointId }
