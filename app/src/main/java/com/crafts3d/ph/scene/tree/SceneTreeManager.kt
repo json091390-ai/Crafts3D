@@ -45,9 +45,7 @@ class SceneTreeManager(
         val activeCamera = scene.activeCameraId()
         val currentRig = manualRigSession?.snapshot()
         val objectIds = all.map { it.id }.toSet()
-        val rigIds = currentRig?.joints?.map { it.id }?.toSet().orEmpty()
         val parentIds = (all.mapNotNull { if (it.sceneTreeParentOverride) it.sceneTreeParentId else it.parentId } +
-            currentRig?.sceneObjectParentId +
             currentRig?.joints.orEmpty().map { joint ->
                 if (joint.sceneTreeParentOverride) joint.sceneTreeParentId
                 else joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) currentRig?.sceneObjectParentId else null
