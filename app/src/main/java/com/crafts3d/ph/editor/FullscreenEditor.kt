@@ -98,6 +98,7 @@ class FullscreenEditor(
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
         val handleId: String,
+        val isBoneHandle: Boolean = false,
         val planePoint: com.crafts3d.ph.scene.Vector3,
         val planeNormal: com.crafts3d.ph.scene.Vector3,
         val grabOffset: com.crafts3d.ph.scene.Vector3
@@ -356,9 +357,11 @@ class FullscreenEditor(
                                 rigTouchCaptured = selected
                                 if (selected) {
                                     renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
-                                    val handle = manualRigSession.snapshot()
-                                        ?.ikHandles?.firstOrNull { it.id == rigHitId }
-                                    if (handle != null) {
+                                    val liveRigForHandle = manualRigSession.snapshot()
+                                    val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
+                                    val boneHandle = liveRigForHandle?.boneHandles?.firstOrNull { it.id == rigHitId }
+                                    val controlPosition = handle?.position ?: boneHandle?.position
+                                    if (controlPosition != null) {
                                         val state = camera.snapshot()
                                         val yaw = Math.toRadians(state.yaw.toDouble())
                                         val pitch = Math.toRadians(state.pitch.toDouble())
@@ -369,16 +372,17 @@ class FullscreenEditor(
                                             kotlin.math.cos(yaw).toFloat() * horizontal
                                         )
                                         val hit = renderer.screenToPlane(
-                                            event.x, event.y, handle.position, normal
-                                        ) ?: handle.position
+                                            event.x, event.y, controlPosition, normal
+                                        ) ?: controlPosition
                                         rigHandleDrag = RigHandleDrag(
-                                            handleId = handle.id,
-                                            planePoint = handle.position,
+                                            handleId = rigHitId,
+                                            isBoneHandle = boneHandle != null,
+                                            planePoint = controlPosition,
                                             planeNormal = normal,
                                             grabOffset = com.crafts3d.ph.scene.Vector3(
-                                                handle.position.x - hit.x,
-                                                handle.position.y - hit.y,
-                                                handle.position.z - hit.z
+                                                controlPosition.x - hit.x,
+                                                controlPosition.y - hit.y,
+                                                controlPosition.z - hit.z
                                             )
                                         )
                                     }
@@ -460,31 +464,34 @@ class FullscreenEditor(
                             renderer.screenToPlane(
                                 event.x, event.y, drag.planePoint, drag.planeNormal
                             )?.let { hit ->
-                                val moved = manualRigSession.moveIkHandle(
-                                    drag.handleId,
-                                    com.crafts3d.ph.scene.Vector3(
-                                        hit.x + drag.grabOffset.x,
-                                        hit.y + drag.grabOffset.y,
-                                        hit.z + drag.grabOffset.z
-                                    )
+                                val targetPosition = com.crafts3d.ph.scene.Vector3(
+                                    hit.x + drag.grabOffset.x,
+                                    hit.y + drag.grabOffset.y,
+                                    hit.z + drag.grabOffset.z
                                 )
+                                val moved = if (drag.isBoneHandle) {
+                                    manualRigSession.moveBoneHandle(drag.handleId, targetPosition)
+                                } else {
+                                    manualRigSession.moveIkHandle(drag.handleId, targetPosition)
+                                }
                                 if (moved) {
-                                    // Solve continuously while the user drags the IK control,
-                                    // then deform from the immutable rest mesh (never cumulatively).
                                     val liveRig = manualRigSession.snapshot()
-                                    val liveHandle = liveRig?.ikHandles?.firstOrNull { it.id == drag.handleId }
-                                    val liveSolve = if (liveRig != null && liveHandle != null) {
-                                        ManualRigSolver.solve(liveRig, liveHandle.id)
-                                    } else null
-                                    if (liveSolve != null) {
-                                        manualRigSession.setRig(liveSolve.rig)
-                                        manualRigSkinBinding?.let { binding ->
-                                            val localJoints = manualRigJointPositionsInObjectSpace(binding.objectId, liveSolve.rig)
-                                            val deformed = localJoints?.let(binding::deform)
-                                            if (deformed != null) scene.updateMeshPositions(binding.objectId, deformed)
-                                        }
-                                        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                    if (drag.isBoneHandle && liveRig != null) {
+                                        applyManualRigSkinning(liveRig)
+                                        renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
                                         glView.requestRender()
+                                    } else {
+                                        // Existing IK Handle continues to drive the IK solver.
+                                        val liveHandle = liveRig?.ikHandles?.firstOrNull { it.id == drag.handleId }
+                                        val liveSolve = if (liveRig != null && liveHandle != null) {
+                                            ManualRigSolver.solve(liveRig, liveHandle.id)
+                                        } else null
+                                        if (liveSolve != null) {
+                                            manualRigSession.setRig(liveSolve.rig)
+                                            applyManualRigSkinning(liveSolve.rig)
+                                            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                            glView.requestRender()
+                                        }
                                     }
                                 }
                             }
@@ -3864,6 +3871,35 @@ class FullscreenEditor(
                 } else {
                     activateRig(updated)
                     Toast.makeText(context, "CHILD joint added", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("BONE") {
+            val rig = manualRigSession.snapshot()
+            val selectedJointId = manualRigSession.selectedId()
+            val joint = rig?.joints?.firstOrNull { it.id == selectedJointId }
+            if (rig == null || joint == null || joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
+                Toast.makeText(context, "Select a non-root bone first", Toast.LENGTH_SHORT).show()
+            } else {
+                val parent = rig.joints.firstOrNull { it.id == joint.parentJointId }
+                val dx = joint.position.x - (parent?.position?.x ?: joint.position.x - 1f)
+                val dy = joint.position.y - (parent?.position?.y ?: joint.position.y)
+                val dz = joint.position.z - (parent?.position?.z ?: joint.position.z)
+                val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.0001f)
+                val offset = 0.45f
+                val handlePosition = com.crafts3d.ph.scene.Vector3(
+                    joint.position.x + dx / length * offset,
+                    joint.position.y + dy / length * offset,
+                    joint.position.z + dz / length * offset
+                )
+                val handleName = joint.name.replace(" ", "") + "HandleBone"
+                val updated = rig.createBoneHandleForJoint(joint.id, handlePosition, handleName)
+                if (updated == null) {
+                    Toast.makeText(context, "Could not create Bone Handle", Toast.LENGTH_SHORT).show()
+                } else {
+                    activateRig(updated)
+                    updated.boneHandles.lastOrNull()?.let { manualRigSession.select(it.id) }
+                    Toast.makeText(context, "Bone Handle created — drag the sphere to move the bound bone", Toast.LENGTH_SHORT).show()
                 }
             }
         }
