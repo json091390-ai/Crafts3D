@@ -4,7 +4,6 @@ import org.json.JSONObject
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Base64
 import java.util.zip.ZipInputStream
 
 data class ImportedMesh(val name: String, val positions: List<Float>)
@@ -146,7 +145,7 @@ object ZipModelImporter {
                 uri.startsWith("data:") -> {
                     val comma = uri.indexOf(',')
                     require(comma >= 0 && uri.substring(0, comma).contains(";base64"))
-                    Base64.getDecoder().decode(uri.substring(comma + 1))
+                    android.util.Base64.decode(uri.substring(comma + 1), android.util.Base64.DEFAULT)
                 }
                 uri.isBlank() -> glbBinary ?: error("glTF buffer is missing")
                 else -> {
