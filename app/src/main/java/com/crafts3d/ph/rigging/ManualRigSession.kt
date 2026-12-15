@@ -522,6 +522,91 @@ class ManualRigSession {
      * Moves a selected joint in world space and carries all descendants by the
      * same delta, preserving the existing bone lengths and branch offsets.
      */
+    /**
+     * Applies the complete Transform Inspector pose to a selected joint.
+     * Translation carries the selected branch; rotation and scale transform descendants
+     * around the selected joint while the selected joint stores its own editable values.
+     */
+    fun setJointTransform(
+        jointId: String,
+        position: com.crafts3d.ph.scene.Vector3,
+        rotation: com.crafts3d.ph.scene.Vector3,
+        scale: com.crafts3d.ph.scene.Vector3
+    ): Boolean {
+        if (!position.isFinite() || !rotation.isFinite() || !scale.isFinite() ||
+            kotlin.math.abs(scale.x) < 0.000001f ||
+            kotlin.math.abs(scale.y) < 0.000001f ||
+            kotlin.math.abs(scale.z) < 0.000001f) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            val byParent = rig.joints.groupBy { it.parentJointId }
+            val descendants = linkedSetOf<String>()
+            fun collect(parentId: String) {
+                byParent[parentId].orEmpty().forEach { child ->
+                    if (descendants.add(child.id)) collect(child.id)
+                }
+            }
+            collect(jointId)
+            val pivot = selected.position
+            val deltaRotation = com.crafts3d.ph.scene.Vector3(
+                rotation.x - selected.rotation.x,
+                rotation.y - selected.rotation.y,
+                rotation.z - selected.rotation.z
+            )
+            val scaleRatio = com.crafts3d.ph.scene.Vector3(
+                scale.x / selected.scale.x, scale.y / selected.scale.y, scale.z / selected.scale.z
+            )
+            fun rotate(v: com.crafts3d.ph.scene.Vector3): com.crafts3d.ph.scene.Vector3 {
+                val rx = Math.toRadians(deltaRotation.x.toDouble())
+                val ry = Math.toRadians(deltaRotation.y.toDouble())
+                val rz = Math.toRadians(deltaRotation.z.toDouble())
+                val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
+                val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
+                val cz = kotlin.math.cos(rz).toFloat(); val sz = kotlin.math.sin(rz).toFloat()
+                val x1 = v.x
+                val y1 = v.y * cx - v.z * sx
+                val z1 = v.y * sx + v.z * cx
+                val x2 = x1 * cy + z1 * sy
+                val y2 = y1
+                val z2 = -x1 * sy + z1 * cy
+                return com.crafts3d.ph.scene.Vector3(
+                    x2 * cz - y2 * sz, x2 * sz + y2 * cz, z2
+                )
+            }
+            val dx = position.x - pivot.x
+            val dy = position.y - pivot.y
+            val dz = position.z - pivot.z
+            val updated = rig.copy(joints = rig.joints.map { joint ->
+                when {
+                    joint.id == jointId -> joint.copy(
+                        position = position, rotation = rotation, scale = scale
+                    )
+                    joint.id in descendants -> {
+                        val offset = com.crafts3d.ph.scene.Vector3(
+                            joint.position.x - pivot.x,
+                            joint.position.y - pivot.y,
+                            joint.position.z - pivot.z
+                        )
+                        val scaled = com.crafts3d.ph.scene.Vector3(
+                            offset.x * scaleRatio.x, offset.y * scaleRatio.y, offset.z * scaleRatio.z
+                        )
+                        val turned = rotate(scaled)
+                        joint.copy(position = com.crafts3d.ph.scene.Vector3(
+                            position.x + turned.x, position.y + turned.y, position.z + turned.z
+                        ))
+                    }
+                    else -> joint
+                }
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun moveJoint(jointId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
         val changed = synchronized(lock) {
