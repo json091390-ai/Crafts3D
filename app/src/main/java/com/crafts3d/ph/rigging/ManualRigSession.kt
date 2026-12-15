@@ -210,6 +210,7 @@ class ManualRigSession {
             val rig = activeRig ?: return false
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
             val parentId = selected.parentJointId ?: return false
+            val branchRootId = rootForJoint(rig, jointId)?.id ?: return false
             val directChildren = rig.joints.filter { it.parentJointId == jointId }
             val remaining = rig.joints.filterNot { it.id == jointId }.map { joint ->
                 if (joint.parentJointId == jointId) joint.copy(parentJointId = parentId) else joint
@@ -222,6 +223,7 @@ class ManualRigSession {
                     else -> joint.copy(role = RigJointRole.END)
                 }
             }
+            val updatedRigForBranchLookup = rig.copy(joints = updatedJoints)
             val replacementTarget = directChildren.firstOrNull()?.let { first ->
                 var leaf = first
                 while (true) {
@@ -229,7 +231,9 @@ class ManualRigSession {
                     leaf = next
                 }
                 leaf.id
-            } ?: updatedJoints.firstOrNull { it.role == RigJointRole.END }?.id
+            } ?: updatedJoints.firstOrNull {
+                it.role == RigJointRole.END && rootForJoint(updatedRigForBranchLookup, it.id)?.id == branchRootId
+            }?.id
             val updated = rig.copy(
                 joints = updatedJoints,
                 ikHandles = rig.ikHandles.mapNotNull { handle ->
