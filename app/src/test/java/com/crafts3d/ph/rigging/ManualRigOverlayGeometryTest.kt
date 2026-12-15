@@ -48,4 +48,22 @@ class ManualRigOverlayGeometryTest {
         val rig = ManualRig.create(Vector3())!!
         ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0f)
     }
+
+    @Test
+    fun boneHandleReplacesItsSourceJointSphereAndParentLinkWithSeparateSphere() {
+        val chain = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = chain.endJoints.single()
+        val rig = chain.createBoneHandleForJoint(
+            source.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
+        )!!
+
+        val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
+
+        assertEquals(1, geometry.joints.size)
+        assertEquals(0, geometry.hierarchyLineVertexCount)
+        assertEquals(1, geometry.boneHandleGeometry.size)
+        assertTrue(geometry.boneHandleGeometry.single().positions.isNotEmpty())
+    }
+
 }
