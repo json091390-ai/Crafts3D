@@ -377,7 +377,17 @@ class FullscreenEditor(
                                 startPosition = selectedPosition
                             )
                             true
-                        } else if (rigHitId == null) false else {
+                        } else if (rigHitId == null) {
+                            // Tapping anywhere that is not a rig control or its Gizmo axis
+                            // clears the selected Bone/Bone Handle, including empty viewport space.
+                            if (selectedRigJoint != null || selectedBoneHandle != null) {
+                                manualRigSession.select(null)
+                                renderer.setManualRigOverlay(activeRigForGizmo, null)
+                                if (::transformInspector.isInitialized) transformInspector.clearRigJoint()
+                                glView.requestRender()
+                            }
+                            false
+                        } else {
                             scene.clearSelection()
                             lightManager.selectLight(null)
                             manualRigSession.select(rigHitId).also { selected ->
@@ -3865,8 +3875,8 @@ class FullscreenEditor(
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
-            setPadding(dp(6), dp(5), dp(6), dp(5))
-            background = roundedBackground(Color.argb(225, 13, 20, 33), 12)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = roundedBackground(Color.argb(225, 13, 20, 33), 10)
             elevation = dp(8).toFloat()
         }
 
@@ -3883,20 +3893,20 @@ class FullscreenEditor(
                 gravity = Gravity.CENTER
                 isClickable = true
                 isFocusable = true
-                setPadding(dp(2), dp(3), dp(2), dp(3))
-                background = roundedBackground(Color.argb(185, 38, 51, 70), 7)
+                setPadding(dp(1), dp(1), dp(1), dp(1))
+                background = roundedBackground(Color.argb(185, 38, 51, 70), 6)
                 contentDescription = label
                 setOnClickListener { action() }
             }
-            val glyph = GlossyIconView(context, icon, label, graphicSizeDp = if (iconOnly) 20f else 17f, minimumTouchTargetDp = 32).apply {
+            val glyph = GlossyIconView(context, icon, label, graphicSizeDp = if (iconOnly) 16f else 14f, minimumTouchTargetDp = 28).apply {
                 isClickable = false
                 isFocusable = false
             }
-            tile.addView(glyph, LinearLayout.LayoutParams(dp(34), dp(if (iconOnly) 38 else 30)))
+            tile.addView(glyph, LinearLayout.LayoutParams(dp(28), dp(25)))
             if (!iconOnly) {
                 val title = TextView(context).apply {
                     text = label
-                    textSize = 8.5f
+                    textSize = 7.2f
                     setTextColor(Color.rgb(230, 237, 248))
                     gravity = Gravity.CENTER
                     maxLines = 1
@@ -3905,9 +3915,9 @@ class FullscreenEditor(
                 tile.addView(title, LinearLayout.LayoutParams(-1, dp(17)))
             }
             grid.addView(tile, GridLayout.LayoutParams().apply {
-                width = dp(67)
-                height = dp(55)
-                setMargins(dp(2), dp(2), dp(2), dp(2))
+                width = dp(54)
+                height = dp(47)
+                setMargins(dp(1), dp(1), dp(1), dp(1))
             })
         }
 
@@ -4188,13 +4198,13 @@ class FullscreenEditor(
         addAction("CLOSE", GlossyIcon.CLOSE, iconOnly = true) {
             if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
         }
-        panel.addView(grid, LinearLayout.LayoutParams(dp(219), LayoutParams.WRAP_CONTENT))
+        panel.addView(grid, LinearLayout.LayoutParams(dp(168), LayoutParams.WRAP_CONTENT))
         return ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
             isFillViewport = false
             clipToPadding = false
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            addView(panel, android.view.ViewGroup.LayoutParams(dp(235), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            addView(panel, android.view.ViewGroup.LayoutParams(dp(178), android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
     private fun manualRigJointPositionsInObjectSpace(

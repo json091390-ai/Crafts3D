@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputType
+import android.view.inputmethod.InputMethodManager
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
@@ -142,6 +143,10 @@ class TransformInspector(
             val input = EditText(context).apply {
                 textSize = 11f
                 setSingleLine(true)
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isCursorVisible = true
+                showSoftInputOnFocus = true
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
                 setHintTextColor(Color.GRAY)
@@ -184,13 +189,23 @@ class TransformInspector(
                     true
                 } else false
             }
+            input.setOnClickListener {
+                if (input.isEnabled) {
+                    input.requestFocus()
+                    input.selectAll()
+                    input.post {
+                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                            ?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                    }
+                }
+            }
             cell.addView(axisLabel, LayoutParams(-1, dp(10)))
-            cell.addView(input, LayoutParams(-1, dp(22)))
-            row.addView(cell, LayoutParams(0, dp(32), 1f).apply {
+            cell.addView(input, LayoutParams(-1, dp(28)))
+            row.addView(cell, LayoutParams(0, dp(38), 1f).apply {
                 if (axis != "z") marginEnd = dp(5)
             })
         }
-        sections.addView(row, LayoutParams(-1, dp(32)))
+        sections.addView(row, LayoutParams(-1, dp(38)))
     }
 
     private fun commit(key: String, input: EditText, showError: Boolean = true) {

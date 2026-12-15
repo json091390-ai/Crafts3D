@@ -96,7 +96,8 @@ class TransformInspectorTest {
             collectEditTexts(inspector, fields)
             assertNotNull(fields.firstOrNull())
             val locationX = fields.first()
-            locationX.requestFocus()
+            locationX.performClick()
+            assertTrue(locationX.hasFocus())
             locationX.setText("0.1")
             locationX.clearFocus()
             updatedX = scene.getObject(shape.id)?.transform?.position?.x
