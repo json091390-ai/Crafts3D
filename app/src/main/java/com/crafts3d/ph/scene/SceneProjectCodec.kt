@@ -80,7 +80,9 @@ object SceneProjectCodec {
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
-                .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL))
+                .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
+                .put("sceneTreeParentOverride", item.sceneTreeParentOverride)
+                .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
