@@ -185,6 +185,42 @@ class SceneTreeManagerRigTest {
     }
 
     @Test
+    fun sceneObjectCanBeParentedUnderBoneAndUnparentedWithoutChangingWorldPose() {
+        val scene = SceneManager()
+        val shape = SceneObject(
+            name = "Body Mesh",
+            type = SceneObjectType.SHAPE,
+            transform = com.crafts3d.ph.scene.Transform3D(position = Vector3(4f, 3f, 2f))
+        )
+        assertTrue(scene.addObject(shape))
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Bone")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Lower Bone")!!
+        val lower = rig.endJoints.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val tree = SceneTreeManager(scene, manualRigSession = session)
+        val originalWorld = scene.worldTransform(shape.id)
+
+        assertTrue(tree.canSetParent(shape.id, lower.id))
+        assertTrue(tree.setParent(shape.id, lower.id))
+        val parented = scene.allObjects().single { it.id == shape.id }
+        assertNull(parented.parentId)
+        assertTrue(parented.sceneTreeParentOverride)
+        assertEquals(lower.id, parented.sceneTreeParentId)
+        assertEquals(originalWorld, scene.worldTransform(shape.id))
+        assertEquals(lower.id, tree.items().single { it.id == shape.id }.parentId)
+
+        assertFalse(tree.canSetParent(lower.id, shape.id))
+        assertTrue(tree.setParent(shape.id, null))
+        val unparented = scene.allObjects().single { it.id == shape.id }
+        assertTrue(unparented.sceneTreeParentOverride)
+        assertNull(unparented.sceneTreeParentId)
+        assertEquals(originalWorld, scene.worldTransform(shape.id))
+        assertNull(tree.items().single { it.id == shape.id }.parentId)
+    }
+
+    @Test
     fun boneParentingRejectsCyclesSelfParentAndRootReparent() {
         val session = ManualRigSession()
         val rig = rigWithHandle()
