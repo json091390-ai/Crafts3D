@@ -79,7 +79,7 @@ class SceneTreeManager(
                 hasChildren = item.id in parentIds,
                 ancestorContinues = emptyList(),
                 isLastSibling = false,
-                isActiveCamera = item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA && item.id == activeCamera
+                activeCamera = item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA && item.id == activeCamera
             )
         }
         val rigRows = rigItems()
