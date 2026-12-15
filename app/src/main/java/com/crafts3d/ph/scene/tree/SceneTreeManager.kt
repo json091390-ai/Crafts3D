@@ -168,7 +168,7 @@ class SceneTreeManager(
                 }
             }
         }
-        rig.rootJoint?.let { append(it, if (rig.sceneObjectParentId == null) 0 else 1) }
+        rig.rootJoints.forEach { append(it, if (rig.sceneObjectParentId == null) 0 else 1) }
         rig.boneHandles.forEach { handle ->
             if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
                 id = handle.id, name = handle.name, typeLabel = "BONE HANDLE",
