@@ -93,7 +93,7 @@ class FullscreenEditor(
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
-    private lateinit var manualRigControls: LinearLayout
+    private lateinit var manualRigControls: HorizontalScrollView
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
@@ -3809,7 +3809,7 @@ class FullscreenEditor(
 
 
     /** Floating, functional Manual IK controls for the live 3D viewport. */
-    private fun buildManualRigControls(): LinearLayout {
+    private fun buildManualRigControls(): HorizontalScrollView {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3989,7 +3989,16 @@ class FullscreenEditor(
             glView.requestRender()
             Toast.makeText(context, "Manual Rig cleared", Toast.LENGTH_SHORT).show()
         }
-        return panel
+        return HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(panel, HorizontalScrollView.LayoutParams(
+                LayoutParams.WRAP_CONTENT,
+                LayoutParams.WRAP_CONTENT
+            ))
+        }
     }
 
     /** Converts the rig's world-space joints into the bound object's local space. */
@@ -4022,9 +4031,9 @@ class FullscreenEditor(
         glView.requestRender()
     }
 
-    private fun manualRigControlsParams() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.END
-        setMargins(0, dp(62), dp(12), 0)
+    private fun manualRigControlsParams() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        gravity = Gravity.TOP
+        setMargins(0, dp(62), 0, 0)
     }
 
     private fun buildHint(): View {
