@@ -221,7 +221,7 @@ object ManualRigValidator {
         val roots = rig.joints.filter { it.role == RigJointRole.ROOT }
         if (roots.size != 1) return false
         val root = roots.single()
-        if (root.parentJointId != null || !root.locked) return false
+        if (root.parentJointId != null) return false
 
         val byId = rig.joints.associateBy { it.id }
         if (rig.joints.any { joint ->
