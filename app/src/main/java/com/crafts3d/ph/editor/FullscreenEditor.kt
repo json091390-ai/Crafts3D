@@ -99,7 +99,7 @@ class FullscreenEditor(
     private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
-    private lateinit var manualRigControls: HorizontalScrollView
+    private lateinit var manualRigControls: ScrollView
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
@@ -3836,7 +3836,7 @@ class FullscreenEditor(
 
 
     /** Floating, functional Manual IK controls for the live 3D viewport. */
-    private fun buildManualRigControls(): HorizontalScrollView {
+    private fun buildManualRigControls(): ScrollView {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
