@@ -663,7 +663,6 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val pivotJoint = rig.joints.firstOrNull { it.id == jointId } ?: return false
-            if (pivotJoint.role == RigJointRole.ROOT) return false
             val byParent = rig.joints.groupBy { it.parentJointId }
             val affected = mutableSetOf<String>()
             fun collectChildren(parentId: String) {
@@ -678,19 +677,27 @@ class ManualRigSession {
             val py = pivotJoint.position.y
             val pz = pivotJoint.position.z
             val updated = rig.copy(joints = rig.joints.map { joint ->
-                if (joint.id !in affected) joint else {
-                    val vx = joint.position.x - px
-                    val vy = joint.position.y - py
-                    val vz = joint.position.z - pz
-                    val dot = ux * vx + uy * vy + uz * vz
-                    val crossX = uy * vz - uz * vy
-                    val crossY = uz * vx - ux * vz
-                    val crossZ = ux * vy - uy * vx
-                    joint.copy(position = com.crafts3d.ph.scene.Vector3(
-                        px + vx * cosine + crossX * sine + ux * dot * (1f - cosine),
-                        py + vy * cosine + crossY * sine + uy * dot * (1f - cosine),
-                        pz + vz * cosine + crossZ * sine + uz * dot * (1f - cosine)
+                when {
+                    joint.id == jointId -> joint.copy(rotation = com.crafts3d.ph.scene.Vector3(
+                        joint.rotation.x + ux * degrees,
+                        joint.rotation.y + uy * degrees,
+                        joint.rotation.z + uz * degrees
                     ))
+                    joint.id in affected -> {
+                        val vx = joint.position.x - px
+                        val vy = joint.position.y - py
+                        val vz = joint.position.z - pz
+                        val dot = ux * vx + uy * vy + uz * vz
+                        val crossX = uy * vz - uz * vy
+                        val crossY = uz * vx - ux * vz
+                        val crossZ = ux * vy - uy * vx
+                        joint.copy(position = com.crafts3d.ph.scene.Vector3(
+                            px + vx * cosine + crossX * sine + ux * dot * (1f - cosine),
+                            py + vy * cosine + crossY * sine + uy * dot * (1f - cosine),
+                            pz + vz * cosine + crossZ * sine + uz * dot * (1f - cosine)
+                        ))
+                    }
+                    else -> joint
                 }
             })
             if (!updated.isValid()) return false
