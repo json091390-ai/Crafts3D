@@ -198,7 +198,12 @@ class SceneTreeManager(
     }
     fun toggleJointSelection(id: String): Boolean {
         val session = manualRigSession ?: return false
-        return session.toggleJointSelection(id)
+        val changed = session.toggleJointSelection(id)
+        if (changed) {
+            scene.clearSelection()
+            lights?.selectLight(null)
+        }
+        return changed
     }
 
     fun toggleVisibility(id: String): Boolean {
