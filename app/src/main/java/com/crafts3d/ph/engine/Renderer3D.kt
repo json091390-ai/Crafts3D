@@ -554,7 +554,7 @@ class Renderer3D(
         val selectedId = lightManager.selectedLightId()
         val selected = lights.firstOrNull { it.id == selectedId }
         if (selected != null) {
-            val displayMode = if (handle != null || transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+            val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
             val handle = pickLightGizmoAxis(
                 screenX, screenY, selected.id,
                 rotationMode = displayMode == TransformMode.ROTATE,
@@ -1856,7 +1856,7 @@ class Renderer3D(
         val handle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val position = handle?.position ?: joint?.position ?: return
         if (joint?.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return
-        val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        val displayMode = if (handle != null || transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
         if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE) return
         val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
         Matrix.setIdentityM(model, 0)
