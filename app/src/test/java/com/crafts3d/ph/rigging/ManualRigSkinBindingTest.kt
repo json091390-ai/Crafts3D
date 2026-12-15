@@ -33,7 +33,6 @@ class ManualRigSkinBindingTest {
         assertEquals(listOf(0f, 1f, 0f, 0f, 2f, 0f), binding.originalMesh())
     }
 
-
     @Test
     fun boneHandleIkMovementDeformsBoundMeshFromRestPose() {
         val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
@@ -54,6 +53,7 @@ class ManualRigSkinBindingTest {
             ),
             rig = withHandle
         )!!
+        val originalMesh = binding.originalMesh()
         val session = ManualRigSession()
         assertTrue(session.setRig(withHandle))
         val handle = withHandle.boneHandles.single()
@@ -64,9 +64,16 @@ class ManualRigSkinBindingTest {
         val deformed = binding.deform(currentPositions)
 
         assertNotNull(deformed)
-        assertTrue(deformed!!.all { it.isFinite() })
-        assertTrue("Mesh vertices should follow the solved skeleton", deformed != binding.originalMesh())
-        assertEquals(binding.originalMesh(), binding.originalMesh())
+        assertEquals("Deformed mesh must retain the original vertex count", originalMesh.size, deformed!!.size)
+        assertTrue(deformed.all { it.isFinite() })
+        val movedVertexCount = originalMesh.indices.step(3).count { vertexStart ->
+            val dx = deformed[vertexStart] - originalMesh[vertexStart]
+            val dy = deformed[vertexStart + 1] - originalMesh[vertexStart + 1]
+            val dz = deformed[vertexStart + 2] - originalMesh[vertexStart + 2]
+            dx * dx + dy * dy + dz * dz > 1e-8f
+        }
+        assertTrue("Bone Handle IK must move at least one mesh vertex", movedVertexCount > 0)
+        assertEquals("Skinning must not mutate the captured rest mesh", originalMesh, binding.originalMesh())
         assertTrue(solvedRig.isValid())
     }
 
