@@ -19,6 +19,20 @@ class ManualRigSkinBinding private constructor(
 ) {
     val attachedPointControlIds: List<String> get() = pointControlIds.toList()
 
+    fun withoutPointControls(ids: Collection<String>): ManualRigSkinBinding? {
+        val removed = ids.toSet()
+        val remainingIds = pointControlIds.filterNot { it in removed }
+        if (boneIds.isEmpty() && remainingIds.isEmpty()) return null
+        return ManualRigSkinBinding(
+            objectId,
+            restPositions,
+            restJointPositions,
+            boneIds,
+            remainingIds,
+            pointVertexWeights.filterKeys { it in remainingIds }
+        )
+    }
+
     fun originalMesh(): List<Float> = restPositions.toList()
 
     fun deform(currentJointPositions: Map<String, Vector3>): List<Float>? {
