@@ -151,8 +151,10 @@ class FullscreenEditor(
             recordAnimationTransform(objectId, transform)
         },
         onObjectTransformChanged = { _, _ ->
-            // Carry the linked rig during the live Gizmo drag, not only on ACTION_UP.
+            // Keep linked rig controls and the Transform Inspector in sync on every
+            // live Gizmo frame, not only after the user releases the axis.
             syncManualRigParentTransform()
+            if (::transformInspector.isInitialized) transformInspector.refresh()
         },
         onVertexBoxSelection = { objectId, rect -> renderer.verticesInsideScreenRect(objectId, rect) },
         onVertexBoxPreviewChanged = { rect -> post { vertexBoxOverlay.setSelectionRect(rect) } },
