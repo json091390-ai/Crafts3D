@@ -25,7 +25,17 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
-            if (joint.role == RigJointRole.ROOT) return false
+            if (joint.role == RigJointRole.ROOT) {
+                // Root Bones are selectable from the Scene Tree too, but remain a
+                // single active selection rather than participating in branch multi-select.
+                if (selectedControlId == jointId) {
+                    selectedControlId = null
+                } else {
+                    selectedControlId = jointId
+                }
+                selectedJointIds.clear()
+                return@synchronized true
+            }
             if (!selectedJointIds.add(jointId)) {
                 selectedJointIds.remove(jointId)
                 if (selectedControlId == jointId) selectedControlId = selectedJointIds.lastOrNull()
