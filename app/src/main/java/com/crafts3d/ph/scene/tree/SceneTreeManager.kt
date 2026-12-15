@@ -111,14 +111,28 @@ class SceneTreeManager(
         val selectedId = manualRigSession.selectedId()
         val selectedJointIds = manualRigSession.selectedJointIds().toSet()
         val query = searchQuery
-        val children = rig.joints.groupBy { it.parentJointId }
+        fun treeParent(joint: RigJoint): String? = when {
+            joint.sceneTreeParentOverride -> joint.sceneTreeParentId
+            joint.parentJointId != null -> joint.parentJointId
+            joint.role == RigJointRole.ROOT -> rig.sceneObjectParentId
+            else -> null
+        }
+        val children = rig.joints.groupBy(::treeParent)
         val handlesByJoint = rig.ikHandles.groupBy { it.targetJointId }
         val polesByJoint = rig.poleTargets.groupBy { it.targetJointId }
+        fun treeDepth(joint: RigJoint): Int {
+            var depth = 0
+            var parentId = treeParent(joint)
+            val visited = mutableSetOf<String>()
+            while (parentId != null && visited.add(parentId)) {
+                depth++
+                val parent = rig.joints.firstOrNull { it.id == parentId } ?: break
+                parentId = treeParent(parent)
+            }
+            return depth
+        }
         val result = mutableListOf<SceneTreeItem>()
-        val visited = mutableSetOf<String>()
-
-        fun append(joint: RigJoint, depth: Int) {
-            if (!visited.add(joint.id)) return
+        rig.joints.forEach { joint ->
             val descendants = children[joint.id].orEmpty()
             val controls = handlesByJoint[joint.id].orEmpty().map { it.id } +
                 polesByJoint[joint.id].orEmpty().map { it.id }
@@ -136,24 +150,23 @@ class SceneTreeManager(
                     RigJointRole.MIDDLE -> "JOINT"
                     RigJointRole.END -> "END JOINT"
                 },
-                parentId = joint.parentJointId ?: if (joint.role == RigJointRole.ROOT) rig.sceneObjectParentId else null,
+                parentId = treeParent(joint),
                 visible = true,
                 locked = joint.locked,
                 selected = selectedId == joint.id || joint.id in selectedJointIds,
-                depth = depth,
+                depth = treeDepth(joint),
                 hasChildren = descendants.isNotEmpty() || controls.isNotEmpty(),
-                ancestorContinues = List(depth) { false },
+                ancestorContinues = List(treeDepth(joint)) { false },
                 isLastSibling = false,
                 isRigElement = true
             )
             if (joint.id !in collapsedIds) {
-                descendants.forEach { append(it, depth + 1) }
                 rig.ikHandles.filter { it.targetJointId == joint.id }.forEach { handle ->
                     if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
                         id = handle.id, name = handle.name, typeLabel = "IK HANDLE",
                         parentId = joint.id, visible = true, locked = false,
-                        selected = selectedId == handle.id, depth = depth + 1,
-                        hasChildren = false, ancestorContinues = List(depth + 1) { false },
+                        selected = selectedId == handle.id, depth = treeDepth(joint) + 1,
+                        hasChildren = false, ancestorContinues = List(treeDepth(joint) + 1) { false },
                         isLastSibling = false, isRigElement = true
                     )
                 }
@@ -161,14 +174,13 @@ class SceneTreeManager(
                     if (query.isBlank() || pole.name.contains(query, true)) result += SceneTreeItem(
                         id = pole.id, name = pole.name, typeLabel = "POLE TARGET",
                         parentId = joint.id, visible = true, locked = false,
-                        selected = selectedId == pole.id, depth = depth + 1,
-                        hasChildren = false, ancestorContinues = List(depth + 1) { false },
+                        selected = selectedId == pole.id, depth = treeDepth(joint) + 1,
+                        hasChildren = false, ancestorContinues = List(treeDepth(joint) + 1) { false },
                         isLastSibling = false, isRigElement = true
                     )
                 }
             }
         }
-        rig.rootJoints.forEach { append(it, if (rig.sceneObjectParentId == null) 0 else 1) }
         rig.boneHandles.forEach { handle ->
             if (query.isBlank() || handle.name.contains(query, true)) result += SceneTreeItem(
                 id = handle.id, name = handle.name, typeLabel = "BONE HANDLE",
@@ -256,8 +268,14 @@ class SceneTreeManager(
                     parent.type == com.crafts3d.ph.scene.SceneObjectType.OBJECT ||
                     parent.type == com.crafts3d.ph.scene.SceneObjectType.CHARACTER
             }
-            if (parentId != null && rig.joints.none { it.id == parentId }) return false
-            return session.canSetJointParent(id, parentId)
+            if (parentId != null && rig.joints.none { it.id == parentId }) {
+                val parent = scene.allObjects().firstOrNull { it.id == parentId } ?: return false
+                if (parent.type != com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
+                    parent.type != com.crafts3d.ph.scene.SceneObjectType.OBJECT &&
+                    parent.type != com.crafts3d.ph.scene.SceneObjectType.CHARACTER
+                ) return false
+            }
+            return session.canSetJointSceneTreeParent(id, parentId)
         }
         return !isRigElement(id) && (parentId == null || !isRigElement(parentId)) &&
             scene.canSetParent(id, parentId)
@@ -268,8 +286,7 @@ class SceneTreeManager(
         if (joint != null) {
             if (joint.role == RigJointRole.ROOT) return canSetParent(id, parentId) &&
                 session.setSceneObjectParent(parentId)
-            return if (parentId == null) session.unparentJoint(id)
-            else session.parentJoint(id, parentId)
+            return canSetParent(id, parentId) && session.setJointSceneTreeParent(id, parentId)
         }
         return if (!canSetParent(id, parentId)) false
         else scene.performHistoryAction { scene.setParent(id, parentId) }
