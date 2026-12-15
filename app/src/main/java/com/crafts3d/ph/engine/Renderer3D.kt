@@ -1793,10 +1793,6 @@ class Renderer3D(
         selectedRigJointId = selectedJointId
     }
 
-    /** Project a rig joint into the active viewport for rotation-ring dragging. */
-    fun projectManualRigJointPosition(position: com.crafts3d.ph.scene.Vector3): FloatArray? =
-        projectPathPoint(position)
-
     /** Hit-test the active Move gizmo at the currently selected rig joint. */
     fun pickManualRigJointGizmoAxis(screenX: Float, screenY: Float): AxisHit? {
         val rig = manualRigOverlay ?: return null
