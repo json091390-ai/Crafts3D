@@ -225,7 +225,7 @@ class SceneTreeManagerRigTest {
         val session = ManualRigSession()
         assertTrue(session.setRig(rig))
         val tree = SceneTreeManager(scene, manualRigSession = session)
-        val originalWorld = scene.worldTransform(shape.id)
+        val originalWorld = scene.getObject(shape.id)!!.transform
 
         assertTrue(tree.canSetParent(shape.id, lower.id))
         assertTrue(tree.setParent(shape.id, lower.id))
@@ -233,7 +233,7 @@ class SceneTreeManagerRigTest {
         assertNull(parented.parentId)
         assertTrue(parented.sceneTreeParentOverride)
         assertEquals(lower.id, parented.sceneTreeParentId)
-        assertEquals(originalWorld, scene.worldTransform(shape.id))
+        assertEquals(originalWorld, scene.getObject(shape.id)!!.transform)
         assertEquals(lower.id, tree.items().single { it.id == shape.id }.parentId)
 
         assertFalse(tree.canSetParent(lower.id, shape.id))
