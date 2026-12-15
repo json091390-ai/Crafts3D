@@ -166,7 +166,7 @@ class ManualRigSkinBindingTest {
         val remaining = binding.withoutPointControls(listOf(ids.first()))
         assertNotNull(remaining)
         assertEquals(listOf(ids.last()), remaining!!.attachedPointControlIds)
-        assertEquals(null, remaining.withoutPointControls(ids.last()))
+        assertEquals(null, remaining.withoutPointControls(listOf(ids.last())))
     }
 
 }
