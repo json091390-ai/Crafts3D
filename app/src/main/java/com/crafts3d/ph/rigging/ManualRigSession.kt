@@ -132,7 +132,7 @@ class ManualRigSession {
         synchronized(lock) {
             val rig = activeRig ?: return@synchronized false
             val joint = rig.joints.firstOrNull { it.id == jointId } ?: return@synchronized false
-            if (joint.role == RigJointRole.ROOT || parentId == jointId) return@synchronized false
+            if (parentId == jointId) return@synchronized false
             if (joint.sceneTreeParentOverride && joint.sceneTreeParentId == parentId) return@synchronized false
             val byId = rig.joints.associateBy { it.id }
             var cursorId = parentId
