@@ -34,7 +34,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 13
+    const val CURRENT_SCHEMA_VERSION = 14
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -82,7 +82,8 @@ object SceneProjectCodec {
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
                 .put("sceneTreeParentOverride", item.sceneTreeParentOverride)
-                .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL))
+                .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL)
+                .put("importedRigDataJson", item.importedRigDataJson ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -165,6 +166,17 @@ object SceneProjectCodec {
                 sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
                 sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
                     if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
+                },
+                importedRigDataJson = item.opt("importedRigDataJson").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else {
+                        val source = value as? String ?: return null
+                        if (source.length > 96 * 1024 * 1024) return null
+                        val rigDocument = runCatching { JSONObject(source) }.getOrNull() ?: return null
+                        if (rigDocument.optString("format") != "crafts3d-gltf-rig-v1" ||
+                            rigDocument.optJSONObject("gltf") == null
+                        ) return null
+                        source
+                    }
                 }
             )
         }
