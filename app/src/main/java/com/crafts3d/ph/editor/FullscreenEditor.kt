@@ -1088,7 +1088,21 @@ class FullscreenEditor(
             Handler(Looper.getMainLooper()).post {
                 val prepared = imported.getOrNull()
                 if (prepared == null) {
-                    Toast.makeText(context, imported.exceptionOrNull()?.message?.take(140) ?: "Model import failed", Toast.LENGTH_LONG).show()
+                    val failureMessage = imported.exceptionOrNull()?.message.orEmpty()
+                    if (failureMessage.startsWith("Missing glTF buffer:")) {
+                        Toast.makeText(
+                            context,
+                            "This glTF uses an external .bin file. Select the extracted model folder so Crafts3D can load the mesh resources.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        onImportModelFolderRequested()
+                    } else {
+                        Toast.makeText(
+                            context,
+                            failureMessage.take(140).ifBlank { "Model import failed" },
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                     return@post
                 }
                 commitPreparedModelImport(prepared)
