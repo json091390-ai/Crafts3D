@@ -1914,9 +1914,11 @@ class Renderer3D(
         val selectedJoint = rig.joints.firstOrNull { it.id == selectedRigJointId }
         val selectedHandle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val selectedPosition = selectedHandle?.position ?: selectedJoint?.position ?: return null
-        val mode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        // Scale is not a valid operation for Bones or Bone Handles.
+        val mode = if (transformMode == TransformMode.SELECT || transformMode == TransformMode.SCALE)
+            TransformMode.MOVE else transformMode
         val rotate = mode == TransformMode.ROTATE
-        val scale = mode == TransformMode.SCALE
+        val scale = false
         return pickGizmoAxisAtPosition(
             screenX, screenY, selectedPosition,
             rotationMode = rotate,
@@ -1971,8 +1973,11 @@ class Renderer3D(
         val joint = rig.joints.firstOrNull { it.id == selectedRigJointId }
         val handle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val position = handle?.position ?: joint?.position ?: return
-        val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
-        if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE && displayMode != TransformMode.SCALE) return
+        // Bone and Bone Handle controls intentionally support Move and Rotate only.
+        // A globally active Scale tool falls back to Move while a rig control is selected.
+        val displayMode = if (transformMode == TransformMode.SELECT || transformMode == TransformMode.SCALE)
+            TransformMode.MOVE else transformMode
+        if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE) return
         val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, position.x, position.y, position.z)
