@@ -183,4 +183,31 @@ class ZipModelImporterTest {
         assertEquals(4f, imported.single().positions[0], 0.0001f)
         assertEquals(listOf(0), imported.single().sourceNodeIndices)
     }
+
+    @Test
+    fun importsObjDiffuseMaterialColorFromMtlSidecar() {
+        val obj = """
+            mtllib materials/finish.mtl
+            o Painted Triangle
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            usemtl Blue
+            f 1 2 3
+        """.trimIndent()
+        val mtl = """
+            newmtl Blue
+            Kd 0.1 0.2 0.8
+        """.trimIndent()
+        val imported = ZipModelImporter.read(
+            ByteArrayInputStream(zip(
+                "models/triangle.obj" to obj,
+                "models/materials/finish.mtl" to mtl
+            ))
+        )
+
+        assertEquals(1, imported.size)
+        assertEquals("Painted Triangle", imported.single().name)
+        assertEquals(0xFF1A33CC.toInt(), imported.single().materialColor)
+    }
 }
