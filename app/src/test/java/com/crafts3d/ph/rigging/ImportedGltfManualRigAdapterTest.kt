@@ -115,4 +115,30 @@ class ImportedGltfManualRigAdapterTest {
         assertEquals(1, rig.endJoints.size)
         assertEquals(3, rig.joints.map { it.id }.distinct().size)
     }
+
+    @Test
+    fun composesParentRotationAndScaleIntoImportedBoneWorldTransform() {
+        val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
+            "gltf",
+            JSONObject(
+                """{
+                  "asset":{"version":"2.0"},
+                  "nodes":[
+                    {"name":"Root","rotation":[0,0,0.7071068,0.7071068],"scale":[2,2,2],"children":[1]},
+                    {"name":"Child","translation":[1,0,0]}
+                  ],
+                  "skins":[{"name":"RotatedRig","joints":[0,1]}]
+                }"""
+            )
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(
+            ImportedGltfRigDecoder.decode(wrapper.toString()), 0, "rotated-asset"
+        )
+        val child = rig.joints.single { it.name == "Child" }
+
+        assertEquals(0f, child.position.x, 0.0002f)
+        assertEquals(2f, child.position.y, 0.0002f)
+        assertEquals(90f, child.rotation.z, 0.01f)
+        assertEquals(2f, child.scale.x, 0.0001f)
+    }
 }
