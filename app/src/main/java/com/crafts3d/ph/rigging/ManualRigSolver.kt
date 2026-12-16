@@ -42,6 +42,9 @@ object ManualRigSolver {
         }
         chain.reverse()
         if (chain.size < 2 || chain.first().role != RigJointRole.ROOT) return null
+        // The root is an anchored IK base by design. Any locked child on the
+        // solved ancestry chain is a hard stop: the solver must not move it.
+        if (chain.drop(1).any { it.locked }) return null
 
         val points = chain.map { it.position }.toMutableList()
         val lengths = (0 until points.lastIndex).map { index -> distance(points[index], points[index + 1]) }

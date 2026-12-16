@@ -44,6 +44,17 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun lockedChildBoneBlocksIkSolveWithoutChangingRigPose() {
+        val base = rigWithHandle(Vector3(1f, 1f, 0f))
+        val wrist = base.joints.last()
+        val lockedRig = base.copy(joints = base.joints.map {
+            if (it.id == wrist.id) it.copy(locked = true) else it
+        })
+        val result = ManualRigSolver.solve(lockedRig, lockedRig.ikHandles.single().id)
+        assertEquals(null, result)
+    }
+
+    @Test
     fun clampsUnreachableTargetToMaximumChainReach() {
         val rig = rigWithHandle(Vector3(10f, 0f, 0f))
         val handle = rig.ikHandles.single()
