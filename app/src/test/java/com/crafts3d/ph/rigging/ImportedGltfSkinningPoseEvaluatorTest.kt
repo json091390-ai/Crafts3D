@@ -192,4 +192,59 @@ class ImportedGltfSkinningPoseEvaluatorTest {
         assertArrayEquals(floatArrayOf(0f,0f,0f, 1f,1f,0f, 0f,1f,0f),result,0.0002f)
     }
 
+
+    @Test
+    fun meshNodeWorldTransformIsAppliedOnceAroundTheSkinPalette() {
+        val positions = floatArrayOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f)
+        val skinning = ImportedGltfSkinningData(
+            positions = positions,
+            jointIndices = IntArray(12),
+            jointWeights = FloatArray(12) { if (it % 4 == 0) 1f else 0f },
+            inverseBindMatrices = listOf(FloatArray(16).also {
+                it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f
+            }),
+            jointCount = 1
+        )
+        // Both mesh and joint are authored in the same translated scene space.
+        // With an identity inverse-bind matrix, the bind-pose palette is identity
+        // in mesh-local coordinates; the evaluator must then return scene positions
+        // with the mesh-node translation applied exactly once.
+        val structure = ImportedGltfRigStructure(
+            nodes = listOf(
+                ImportedGltfNode(
+                    0, "Mesh", null, Vector3(10f,0f,0f), listOf(0f,0f,0f,1f),
+                    Vector3(1f,1f,1f), 0, 0
+                ),
+                ImportedGltfNode(
+                    1, "Root", null, Vector3(10f,0f,0f), listOf(0f,0f,0f,1f),
+                    Vector3(1f,1f,1f), null, null
+                )
+            ),
+            skins = listOf(ImportedGltfSkin(0, "TranslatedSkin", listOf(1), 1, null)),
+            animationNames = emptyList()
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(structure, 0, assetId)
+
+        val bindPose = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning, structure, 0, 0, rig, assetId
+        )
+        assertArrayEquals(
+            floatArrayOf(10f,0f,0f, 11f,0f,0f, 10f,1f,0f),
+            bindPose,
+            0.0002f
+        )
+
+        val movedRig = rig.copy(joints = rig.joints.map {
+            it.copy(position = Vector3(it.position.x + 1f, it.position.y, it.position.z))
+        })
+        val moved = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning, structure, 0, 0, movedRig, assetId
+        )
+        assertArrayEquals(
+            floatArrayOf(11f,0f,0f, 12f,0f,0f, 11f,1f,0f),
+            moved,
+            0.0002f
+        )
+    }
+
 }
