@@ -1230,7 +1230,9 @@ class FullscreenEditor(
                         importedRigAssetId = mesh.rigAssetId,
                         importedGltfMeshIndex = mesh.sourceMeshIndex,
                         importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex,
-                        importedGltfNodeIndices = mesh.sourceNodeIndices
+                        importedGltfNodeIndices = mesh.sourceNodeIndices,
+                        meshTexCoords = mesh.texCoords,
+                        materialTextureBase64 = mesh.baseColorTextureBase64
                     )
                     if (!scene.addObject(item)) {
                         valid = false

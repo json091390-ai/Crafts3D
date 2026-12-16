@@ -34,7 +34,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 14
+    const val CURRENT_SCHEMA_VERSION = 15
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -87,7 +87,9 @@ object SceneProjectCodec {
                 .put("importedRigAssetId", item.importedRigAssetId ?: JSONObject.NULL)
                 .put("importedGltfMeshIndex", item.importedGltfMeshIndex ?: JSONObject.NULL)
                 .put("importedGltfPrimitiveIndex", item.importedGltfPrimitiveIndex ?: JSONObject.NULL)
-                .put("importedGltfNodeIndices", JSONArray().apply { item.importedGltfNodeIndices.forEach(::put) }))
+                .put("importedGltfNodeIndices", JSONArray().apply { item.importedGltfNodeIndices.forEach(::put) })
+                .put("meshTexCoords", item.meshTexCoords?.let { values -> JSONArray().apply { values.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
+                .put("materialTextureBase64", item.materialTextureBase64 ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -195,11 +197,25 @@ object SceneProjectCodec {
                     (0 until indices.length()).map { index ->
                         indices.optInt(index, -1).also { if (it < 0) return null }
                     }
-                } ?: emptyList()
+                } ?: emptyList(),
+                meshTexCoords = item.optJSONArray("meshTexCoords")?.let { values ->
+                    if (values.length() < 6 || values.length() % 6 != 0 || values.length() > 600_000) return null
+                    List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
+                },
+                materialTextureBase64 = item.opt("materialTextureBase64").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else {
+                        val encoded = value as? String ?: return null
+                        if (encoded.isBlank() || encoded.length > 90 * 1024 * 1024) return null
+                        encoded
+                    }
+                }
             )
         }
         if (restored.any { item ->
-                (item.importedRigDataJson != null && item.importedRigAssetId.isNullOrBlank()) ||
+                (item.meshTexCoords != null && (item.meshPositions == null ||
+                    item.meshTexCoords.size != (item.meshPositions.size / 3) * 2)) ||
+                    (item.materialTextureBase64 != null && item.meshTexCoords == null) ||
+                    (item.importedRigDataJson != null && item.importedRigAssetId.isNullOrBlank()) ||
                     ((item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null || item.importedGltfNodeIndices.isNotEmpty()) && item.importedRigAssetId.isNullOrBlank()) ||
                     (item.importedRigAssetId == null && (item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null || item.importedGltfNodeIndices.isNotEmpty()))
             }) return null

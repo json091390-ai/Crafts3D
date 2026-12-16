@@ -69,5 +69,9 @@ data class SceneObject(
     /** Original glTF primitive index within the source mesh. */
     val importedGltfPrimitiveIndex: Int? = null,
     /** All source glTF nodes that instance this mesh; one mesh may be reused by multiple nodes. */
-    val importedGltfNodeIndices: List<Int> = emptyList()
+    val importedGltfNodeIndices: List<Int> = emptyList(),
+    /** Expanded per-vertex UV coordinates for imported textured meshes. */
+    val meshTexCoords: List<Float>? = null,
+    /** Base64-encoded image for the material's glTF base-color texture. */
+    val materialTextureBase64: String? = null
 )
