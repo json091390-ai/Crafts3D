@@ -33,7 +33,11 @@ data class RigJoint(
     /** Editable local Euler rotation in degrees. */
     val rotation: Vector3 = Vector3(0f, 0f, 0f),
     /** Editable local scale; zero components are not permitted. */
-    val scale: Vector3 = Vector3(1f, 1f, 1f)
+    val scale: Vector3 = Vector3(1f, 1f, 1f),
+    /** Exact imported bind-pose joint world matrix (column-major affine 4x4). */
+    val bindWorldMatrix: List<Float> = emptyList(),
+    /** TRS approximation used only as the editable pose reference for bindWorldMatrix. */
+    val bindPoseMatrix: List<Float> = emptyList()
 )
 
 data class RigIkHandle(
@@ -302,7 +306,20 @@ object ManualRigValidator {
                     !it.scale.isFinite() || kotlin.math.abs(it.scale.x) < 0.000001f ||
                     kotlin.math.abs(it.scale.y) < 0.000001f || kotlin.math.abs(it.scale.z) < 0.000001f ||
                     it.sceneTreeParentId?.isBlank() == true ||
-                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null)
+                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null) ||
+                    (it.bindWorldMatrix.isEmpty() != it.bindPoseMatrix.isEmpty()) ||
+                    (it.bindWorldMatrix.isNotEmpty() &&
+                        (it.bindWorldMatrix.size != 16 || it.bindPoseMatrix.size != 16 ||
+                            it.bindWorldMatrix.any { value -> !value.isFinite() } ||
+                            it.bindPoseMatrix.any { value -> !value.isFinite() } ||
+                            kotlin.math.abs(it.bindWorldMatrix[3]) > 1e-5f ||
+                            kotlin.math.abs(it.bindWorldMatrix[7]) > 1e-5f ||
+                            kotlin.math.abs(it.bindWorldMatrix[11]) > 1e-5f ||
+                            kotlin.math.abs(it.bindWorldMatrix[15] - 1f) > 1e-5f ||
+                            kotlin.math.abs(it.bindPoseMatrix[3]) > 1e-5f ||
+                            kotlin.math.abs(it.bindPoseMatrix[7]) > 1e-5f ||
+                            kotlin.math.abs(it.bindPoseMatrix[11]) > 1e-5f ||
+                            kotlin.math.abs(it.bindPoseMatrix[15] - 1f) > 1e-5f))
             }) return false
 
         val roots = rig.joints.filter { it.role == RigJointRole.ROOT }
