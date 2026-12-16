@@ -55,6 +55,56 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun lockedIntermediateBoneBecomesFixedAnchorForUnlockedDescendants() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Elbow")!!
+            .appendJoint(Vector3(0f, 3f, 0f), "Wrist")!!
+        val shoulder = base.joints.single { it.name == "Shoulder" }
+        val elbow = base.joints.single { it.name == "Elbow" }
+        val wrist = base.joints.single { it.name == "Wrist" }
+        val lockedRig = base.copy(joints = base.joints.map {
+            if (it.id == elbow.id) it.copy(locked = true) else it
+        })
+        val originalElbow = elbow.position
+        val originalRoot = lockedRig.rootJoint!!.position
+
+        val result = ManualRigSolver.solveToTarget(
+            lockedRig, wrist.id, Vector3(1f, 2.5f, 0f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        assertEquals(originalRoot, solved.rootJoint!!.position)
+        assertEquals(originalElbow, solved.joints.single { it.id == elbow.id }.position)
+        assertTrue(distance(solved.joints.single { it.id == wrist.id }.position, wrist.position) > 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
+    fun lockedSideBranchAndItsDescendantsStayFixedDuringIkSolve() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
+        val shoulder = base.joints.single { it.name == "Shoulder" }
+        val branched = base.appendJointTo(shoulder.id, Vector3(0f, 2f, 0f), "Wrist")!!
+            .appendJointTo(shoulder.id, Vector3(1f, 1f, 0f), "Locked Side")!!
+        val wrist = branched.joints.single { it.name == "Wrist" }
+        val side = branched.joints.single { it.name == "Locked Side" }
+        val withTip = branched.appendJointTo(side.id, Vector3(2f, 1f, 0f), "Side Tip")!!
+        val sideTip = withTip.joints.single { it.name == "Side Tip" }
+        val lockedRig = withTip.copy(joints = withTip.joints.map {
+            if (it.id == side.id) it.copy(locked = true) else it
+        })
+
+        val result = ManualRigSolver.solveToTarget(lockedRig, wrist.id, Vector3(1f, 1.5f, 0f))
+
+        assertNotNull(result)
+        assertEquals(side.position, result!!.rig.joints.single { it.id == side.id }.position)
+        assertEquals(sideTip.position, result.rig.joints.single { it.id == sideTip.id }.position)
+        assertTrue(result.rig.isValid())
+    }
+
+    @Test
     fun clampsUnreachableTargetToMaximumChainReach() {
         val rig = rigWithHandle(Vector3(10f, 0f, 0f))
         val handle = rig.ikHandles.single()
