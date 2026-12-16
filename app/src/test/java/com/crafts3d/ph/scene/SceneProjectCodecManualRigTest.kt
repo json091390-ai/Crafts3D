@@ -28,7 +28,7 @@ class SceneProjectCodecManualRigTest {
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(rig, decoded!!.manualRig)
-        assertEquals(14, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
     }
 
     @Test fun roundTripsImportedGltfRigAssetAndSourceMeshReferences() {
