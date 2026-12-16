@@ -8,7 +8,14 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipInputStream
 
-data class ImportedMesh(val name: String, val positions: List<Float>, val rigDataJson: String? = null)
+data class ImportedMesh(
+    val name: String,
+    val positions: List<Float>,
+    val rigDataJson: String? = null,
+    val rigAssetId: String? = null,
+    val sourceMeshIndex: Int? = null,
+    val sourcePrimitiveIndex: Int? = null
+)
 
 /** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
 object ZipModelImporter {
@@ -224,6 +231,7 @@ object ZipModelImporter {
             (0 until array.length()).any { array.getJSONObject(it).has("skin") }
         } == true
         val hasRigData = (skins?.length() ?: 0) > 0 || (animations?.length() ?: 0) > 0 || hasSkinReferences
+        val rigAssetId = if (hasRigData) java.util.UUID.randomUUID().toString() else null
         if (hasSkinReferences) {
             require(skins != null && nodes != null) { "glTF node references a missing skin" }
             for (nodeIndex in 0 until nodes.length()) {
@@ -301,7 +309,14 @@ object ZipModelImporter {
                 }
                 if (expanded.isNotEmpty()) {
                     val meshName = mesh.optString("name", "Mesh ${meshIndex + 1}")
-                    output += ImportedMesh(meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "", expanded, if (output.isEmpty()) preservedRigData else null)
+                    output += ImportedMesh(
+                        meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "",
+                        expanded,
+                        if (output.isEmpty()) preservedRigData else null,
+                        rigAssetId,
+                        meshIndex,
+                        primitiveIndex
+                    )
                 }
             }
         }
