@@ -869,6 +869,7 @@ class FullscreenEditor(
                 // Path Motion is evaluated from the same playhead after regular object tracks,
                 // so attached FPV cameras follow their own paths on every scrub/playback frame.
                 if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
+                applyImportedGltfAnimation(frame)
                 if (changed) glView.requestRender()
             },
             onFrameRangeChanged = { stateId, start, end ->
@@ -1005,6 +1006,31 @@ class FullscreenEditor(
             setMargins(0, dp(62), 0, 0)
         })
         refreshSelectionState()
+    }
+
+    /** Preview the first embedded glTF animation through the existing Animation System playhead. */
+    private fun applyImportedGltfAnimation(frame: Int) {
+        val baseRig = manualRigSession.snapshot() ?: return
+        val rigOwner = scene.allObjects().firstOrNull {
+            it.importedRigAssetId != null && it.importedRigDataJson != null
+        } ?: return
+        val assetId = rigOwner.importedRigAssetId ?: return
+        val metadata = rigOwner.importedRigDataJson ?: return
+        val structure = runCatching { ImportedGltfRigDecoder.decode(metadata) }.getOrNull() ?: return
+        if (structure.animationNames.isEmpty()) return
+        val pose = runCatching {
+            com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
+                rigDataJson = metadata,
+                structure = structure,
+                animationIndex = 0,
+                timeSeconds = frame.coerceAtLeast(0) / 30f,
+                baseRig = baseRig,
+                assetId = assetId
+            )
+        }.getOrNull() ?: return
+        renderer.setImportedGltfStructureOverride(assetId, pose.structure)
+        renderer.setManualRigOverlay(pose.rig, manualRigSession.selectedId())
+        glView.requestRender()
     }
 
     private fun showInterpolationPanel() {

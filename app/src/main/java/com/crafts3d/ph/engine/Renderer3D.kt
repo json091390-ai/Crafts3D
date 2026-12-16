@@ -47,6 +47,7 @@ class Renderer3D(
     // Imported glTF skin payloads are decoded once; only the pose-dependent vertex
     // positions are refreshed when the immutable ManualRig snapshot changes.
     private val importedRigStructures = HashMap<String, ImportedGltfRigStructure>()
+    @Volatile private var importedRigStructureOverrides: Map<String, ImportedGltfRigStructure> = emptyMap()
     private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
     private val importedSkinnedPositions = HashMap<String, Pair<Int, FloatArray>>()
     private val importedSkinningFailures = HashSet<String>()
@@ -1825,6 +1826,15 @@ class Renderer3D(
         selectedRigJointId = selectedJointId
     }
 
+    /** Publish an animated glTF node hierarchy for the imported skinning evaluator. */
+    fun setImportedGltfStructureOverride(assetId: String, structure: ImportedGltfRigStructure?) {
+        if (assetId.isBlank()) return
+        importedRigStructureOverrides = importedRigStructureOverrides.toMutableMap().apply {
+            if (structure == null) remove(assetId) else put(assetId, structure)
+        }
+        importedSkinnedPositions.clear()
+    }
+
     /**
      * Resolve a rigged imported primitive into the expanded triangle-list positions
      * expected by PrimitiveMeshFactory. Original bind-pose data remains untouched;
@@ -1839,7 +1849,7 @@ class Renderer3D(
         val metadata = scene.allObjects().firstOrNull {
             it.importedRigAssetId == assetId && it.importedRigDataJson != null
         }?.importedRigDataJson ?: return null
-        val structure = try {
+        val structure = importedRigStructureOverrides[assetId] ?: try {
             importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         } catch (failure: Exception) {
             val key = "$assetId:structure"
@@ -1865,7 +1875,7 @@ class Renderer3D(
             return null
         }
         val poseKey = "$decodeKey:$nodeIndex"
-        val rigRevision = rig.hashCode()
+        val rigRevision = 31 * rig.hashCode() + structure.hashCode()
         val cached = importedSkinnedPositions[poseKey]
         val deformed = if (cached != null && cached.first == rigRevision) {
             cached.second
