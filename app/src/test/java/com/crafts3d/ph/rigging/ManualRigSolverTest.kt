@@ -201,18 +201,25 @@ class ManualRigSolverTest {
         assertNotNull(result)
         val solved = result!!.rig
         val solvedWrist = solved.joints.single { it.id == wrist.id }.position
-        val wristDelta = Vector3(
-            solvedWrist.x - originalPositions.getValue(wrist.id).x,
-            solvedWrist.y - originalPositions.getValue(wrist.id).y,
-            solvedWrist.z - originalPositions.getValue(wrist.id).z
+        val solvedPalm = solved.joints.single { it.id == palm.id }.position
+        val solvedFinger = solved.joints.single { it.id == finger.id }.position
+        val solvedTip = solved.joints.single { it.name == "Finger Tip" }.position
+
+        // The hand and fingers must move as a rigid child branch of the wrist,
+        // not merely translate while the forearm changes direction.
+        assertEquals(
+            distance(originalPositions.getValue(wrist.id), originalPositions.getValue(palm.id)),
+            distance(solvedWrist, solvedPalm), 0.0001f
         )
-        listOf(palm.id, finger.id).forEach { id ->
-            val before = originalPositions.getValue(id)
-            assertEquals(
-                Vector3(before.x + wristDelta.x, before.y + wristDelta.y, before.z + wristDelta.z),
-                solved.joints.single { it.id == id }.position
-            )
-        }
+        assertEquals(
+            distance(originalPositions.getValue(palm.id), originalPositions.getValue(finger.id)),
+            distance(solvedPalm, solvedFinger), 0.0001f
+        )
+        assertEquals(
+            distance(originalPositions.getValue(finger.id), originalPositions.getValue(completeRig.joints.last().id)),
+            distance(solvedFinger, solvedTip), 0.0001f
+        )
+        assertTrue(distance(originalPositions.getValue(palm.id), solvedPalm) > 0.0001f)
         assertTrue(solved.isValid())
     }
 
