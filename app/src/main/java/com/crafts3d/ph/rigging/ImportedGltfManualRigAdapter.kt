@@ -92,8 +92,8 @@ object ImportedGltfManualRigAdapter {
     private data class WorldTransform(val translation: Vector3, val rotation: FloatArray, val scale: Vector3)
 
     /**
-     * Compose the full column-major affine matrices in hierarchy order before
-     * decomposing. The previous component-wise TRS accumulation lost shear caused
+     * Compose the exact authored column-major matrices (or generated TRS matrices)
+     * in hierarchy order before decomposing. The previous component-wise TRS accumulation lost shear caused
      * by rotated children beneath non-uniformly-scaled ancestors and silently
      * produced incorrect joint orientations.
      */
@@ -115,6 +115,12 @@ object ImportedGltfManualRigAdapter {
     }
 
     private fun composeLocal(node: ImportedGltfNode): FloatArray {
+        if (node.localMatrix.isNotEmpty()) {
+            require(node.localMatrix.size == 16 && node.localMatrix.all { it.isFinite() }) {
+                "Imported glTF node has an invalid authored matrix"
+            }
+            return node.localMatrix.toFloatArray()
+        }
         val q = normalizeQuaternion(node.rotation.toFloatArray())
         val x=q[0]; val y=q[1]; val z=q[2]; val w=q[3]
         val xx=x*x; val yy=y*y; val zz=z*z
