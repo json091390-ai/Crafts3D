@@ -90,7 +90,22 @@ object ManualRigSolver {
         val updatedJoints = rig.joints.map { joint ->
             val solvedPosition = solvedPositions[joint.id]
             if (solvedPosition != null) {
-                joint.copy(position = solvedPosition)
+                val chainIndex = chainIndexById[joint.id]
+                // The anchored root keeps its imported orientation. For every movable
+                // joint with a child in the solved chain, rotate its world orientation
+                // by the minimal delta that carries the original segment direction
+                // onto the solved direction. Position-only FABRIK leaves the skinning
+                // palette stale and causes limbs to bend in the wrong direction.
+                val solvedRotation = if (chainIndex != null && chainIndex > 0 &&
+                    chainIndex < chain.lastIndex && !joint.locked
+                ) {
+                    rotateJointOrientation(
+                        joint.rotation,
+                        subtract(chain[chainIndex + 1].position, chain[chainIndex].position),
+                        subtract(points[chainIndex + 1], points[chainIndex])
+                    )
+                } else joint.rotation
+                joint.copy(position = solvedPosition, rotation = solvedRotation)
             } else if (joint.locked) {
                 joint
             } else {
@@ -116,6 +131,86 @@ object ManualRigSolver {
         }
         return rig.copy(joints = updatedJoints).takeIf { it.isValid() }
     }
+
+    
+    /**
+     * Applies a shortest-arc world-space rotation to a joint while preserving its
+     * existing twist as much as possible. Rotations in imported rigs are stored as
+     * world Euler angles by the glTF adapter and consumed as absolute skinning poses.
+     */
+    private fun rotateJointOrientation(
+        eulerDegrees: Vector3,
+        restDirection: Vector3,
+        solvedDirection: Vector3
+    ): Vector3 {
+        val from = normalized(restDirection) ?: return eulerDegrees
+        val to = normalized(solvedDirection) ?: return eulerDegrees
+        val dot = dot(from, to).coerceIn(-1f, 1f)
+        if (dot > 0.999999f) return eulerDegrees
+
+        val axis = if (dot < -0.999999f) {
+            normalized(cross(from, if (kotlin.math.abs(from.x) < 0.8f)
+                Vector3(1f, 0f, 0f) else Vector3(0f, 1f, 0f))) ?: return eulerDegrees
+        } else {
+            normalized(cross(from, to)) ?: return eulerDegrees
+        }
+        val halfAngle = kotlin.math.acos(dot) * 0.5f
+        val sinHalf = kotlin.math.sin(halfAngle)
+        val delta = floatArrayOf(
+            axis.x * sinHalf, axis.y * sinHalf, axis.z * sinHalf,
+            kotlin.math.cos(halfAngle)
+        )
+        val original = eulerDegreesToQuaternion(eulerDegrees)
+        val rotated = normalizeQuaternion(multiplyQuaternion(delta, original))
+        return quaternionToEulerDegrees(rotated)
+    }
+
+    private fun eulerDegreesToQuaternion(rotation: Vector3): FloatArray {
+        val hx = Math.toRadians(rotation.x.toDouble()).toFloat() * 0.5f
+        val hy = Math.toRadians(rotation.y.toDouble()).toFloat() * 0.5f
+        val hz = Math.toRadians(rotation.z.toDouble()).toFloat() * 0.5f
+        val sx = kotlin.math.sin(hx); val cx = kotlin.math.cos(hx)
+        val sy = kotlin.math.sin(hy); val cy = kotlin.math.cos(hy)
+        val sz = kotlin.math.sin(hz); val cz = kotlin.math.cos(hz)
+        return floatArrayOf(
+            sx * cy * cz - cx * sy * sz,
+            cx * sy * cz + sx * cy * sz,
+            cx * cy * sz - sx * sy * cz,
+            cx * cy * cz + sx * sy * sz
+        )
+    }
+
+    private fun multiplyQuaternion(a: FloatArray, b: FloatArray) = floatArrayOf(
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+    )
+
+    private fun normalizeQuaternion(q: FloatArray): FloatArray {
+        val length = sqrt(q.sumOf { it.toDouble() * it.toDouble() }).toFloat()
+        if (!length.isFinite() || length <= 1e-8f) return floatArrayOf(0f, 0f, 0f, 1f)
+        return FloatArray(4) { q[it] / length }
+    }
+
+    private fun quaternionToEulerDegrees(q: FloatArray): Vector3 {
+        val x = q[0]; val y = q[1]; val z = q[2]; val w = q[3]
+        val sinr = 2f * (w * x + y * z)
+        val cosr = 1f - 2f * (x * x + y * y)
+        val sinp = 2f * (w * y - z * x)
+        val siny = 2f * (w * z + x * y)
+        val cosy = 1f - 2f * (y * y + z * z)
+        return Vector3(
+            Math.toDegrees(kotlin.math.atan2(sinr, cosr).toDouble()).toFloat(),
+            Math.toDegrees(kotlin.math.asin(sinp.coerceIn(-1f, 1f).toDouble())).toFloat(),
+            Math.toDegrees(kotlin.math.atan2(siny, cosy).toDouble()).toFloat()
+        )
+    }
+
+    private fun dot(a: Vector3, b: Vector3) = a.x*b.x + a.y*b.y + a.z*b.z
+    private fun cross(a: Vector3, b: Vector3) = Vector3(
+        a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x
+    )
 
     private fun subtract(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
     private fun add(a: Vector3, b: Vector3) = Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
