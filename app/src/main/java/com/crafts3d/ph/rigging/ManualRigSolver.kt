@@ -130,16 +130,17 @@ object ManualRigSolver {
                 }
                 val index = nearestChainIndex
                 if (blockedByLockedAncestor || index == null) joint else {
-                    val pivot = chain[index].position
+                    val restPivot = chain[index].position
+                    val solvedPivot = points[index]
                     val delta = rotationDeltaByChainIndex[index]
                     if (delta != null) {
-                        val offset = subtract(joint.position, pivot)
+                        val offset = subtract(joint.position, restPivot)
                         joint.copy(
-                            position = add(pivot, rotateVector(offset, delta)),
+                            position = add(solvedPivot, rotateVector(offset, delta)),
                             rotation = applyWorldRotation(joint.rotation, delta)
                         )
                     } else {
-                        val translation = subtract(points[index], pivot)
+                        val translation = subtract(solvedPivot, restPivot)
                         joint.copy(position = add(joint.position, translation))
                     }
                 }
