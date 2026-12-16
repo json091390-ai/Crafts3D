@@ -45,11 +45,15 @@ class ManualRigSolverTest {
 
     @Test
     fun updatesMovableBoneOrientationToFollowSolvedSegmentButKeepsRootAnchored() {
-        val rig = rigWithHandle(Vector3(1f, 1f, 0f))
+        // Offset the target in both axes so FABRIK must bend the intermediate joint.
+        // The earlier (1, 1, 0) target allowed the initial middle joint to remain
+        // on the same incoming segment, so it did not exercise orientation updates.
+        val target = Vector3(1.5f, 0.5f, 0f)
+        val rig = rigWithHandle(target)
         val rootBefore = rig.joints.first()
         val upperBefore = rig.joints[1]
         val result = ManualRigSolver.solveToTarget(
-            rig, rig.joints.last().id, Vector3(1f, 1f, 0f)
+            rig, rig.joints.last().id, target
         )
 
         assertNotNull(result)
@@ -59,9 +63,7 @@ class ManualRigSolverTest {
 
         assertEquals(rootBefore.position, rootAfter.position)
         assertEquals(rootBefore.rotation, rootAfter.rotation)
-        assertTrue(
-            upperAfter.rotation != upperBefore.rotation
-        )
+        assertTrue(upperAfter.rotation != upperBefore.rotation)
         assertTrue(solved.isValid())
     }
 
@@ -82,7 +84,6 @@ class ManualRigSolverTest {
             .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
             .appendJoint(Vector3(0f, 2f, 0f), "Elbow")!!
             .appendJoint(Vector3(0f, 3f, 0f), "Wrist")!!
-        val shoulder = base.joints.single { it.name == "Shoulder" }
         val elbow = base.joints.single { it.name == "Elbow" }
         val wrist = base.joints.single { it.name == "Wrist" }
         val lockedRig = base.copy(joints = base.joints.map {
@@ -145,6 +146,7 @@ class ManualRigSolverTest {
         assertEquals(null, ManualRigSolver.solve(rig, "missing"))
         assertEquals(null, ManualRigSolver.solve(rig, rig.ikHandles.single().id, maxIterations = 0))
     }
+
     @Test
     fun movingWristHandleCarriesHandAndFingerDescendantsWithWrist() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
@@ -206,5 +208,4 @@ class ManualRigSolverTest {
         }
         assertTrue(solved.isValid())
     }
-
 }
