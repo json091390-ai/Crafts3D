@@ -151,6 +151,9 @@ object ZipModelImporter {
         glbBinary: ByteArray? = null
     ): List<ImportedMesh> {
         val root = JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r', '\t'))
+        require(root.optJSONArray("skins") == null && root.optJSONArray("animations") == null) {
+            "This model contains a skeleton or animation. Rig-preserving glTF import is not enabled yet; the scene was not changed."
+        }
         val buffersJson = root.optJSONArray("buffers")
         val buffers = mutableListOf<ByteArray>()
         if (buffersJson != null) for (i in 0 until buffersJson.length()) {
