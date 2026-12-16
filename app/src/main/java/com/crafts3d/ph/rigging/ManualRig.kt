@@ -287,6 +287,7 @@ object ManualRigVisuals {
     const val BONE_HANDLE_COLOR: Int = 0xFF14B8A6.toInt()
     const val SELECTED_JOINT_COLOR: Int = 0xFFF59E0B.toInt()
     const val ROOT_LOCKED_COLOR: Int = 0xFFEF4444.toInt()
+    const val LOCKED_JOINT_COLOR: Int = 0xFFFF5722.toInt()
 }
 
 object ManualRigValidator {

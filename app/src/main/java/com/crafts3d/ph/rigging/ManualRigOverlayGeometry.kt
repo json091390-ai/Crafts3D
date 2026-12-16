@@ -11,7 +11,7 @@ import kotlin.math.sin
  * Geometry is rebuilt from the current rig snapshot, so links always use the latest
  * joint positions rather than cached positions from the moment a joint was created.
  */
-data class ManualRigJointGeometry(val jointId: String, val role: RigJointRole, val positions: FloatArray)
+data class ManualRigJointGeometry(val jointId: String, val role: RigJointRole, val positions: FloatArray, val locked: Boolean = false)
 
 data class ManualRigOverlayGeometry(
     val joints: List<ManualRigJointGeometry>,
@@ -52,7 +52,7 @@ object ManualRigOverlayGeometryBuilder {
             val vertices = ArrayList<Float>()
             appendSphere(vertices, joint.position, jointRadius)
             sphereVertices.addAll(vertices)
-            ManualRigJointGeometry(joint.id, joint.role, vertices.toFloatArray())
+            ManualRigJointGeometry(joint.id, joint.role, vertices.toFloatArray(), joint.locked)
         }
 
         val links = ArrayList<Float>()
