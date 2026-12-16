@@ -10,9 +10,9 @@ import kotlin.math.sin
 /**
  * Builds the glTF skin palette from the editable Crafts3D ManualRig pose.
  *
- * RigJoint.position is stored in scene/world coordinates, while rotation and scale
- * are local to the joint's parent. Non-joint intermediary glTF nodes retain their
- * imported TRS. Output vertices are returned in the same glTF scene-space convention
+ * ImportedRigAdapter stores each joint's position, rotation and scale in scene/world
+ * coordinates. Non-joint intermediary glTF nodes retain their imported local TRS.
+ * Output vertices are returned in the same glTF scene-space convention
  * used by ZipModelImporter when it bakes a mesh node's world transform into positions.
  */
 object ImportedGltfSkinningPoseEvaluator {
@@ -48,14 +48,14 @@ object ImportedGltfSkinningPoseEvaluator {
                 ?: throw IllegalArgumentException("glTF node hierarchy references a missing node")
             val parentWorld = node.parentNodeIndex?.let(::worldMatrix) ?: identity()
             val joint = jointByNode[nodeIndex]
-            val local = if (joint == null) {
-                composeTrs(node.translation, node.rotation.toFloatArray(), node.scale)
+            // The adapter exposes editable joint transforms in world space. Building
+            // a joint from those absolute values avoids applying ancestor rotation or
+            // scale twice; intermediary non-joint nodes still compose hierarchically.
+            val world = if (joint == null) {
+                multiply(parentWorld, composeTrs(node.translation, node.rotation.toFloatArray(), node.scale))
             } else {
-                val parentInverse = invert(parentWorld)
-                val localPosition = transformPoint(parentInverse, joint.position)
-                composeTrs(localPosition, eulerDegreesToQuaternion(joint.rotation), joint.scale)
+                composeTrs(joint.position, eulerDegreesToQuaternion(joint.rotation), joint.scale)
             }
-            val world = multiply(parentWorld, local)
             visiting.remove(nodeIndex)
             worldCache[nodeIndex] = world
             return world
