@@ -1,0 +1,15 @@
+# Gradle files
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.properties
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local configuration & signing files
+local.properties
+*.jks
+*.keystore
+
+# IDE & mobile editor files
+.idea/
+*.iml
+.DS_Store
