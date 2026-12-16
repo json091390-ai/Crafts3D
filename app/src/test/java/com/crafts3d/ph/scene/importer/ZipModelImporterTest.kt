@@ -100,7 +100,7 @@ class ZipModelImporterTest {
                 "invalid-skin.gltf"
             )
         }.exceptionOrNull()
-        assertTrue(failure?.message?.contains("skeleton or animation") == true)
+        assertTrue(failure?.message?.contains("missing skin array") == true)
     }
 
     @Test
