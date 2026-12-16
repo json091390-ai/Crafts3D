@@ -122,7 +122,7 @@ object ImportedGltfSkinningDecoder {
         } else {
             List(jointCount) { identityMatrix() }
         }
-        require(inverseBind.all { matrix -> matrix.all(Float::isFinite) && abs(matrix[3]) < 1e-5f &&
+        require(inverseBind.all { matrix -> matrix.all { value -> value.isFinite() } && abs(matrix[3]) < 1e-5f &&
             abs(matrix[7]) < 1e-5f && abs(matrix[11]) < 1e-5f && abs(matrix[15]) > 1e-8f }) {
             "glTF inverse-bind matrix data is invalid"
         }
