@@ -8,7 +8,7 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipInputStream
 
-data class ImportedMesh(val name: String, val positions: List<Float>)
+data class ImportedMesh(val name: String, val positions: List<Float>, val rigDataJson: String? = null)
 
 /** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
 object ZipModelImporter {
@@ -168,6 +168,25 @@ object ZipModelImporter {
         return output.toByteArray()
     }
 
+    /** Base64 encoder independent of java.util.Base64 (minSdk 24). */
+    private fun encodeBase64(bytes: ByteArray): String {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val output = StringBuilder(((bytes.size + 2) / 3) * 4)
+        var index = 0
+        while (index < bytes.size) {
+            val a = bytes[index++].toInt() and 0xFF
+            val hasB = index < bytes.size
+            val b = if (hasB) bytes[index++].toInt() and 0xFF else 0
+            val hasC = index < bytes.size
+            val c = if (hasC) bytes[index++].toInt() and 0xFF else 0
+            output.append(alphabet[a ushr 2])
+            output.append(alphabet[((a and 3) shl 4) or (b ushr 4)])
+            output.append(if (hasB) alphabet[((b and 15) shl 2) or (c ushr 6)] else '=')
+            output.append(if (hasC) alphabet[c and 63] else '=')
+        }
+        return output.toString()
+    }
+
     private fun parseGlb(entries: Map<String, ByteArray>, path: String, bytes: ByteArray): List<ImportedMesh> {
         require(bytes.size >= 20)
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -204,8 +223,16 @@ object ZipModelImporter {
         val hasSkinReferences = nodes?.let { array ->
             (0 until array.length()).any { array.getJSONObject(it).has("skin") }
         } == true
-        require((skins?.length() ?: 0) == 0 && (animations?.length() ?: 0) == 0 && !hasSkinReferences) {
-            "This model contains a skeleton or animation. Rig-preserving glTF import is not enabled yet; the scene was not changed."
+        val hasRigData = (skins?.length() ?: 0) > 0 || (animations?.length() ?: 0) > 0 || hasSkinReferences
+        if (hasSkinReferences) {
+            require(skins != null && nodes != null) { "glTF node references a missing skin" }
+            for (nodeIndex in 0 until nodes.length()) {
+                val node = nodes.getJSONObject(nodeIndex)
+                if (node.has("skin")) {
+                    val skinIndex = node.getInt("skin")
+                    require(skinIndex in 0 until skins.length()) { "glTF node references an invalid skin" }
+                }
+            }
         }
         require((root.optJSONArray("extensionsRequired")?.length() ?: 0) == 0) {
             "This glTF requires an extension that the current importer does not support"
@@ -230,6 +257,21 @@ object ZipModelImporter {
             require(data.size >= item.optInt("byteLength", 0)) { "glTF buffer is incomplete" }
             buffers += data
         }
+        // Embed source buffers so skin, node, joint, weight and animation accessors survive project save.
+        val preservedRigData = if (hasRigData) {
+            val preservedRoot = JSONObject(root.toString())
+            val preservedBuffers = preservedRoot.optJSONArray("buffers")
+            if (preservedBuffers != null) {
+                for (bufferIndex in 0 until preservedBuffers.length()) {
+                    val bufferObject = preservedBuffers.getJSONObject(bufferIndex)
+                    val bufferBytes = buffers.getOrNull(bufferIndex) ?: error("glTF rig data references a missing buffer")
+                    bufferObject.put("uri", "data:application/octet-stream;base64," + encodeBase64(bufferBytes))
+                }
+            }
+            JSONObject().put("format", "crafts3d-gltf-rig-v1").put("gltf", preservedRoot).toString()
+                .also { require(it.length <= 96 * 1024 * 1024) { "Rigged glTF data is too large to store in the project" } }
+        } else null
+
         val views = root.optJSONArray("bufferViews") ?: error("glTF has no bufferViews")
         val accessors = root.optJSONArray("accessors") ?: error("glTF has no accessors")
         val meshes = root.optJSONArray("meshes") ?: error("glTF has no meshes")
@@ -259,7 +301,7 @@ object ZipModelImporter {
                 }
                 if (expanded.isNotEmpty()) {
                     val meshName = mesh.optString("name", "Mesh ${meshIndex + 1}")
-                    output += ImportedMesh(meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "", expanded)
+                    output += ImportedMesh(meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "", expanded, preservedRigData)
                 }
             }
         }
