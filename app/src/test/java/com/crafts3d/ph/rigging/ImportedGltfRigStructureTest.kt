@@ -66,4 +66,43 @@ class ImportedGltfRigStructureTest {
         val failure = runCatching { ImportedGltfRigDecoder.decode(source) }.exceptionOrNull()
         assertTrue(failure?.message?.contains("invalid joint") == true)
     }
+
+    @Test
+    fun decodesMatrixAuthoredNodeTransformForEditableRig() {
+        val source = payload(
+            """{
+              "asset":{"version":"2.0"},
+              "nodes":[
+                {"name":"Root","matrix":[0,2,0,0,-2,0,0,0,0,0,2,0,3,4,5,1]},
+                {"name":"Child","translation":[0,1,0]}
+              ],
+              "skins":[{"name":"MatrixRig","joints":[0,1]}]
+            }"""
+        )
+        val structure = ImportedGltfRigDecoder.decode(source)
+        val root = structure.node(0)!!
+        val rig = ImportedGltfManualRigAdapter.toManualRig(structure, 0, "matrix-rig")
+        val child = rig.joints.single { it.name == "Child" }
+
+        assertEquals(3f, root.translation.x, 0.0001f)
+        assertEquals(4f, root.translation.y, 0.0001f)
+        assertEquals(5f, root.translation.z, 0.0001f)
+        assertEquals(90f, child.rotation.z, 0.01f)
+        assertEquals(2f, child.scale.x, 0.0001f)
+        assertEquals(1f, child.position.x, 0.0002f)
+        assertEquals(4f, child.position.y, 0.0002f)
+    }
+
+    @Test
+    fun rejectsShearedMatrixAuthoredNodeTransform() {
+        val source = payload(
+            """{
+              "asset":{"version":"2.0"},
+              "nodes":[{"name":"Root","matrix":[1,0,0,0,0.5,1,0,0,0,0,1,0,0,0,0,1]}],
+              "skins":[{"joints":[0]}]
+            }"""
+        )
+        val failure = runCatching { ImportedGltfRigDecoder.decode(source) }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("shear") == true)
+    }
 }
