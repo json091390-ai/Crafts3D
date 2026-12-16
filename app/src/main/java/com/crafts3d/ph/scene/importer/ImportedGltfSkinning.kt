@@ -118,7 +118,7 @@ object ImportedGltfSkinningDecoder {
         val inverseBind = if (skin.has("inverseBindMatrices")) {
             readFloatAccessor(skin.getInt("inverseBindMatrices"), 16, accessors, views, buffers)
                 .also { require(it.size == jointCount * 16) { "glTF inverse-bind count does not match skin joints" } }
-                .chunked(16).map { it.toFloatArray() }
+                .toList().chunked(16).map { it.toFloatArray() }
         } else {
             List(jointCount) { identityMatrix() }
         }
