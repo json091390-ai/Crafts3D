@@ -314,6 +314,27 @@ class ManualRigSessionTest {
         assertTrue(updated.isValid())
     }
     @Test
+    fun lockedChildBoneRejectsDirectMoveRotateAndTransformEdits() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val wrist = base.joints.single { it.name == "Wrist" }
+        val locked = base.copy(joints = base.joints.map {
+            if (it.id == wrist.id) it.copy(locked = true) else it
+        })
+        val session = ManualRigSession()
+        assertTrue(session.setRig(locked))
+        val before = session.snapshot()
+
+        assertFalse(session.moveJoint(wrist.id, Vector3(1f, 2f, 0f)))
+        assertFalse(session.rotateJoint(wrist.id, 0f, 0f, 1f, 45f))
+        assertFalse(session.setJointTransform(
+            wrist.id, Vector3(1f, 2f, 0f), Vector3(0f, 0f, 45f), Vector3(1f, 1f, 1f)
+        ))
+        assertEquals(before, session.snapshot())
+    }
+
+    @Test
     fun oneSourceJointCannotHaveMultipleBoneHandles() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
         val chain = root.appendJoint(Vector3(0f, 1f, 0f))!!
