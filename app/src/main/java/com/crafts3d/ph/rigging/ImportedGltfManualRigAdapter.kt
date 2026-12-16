@@ -13,6 +13,38 @@ import kotlin.math.sqrt
  * the nearest ancestor that is itself listed in the skin's joints array.
  */
 object ImportedGltfManualRigAdapter {
+    /**
+     * Builds one editor rig for every skin referenced by this imported model.
+     * Each skin keeps its own stable joint IDs; independent skin roots remain
+     * separate branches in the combined ManualRig.
+     */
+    fun toCombinedManualRig(
+        structure: ImportedGltfRigStructure,
+        skinIndices: Collection<Int>,
+        assetId: String,
+        sceneObjectParentId: String? = null
+    ): ManualRig {
+        val requested = skinIndices.toList()
+        require(requested.isNotEmpty() && requested.distinct().size == requested.size) {
+            "Imported model has no unique glTF skins to convert"
+        }
+        val converted = requested.map { skinIndex ->
+            toManualRig(structure, skinIndex, assetId, sceneObjectParentId)
+        }
+        val combined = ManualRig(
+            id = stableId("$assetId:combined-manual-rig"),
+            name = converted.map { it.name }.distinct().let { names ->
+                if (names.size == 1) names.single() else "Imported Character Rig"
+            },
+            joints = converted.flatMap { it.joints },
+            sceneObjectParentId = sceneObjectParentId
+        )
+        require(combined.isValid()) {
+            "Imported glTF skins cannot be combined into one editable Crafts3D rig"
+        }
+        return combined
+    }
+
     fun toManualRig(
         structure: ImportedGltfRigStructure,
         skinIndex: Int,
