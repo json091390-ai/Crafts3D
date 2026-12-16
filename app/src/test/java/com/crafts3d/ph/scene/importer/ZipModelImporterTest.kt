@@ -45,4 +45,41 @@ class ZipModelImporterTest {
         }.exceptionOrNull()
         assertTrue(failure?.message?.contains("no supported", ignoreCase = true) == true)
     }
+
+    @Test
+    fun importsDirectObjFile() {
+        val obj = """
+            o Direct Model
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            f 1 2 3
+        """.trimIndent()
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(obj.toByteArray(Charsets.UTF_8)),
+            "direct.obj"
+        )
+        assertEquals("Direct Model", imported.single().name)
+        assertEquals(9, imported.single().positions.size)
+    }
+
+    @Test
+    fun rejectsRiggedGltfInsteadOfSilentlyDroppingSkeleton() {
+        val gltf = """{"asset":{"version":"2.0"},"skins":[{"joints":[0]}]}"""
+        val failure = runCatching {
+            ZipModelImporter.readDocument(
+                ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
+                "character.gltf"
+            )
+        }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("skeleton or animation") == true)
+    }
+
+    @Test
+    fun rejectsZipPathTraversal() {
+        val failure = runCatching {
+            ZipModelImporter.read(ByteArrayInputStream(zip("../outside.obj" to "not allowed")))
+        }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("unsafe file path") == true)
+    }
 }
