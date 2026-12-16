@@ -207,6 +207,15 @@ object ImportedGltfRigDecoder {
             q[1] = (r12 + r21) / factor
             q[2] = 0.25f * factor
         }
+        // Matrix-to-quaternion extraction must return a unit quaternion. The
+        // trace branches above produce an unnormalized quaternion for many
+        // rotations (for example, a 90-degree Z rotation), which otherwise
+        // changes the recovered angle when the adapter normalizes it later.
+        val quaternionLength = kotlin.math.sqrt(q.sumOf { it.toDouble() * it.toDouble() }).toFloat()
+        require(quaternionLength.isFinite() && quaternionLength > 1e-8f) {
+            "glTF node matrix has an invalid rotation"
+        }
+        for (index in q.indices) q[index] /= quaternionLength
         return Triple(floatArrayOf(m[12], m[13], m[14]), q, floatArrayOf(sx, sy, sz))
     }
 
