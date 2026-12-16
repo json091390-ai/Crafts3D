@@ -44,6 +44,28 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun updatesMovableBoneOrientationToFollowSolvedSegmentButKeepsRootAnchored() {
+        val rig = rigWithHandle(Vector3(1f, 1f, 0f))
+        val rootBefore = rig.joints.first()
+        val upperBefore = rig.joints[1]
+        val result = ManualRigSolver.solveToTarget(
+            rig, rig.joints.last().id, Vector3(1f, 1f, 0f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val rootAfter = solved.joints.single { it.id == rootBefore.id }
+        val upperAfter = solved.joints.single { it.id == upperBefore.id }
+
+        assertEquals(rootBefore.position, rootAfter.position)
+        assertEquals(rootBefore.rotation, rootAfter.rotation)
+        assertTrue(
+            upperAfter.rotation != upperBefore.rotation
+        )
+        assertTrue(solved.isValid())
+    }
+
+    @Test
     fun lockedChildBoneBlocksIkSolveWithoutChangingRigPose() {
         val base = rigWithHandle(Vector3(1f, 1f, 0f))
         val wrist = base.joints.last()
