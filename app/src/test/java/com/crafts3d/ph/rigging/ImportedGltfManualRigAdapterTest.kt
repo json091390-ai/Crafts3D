@@ -1,0 +1,83 @@
+package com.crafts3d.ph.rigging
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.json.JSONObject
+
+class ImportedGltfManualRigAdapterTest {
+    private fun structure(): ImportedGltfRigStructure {
+        val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
+            "gltf",
+            JSONObject(
+                """{
+                  "asset":{"version":"2.0"},
+                  "nodes":[
+                    {"name":"Armature","translation":[1,0,0],"children":[1]},
+                    {"name":"NonJointOffset","translation":[0,2,0],"children":[2]},
+                    {"name":"UpperArm","translation":[0,0,3],"children":[3]},
+                    {"name":"Forearm","translation":[0,1,0]}
+                  ],
+                  "skins":[{"name":"CharacterRig","joints":[0,2,3],"skeleton":0}]
+                }"""
+            )
+        )
+        return ImportedGltfRigDecoder.decode(wrapper.toString())
+    }
+
+    @Test
+    fun convertsSkinJointsAndSkipsIntermediaryNonJointNodesInBoneLinks() {
+        val rig = ImportedGltfManualRigAdapter.toManualRig(
+            structure = structure(),
+            skinIndex = 0,
+            assetId = "test-asset"
+        )
+
+        assertTrue(rig.isValid())
+        assertEquals("CharacterRig", rig.name)
+        assertEquals(3, rig.joints.size)
+        val root = rig.joints.single { it.name == "Armature" }
+        val upper = rig.joints.single { it.name == "UpperArm" }
+        val forearm = rig.joints.single { it.name == "Forearm" }
+        assertEquals(RigJointRole.ROOT, root.role)
+        assertEquals(RigJointRole.MIDDLE, upper.role)
+        assertEquals(RigJointRole.END, forearm.role)
+        assertEquals(root.id, upper.parentJointId)
+        assertEquals(upper.id, forearm.parentJointId)
+        // The non-joint node contributes to the world position but is not emitted as a Bone.
+        assertEquals(1f, upper.position.x, 0.0001f)
+        assertEquals(2f, upper.position.y, 0.0001f)
+        assertEquals(3f, upper.position.z, 0.0001f)
+        assertEquals(1f, forearm.position.y, 0.0001f)
+    }
+
+    @Test
+    fun generatedJointIdsAreStableForSameAssetAndSkin() {
+        val first = ImportedGltfManualRigAdapter.toManualRig(structure(), 0, "stable-asset")
+        val second = ImportedGltfManualRigAdapter.toManualRig(structure(), 0, "stable-asset")
+        assertEquals(first.id, second.id)
+        assertEquals(first.joints.map { it.id }, second.joints.map { it.id })
+        val otherAsset = ImportedGltfManualRigAdapter.toManualRig(structure(), 0, "different-asset")
+        assertNotEquals(first.id, otherAsset.id)
+    }
+
+    @Test
+    fun supportsMultipleIndependentRootBranches() {
+        val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
+            "gltf",
+            JSONObject(
+                """{
+                  "asset":{"version":"2.0"},
+                  "nodes":[{"name":"RootA"},{"name":"RootB","translation":[2,0,0]}],
+                  "skins":[{"name":"TwoRoots","joints":[0,1]}]
+                }"""
+            )
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(
+            ImportedGltfRigDecoder.decode(wrapper.toString()), 0, "multi-root"
+        )
+        assertTrue(rig.isValid())
+        assertEquals(2, rig.rootJoints.size)
+    }
+}
