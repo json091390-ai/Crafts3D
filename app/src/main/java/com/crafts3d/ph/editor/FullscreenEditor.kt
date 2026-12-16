@@ -1149,7 +1149,9 @@ class FullscreenEditor(
                                 } ?: error("Unable to read model file: $name")
                                 totalBytes += bytes.size
                                 require(totalBytes <= 128L * 1024L * 1024L) { "Model folder exceeds the 128 MB import limit" }
-                                entries[relativePath] = bytes
+                                require(entries.put(relativePath, bytes) == null) {
+                                    "Model folder contains duplicate paths"
+                                }
                             }
                         }
                     }
