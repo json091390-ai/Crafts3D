@@ -4199,7 +4199,8 @@ class FullscreenEditor(
             } ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             } ?: lastNonCameraSelectionId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
@@ -4219,7 +4220,8 @@ class FullscreenEditor(
             val selectedObject = scene.selectedObject()?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             }
             val rig = manualRigSession.snapshot()
             val selectedJoint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
