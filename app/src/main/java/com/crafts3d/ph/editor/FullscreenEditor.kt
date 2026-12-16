@@ -4348,16 +4348,21 @@ class FullscreenEditor(
             }
         }
         addAction("LOCK", GlossyIcon.LOCK) {
-            if (manualRigSession.toggleRootLock()) {
-                val currentRig = manualRigSession.snapshot()
-                val selectedRoot = currentRig?.rootJoints?.firstOrNull {
-                    it.id == manualRigSession.selectedId()
-                } ?: currentRig?.rootJoint
-                val locked = selectedRoot?.locked == true
-                Toast.makeText(context, if (locked) "ROOT BONES locked" else "ROOT BONES unlocked", Toast.LENGTH_SHORT).show()
+            val selectedId = manualRigSession.selectedId()
+            val selectedBefore = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
+            if (selectedBefore == null) {
+                Toast.makeText(context, "Select a Bone first", Toast.LENGTH_SHORT).show()
+            } else if (manualRigSession.toggleRootLock()) {
+                val locked = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }?.locked == true
+                val label = selectedBefore.name.ifBlank { "Bone" }
+                Toast.makeText(
+                    context,
+                    if (locked) "$label locked" else "$label unlocked",
+                    Toast.LENGTH_SHORT
+                ).show()
                 glView.requestRender()
             } else {
-                Toast.makeText(context, "Create ROOT BONES first", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Could not change the selected Bone lock", Toast.LENGTH_SHORT).show()
             }
         }
         addAction("DELETE BONES", GlossyIcon.DELETE) {
