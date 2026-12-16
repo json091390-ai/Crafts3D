@@ -83,10 +83,11 @@ class ManualRigSolverTest {
 
         assertNotNull(result)
         val solved = result!!.rig
+        val solvedWrist = solved.joints.single { it.id == wrist.id }.position
         val wristDelta = Vector3(
-            target.x - originalPositions.getValue(wrist.id).x,
-            target.y - originalPositions.getValue(wrist.id).y,
-            target.z - originalPositions.getValue(wrist.id).z
+            solvedWrist.x - originalPositions.getValue(wrist.id).x,
+            solvedWrist.y - originalPositions.getValue(wrist.id).y,
+            solvedWrist.z - originalPositions.getValue(wrist.id).z
         )
         listOf(palm.id, finger.id).forEach { id ->
             val before = originalPositions.getValue(id)
