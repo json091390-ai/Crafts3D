@@ -755,6 +755,33 @@ class ManualRigSession {
     }
 
     /**
+     * Applies Inspector position/rotation/scale to a Bone Handle and its bound branch.
+     * Position drives the IK target; rotation and scale transform the source joint branch.
+     */
+    fun setBoneHandleTransform(
+        handleId: String,
+        position: com.crafts3d.ph.scene.Vector3,
+        rotation: com.crafts3d.ph.scene.Vector3?,
+        scale: com.crafts3d.ph.scene.Vector3
+    ): Boolean {
+        val rig = snapshot() ?: return false
+        val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
+        val source = rig.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
+        if (source.locked && source.role != RigJointRole.ROOT) return false
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite() ||
+            !scale.x.isFinite() || !scale.y.isFinite() || !scale.z.isFinite() ||
+            kotlin.math.abs(scale.x) < 0.000001f || kotlin.math.abs(scale.y) < 0.000001f ||
+            kotlin.math.abs(scale.z) < 0.000001f) return false
+        if (position != handle.position && !moveBoneHandle(handleId, position)) return false
+        val latest = snapshot() ?: return false
+        val latestSource = latest.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
+        val nextRotation = rotation ?: latestSource.rotation
+        return if (nextRotation != latestSource.rotation || scale != latestSource.scale) {
+            setJointTransform(latestSource.id, latestSource.position, nextRotation, scale)
+        } else true
+    }
+
+    /**
      * Moves an independent Bone Handle as an IK target. FABRIK solves only the
      * bound joint's root ancestry chain; the root stays anchored, segment lengths
      * remain fixed, and sibling branches are not translated with the target.

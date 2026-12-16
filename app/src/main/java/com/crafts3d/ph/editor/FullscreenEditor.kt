@@ -136,7 +136,9 @@ class FullscreenEditor(
         val axis: com.crafts3d.ph.input.AxisHit,
         val startX: Float,
         val startY: Float,
-        val startPosition: com.crafts3d.ph.scene.Vector3
+        val startPosition: com.crafts3d.ph.scene.Vector3,
+        val startScale: com.crafts3d.ph.scene.Vector3,
+        val mode: TransformMode
     )
     private var rigJointAxisDrag: RigJointAxisDrag? = null
     private data class RigJointRotationDrag(
@@ -386,6 +388,8 @@ class FullscreenEditor(
                         ) {
                             val selectedId = selectedBoneHandle?.id ?: selectedRigJoint!!.id
                             val selectedPosition = selectedBoneHandle?.position ?: selectedRigJoint!!.position
+                            val boundJoint = selectedBoneHandle?.sourceJointId?.let { id -> activeRigForGizmo?.joints?.firstOrNull { it.id == id } } ?: selectedRigJoint
+                            val activeMode = renderer.currentTransformMode().let { if (it == TransformMode.SELECT) TransformMode.MOVE else it }
                             rigTouchCaptured = true
                             rigJointAxisDrag = RigJointAxisDrag(
                                 jointId = selectedId,
@@ -393,7 +397,9 @@ class FullscreenEditor(
                                 axis = jointAxisHit,
                                 startX = event.x,
                                 startY = event.y,
-                                startPosition = selectedPosition
+                                startPosition = selectedPosition,
+                                startScale = boundJoint?.scale ?: com.crafts3d.ph.scene.Vector3(1f, 1f, 1f),
+                                mode = activeMode
                             )
                             true
                         } else if (rigHitId == null) {
@@ -505,11 +511,23 @@ class FullscreenEditor(
                                 axisDrag.startPosition.y + hit.worldAxisY * worldDelta,
                                 axisDrag.startPosition.z + hit.worldAxisZ * worldDelta
                             )
-                            val moved = if (axisDrag.isBoneHandle) {
-                                moveBoneHandlePreservingChildOrientation(axisDrag.jointId, targetPosition)
-                            } else {
-                                manualRigSession.moveJoint(axisDrag.jointId, targetPosition)
-                            }
+                            val moved = if (axisDrag.mode == TransformMode.SCALE) {
+                                val factor = (1f + worldDelta * 0.35f).coerceIn(0.01f, 100f)
+                                val scaled = com.crafts3d.ph.scene.Vector3(
+                                    axisDrag.startScale.x * if (hit.axis == com.crafts3d.ph.input.GizmoAxis.X) factor else 1f,
+                                    axisDrag.startScale.y * if (hit.axis == com.crafts3d.ph.input.GizmoAxis.Y) factor else 1f,
+                                    axisDrag.startScale.z * if (hit.axis == com.crafts3d.ph.input.GizmoAxis.Z) factor else 1f
+                                )
+                                val live = manualRigSession.snapshot()
+                                if (axisDrag.isBoneHandle) {
+                                    val handle = live?.boneHandles?.firstOrNull { it.id == axisDrag.jointId }
+                                    handle != null && manualRigSession.setBoneHandleTransform(axisDrag.jointId, handle.position, null, scaled)
+                                } else {
+                                    val joint = live?.joints?.firstOrNull { it.id == axisDrag.jointId }
+                                    joint != null && manualRigSession.setJointTransform(axisDrag.jointId, joint.position, joint.rotation, scaled)
+                                }
+                            } else if (axisDrag.isBoneHandle) moveBoneHandlePreservingChildOrientation(axisDrag.jointId, targetPosition)
+                            else manualRigSession.moveJoint(axisDrag.jointId, targetPosition)
                             if (moved) {
                                 val liveRig = manualRigSession.snapshot()
                                 if (liveRig != null) {
@@ -4156,13 +4174,19 @@ class FullscreenEditor(
 
     private fun refreshManualRigTransformInspector(rig: ManualRig? = manualRigSession.snapshot()) {
         if (!::transformInspector.isInitialized) return
-        val joint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+        val selectedId = manualRigSession.selectedId()
+        val handle = rig?.boneHandles?.firstOrNull { it.id == selectedId }
+        val joint = rig?.joints?.firstOrNull { it.id == (handle?.sourceJointId ?: selectedId) }
         if (joint == null) {
             transformInspector.clearRigJoint()
             return
         }
-        transformInspector.showRigJoint(joint.name, joint.position, joint.rotation, joint.scale) { position, rotation, scale ->
-            if (manualRigSession.setJointTransform(joint.id, position, rotation, scale)) {
+        val inspectorPosition = handle?.position ?: joint.position
+        val inspectorName = if (handle != null) "${handle.name} • ${joint.name}" else joint.name
+        transformInspector.showRigJoint(inspectorName, inspectorPosition, joint.rotation, joint.scale) { position, rotation, scale ->
+            val changed = if (handle != null) manualRigSession.setBoneHandleTransform(handle.id, position, rotation, scale)
+                else manualRigSession.setJointTransform(joint.id, position, rotation, scale)
+            if (changed) {
                 val updated = manualRigSession.snapshot()
                 if (updated != null) {
                     renderer.setManualRigOverlay(updated, manualRigSession.selectedId())

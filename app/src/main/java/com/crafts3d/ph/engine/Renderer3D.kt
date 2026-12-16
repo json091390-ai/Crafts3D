@@ -684,6 +684,7 @@ class Renderer3D(
     }
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
+    fun currentTransformMode(): TransformMode = transformMode
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
 
