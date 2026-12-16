@@ -247,4 +247,54 @@ class ImportedGltfSkinningPoseEvaluatorTest {
         )
     }
 
+
+    @Test
+    fun matrixAuthoredNonJointMeshAncestorIsPreservedInSceneSpace() {
+        val authoredMatrix = listOf(
+            1f,0f,0f,0f,
+            0.5f,1f,0f,0f,
+            0f,0f,1f,0f,
+            3f,2f,0f,1f
+        )
+        val positions = floatArrayOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f)
+        val skinning = ImportedGltfSkinningData(
+            positions = positions,
+            jointIndices = IntArray(12),
+            jointWeights = FloatArray(12) { if (it % 4 == 0) 1f else 0f },
+            // At bind pose, IBM maps mesh-local coordinates through the
+            // matrix-authored intermediary back to the root joint space.
+            inverseBindMatrices = listOf(authoredMatrix.toFloatArray()),
+            jointCount = 1
+        )
+        val structure = ImportedGltfRigStructure(
+            nodes = listOf(
+                ImportedGltfNode(
+                    0, "RootJoint", null, Vector3(), listOf(0f,0f,0f,1f),
+                    Vector3(1f,1f,1f), null, null
+                ),
+                ImportedGltfNode(
+                    1, "AffineMeshAncestor", 0, Vector3(), listOf(0f,0f,0f,1f),
+                    Vector3(1f,1f,1f), null, null, localMatrix = authoredMatrix
+                ),
+                ImportedGltfNode(
+                    2, "Mesh", 1, Vector3(), listOf(0f,0f,0f,1f),
+                    Vector3(1f,1f,1f), 0, 0
+                )
+            ),
+            skins = listOf(ImportedGltfSkin(0, "AffineAncestorSkin", listOf(0), 0, null)),
+            animationNames = emptyList()
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(structure, 0, assetId)
+
+        val result = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning, structure, 0, 2, rig, assetId
+        )
+
+        assertArrayEquals(
+            floatArrayOf(3f,2f,0f, 4f,2f,0f, 3.5f,3f,0f),
+            result,
+            0.0002f
+        )
+    }
+
 }
