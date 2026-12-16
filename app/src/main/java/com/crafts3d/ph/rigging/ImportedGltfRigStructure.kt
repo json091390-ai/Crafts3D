@@ -98,6 +98,7 @@ object ImportedGltfRigDecoder {
 
         val nodes = (0 until nodesJson.length()).map { index ->
             val node = nodesJson.getJSONObject(index)
+            require(!node.has("matrix")) { "glTF matrix-authored nodes are not supported for editable rig conversion yet" }
             val translation = node.optFloatArray("translation", 3, floatArrayOf(0f, 0f, 0f))
             val rotation = node.optFloatArray("rotation", 4, floatArrayOf(0f, 0f, 0f, 1f))
             val scale = node.optFloatArray("scale", 3, floatArrayOf(1f, 1f, 1f))
