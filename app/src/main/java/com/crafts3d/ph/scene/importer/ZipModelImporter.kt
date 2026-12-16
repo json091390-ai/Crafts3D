@@ -42,8 +42,8 @@ object ZipModelImporter {
                     val rawName = entry.name.replace('\\', '/')
                     require(
                         rawName.isNotBlank() && !rawName.startsWith("/") &&
-                            !rawName.startsWith("//") && !rawName.startsWith(Regex("^[A-Za-z]:")) &&
-                            rawName.none { it == '\\u0000' } &&
+                            !rawName.startsWith("//") && !Regex("^[A-Za-z]:").containsMatchIn(rawName) &&
+                            rawName.none { it == 0.toChar() } &&
                             rawName.split('/').none { it == ".." }
                     ) { "ZIP contains an unsafe file path" }
                     val name = rawName.split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
