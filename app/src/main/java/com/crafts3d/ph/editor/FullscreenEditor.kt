@@ -1078,7 +1078,8 @@ class FullscreenEditor(
                                 name = mesh.name.ifBlank { "Imported Model" },
                                 type = SceneObjectType.OBJECT,
                                 meshPositions = mesh.positions,
-                                materialColor = 0xFF6699CC.toInt()
+                                materialColor = 0xFF6699CC.toInt(),
+                                importedRigDataJson = mesh.rigDataJson
                             )
                             if (!scene.addObject(item)) {
                                 valid = false
