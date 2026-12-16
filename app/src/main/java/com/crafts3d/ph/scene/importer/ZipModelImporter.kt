@@ -183,7 +183,7 @@ object ZipModelImporter {
                 uri.startsWith("data:") -> {
                     val comma = uri.indexOf(',')
                     require(comma >= 0 && uri.substring(0, comma).contains(";base64"))
-                    android.util.Base64.decode(uri.substring(comma + 1), android.util.Base64.DEFAULT)
+                    java.util.Base64.getDecoder().decode(uri.substring(comma + 1))
                 }
                 uri.isBlank() -> glbBinary ?: error("glTF buffer is missing")
                 else -> {
