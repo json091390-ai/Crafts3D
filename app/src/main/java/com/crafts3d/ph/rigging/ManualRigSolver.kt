@@ -82,8 +82,30 @@ object ManualRigSolver {
 
     private fun replaceChain(rig: ManualRig, chain: List<RigJoint>, points: List<Vector3>): ManualRig? {
         val positions = chain.indices.associate { chain[it].id to points[it] }
+        val target = chain.last()
+        val oldTarget = target.position
+        val newTarget = points.last()
+        val delta = Vector3(
+            newTarget.x - oldTarget.x,
+            newTarget.y - oldTarget.y,
+            newTarget.z - oldTarget.z
+        )
+        val finalPositions = positions.toMutableMap()
+        fun propagatePositions(parentId: String) {
+            rig.joints.filter { it.parentJointId == parentId }.forEach { child ->
+                if (child.locked) return@forEach
+                finalPositions[child.id] = Vector3(
+                    child.position.x + delta.x,
+                    child.position.y + delta.y,
+                    child.position.z + delta.z
+                )
+                propagatePositions(child.id)
+            }
+        }
+        propagatePositions(target.id)
+
         return rig.copy(joints = rig.joints.map { joint ->
-            positions[joint.id]?.let { joint.copy(position = it) } ?: joint
+            finalPositions[joint.id]?.let { joint.copy(position = it) } ?: joint
         }).takeIf { it.isValid() }
     }
 
