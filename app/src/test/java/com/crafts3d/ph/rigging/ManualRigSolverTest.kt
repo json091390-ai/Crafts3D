@@ -117,7 +117,6 @@ class ManualRigSolverTest {
         val tip = complete.joints.single { it.name == "Side Tip" }
         val beforeBranch = branch.position
         val beforeTip = tip.position
-        val beforeShoulder = shoulder.position
 
         val result = ManualRigSolver.solveToTarget(
             complete, wrist.id, Vector3(1f, 1.5f, 0f)
