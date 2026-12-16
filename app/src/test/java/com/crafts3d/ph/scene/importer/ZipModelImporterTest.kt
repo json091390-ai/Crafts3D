@@ -64,15 +64,27 @@ class ZipModelImporterTest {
     }
 
     @Test
-    fun rejectsRiggedGltfInsteadOfSilentlyDroppingSkeleton() {
-        val gltf = """{"asset":{"version":"2.0"},"skins":[{"joints":[0]}]}"""
-        val failure = runCatching {
-            ZipModelImporter.readDocument(
-                ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
-                "character.gltf"
-            )
-        }.exceptionOrNull()
-        assertTrue(failure?.message?.contains("skeleton or animation") == true)
+    fun preservesRiggedGltfSkinHierarchyAndAnimationSource() {
+        val gltf = """{
+            "asset":{"version":"2.0"},
+            "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","byteLength":36}],
+            "bufferViews":[{"buffer":0,"byteLength":36}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+            "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0}}]}],
+            "nodes":[{"name":"RootJoint"},{"name":"Character","mesh":0,"skin":0}],
+            "skins":[{"name":"CharacterRig","joints":[0],"skeleton":0}],
+            "animations":[{"name":"Idle","samplers":[],"channels":[]}]
+        }"""
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
+            "character.gltf"
+        )
+        assertEquals(1, imported.size)
+        val rigData = imported.single().rigDataJson
+        assertTrue(rigData?.contains("CharacterRig") == true)
+        assertTrue(rigData?.contains("RootJoint") == true)
+        assertTrue(rigData?.contains("Idle") == true)
+        assertTrue(rigData?.contains("data:application/octet-stream;base64,") == true)
     }
 
     @Test
