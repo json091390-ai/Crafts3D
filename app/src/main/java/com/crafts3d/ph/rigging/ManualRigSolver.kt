@@ -19,8 +19,9 @@ object ManualRigSolver {
     /**
      * Solves the root-to-joint chain toward an arbitrary world-space target.
      * Used by independent Bone Handles without creating or conflating an IK Handle.
-     * Only joints on the selected ancestry chain are repositioned; sibling branches
-     * are left untouched. The root anchor and every chain segment length are preserved.
+     * The selected ancestry chain is solved while movable sibling branches inherit the
+     * nearest chain joint's rigid transform. Locked branches remain fixed. The root
+     * anchor and every chain segment length are preserved.
      */
     fun solveToTarget(
         rig: ManualRig,
