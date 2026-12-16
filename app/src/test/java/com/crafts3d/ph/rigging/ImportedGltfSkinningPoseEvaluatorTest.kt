@@ -92,4 +92,52 @@ class ImportedGltfSkinningPoseEvaluatorTest {
         val result=ImportedGltfSkinningPoseEvaluator.deformToScenePositions(skinning,structure,0,0,rig,assetId)
         assertArrayEquals(floatArrayOf(2f,3f,4f, 3f,3f,4f, 2f,4f,4f),result,0.00001f)
     }
+    @Test fun rotatingAChildJointDeformsOnlyItsWeightedVerticesAroundTheJointPivot() {
+        val identity = FloatArray(16).also {
+            it[0]=1f; it[5]=1f; it[10]=1f; it[15]=1f
+        }
+        val childInverseBind = identity.copyOf().also { it[12] = -1f }
+        val positions = floatArrayOf(0f,0f,0f, 2f,0f,0f, 0f,1f,0f)
+        val skinning = ImportedGltfSkinningData(
+            positions = positions,
+            jointIndices = intArrayOf(
+                0,0,0,0,
+                1,0,0,0,
+                0,0,0,0
+            ),
+            jointWeights = floatArrayOf(
+                1f,0f,0f,0f,
+                1f,0f,0f,0f,
+                1f,0f,0f,0f
+            ),
+            inverseBindMatrices = listOf(identity, childInverseBind),
+            jointCount = 2
+        )
+        val structure = ImportedGltfRigStructure(
+            nodes = listOf(
+                ImportedGltfNode(0,"Mesh",null,Vector3(),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),0,0),
+                ImportedGltfNode(1,"Root",null,Vector3(),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),null,null),
+                ImportedGltfNode(2,"Child",1,Vector3(1f,0f,0f),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),null,null)
+            ),
+            skins = listOf(ImportedGltfSkin(0,"TwoJointSkin",listOf(1,2),1,null)),
+            animationNames = emptyList()
+        )
+        val rootId = ImportedGltfSkinningPoseEvaluator.stableJointId(assetId,0,1)
+        val childId = ImportedGltfSkinningPoseEvaluator.stableJointId(assetId,0,2)
+        val rig = ManualRig(
+            name = "Two Joint Rig",
+            joints = listOf(
+                RigJoint(id=rootId,name="Root",position=Vector3(),role=RigJointRole.ROOT,locked=true),
+                RigJoint(id=childId,name="Child",position=Vector3(1f,0f,0f),parentJointId=rootId,
+                    role=RigJointRole.END,rotation=Vector3(0f,0f,90f))
+            )
+        )
+
+        val result = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning,structure,0,0,rig,assetId
+        )
+
+        assertArrayEquals(floatArrayOf(0f,0f,0f, 1f,1f,0f, 0f,1f,0f),result,0.0002f)
+    }
+
 }
