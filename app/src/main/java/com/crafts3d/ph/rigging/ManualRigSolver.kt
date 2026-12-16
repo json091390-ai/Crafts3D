@@ -96,13 +96,14 @@ object ManualRigSolver {
                 // by the minimal delta that carries the original segment direction
                 // onto the solved direction. Position-only FABRIK leaves the skinning
                 // palette stale and causes limbs to bend in the wrong direction.
-                val solvedRotation = if (chainIndex != null && chainIndex > 0 &&
-                    chainIndex < chain.lastIndex && !joint.locked
-                ) {
+                val solvedRotation = if (chainIndex != null && chainIndex > 0 && !joint.locked) {
+                    // A joint's skinning orientation follows the incoming bone segment
+                    // (parent -> this joint). The root remains the fixed orientation
+                    // anchor; each movable child joint receives the segment's bend.
                     rotateJointOrientation(
                         joint.rotation,
-                        subtract(chain[chainIndex + 1].position, chain[chainIndex].position),
-                        subtract(points[chainIndex + 1], points[chainIndex])
+                        subtract(chain[chainIndex].position, chain[chainIndex - 1].position),
+                        subtract(points[chainIndex], points[chainIndex - 1])
                     )
                 } else joint.rotation
                 joint.copy(position = solvedPosition, rotation = solvedRotation)
