@@ -21,6 +21,16 @@ data class ImportedGltfAnimationPose(
  */
 object ImportedGltfAnimationEvaluator {
     private data class AccessorValues(val values: FloatArray, val count: Int, val components: Int)
+    private data class ParsedChannel(
+        val nodeIndex: Int,
+        val path: String,
+        val times: FloatArray,
+        val output: FloatArray,
+        val components: Int,
+        val interpolation: String
+    )
+    private data class ParsedClip(val channels: List<ParsedChannel>)
+    private val parsedClipCache = java.util.WeakHashMap<String, MutableMap<Int, ParsedClip>>()
     private data class Channel(val nodeIndex: Int, val path: String, val sampler: JSONObject)
 
     fun evaluate(
@@ -49,27 +59,62 @@ object ImportedGltfAnimationEvaluator {
         timeSeconds: Float
     ): ImportedGltfRigStructure {
         require(timeSeconds.isFinite() && timeSeconds >= 0f) { "Animation time is invalid" }
-        val gltf = JSONObject(rigDataJson).getJSONObject("gltf")
+        val clip = synchronized(parsedClipCache) {
+            parsedClipCache.getOrPut(rigDataJson) { mutableMapOf() }
+                .getOrPut(animationIndex) { compileClip(rigDataJson, animationIndex) }
+        }
+        val overrides = HashMap<Int, ImportedGltfNode>()
+        for (channel in clip.channels) {
+            val original = structure.node(channel.nodeIndex)
+                ?: error("Animation channel references a missing node")
+            val sampled = sample(
+                channel.times,
+                channel.output,
+                channel.components,
+                channel.interpolation,
+                timeSeconds
+            )
+            val current = overrides[channel.nodeIndex] ?: original
+            overrides[channel.nodeIndex] = when (channel.path) {
+                "translation" -> current.copy(translation = Vector3(sampled[0], sampled[1], sampled[2]))
+                "scale" -> current.copy(scale = Vector3(sampled[0], sampled[1], sampled[2]))
+                else -> current.copy(rotation = normalizeQuaternion(sampled).toList())
+            }
+        }
+        return structure.copy(nodes = structure.nodes.map { overrides[it.index] ?: it })
+    }
+
+    /** Parse and decode one animation clip once; playback frames only sample cached arrays. */
+    private fun compileClip(rigDataJson: String, animationIndex: Int): ParsedClip {
+        val wrapper = JSONObject(rigDataJson)
+        require(wrapper.optString("format") == "crafts3d-gltf-rig-v1") {
+            "Unsupported imported glTF rig data"
+        }
+        val gltf = wrapper.getJSONObject("gltf")
         val animations = gltf.optJSONArray("animations") ?: error("Imported model has no skeletal animations")
         require(animationIndex in 0 until animations.length()) { "Imported animation does not exist" }
         val buffers = decodeBuffers(gltf.optJSONArray("buffers"))
         val animation = animations.getJSONObject(animationIndex)
         val samplers = animation.getJSONArray("samplers")
         val channels = animation.getJSONArray("channels")
-        val overrides = HashMap<Int, ImportedGltfNode>()
+        val parsed = ArrayList<ParsedChannel>(channels.length())
         for (channelIndex in 0 until channels.length()) {
             val channel = channels.getJSONObject(channelIndex)
             val target = channel.optJSONObject("target") ?: continue
             val path = target.optString("path")
             if (path !in setOf("translation", "rotation", "scale")) continue
             val nodeIndex = target.optInt("node", -1)
-            val original = structure.node(nodeIndex) ?: error("Animation channel references a missing node")
             val samplerIndex = channel.optInt("sampler", -1)
-            require(samplerIndex in 0 until samplers.length()) { "Animation channel references an invalid sampler" }
+            require(nodeIndex >= 0 && samplerIndex in 0 until samplers.length()) {
+                "Animation channel references an invalid node or sampler"
+            }
             val sampler = samplers.getJSONObject(samplerIndex)
             val times = readAccessor(gltf, buffers, sampler.optInt("input", -1), "SCALAR")
             val components = if (path == "rotation") 4 else 3
-            val output = readAccessor(gltf, buffers, sampler.optInt("output", -1), if (components == 4) "VEC4" else "VEC3")
+            val output = readAccessor(
+                gltf, buffers, sampler.optInt("output", -1),
+                if (components == 4) "VEC4" else "VEC3"
+            )
             require(times.count > 0 && times.values.all { it.isFinite() } &&
                 (1 until times.values.size).all { index -> times.values[index] > times.values[index - 1] }) {
                 "Animation input times must be finite and strictly increasing"
@@ -78,19 +123,14 @@ object ImportedGltfAnimationEvaluator {
             require(interpolation in setOf("STEP", "LINEAR", "CUBICSPLINE")) {
                 "Unsupported glTF animation interpolation"
             }
-            require(output.components == components &&
-                output.count == times.count * if (interpolation == "CUBICSPLINE") 3 else 1) {
+            val expectedOutputCount = times.count * if (interpolation == "CUBICSPLINE") 3 else 1
+            require(output.count == expectedOutputCount && output.components == components) {
                 "Animation output accessor does not match its input sampler"
             }
-            val sampled = sample(times.values, output.values, components, interpolation, timeSeconds)
-            val current = overrides[nodeIndex] ?: original
-            overrides[nodeIndex] = when (path) {
-                "translation" -> current.copy(translation = Vector3(sampled[0], sampled[1], sampled[2]))
-                "scale" -> current.copy(scale = Vector3(sampled[0], sampled[1], sampled[2]))
-                else -> current.copy(rotation = normalizeQuaternion(sampled).toList())
-            }
+            parsed += ParsedChannel(nodeIndex, path, times.values, output.values, components, interpolation)
         }
-        return structure.copy(nodes = structure.nodes.map { overrides[it.index] ?: it })
+        require(parsed.isNotEmpty()) { "Imported glTF animation has no supported joint transform channels" }
+        return ParsedClip(parsed)
     }
 
     private fun readAccessor(gltf: JSONObject, buffers: List<ByteArray>, index: Int, expectedType: String): AccessorValues {
