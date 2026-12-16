@@ -61,5 +61,11 @@ data class SceneObject(
     /** Scene Tree parent ID; may refer to a RigJoint when override is true. */
     val sceneTreeParentId: String? = null,
     /** Lossless embedded glTF skin, node hierarchy, joint/weight accessors and animation source. */
-    val importedRigDataJson: String? = null
+    val importedRigDataJson: String? = null,
+    /** Shared identifier connecting imported meshes to one embedded glTF rig asset. */
+    val importedRigAssetId: String? = null,
+    /** Original glTF mesh index used to reconnect this object to its source node hierarchy. */
+    val importedGltfMeshIndex: Int? = null,
+    /** Original glTF primitive index within the source mesh. */
+    val importedGltfPrimitiveIndex: Int? = null
 )
