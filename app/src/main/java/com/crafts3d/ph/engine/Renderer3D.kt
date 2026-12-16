@@ -1586,8 +1586,9 @@ class Renderer3D(
     }
 
     /** Uses the exact same geometry sources and caches as the visible scene-object pass. */
-    private fun shadowCasterMesh(item: SceneObject): MeshData =
-        if (item.smoothSurface && item.meshTopology != null) {
+    private fun shadowCasterMesh(item: SceneObject): MeshData {
+        val skinnedPositions = importedSkinnedTrianglePositions(item)
+        return if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
             if (cached != null && cached.first == topology) cached.second
@@ -1607,6 +1608,7 @@ class Renderer3D(
                 }
             } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
         }
+    }
 
     /**
      * Upload a bounded immutable light snapshot once per frame. The selected
@@ -2422,7 +2424,7 @@ class Renderer3D(
                 smoothMeshes[item.id] = topology to it
             }
         } else {
-            item.meshPositions?.let { positions ->
+            (skinnedPositions ?: item.meshPositions)?.let { positions ->
                 val cached = editedMeshes[item.id]
                 if (cached != null && cached.first == positions) cached.second
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
