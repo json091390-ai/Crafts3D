@@ -43,7 +43,14 @@ object ManualRigSolver {
         chain.reverse()
         if (chain.size < 2 || chain.first().role != RigJointRole.ROOT) return null
 
-        val points = chain.map { it.position }.toMutableList()
+        // A locked joint is an immovable anchor. Solve only the segment after
+        // the nearest locked ancestor so the selected Bone and all upstream
+        // joints retain their exact world positions.
+        val anchorIndex = chain.indexOfLast { it.locked }
+        if (anchorIndex >= chain.lastIndex) return null
+        val solveChain = chain.drop(anchorIndex)
+        if (solveChain.size < 2) return null
+        val points = solveChain.map { it.position }.toMutableList()
         val lengths = (0 until points.lastIndex).map { index -> distance(points[index], points[index + 1]) }
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
         val root = points.first()
@@ -51,7 +58,7 @@ object ManualRigSolver {
         if (distance(root, target) >= totalLength) {
             val direction = normalized(subtract(target, root)) ?: return null
             for (i in 1 until points.size) points[i] = add(points[i - 1], scale(direction, lengths[i - 1]))
-            val updated = replaceChain(rig, chain, points) ?: return null
+            val updated = replaceChain(rig, solveChain, points) ?: return null
             return Result(updated, distance(points.last(), target) <= tolerance, 1)
         }
 
