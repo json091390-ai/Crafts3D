@@ -295,6 +295,20 @@ object ManualRigVisuals {
 }
 
 object ManualRigValidator {
+    private fun isValidAffineBindMatrix(matrix: List<Float>): Boolean {
+        if (matrix.size != 16 || matrix.any { !it.isFinite() } ||
+            kotlin.math.abs(matrix[3]) > 1e-5f ||
+            kotlin.math.abs(matrix[7]) > 1e-5f ||
+            kotlin.math.abs(matrix[11]) > 1e-5f ||
+            kotlin.math.abs(matrix[15] - 1f) > 1e-5f
+        ) return false
+        val determinant =
+            matrix[0] * (matrix[5] * matrix[10] - matrix[9] * matrix[6]) -
+            matrix[4] * (matrix[1] * matrix[10] - matrix[9] * matrix[2]) +
+            matrix[8] * (matrix[1] * matrix[6] - matrix[5] * matrix[2])
+        return determinant.isFinite() && kotlin.math.abs(determinant) > 1e-10f
+    }
+
     fun isValid(rig: ManualRig): Boolean {
         if (rig.id.isBlank() || rig.name.isBlank() || rig.joints.isEmpty() ||
             rig.sceneObjectParentId?.isBlank() == true) return false
@@ -309,17 +323,8 @@ object ManualRigValidator {
                     (!it.sceneTreeParentOverride && it.sceneTreeParentId != null) ||
                     (it.bindWorldMatrix.isEmpty() != it.bindPoseMatrix.isEmpty()) ||
                     (it.bindWorldMatrix.isNotEmpty() &&
-                        (it.bindWorldMatrix.size != 16 || it.bindPoseMatrix.size != 16 ||
-                            it.bindWorldMatrix.any { value -> !value.isFinite() } ||
-                            it.bindPoseMatrix.any { value -> !value.isFinite() } ||
-                            kotlin.math.abs(it.bindWorldMatrix[3]) > 1e-5f ||
-                            kotlin.math.abs(it.bindWorldMatrix[7]) > 1e-5f ||
-                            kotlin.math.abs(it.bindWorldMatrix[11]) > 1e-5f ||
-                            kotlin.math.abs(it.bindWorldMatrix[15] - 1f) > 1e-5f ||
-                            kotlin.math.abs(it.bindPoseMatrix[3]) > 1e-5f ||
-                            kotlin.math.abs(it.bindPoseMatrix[7]) > 1e-5f ||
-                            kotlin.math.abs(it.bindPoseMatrix[11]) > 1e-5f ||
-                            kotlin.math.abs(it.bindPoseMatrix[15] - 1f) > 1e-5f))
+                        (!isValidAffineBindMatrix(it.bindWorldMatrix) ||
+                            !isValidAffineBindMatrix(it.bindPoseMatrix)))
             }) return false
 
         val roots = rig.joints.filter { it.role == RigJointRole.ROOT }
