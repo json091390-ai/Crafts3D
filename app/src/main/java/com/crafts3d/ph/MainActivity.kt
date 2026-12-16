@@ -35,6 +35,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val openModelFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null && ::editor.isInitialized) {
+            editor.importModelFolderFrom(uri, contentResolver)
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,6 +68,9 @@ class MainActivity : AppCompatActivity() {
                     "application/octet-stream",
                     "*/*"
                 ))
+            },
+            onImportModelFolderRequested = {
+                openModelFolder.launch(null)
             }
         )
         setContentView(editor)
