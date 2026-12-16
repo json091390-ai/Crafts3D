@@ -1,0 +1,143 @@
+package com.crafts3d.ph.rigging
+
+import com.crafts3d.ph.scene.Vector3
+import org.json.JSONObject
+
+/**
+ * Read-only structural view of an embedded glTF rig.
+ *
+ * This deliberately keeps glTF node indices stable: skin joint arrays refer to node
+ * indices, not to a compacted list of only deforming joints. The editor can use this
+ * structure to construct editable controls without losing intermediary transform nodes.
+ */
+data class ImportedGltfNode(
+    val index: Int,
+    val name: String,
+    val parentNodeIndex: Int?,
+    val translation: Vector3,
+    /** glTF quaternion in x, y, z, w order. */
+    val rotation: List<Float>,
+    val scale: Vector3,
+    val meshIndex: Int?,
+    val skinIndex: Int?
+)
+
+data class ImportedGltfSkin(
+    val index: Int,
+    val name: String,
+    val jointNodeIndices: List<Int>,
+    val skeletonRootNodeIndex: Int?,
+    val inverseBindMatricesAccessor: Int?
+)
+
+data class ImportedGltfRigStructure(
+    val nodes: List<ImportedGltfNode>,
+    val skins: List<ImportedGltfSkin>,
+    val animationNames: List<String>
+) {
+    fun node(index: Int): ImportedGltfNode? = nodes.getOrNull(index)?.takeIf { it.index == index }
+
+    fun skinForNode(nodeIndex: Int): ImportedGltfSkin? {
+        val skinIndex = node(nodeIndex)?.skinIndex ?: return null
+        return skins.getOrNull(skinIndex)?.takeIf { it.index == skinIndex }
+    }
+}
+
+/**
+ * Decodes the hierarchy and skin references from ZipModelImporter's embedded glTF
+ * payload. It does not yet perform skin deformation or animation playback.
+ */
+object ImportedGltfRigDecoder {
+    fun decode(source: String): ImportedGltfRigStructure {
+        require(source.length <= 96 * 1024 * 1024) { "Imported glTF rig data is too large" }
+        val wrapper = JSONObject(source)
+        require(wrapper.optString("format") == "crafts3d-gltf-rig-v1") {
+            "Unsupported imported rig data format"
+        }
+        val gltf = wrapper.optJSONObject("gltf") ?: error("Imported rig has no glTF document")
+        require(gltf.optJSONObject("asset")?.optString("version") == "2.0") {
+            "Imported rig is not glTF 2.0"
+        }
+        val nodesJson = gltf.optJSONArray("nodes") ?: error("Imported rig has no node hierarchy")
+        val parentByNode = HashMap<Int, Int>()
+        for (parentIndex in 0 until nodesJson.length()) {
+            val parent = nodesJson.getJSONObject(parentIndex)
+            val children = parent.optJSONArray("children") ?: continue
+            for (childOffset in 0 until children.length()) {
+                val childIndex = children.getInt(childOffset)
+                require(childIndex in 0 until nodesJson.length()) { "glTF node has an invalid child reference" }
+                require(parentByNode.put(childIndex, parentIndex) == null) {
+                    "glTF node has more than one parent"
+                }
+            }
+        }
+
+        val skinsJson = gltf.optJSONArray("skins")
+        val skins = if (skinsJson == null) emptyList() else (0 until skinsJson.length()).map { skinIndex ->
+            val skin = skinsJson.getJSONObject(skinIndex)
+            val jointsJson = skin.optJSONArray("joints") ?: error("glTF skin has no joints")
+            require(jointsJson.length() > 0) { "glTF skin has no joints" }
+            val joints = (0 until jointsJson.length()).map { offset ->
+                jointsJson.getInt(offset).also { require(it in 0 until nodesJson.length()) { "glTF skin has an invalid joint node" } }
+            }
+            require(joints.distinct().size == joints.size) { "glTF skin contains duplicate joints" }
+            val skeletonRoot = if (skin.has("skeleton")) skin.getInt("skeleton") else null
+            require(skeletonRoot == null || skeletonRoot in 0 until nodesJson.length()) {
+                "glTF skin has an invalid skeleton root"
+            }
+            val inverseBind = if (skin.has("inverseBindMatrices")) skin.getInt("inverseBindMatrices") else null
+            require(inverseBind == null || inverseBind >= 0) { "glTF skin has an invalid inverse-bind accessor" }
+            ImportedGltfSkin(
+                index = skinIndex,
+                name = skin.optString("name", "Skin ${skinIndex + 1}"),
+                jointNodeIndices = joints,
+                skeletonRootNodeIndex = skeletonRoot,
+                inverseBindMatricesAccessor = inverseBind
+            )
+        }
+
+        val nodes = (0 until nodesJson.length()).map { index ->
+            val node = nodesJson.getJSONObject(index)
+            val translation = node.optFloatArray("translation", 3, floatArrayOf(0f, 0f, 0f))
+            val rotation = node.optFloatArray("rotation", 4, floatArrayOf(0f, 0f, 0f, 1f))
+            val scale = node.optFloatArray("scale", 3, floatArrayOf(1f, 1f, 1f))
+            require((translation + rotation + scale).all { it.isFinite() }) {
+                "glTF node contains a non-finite transform"
+            }
+            val meshIndex = if (node.has("mesh")) node.getInt("mesh") else null
+            val skinIndex = if (node.has("skin")) node.getInt("skin") else null
+            require(meshIndex == null || meshIndex >= 0) { "glTF node has an invalid mesh reference" }
+            require(skinIndex == null || skinIndex in skins.indices) { "glTF node has an invalid skin reference" }
+            ImportedGltfNode(
+                index = index,
+                name = node.optString("name", "Node ${index + 1}"),
+                parentNodeIndex = parentByNode[index],
+                translation = Vector3(translation[0], translation[1], translation[2]),
+                rotation = rotation.toList(),
+                scale = Vector3(scale[0], scale[1], scale[2]),
+                meshIndex = meshIndex,
+                skinIndex = skinIndex
+            )
+        }
+        // A hierarchy cycle would make world-transform evaluation recurse forever.
+        nodes.forEach { start ->
+            val visited = HashSet<Int>()
+            var cursor: ImportedGltfNode? = start
+            while (cursor != null) {
+                require(visited.add(cursor.index)) { "glTF node hierarchy contains a cycle" }
+                cursor = cursor.parentNodeIndex?.let(nodes::get)
+            }
+        }
+        val animations = gltf.optJSONArray("animations")
+        val animationNames = if (animations == null) emptyList() else (0 until animations.length()).map { index ->
+            animations.getJSONObject(index).optString("name", "Animation ${index + 1}")
+        }
+        return ImportedGltfRigStructure(nodes, skins, animationNames)
+    }
+
+    private fun JSONObject.optFloatArray(key: String, expectedSize: Int, default: FloatArray): FloatArray {
+        val array = optJSONArray(key) ?: return default
+        require(array.length() == expectedSize) { "glTF node has an invalid $key transform" }
+        return FloatArray(expectedSize) { index -> array.getDouble(index).toFloat() }
+    }
+}
