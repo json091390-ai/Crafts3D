@@ -234,7 +234,7 @@ object ZipModelImporter {
         val hasRigData = (skins?.length() ?: 0) > 0 || (animations?.length() ?: 0) > 0 || hasSkinReferences
         val rigAssetId = if (hasRigData) java.util.UUID.randomUUID().toString() else null
         if (hasSkinReferences) {
-            require(skins != null && nodes != null) { "glTF node references a missing skin" }
+            require(skins != null && nodes != null) { "glTF node references a missing skin array" }
             for (nodeIndex in 0 until nodes.length()) {
                 val node = nodes.getJSONObject(nodeIndex)
                 if (node.has("skin")) {
@@ -300,7 +300,7 @@ object ZipModelImporter {
                 val positions = readAccessor(positionAccessor, accessors, views, buffers, 3, 5126)
                 val indices = if (primitive.has("indices")) {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
-                } else (positions.indices step 3).toList()
+                } else (0 until positions.size / 3).toList()
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
                 val expanded = mutableListOf<Float>()
                 indices.forEach { index ->
