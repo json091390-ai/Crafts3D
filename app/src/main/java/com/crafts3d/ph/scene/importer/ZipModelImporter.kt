@@ -228,6 +228,17 @@ object ZipModelImporter {
         val skins = root.optJSONArray("skins")
         val animations = root.optJSONArray("animations")
         val nodes = root.optJSONArray("nodes")
+        val nodeParents = HashMap<Int, Int>()
+        if (nodes != null) {
+            for (parentIndex in 0 until nodes.length()) {
+                val children = nodes.getJSONObject(parentIndex).optJSONArray("children") ?: continue
+                for (childOffset in 0 until children.length()) {
+                    val childIndex = children.getInt(childOffset)
+                    require(childIndex in 0 until nodes.length()) { "glTF node has an invalid child reference" }
+                    require(nodeParents.put(childIndex, parentIndex) == null) { "glTF node has more than one parent" }
+                }
+            }
+        }
         val hasSkinReferences = nodes?.let { array ->
             (0 until array.length()).any { array.getJSONObject(it).has("skin") }
         } == true
@@ -315,17 +326,122 @@ object ZipModelImporter {
                             nodeArray.getJSONObject(nodeIndex).optInt("mesh", -1) == meshIndex
                         }
                     }.orEmpty()
-                    output += ImportedMesh(
-                        meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "",
-                        expanded,
-                        if (output.isEmpty()) preservedRigData else null,
-                        rigAssetId,
-                        meshIndex,
-                        primitiveIndex,
-                        referencingNodes
-                    )
+                    val primitiveName = meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else ""
+                    val instances = referencingNodes.ifEmpty { listOf(-1) }
+                    instances.forEach { nodeIndex ->
+                        val node = if (nodeIndex >= 0) nodes!!.getJSONObject(nodeIndex) else null
+                        val worldMatrix = if (nodeIndex >= 0) {
+                            nodeWorldMatrix(nodes!!, nodeParents, nodeIndex)
+                        } else identityMatrix()
+                        val worldPositions = if (nodeIndex >= 0) transformPositions(expanded, worldMatrix) else expanded
+                        val instanceName = if (referencingNodes.size > 1 && node != null) {
+                            primitiveName + " (" + node.optString("name", "Node ${nodeIndex + 1}") + ")"
+                        } else primitiveName
+                        output += ImportedMesh(
+                            instanceName,
+                            worldPositions,
+                            if (output.isEmpty()) preservedRigData else null,
+                            rigAssetId,
+                            meshIndex,
+                            primitiveIndex,
+                            if (nodeIndex >= 0) listOf(nodeIndex) else emptyList()
+                        )
+                    }
                 }
             }
+        }
+        return output
+    }
+
+
+    private fun identityMatrix(): FloatArray = FloatArray(16).apply {
+        this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f
+    }
+
+    /** Compose all ancestor TRS/matrix transforms for one glTF mesh node. */
+    private fun nodeWorldMatrix(
+        nodes: org.json.JSONArray,
+        parentByNode: Map<Int, Int>,
+        nodeIndex: Int
+    ): FloatArray {
+        val chain = mutableListOf<Int>()
+        val visited = HashSet<Int>()
+        var cursor: Int? = nodeIndex
+        while (cursor != null) {
+            require(visited.add(cursor)) { "glTF node hierarchy contains a cycle" }
+            chain += cursor
+            cursor = parentByNode[cursor]
+        }
+        var world = identityMatrix()
+        chain.asReversed().forEach { index ->
+            world = multiplyMatrices(world, nodeLocalMatrix(nodes.getJSONObject(index)))
+        }
+        return world
+    }
+
+    /** Returns a column-major local matrix from either glTF matrix or TRS fields. */
+    private fun nodeLocalMatrix(node: JSONObject): FloatArray {
+        if (node.has("matrix")) {
+            require(!node.has("translation") && !node.has("rotation") && !node.has("scale")) {
+                "glTF node cannot define both matrix and TRS transforms"
+            }
+            val values = node.getJSONArray("matrix")
+            require(values.length() == 16) { "glTF node matrix must contain 16 values" }
+            return FloatArray(16) { values.getDouble(it).toFloat() }.also {
+                require(it.all { value -> value.isFinite() }) { "glTF node matrix is not finite" }
+            }
+        }
+        fun read(key: String, count: Int, defaults: FloatArray): FloatArray {
+            val array = node.optJSONArray(key) ?: return defaults
+            require(array.length() == count) { "glTF node has an invalid $key transform" }
+            return FloatArray(count) { array.getDouble(it).toFloat() }.also {
+                require(it.all(Float::isFinite)) { "glTF node has a non-finite $key transform" }
+            }
+        }
+        val t = read("translation", 3, floatArrayOf(0f, 0f, 0f))
+        val q = read("rotation", 4, floatArrayOf(0f, 0f, 0f, 1f))
+        val scale = read("scale", 3, floatArrayOf(1f, 1f, 1f))
+        val qLength = kotlin.math.sqrt(q.sumOf { it.toDouble() * it.toDouble() }).toFloat()
+        require(qLength.isFinite() && qLength > 1e-8f) { "glTF node has an invalid rotation quaternion" }
+        for (i in q.indices) q[i] /= qLength
+        val x = q[0]; val y = q[1]; val z = q[2]; val w = q[3]
+        val xx = x*x; val yy = y*y; val zz = z*z
+        val xy = x*y; val xz = x*z; val yz = y*z
+        val wx = w*x; val wy = w*y; val wz = w*z
+        return identityMatrix().apply {
+            this[0] = (1f - 2f*(yy + zz)) * scale[0]
+            this[1] = (2f*(xy + wz)) * scale[0]
+            this[2] = (2f*(xz - wy)) * scale[0]
+            this[4] = (2f*(xy - wz)) * scale[1]
+            this[5] = (1f - 2f*(xx + zz)) * scale[1]
+            this[6] = (2f*(yz + wx)) * scale[1]
+            this[8] = (2f*(xz + wy)) * scale[2]
+            this[9] = (2f*(yz - wx)) * scale[2]
+            this[10] = (1f - 2f*(xx + yy)) * scale[2]
+            this[12] = t[0]; this[13] = t[1]; this[14] = t[2]
+        }
+    }
+
+    private fun multiplyMatrices(a: FloatArray, b: FloatArray): FloatArray {
+        val out = FloatArray(16)
+        for (column in 0..3) for (row in 0..3) {
+            var value = 0f
+            for (k in 0..3) value += a[k * 4 + row] * b[column * 4 + k]
+            out[column * 4 + row] = value
+        }
+        return out
+    }
+
+    private fun transformPositions(positions: List<Float>, matrix: FloatArray): List<Float> {
+        require(positions.size % 3 == 0 && matrix.size == 16)
+        val output = ArrayList<Float>(positions.size)
+        for (offset in positions.indices step 3) {
+            val x = positions[offset]; val y = positions[offset + 1]; val z = positions[offset + 2]
+            val tx = matrix[0]*x + matrix[4]*y + matrix[8]*z + matrix[12]
+            val ty = matrix[1]*x + matrix[5]*y + matrix[9]*z + matrix[13]
+            val tz = matrix[2]*x + matrix[6]*y + matrix[10]*z + matrix[14]
+            require(tx.isFinite() && ty.isFinite() && tz.isFinite()) { "glTF node transform produced invalid mesh positions" }
+            output += tx; output += ty; output += tz
         }
         return output
     }
