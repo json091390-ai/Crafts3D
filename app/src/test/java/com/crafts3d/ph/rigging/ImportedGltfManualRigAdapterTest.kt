@@ -80,4 +80,39 @@ class ImportedGltfManualRigAdapterTest {
         assertTrue(rig.isValid())
         assertEquals(2, rig.rootJoints.size)
     }
+
+    @Test
+    fun combinesMultipleImportedSkinsIntoOneEditableRig() {
+        val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
+            "gltf",
+            JSONObject(
+                """{
+                  "asset":{"version":"2.0"},
+                  "nodes":[
+                    {"name":"BodyRoot","children":[1]},
+                    {"name":"BodyEnd"},
+                    {"name":"AccessoryRoot"}
+                  ],
+                  "skins":[
+                    {"name":"BodyRig","joints":[0,1]},
+                    {"name":"AccessoryRig","joints":[2]}
+                  ]
+                }"""
+            )
+        )
+        val structure = ImportedGltfRigDecoder.decode(wrapper.toString())
+        val rig = ImportedGltfManualRigAdapter.toCombinedManualRig(
+            structure = structure,
+            skinIndices = listOf(0, 1),
+            assetId = "multi-skin-character",
+            sceneObjectParentId = "character-group"
+        )
+
+        assertTrue(rig.isValid())
+        assertEquals("character-group", rig.sceneObjectParentId)
+        assertEquals(3, rig.joints.size)
+        assertEquals(2, rig.rootJoints.size)
+        assertEquals(1, rig.endJoints.size)
+        assertEquals(3, rig.joints.map { it.id }.distinct().size)
+    }
 }
