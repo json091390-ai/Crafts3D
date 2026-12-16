@@ -1079,7 +1079,10 @@ class FullscreenEditor(
                                 type = SceneObjectType.OBJECT,
                                 meshPositions = mesh.positions,
                                 materialColor = 0xFF6699CC.toInt(),
-                                importedRigDataJson = mesh.rigDataJson
+                                importedRigDataJson = mesh.rigDataJson,
+                                importedRigAssetId = mesh.rigAssetId,
+                                importedGltfMeshIndex = mesh.sourceMeshIndex,
+                                importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex
                             )
                             if (!scene.addObject(item)) {
                                 valid = false
