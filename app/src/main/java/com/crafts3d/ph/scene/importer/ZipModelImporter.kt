@@ -99,7 +99,7 @@ object ZipModelImporter {
         val result = mutableListOf<ImportedMesh>()
         assets.forEach { path ->
             val parsed = when (path.substringAfterLast('.').lowercase()) {
-                "obj" -> parseObj(entries.getValue(path), path.substringAfterLast('/').substringBeforeLast('.'))
+                "obj" -> parseObj(entries.getValue(path), path.substringAfterLast('/').substringBeforeLast('.'), entries, path)
                 "gltf" -> parseGltf(entries, path, entries.getValue(path))
                 "glb" -> parseGlb(entries, path, entries.getValue(path))
                 else -> emptyList()
@@ -124,18 +124,36 @@ object ZipModelImporter {
         return out.toByteArray()
     }
 
-    private fun parseObj(bytes: ByteArray, baseName: String): List<ImportedMesh> {
+    private fun parseObj(
+        bytes: ByteArray,
+        baseName: String,
+        entries: Map<String, ByteArray> = emptyMap(),
+        modelPath: String? = null
+    ): List<ImportedMesh> {
+        val sourceLines = bytes.toString(Charsets.UTF_8).lineSequence().toList()
+        val materials = linkedMapOf<String, Int>()
+        if (modelPath != null) {
+            sourceLines.filter { it.trimStart().startsWith("mtllib ") }.forEach { line ->
+                line.trim().split(Regex("\\s+")).drop(1).forEach { libraryName ->
+                    val libraryPath = resolveArchiveUri(modelPath, libraryName)
+                    entries[libraryPath]?.let { materialBytes ->
+                        materials.putAll(parseMtl(materialBytes))
+                    }
+                }
+            }
+        }
         val vertices = mutableListOf<FloatArray>()
         val output = mutableListOf<Float>()
         var objectName = baseName.ifBlank { "Imported OBJ" }
+        var currentMaterialColor: Int? = null
         val meshes = mutableListOf<ImportedMesh>()
         fun flush() {
             if (output.isNotEmpty()) {
-                meshes += ImportedMesh(objectName, output.toList())
+                meshes += ImportedMesh(objectName, output.toList(), materialColor = currentMaterialColor)
                 output.clear()
             }
         }
-        bytes.toString(Charsets.UTF_8).lineSequence().forEach { raw ->
+        sourceLines.forEach { raw ->
             val line = raw.substringBefore('#').trim()
             if (line.isEmpty()) return@forEach
             val parts = line.split(Regex("\\s+"))
@@ -146,6 +164,13 @@ object ZipModelImporter {
                 "o", "g" -> {
                     flush()
                     objectName = parts.drop(1).joinToString(" ").ifBlank { baseName }
+                }
+                "usemtl" -> {
+                    val nextColor = materials[parts.drop(1).joinToString(" ")]
+                    if (nextColor != currentMaterialColor) {
+                        flush()
+                        currentMaterialColor = nextColor
+                    }
                 }
                 "f" -> {
                     val face = parts.drop(1).map { token ->
@@ -163,6 +188,42 @@ object ZipModelImporter {
         }
         flush()
         return meshes
+    }
+
+    private fun parseMtl(bytes: ByteArray): Map<String, Int> {
+        val materials = linkedMapOf<String, Int>()
+        var currentName: String? = null
+        var red = 1f
+        var green = 1f
+        var blue = 1f
+        var alpha = 1f
+        fun flush() {
+            val name = currentName ?: return
+            fun channel(value: Float) = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+            materials[name] = (channel(alpha) shl 24) or (channel(red) shl 16) or
+                (channel(green) shl 8) or channel(blue)
+        }
+        bytes.toString(Charsets.UTF_8).lineSequence().forEach { raw ->
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) return@forEach
+            val parts = line.split(Regex("\\s+"))
+            when (parts[0]) {
+                "newmtl" -> {
+                    flush()
+                    currentName = parts.drop(1).joinToString(" ").ifBlank { null }
+                    red = 1f; green = 1f; blue = 1f; alpha = 1f
+                }
+                "Kd" -> if (parts.size >= 4) {
+                    red = parts[1].toFloat()
+                    green = parts[2].toFloat()
+                    blue = parts[3].toFloat()
+                }
+                "d" -> if (parts.size >= 2) alpha = parts[1].toFloat()
+                "Tr" -> if (parts.size >= 2) alpha = 1f - parts[1].toFloat()
+            }
+        }
+        flush()
+        return materials
     }
 
     /** JVM- and Android-API-24-compatible Base64 decoder for glTF data URIs. */
