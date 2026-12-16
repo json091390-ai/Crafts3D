@@ -73,7 +73,7 @@ class ImportedGltfRigStructureTest {
             """{
               "asset":{"version":"2.0"},
               "nodes":[
-                {"name":"Root","matrix":[0,2,0,0,-2,0,0,0,0,0,2,0,3,4,5,1]},
+                {"name":"Root","matrix":[0,2,0,0,-2,0,0,0,0,0,2,0,3,4,5,1],"children":[1]},
                 {"name":"Child","translation":[0,1,0]}
               ],
               "skins":[{"name":"MatrixRig","joints":[0,1]}]
