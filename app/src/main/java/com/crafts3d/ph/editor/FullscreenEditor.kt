@@ -1224,7 +1224,10 @@ class FullscreenEditor(
                     }
                     added += item.id
                 }
-                if (!valid) added.firstOrNull()?.let { scene.removeObject(it) }
+                if (!valid) {
+                    added.asReversed().forEach { scene.removeObject(it) }
+                    added.clear()
+                }
                 valid
             }.also { require(it) { "Could not add the imported model to the scene" } }
 
@@ -1248,7 +1251,8 @@ class FullscreenEditor(
         }.getOrDefault(false)
 
         if (!success) {
-            added.firstOrNull()?.let { scene.removeObject(it) }
+            added.asReversed().forEach { scene.removeObject(it) }
+            added.clear()
             Toast.makeText(context, "Import failed — current scene was kept unchanged", Toast.LENGTH_LONG).show()
             return
         }
