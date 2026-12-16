@@ -94,7 +94,7 @@ class ImportedGltfRigStructureTest {
     }
 
     @Test
-    fun rejectsShearedMatrixAuthoredNodeTransform() {
+    fun preservesShearedMatrixAuthoredNodeTransformWithoutPretendingItIsTrs() {
         val source = payload(
             """{
               "asset":{"version":"2.0"},
@@ -102,7 +102,15 @@ class ImportedGltfRigStructureTest {
               "skins":[{"joints":[0]}]
             }"""
         )
-        val failure = runCatching { ImportedGltfRigDecoder.decode(source) }.exceptionOrNull()
-        assertTrue(failure?.message?.contains("shear") == true)
+        val structure = ImportedGltfRigDecoder.decode(source)
+        val node = structure.node(0)!!
+        assertEquals(16, node.localMatrix.size)
+        assertEquals(0.5f, node.localMatrix[4], 0.0001f)
+        val rig = ImportedGltfManualRigAdapter.toManualRig(structure, 0, "sheared-matrix")
+        val joint = rig.joints.single()
+        assertTrue(rig.isValid())
+        assertEquals(16, joint.bindWorldMatrix.size)
+        assertEquals(16, joint.bindPoseMatrix.size)
+        assertEquals(node.localMatrix, joint.bindWorldMatrix)
     }
 }

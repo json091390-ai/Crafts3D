@@ -33,7 +33,11 @@ data class RigJoint(
     /** Editable local Euler rotation in degrees. */
     val rotation: Vector3 = Vector3(0f, 0f, 0f),
     /** Editable local scale; zero components are not permitted. */
-    val scale: Vector3 = Vector3(1f, 1f, 1f)
+    val scale: Vector3 = Vector3(1f, 1f, 1f),
+    /** Exact imported bind-pose joint world matrix (column-major affine 4x4). */
+    val bindWorldMatrix: List<Float> = emptyList(),
+    /** TRS approximation used only as the editable pose reference for bindWorldMatrix. */
+    val bindPoseMatrix: List<Float> = emptyList()
 )
 
 data class RigIkHandle(
@@ -291,6 +295,20 @@ object ManualRigVisuals {
 }
 
 object ManualRigValidator {
+    private fun isValidAffineBindMatrix(matrix: List<Float>): Boolean {
+        if (matrix.size != 16 || matrix.any { !it.isFinite() } ||
+            kotlin.math.abs(matrix[3]) > 1e-5f ||
+            kotlin.math.abs(matrix[7]) > 1e-5f ||
+            kotlin.math.abs(matrix[11]) > 1e-5f ||
+            kotlin.math.abs(matrix[15] - 1f) > 1e-5f
+        ) return false
+        val determinant =
+            matrix[0] * (matrix[5] * matrix[10] - matrix[9] * matrix[6]) -
+            matrix[4] * (matrix[1] * matrix[10] - matrix[9] * matrix[2]) +
+            matrix[8] * (matrix[1] * matrix[6] - matrix[5] * matrix[2])
+        return determinant.isFinite() && kotlin.math.abs(determinant) > 1e-10f
+    }
+
     fun isValid(rig: ManualRig): Boolean {
         if (rig.id.isBlank() || rig.name.isBlank() || rig.joints.isEmpty() ||
             rig.sceneObjectParentId?.isBlank() == true) return false
@@ -302,7 +320,11 @@ object ManualRigValidator {
                     !it.scale.isFinite() || kotlin.math.abs(it.scale.x) < 0.000001f ||
                     kotlin.math.abs(it.scale.y) < 0.000001f || kotlin.math.abs(it.scale.z) < 0.000001f ||
                     it.sceneTreeParentId?.isBlank() == true ||
-                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null)
+                    (!it.sceneTreeParentOverride && it.sceneTreeParentId != null) ||
+                    (it.bindWorldMatrix.isEmpty() != it.bindPoseMatrix.isEmpty()) ||
+                    (it.bindWorldMatrix.isNotEmpty() &&
+                        (!isValidAffineBindMatrix(it.bindWorldMatrix) ||
+                            !isValidAffineBindMatrix(it.bindPoseMatrix)))
             }) return false
 
         val roots = rig.joints.filter { it.role == RigJointRole.ROOT }

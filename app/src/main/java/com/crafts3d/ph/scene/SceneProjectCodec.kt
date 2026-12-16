@@ -34,7 +34,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 15
+    const val CURRENT_SCHEMA_VERSION = 16
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -313,7 +313,9 @@ object SceneProjectCodec {
                     .put("role", joint.role.name)
                     .put("locked", joint.locked)
                     .put("sceneTreeParentOverride", joint.sceneTreeParentOverride)
-                    .put("sceneTreeParentId", joint.sceneTreeParentId ?: JSONObject.NULL))
+                    .put("sceneTreeParentId", joint.sceneTreeParentId ?: JSONObject.NULL)
+                    .put("bindWorldMatrix", JSONArray().apply { joint.bindWorldMatrix.forEach { put(it.toDouble()) } })
+                    .put("bindPoseMatrix", JSONArray().apply { joint.bindPoseMatrix.forEach { put(it.toDouble()) } }))
             }
         }
         val handles = JSONArray().apply {
@@ -352,6 +354,14 @@ object SceneProjectCodec {
             val item = jointsJson.optJSONObject(i) ?: return null
             val role = try { RigJointRole.valueOf(item.getString("role")) } catch (_: Exception) { return null }
             val parent = item.opt("parentJointId")
+            val bindWorldMatrix = if (item.has("bindWorldMatrix")) {
+                val array = item.optJSONArray("bindWorldMatrix") ?: return null
+                List(array.length()) { array.getDouble(it).toFloat() }
+            } else emptyList()
+            val bindPoseMatrix = if (item.has("bindPoseMatrix")) {
+                val array = item.optJSONArray("bindPoseMatrix") ?: return null
+                List(array.length()) { array.getDouble(it).toFloat() }
+            } else emptyList()
             joints += RigJoint(
                 id = item.optString("id"), name = item.optString("name"),
                 position = readVector(item.optJSONObject("position") ?: return null),
@@ -362,7 +372,9 @@ object SceneProjectCodec {
                 sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
                 sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
                     if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
-                }
+                },
+                bindWorldMatrix = bindWorldMatrix,
+                bindPoseMatrix = bindPoseMatrix
             )
         }
         val handles = ArrayList<RigIkHandle>(handlesJson.length())

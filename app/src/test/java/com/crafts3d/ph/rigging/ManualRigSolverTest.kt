@@ -44,6 +44,30 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun updatesMovableBoneOrientationToFollowSolvedSegmentButKeepsRootAnchored() {
+        // Offset the target in both axes so FABRIK must bend the intermediate joint.
+        // The earlier (1, 1, 0) target allowed the initial middle joint to remain
+        // on the same incoming segment, so it did not exercise orientation updates.
+        val target = Vector3(1.5f, 0.5f, 0f)
+        val rig = rigWithHandle(target)
+        val rootBefore = rig.joints.first()
+        val upperBefore = rig.joints[1]
+        val result = ManualRigSolver.solveToTarget(
+            rig, rig.joints.last().id, target
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val rootAfter = solved.joints.single { it.id == rootBefore.id }
+        val upperAfter = solved.joints.single { it.id == upperBefore.id }
+
+        assertEquals(rootBefore.position, rootAfter.position)
+        assertEquals(rootBefore.rotation, rootAfter.rotation)
+        assertTrue(upperAfter.rotation != upperBefore.rotation)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
     fun lockedChildBoneBlocksIkSolveWithoutChangingRigPose() {
         val base = rigWithHandle(Vector3(1f, 1f, 0f))
         val wrist = base.joints.last()
@@ -60,7 +84,6 @@ class ManualRigSolverTest {
             .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
             .appendJoint(Vector3(0f, 2f, 0f), "Elbow")!!
             .appendJoint(Vector3(0f, 3f, 0f), "Wrist")!!
-        val shoulder = base.joints.single { it.name == "Shoulder" }
         val elbow = base.joints.single { it.name == "Elbow" }
         val wrist = base.joints.single { it.name == "Wrist" }
         val lockedRig = base.copy(joints = base.joints.map {
@@ -78,6 +101,38 @@ class ManualRigSolverTest {
         assertEquals(originalRoot, solved.rootJoint!!.position)
         assertEquals(originalElbow, solved.joints.single { it.id == elbow.id }.position)
         assertTrue(distance(solved.joints.single { it.id == wrist.id }.position, wrist.position) > 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
+    fun movableSideBranchRotatesWithItsParentInsteadOfOnlyTranslating() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
+        val shoulder = base.joints.single { it.name == "Shoulder" }
+        val withWrist = base.appendJointTo(shoulder.id, Vector3(0f, 2f, 0f), "Wrist")!!
+        val wrist = withWrist.joints.single { it.name == "Wrist" }
+        val withBranch = withWrist.appendJointTo(shoulder.id, Vector3(1f, 1f, 0f), "Side Branch")!!
+        val branch = withBranch.joints.single { it.name == "Side Branch" }
+        val complete = withBranch.appendJointTo(branch.id, Vector3(2f, 1f, 0f), "Side Tip")!!
+        val tip = complete.joints.single { it.name == "Side Tip" }
+        val beforeBranch = branch.position
+        val beforeTip = tip.position
+
+        val result = ManualRigSolver.solveToTarget(
+            complete, wrist.id, Vector3(1f, 1.5f, 0f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val afterShoulder = solved.joints.single { it.id == shoulder.id }.position
+        val afterBranch = solved.joints.single { it.id == branch.id }.position
+        val afterTip = solved.joints.single { it.id == tip.id }.position
+        assertTrue(distance(afterBranch, afterShoulder) > 0.999f)
+        assertTrue(distance(afterBranch, afterShoulder) < 1.001f)
+        assertTrue(distance(afterTip, afterBranch) > 0.999f)
+        assertTrue(distance(afterTip, afterBranch) < 1.001f)
+        assertTrue(distance(beforeBranch, afterBranch) > 0.0001f)
+        assertTrue(distance(beforeTip, afterTip) > 0.0001f)
         assertTrue(solved.isValid())
     }
 
@@ -123,6 +178,7 @@ class ManualRigSolverTest {
         assertEquals(null, ManualRigSolver.solve(rig, "missing"))
         assertEquals(null, ManualRigSolver.solve(rig, rig.ikHandles.single().id, maxIterations = 0))
     }
+
     @Test
     fun movingWristHandleCarriesHandAndFingerDescendantsWithWrist() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
@@ -144,18 +200,25 @@ class ManualRigSolverTest {
         assertNotNull(result)
         val solved = result!!.rig
         val solvedWrist = solved.joints.single { it.id == wrist.id }.position
-        val wristDelta = Vector3(
-            solvedWrist.x - originalPositions.getValue(wrist.id).x,
-            solvedWrist.y - originalPositions.getValue(wrist.id).y,
-            solvedWrist.z - originalPositions.getValue(wrist.id).z
+        val solvedPalm = solved.joints.single { it.id == palm.id }.position
+        val solvedFinger = solved.joints.single { it.id == finger.id }.position
+        val solvedTip = solved.joints.single { it.name == "Finger Tip" }.position
+
+        // The hand and fingers must move as a rigid child branch of the wrist,
+        // not merely translate while the forearm changes direction.
+        assertEquals(
+            distance(originalPositions.getValue(wrist.id), originalPositions.getValue(palm.id)),
+            distance(solvedWrist, solvedPalm), 0.0001f
         )
-        listOf(palm.id, finger.id).forEach { id ->
-            val before = originalPositions.getValue(id)
-            assertEquals(
-                Vector3(before.x + wristDelta.x, before.y + wristDelta.y, before.z + wristDelta.z),
-                solved.joints.single { it.id == id }.position
-            )
-        }
+        assertEquals(
+            distance(originalPositions.getValue(palm.id), originalPositions.getValue(finger.id)),
+            distance(solvedPalm, solvedFinger), 0.0001f
+        )
+        assertEquals(
+            distance(originalPositions.getValue(finger.id), originalPositions.getValue(completeRig.joints.last().id)),
+            distance(solvedFinger, solvedTip), 0.0001f
+        )
+        assertTrue(distance(originalPositions.getValue(palm.id), solvedPalm) > 0.0001f)
         assertTrue(solved.isValid())
     }
 
@@ -184,5 +247,4 @@ class ManualRigSolverTest {
         }
         assertTrue(solved.isValid())
     }
-
 }

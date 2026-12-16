@@ -19,8 +19,9 @@ object ManualRigSolver {
     /**
      * Solves the root-to-joint chain toward an arbitrary world-space target.
      * Used by independent Bone Handles without creating or conflating an IK Handle.
-     * Only joints on the selected ancestry chain are repositioned; sibling branches
-     * are left untouched. The root anchor and every chain segment length are preserved.
+     * The selected ancestry chain is solved while movable sibling branches inherit the
+     * nearest chain joint's rigid transform. Locked branches remain fixed. The root
+     * anchor and every chain segment length are preserved.
      */
     fun solveToTarget(
         rig: ManualRig,
@@ -84,13 +85,34 @@ object ManualRigSolver {
         val originalById = rig.joints.associateBy { it.id }
         val chainIndexById = chain.indices.associateBy { chain[it].id }
 
-        // Propagate each solved joint's translation through movable side branches.
-        // A locked joint is a fixed boundary: neither it nor anything beneath it
-        // is translated as a side effect of moving an ancestor.
+        // Each movable joint owns the orientation of its child branch. Interior
+        // joints follow their outgoing segment; the selected end joint follows its
+        // incoming segment so attached hands/fingers rotate with the forearm.
+        // The locked anchor at index 0 is never rotated.
+        val rotationDeltaByChainIndex = mutableMapOf<Int, FloatArray>()
+        for (index in 1..chain.lastIndex) {
+            val joint = chain[index]
+            if (!joint.locked) {
+                val segmentStart = if (index == chain.lastIndex) index - 1 else index
+                val segmentEnd = segmentStart + 1
+                rotationDeltaByChainIndex[index] = shortestArcQuaternion(
+                    subtract(chain[segmentEnd].position, chain[segmentStart].position),
+                    subtract(points[segmentEnd], points[segmentStart])
+                ) ?: continue
+            }
+        }
+
+        // Propagate a chain joint's rigid rotation through its movable side branches.
+        // A locked joint is a hard boundary: it and all descendants remain untouched.
         val updatedJoints = rig.joints.map { joint ->
             val solvedPosition = solvedPositions[joint.id]
             if (solvedPosition != null) {
-                joint.copy(position = solvedPosition)
+                val index = chainIndexById[joint.id]
+                val delta = index?.let(rotationDeltaByChainIndex::get)
+                val rotation = if (delta != null && !joint.locked) {
+                    applyWorldRotation(joint.rotation, delta)
+                } else joint.rotation
+                joint.copy(position = solvedPosition, rotation = rotation)
             } else if (joint.locked) {
                 joint
             } else {
@@ -109,14 +131,103 @@ object ManualRigSolver {
                 }
                 val index = nearestChainIndex
                 if (blockedByLockedAncestor || index == null) joint else {
-                    val delta = subtract(points[index], chain[index].position)
-                    joint.copy(position = add(joint.position, delta))
+                    val restPivot = chain[index].position
+                    val solvedPivot = points[index]
+                    val delta = rotationDeltaByChainIndex[index]
+                    if (delta != null) {
+                        val offset = subtract(joint.position, restPivot)
+                        joint.copy(
+                            position = add(solvedPivot, rotateVector(offset, delta)),
+                            rotation = applyWorldRotation(joint.rotation, delta)
+                        )
+                    } else {
+                        val translation = subtract(solvedPivot, restPivot)
+                        joint.copy(position = add(joint.position, translation))
+                    }
                 }
             }
         }
         return rig.copy(joints = updatedJoints).takeIf { it.isValid() }
     }
 
+    
+    /** Returns the shortest world-space rotation carrying one segment direction to another. */
+    private fun shortestArcQuaternion(fromDirection: Vector3, toDirection: Vector3): FloatArray? {
+        val from = normalized(fromDirection) ?: return null
+        val to = normalized(toDirection) ?: return null
+        val cosine = dot(from, to).coerceIn(-1f, 1f)
+        if (cosine > 0.999999f) return floatArrayOf(0f, 0f, 0f, 1f)
+        val axis = if (cosine < -0.999999f) {
+            normalized(cross(from, if (kotlin.math.abs(from.x) < 0.8f)
+                Vector3(1f, 0f, 0f) else Vector3(0f, 1f, 0f))) ?: return null
+        } else normalized(cross(from, to)) ?: return null
+        val halfAngle = kotlin.math.acos(cosine) * 0.5f
+        val sine = kotlin.math.sin(halfAngle)
+        return floatArrayOf(axis.x * sine, axis.y * sine, axis.z * sine, kotlin.math.cos(halfAngle))
+    }
+
+    private fun applyWorldRotation(eulerDegrees: Vector3, delta: FloatArray): Vector3 =
+        quaternionToEulerDegrees(normalizeQuaternion(multiplyQuaternion(delta, eulerDegreesToQuaternion(eulerDegrees))))
+
+    private fun rotateVector(vector: Vector3, q: FloatArray): Vector3 {
+        val u = Vector3(q[0], q[1], q[2])
+        val uv = dot(u, vector)
+        val uu = dot(u, u)
+        val cross = cross(u, vector)
+        val w = q[3]
+        return Vector3(
+            2f * uv * u.x + (w * w - uu) * vector.x + 2f * w * cross.x,
+            2f * uv * u.y + (w * w - uu) * vector.y + 2f * w * cross.y,
+            2f * uv * u.z + (w * w - uu) * vector.z + 2f * w * cross.z
+        )
+    }
+
+    private fun eulerDegreesToQuaternion(rotation: Vector3): FloatArray {
+        val hx = Math.toRadians(rotation.x.toDouble()).toFloat() * 0.5f
+        val hy = Math.toRadians(rotation.y.toDouble()).toFloat() * 0.5f
+        val hz = Math.toRadians(rotation.z.toDouble()).toFloat() * 0.5f
+        val sx = kotlin.math.sin(hx); val cx = kotlin.math.cos(hx)
+        val sy = kotlin.math.sin(hy); val cy = kotlin.math.cos(hy)
+        val sz = kotlin.math.sin(hz); val cz = kotlin.math.cos(hz)
+        return floatArrayOf(
+            sx * cy * cz - cx * sy * sz,
+            cx * sy * cz + sx * cy * sz,
+            cx * cy * sz - sx * sy * cz,
+            cx * cy * cz + sx * sy * sz
+        )
+    }
+
+    private fun multiplyQuaternion(a: FloatArray, b: FloatArray) = floatArrayOf(
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+    )
+
+    private fun normalizeQuaternion(q: FloatArray): FloatArray {
+        val length = sqrt(q.sumOf { it.toDouble() * it.toDouble() }).toFloat()
+        if (!length.isFinite() || length <= 1e-8f) return floatArrayOf(0f, 0f, 0f, 1f)
+        return FloatArray(4) { q[it] / length }
+    }
+
+    private fun quaternionToEulerDegrees(q: FloatArray): Vector3 {
+        val x = q[0]; val y = q[1]; val z = q[2]; val w = q[3]
+        val sinr = 2f * (w * x + y * z)
+        val cosr = 1f - 2f * (x * x + y * y)
+        val sinp = 2f * (w * y - z * x)
+        val siny = 2f * (w * z + x * y)
+        val cosy = 1f - 2f * (y * y + z * z)
+        return Vector3(
+            Math.toDegrees(kotlin.math.atan2(sinr, cosr).toDouble()).toFloat(),
+            Math.toDegrees(kotlin.math.asin(sinp.coerceIn(-1f, 1f).toDouble())).toFloat(),
+            Math.toDegrees(kotlin.math.atan2(siny, cosy).toDouble()).toFloat()
+        )
+    }
+
+    private fun dot(a: Vector3, b: Vector3) = a.x*b.x + a.y*b.y + a.z*b.z
+    private fun cross(a: Vector3, b: Vector3) = Vector3(
+        a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x
+    )
     private fun subtract(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
     private fun add(a: Vector3, b: Vector3) = Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
     private fun scale(a: Vector3, s: Float) = Vector3(a.x * s, a.y * s, a.z * s)

@@ -31,6 +31,35 @@ class SceneProjectCodecManualRigTest {
         assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
     }
 
+    @Test fun roundTripsExactAffineBindMatricesOnImportedJoints() {
+        val identity = ProjectIdentity.create("Affine Rig Persistence")
+        val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)
+        val base = ManualRig.create(Vector3())!!
+        val shear = listOf(
+            1f,0f,0f,0f,
+            0.5f,1f,0f,0f,
+            0f,0f,1f,0f,
+            0f,0f,0f,1f
+        )
+        val bindPose = listOf(
+            1f,0f,0f,0f,
+            0f,1f,0f,0f,
+            0f,0f,1f,0f,
+            0f,0f,0f,1f
+        )
+        val rig = base.copy(joints = base.joints.map {
+            it.copy(bindWorldMatrix = shear, bindPoseMatrix = bindPose)
+        })
+        val decoded = SceneProjectCodec.decode(
+            SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
+        )
+
+        assertNotNull(decoded)
+        assertEquals(rig, decoded!!.manualRig)
+        assertEquals(shear, decoded.manualRig!!.joints.single().bindWorldMatrix)
+        assertEquals(bindPose, decoded.manualRig!!.joints.single().bindPoseMatrix)
+    }
+
     @Test fun roundTripsImportedGltfRigAssetAndSourceMeshReferences() {
         val identity = ProjectIdentity.create("Imported glTF Rig")
         val rigSource = JSONObject()

@@ -19,7 +19,9 @@ data class ImportedGltfNode(
     val rotation: List<Float>,
     val scale: Vector3,
     val meshIndex: Int?,
-    val skinIndex: Int?
+    val skinIndex: Int?,
+    /** Exact glTF column-major local matrix when the source node was matrix-authored. */
+    val localMatrix: List<Float> = emptyList()
 )
 
 data class ImportedGltfSkin(
@@ -98,6 +100,11 @@ object ImportedGltfRigDecoder {
 
         val nodes = (0 until nodesJson.length()).map { index ->
             val node = nodesJson.getJSONObject(index)
+            val authoredMatrix = if (node.has("matrix")) {
+                val values = node.optJSONArray("matrix") ?: error("glTF node matrix is invalid")
+                require(values.length() == 16) { "glTF node matrix must contain 16 values" }
+                List(16) { values.getDouble(it).toFloat().also { value -> require(value.isFinite()) { "glTF node matrix is invalid" } } }
+            } else emptyList()
             val (translation, rotation, scale) = if (node.has("matrix")) {
                 node.readMatrixTransform()
             } else {
@@ -122,7 +129,8 @@ object ImportedGltfRigDecoder {
                 rotation = rotation.toList(),
                 scale = Vector3(scale[0], scale[1], scale[2]),
                 meshIndex = meshIndex,
-                skinIndex = skinIndex
+                skinIndex = skinIndex,
+                localMatrix = authoredMatrix
             )
         }
         // A hierarchy cycle would make world-transform evaluation recurse forever.
@@ -143,8 +151,9 @@ object ImportedGltfRigDecoder {
 
 
     /**
-     * Decomposes a glTF column-major node matrix into TRS. Sheared matrices are
-     * rejected because the current ManualRig model cannot represent shear safely.
+     * Extracts approximate TRS editor values while the exact source matrix is
+     * retained separately on ImportedGltfNode. Consumers must use localMatrix
+     * for affine composition; the extracted values are not a shear-preserving substitute.
      */
     private fun JSONObject.readMatrixTransform(): Triple<FloatArray, FloatArray, FloatArray> {
         require(!has("translation") && !has("rotation") && !has("scale")) {
@@ -173,13 +182,6 @@ object ImportedGltfRigDecoder {
         val r00 = m[0] / sx; val r10 = m[1] / sx; val r20 = m[2] / sx
         val r01 = m[4] / sy; val r11 = m[5] / sy; val r21 = m[6] / sy
         val r02 = m[8] / sz; val r12 = m[9] / sz; val r22 = m[10] / sz
-        val dot01 = r00*r01 + r10*r11 + r20*r21
-        val dot02 = r00*r02 + r10*r12 + r20*r22
-        val dot12 = r01*r02 + r11*r12 + r21*r22
-        require(kotlin.math.abs(dot01) < 1e-4f && kotlin.math.abs(dot02) < 1e-4f &&
-            kotlin.math.abs(dot12) < 1e-4f) {
-            "glTF node matrix contains shear that Manual Rig cannot represent"
-        }
         val trace = r00 + r11 + r22
         val q = FloatArray(4)
         if (trace > 0f) {

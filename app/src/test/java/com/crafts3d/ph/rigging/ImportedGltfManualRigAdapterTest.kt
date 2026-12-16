@@ -141,4 +141,36 @@ class ImportedGltfManualRigAdapterTest {
         assertEquals(90f, child.rotation.z, 0.01f)
         assertEquals(2f, child.scale.x, 0.0001f)
     }
+
+    @Test
+    fun preservesHierarchyInducedShearInExactJointBindWorldMatrix() {
+        val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
+            "gltf",
+            JSONObject(
+                """{
+                  "asset":{"version":"2.0"},
+                  "nodes":[
+                    {"name":"Root","scale":[2,1,1],"children":[1]},
+                    {"name":"RotatedChild","rotation":[0,0,0.38268343,0.9238795]}
+                  ],
+                  "skins":[{"name":"ShearedHierarchy","joints":[0,1]}]
+                }"""
+            )
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(
+            ImportedGltfRigDecoder.decode(wrapper.toString()), 0, "sheared-hierarchy"
+        )
+        val child = rig.joints.single { it.name == "RotatedChild" }
+
+        assertTrue(rig.isValid())
+        assertEquals(16, child.bindWorldMatrix.size)
+        assertEquals(16, child.bindPoseMatrix.size)
+        // Parent non-uniform scale followed by child rotation produces a
+        // non-orthogonal world basis. The exact columns must survive conversion.
+        assertEquals(1.4142135f, child.bindWorldMatrix[0], 0.0002f)
+        assertEquals(0.7071068f, child.bindWorldMatrix[1], 0.0002f)
+        assertEquals(-1.4142135f, child.bindWorldMatrix[4], 0.0002f)
+        assertEquals(0.7071068f, child.bindWorldMatrix[5], 0.0002f)
+    }
+
 }

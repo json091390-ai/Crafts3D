@@ -10,8 +10,9 @@ import kotlin.math.sin
 /**
  * Builds the glTF skin palette from the editable Crafts3D ManualRig pose.
  *
- * ImportedRigAdapter stores each joint's position, rotation and scale in scene/world
- * coordinates. Non-joint intermediary glTF nodes retain their imported local TRS.
+ * ImportedRigAdapter stores each joint's editable pose in scene/world coordinates
+ * alongside exact affine bind-world and editable bind-pose matrices. Non-joint
+ * intermediary glTF nodes retain their original local matrix or TRS.
  * Output vertices are returned in the same glTF scene-space convention
  * used by ZipModelImporter when it bakes a mesh node's world transform into positions.
  */
@@ -52,7 +53,21 @@ object ImportedGltfSkinningPoseEvaluator {
             // a joint from those absolute values avoids applying ancestor rotation or
             // scale twice; intermediary non-joint nodes still compose hierarchically.
             val world = if (joint == null) {
-                multiply(parentWorld, composeTrs(node.translation, node.rotation.toFloatArray(), node.scale))
+                // Non-joint intermediary nodes must retain matrix-authored affine
+                // transforms too; rebuilding from extracted TRS drops shear.
+                multiply(parentWorld, composeNodeLocal(node))
+            } else if (joint.bindWorldMatrix.size == 16 && joint.bindPoseMatrix.size == 16) {
+                // Apply the editable world-space TRS delta to the exact imported
+                // affine bind matrix. This preserves shear and other matrix-authored
+                // residuals while allowing the joint to move, rotate, and scale.
+                val currentPose = composeTrs(
+                    joint.position,
+                    eulerDegreesToQuaternion(joint.rotation),
+                    joint.scale
+                )
+                val bindPose = joint.bindPoseMatrix.toFloatArray()
+                val bindWorld = joint.bindWorldMatrix.toFloatArray()
+                multiply(multiply(currentPose, invert(bindPose)), bindWorld)
             } else {
                 composeTrs(joint.position, eulerDegreesToQuaternion(joint.rotation), joint.scale)
             }
@@ -102,6 +117,16 @@ object ImportedGltfSkinningPoseEvaluator {
             cx * cy * sz - sx * sy * cz,
             cx * cy * cz + sx * sy * sz
         )
+    }
+
+    private fun composeNodeLocal(node: ImportedGltfNode): FloatArray {
+        if (node.localMatrix.isNotEmpty()) {
+            require(node.localMatrix.size == 16 && node.localMatrix.all { it.isFinite() }) {
+                "Imported glTF intermediary node has an invalid authored matrix"
+            }
+            return node.localMatrix.toFloatArray()
+        }
+        return composeTrs(node.translation, node.rotation.toFloatArray(), node.scale)
     }
 
     private fun composeTrs(translation: Vector3, q: FloatArray, scale: Vector3): FloatArray {
