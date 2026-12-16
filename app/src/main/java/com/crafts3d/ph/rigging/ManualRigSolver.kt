@@ -84,29 +84,31 @@ object ManualRigSolver {
         val originalById = rig.joints.associateBy { it.id }
         val chainIndexById = chain.indices.associateBy { chain[it].id }
 
-        // Propagate each solved joint's translation through movable side branches.
-        // A locked joint is a fixed boundary: neither it nor anything beneath it
-        // is translated as a side effect of moving an ancestor.
+        // A glTF joint's world orientation controls its outgoing child branch.
+        // Keep the locked anchor fixed; derive each movable chain joint's delta from
+        // its own outgoing segment (joint -> child), not its incoming segment.
+        val rotationDeltaByChainIndex = mutableMapOf<Int, FloatArray>()
+        for (index in 1 until chain.lastIndex) {
+            val joint = chain[index]
+            if (!joint.locked) {
+                rotationDeltaByChainIndex[index] = shortestArcQuaternion(
+                    subtract(chain[index + 1].position, chain[index].position),
+                    subtract(points[index + 1], points[index])
+                ) ?: continue
+            }
+        }
+
+        // Propagate a chain joint's rigid rotation through its movable side branches.
+        // A locked joint is a hard boundary: it and all descendants remain untouched.
         val updatedJoints = rig.joints.map { joint ->
             val solvedPosition = solvedPositions[joint.id]
             if (solvedPosition != null) {
-                val chainIndex = chainIndexById[joint.id]
-                // The anchored root keeps its imported orientation. For every movable
-                // joint with a child in the solved chain, rotate its world orientation
-                // by the minimal delta that carries the original segment direction
-                // onto the solved direction. Position-only FABRIK leaves the skinning
-                // palette stale and causes limbs to bend in the wrong direction.
-                val solvedRotation = if (chainIndex != null && chainIndex > 0 && !joint.locked) {
-                    // A joint's skinning orientation follows the incoming bone segment
-                    // (parent -> this joint). The root remains the fixed orientation
-                    // anchor; each movable child joint receives the segment's bend.
-                    rotateJointOrientation(
-                        joint.rotation,
-                        subtract(chain[chainIndex].position, chain[chainIndex - 1].position),
-                        subtract(points[chainIndex], points[chainIndex - 1])
-                    )
+                val index = chainIndexById[joint.id]
+                val delta = index?.let(rotationDeltaByChainIndex::get)
+                val rotation = if (delta != null && !joint.locked) {
+                    applyWorldRotation(joint.rotation, delta)
                 } else joint.rotation
-                joint.copy(position = solvedPosition, rotation = solvedRotation)
+                joint.copy(position = solvedPosition, rotation = rotation)
             } else if (joint.locked) {
                 joint
             } else {
@@ -125,8 +127,18 @@ object ManualRigSolver {
                 }
                 val index = nearestChainIndex
                 if (blockedByLockedAncestor || index == null) joint else {
-                    val delta = subtract(points[index], chain[index].position)
-                    joint.copy(position = add(joint.position, delta))
+                    val pivot = chain[index].position
+                    val delta = rotationDeltaByChainIndex[index]
+                    if (delta != null) {
+                        val offset = subtract(joint.position, pivot)
+                        joint.copy(
+                            position = add(pivot, rotateVector(offset, delta)),
+                            rotation = applyWorldRotation(joint.rotation, delta)
+                        )
+                    } else {
+                        val translation = subtract(points[index], pivot)
+                        joint.copy(position = add(joint.position, translation))
+                    }
                 }
             }
         }
@@ -134,36 +146,35 @@ object ManualRigSolver {
     }
 
     
-    /**
-     * Applies a shortest-arc world-space rotation to a joint while preserving its
-     * existing twist as much as possible. Rotations in imported rigs are stored as
-     * world Euler angles by the glTF adapter and consumed as absolute skinning poses.
-     */
-    private fun rotateJointOrientation(
-        eulerDegrees: Vector3,
-        restDirection: Vector3,
-        solvedDirection: Vector3
-    ): Vector3 {
-        val from = normalized(restDirection) ?: return eulerDegrees
-        val to = normalized(solvedDirection) ?: return eulerDegrees
-        val dot = dot(from, to).coerceIn(-1f, 1f)
-        if (dot > 0.999999f) return eulerDegrees
-
-        val axis = if (dot < -0.999999f) {
+    /** Returns the shortest world-space rotation carrying one segment direction to another. */
+    private fun shortestArcQuaternion(fromDirection: Vector3, toDirection: Vector3): FloatArray? {
+        val from = normalized(fromDirection) ?: return null
+        val to = normalized(toDirection) ?: return null
+        val cosine = dot(from, to).coerceIn(-1f, 1f)
+        if (cosine > 0.999999f) return floatArrayOf(0f, 0f, 0f, 1f)
+        val axis = if (cosine < -0.999999f) {
             normalized(cross(from, if (kotlin.math.abs(from.x) < 0.8f)
-                Vector3(1f, 0f, 0f) else Vector3(0f, 1f, 0f))) ?: return eulerDegrees
-        } else {
-            normalized(cross(from, to)) ?: return eulerDegrees
-        }
-        val halfAngle = kotlin.math.acos(dot) * 0.5f
-        val sinHalf = kotlin.math.sin(halfAngle)
-        val delta = floatArrayOf(
-            axis.x * sinHalf, axis.y * sinHalf, axis.z * sinHalf,
-            kotlin.math.cos(halfAngle)
+                Vector3(1f, 0f, 0f) else Vector3(0f, 1f, 0f))) ?: return null
+        } else normalized(cross(from, to)) ?: return null
+        val halfAngle = kotlin.math.acos(cosine) * 0.5f
+        val sine = kotlin.math.sin(halfAngle)
+        return floatArrayOf(axis.x * sine, axis.y * sine, axis.z * sine, kotlin.math.cos(halfAngle))
+    }
+
+    private fun applyWorldRotation(eulerDegrees: Vector3, delta: FloatArray): Vector3 =
+        quaternionToEulerDegrees(normalizeQuaternion(multiplyQuaternion(delta, eulerDegreesToQuaternion(eulerDegrees))))
+
+    private fun rotateVector(vector: Vector3, q: FloatArray): Vector3 {
+        val u = Vector3(q[0], q[1], q[2])
+        val uv = dot(u, vector)
+        val uu = dot(u, u)
+        val cross = cross(u, vector)
+        val w = q[3]
+        return Vector3(
+            2f * uv * u.x + (w * w - uu) * vector.x + 2f * w * cross.x,
+            2f * uv * u.y + (w * w - uu) * vector.y + 2f * w * cross.y,
+            2f * uv * u.z + (w * w - uu) * vector.z + 2f * w * cross.z
         )
-        val original = eulerDegreesToQuaternion(eulerDegrees)
-        val rotated = normalizeQuaternion(multiplyQuaternion(delta, original))
-        return quaternionToEulerDegrees(rotated)
     }
 
     private fun eulerDegreesToQuaternion(rotation: Vector3): FloatArray {
@@ -209,10 +220,6 @@ object ManualRigSolver {
     }
 
     private fun dot(a: Vector3, b: Vector3) = a.x*b.x + a.y*b.y + a.z*b.z
-    private fun cross(a: Vector3, b: Vector3) = Vector3(
-        a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x
-    )
-
     private fun subtract(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
     private fun add(a: Vector3, b: Vector3) = Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
     private fun scale(a: Vector3, s: Float) = Vector3(a.x * s, a.y * s, a.z * s)
