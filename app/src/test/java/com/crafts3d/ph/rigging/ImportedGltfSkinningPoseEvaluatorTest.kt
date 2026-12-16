@@ -51,7 +51,7 @@ class ImportedGltfSkinningPoseEvaluatorTest {
             0f,0f,0.5f,0f,
             0f,0f,0f,1f
         )
-        val childInverse = rootInverse.copyOf().also { it[12]=1f; it[13]=1f }
+        val childInverse = rootInverse.copyOf().also { it[12]=-1f; it[13]=-1f }
         val skinning = ImportedGltfSkinningData(
             positions = positions,
             jointIndices = IntArray(12) { if (it % 4 == 0) 1 else 0 },
