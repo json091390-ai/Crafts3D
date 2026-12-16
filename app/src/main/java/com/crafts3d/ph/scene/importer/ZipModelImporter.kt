@@ -162,8 +162,17 @@ object ZipModelImporter {
         glbBinary: ByteArray? = null
     ): List<ImportedMesh> {
         val root = JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r', '\t'))
-        require(root.optJSONArray("skins") == null && root.optJSONArray("animations") == null) {
+        val skins = root.optJSONArray("skins")
+        val animations = root.optJSONArray("animations")
+        val nodes = root.optJSONArray("nodes")
+        val hasSkinReferences = nodes?.let { array ->
+            (0 until array.length()).any { array.getJSONObject(it).has("skin") }
+        } == true
+        require((skins?.length() ?: 0) == 0 && (animations?.length() ?: 0) == 0 && !hasSkinReferences) {
             "This model contains a skeleton or animation. Rig-preserving glTF import is not enabled yet; the scene was not changed."
+        }
+        require((root.optJSONArray("extensionsRequired")?.length() ?: 0) == 0) {
+            "This glTF requires an extension that the current importer does not support"
         }
         val buffersJson = root.optJSONArray("buffers")
         val buffers = mutableListOf<ByteArray>()
@@ -194,10 +203,13 @@ object ZipModelImporter {
             val primitives = mesh.optJSONArray("primitives") ?: continue
             for (primitiveIndex in 0 until primitives.length()) {
                 val primitive = primitives.getJSONObject(primitiveIndex)
-                if (primitive.optInt("mode", 4) != 4) continue
-                val attributes = primitive.optJSONObject("attributes") ?: continue
+                require(primitive.optInt("mode", 4) == 4) {
+                    "Only glTF triangle-list primitives are supported"
+                }
+                val attributes = primitive.optJSONObject("attributes")
+                    ?: error("glTF primitive has no vertex attributes")
                 val positionAccessor = attributes.optInt("POSITION", -1)
-                if (positionAccessor < 0) continue
+                require(positionAccessor >= 0) { "glTF primitive has no POSITION attribute" }
                 val positions = readAccessor(positionAccessor, accessors, views, buffers, 3, 5126)
                 val indices = if (primitive.has("indices")) {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
