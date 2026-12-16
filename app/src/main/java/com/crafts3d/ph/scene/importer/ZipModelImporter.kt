@@ -15,7 +15,8 @@ data class ImportedMesh(
     val rigAssetId: String? = null,
     val sourceMeshIndex: Int? = null,
     val sourcePrimitiveIndex: Int? = null,
-    val sourceNodeIndices: List<Int> = emptyList()
+    val sourceNodeIndices: List<Int> = emptyList(),
+    val materialColor: Int? = null
 )
 
 /** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
@@ -351,6 +352,7 @@ object ZipModelImporter {
                         }
                     }.orEmpty()
                     val primitiveName = meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else ""
+                    val materialColor = readGltfMaterialColor(root.optJSONArray("materials"), primitive.optInt("material", -1))
                     val instances = referencingNodes.ifEmpty { listOf(-1) }
                     instances.forEach { nodeIndex ->
                         val node = if (nodeIndex >= 0) nodes!!.getJSONObject(nodeIndex) else null
@@ -368,7 +370,8 @@ object ZipModelImporter {
                             rigAssetId,
                             meshIndex,
                             primitiveIndex,
-                            if (nodeIndex >= 0) listOf(nodeIndex) else emptyList()
+                            if (nodeIndex >= 0) listOf(nodeIndex) else emptyList(),
+                            materialColor
                         )
                     }
                 }
@@ -377,6 +380,27 @@ object ZipModelImporter {
         return output
     }
 
+
+
+    private fun readGltfMaterialColor(materials: org.json.JSONArray?, materialIndex: Int): Int? {
+        if (materialIndex < 0) return null
+        require(materials != null && materialIndex in 0 until materials.length()) {
+            "glTF primitive references an invalid material"
+        }
+        val pbr = materials.getJSONObject(materialIndex).optJSONObject("pbrMetallicRoughness")
+        val factor = pbr?.optJSONArray("baseColorFactor") ?: return null
+        require(factor.length() == 4) { "glTF material has an invalid baseColorFactor" }
+        val channels = FloatArray(4) { index ->
+            factor.getDouble(index).toFloat().also {
+                require(it.isFinite() && it in 0f..1f) { "glTF material color is out of range" }
+            }
+        }
+        val alpha = (channels[3] * 255f + 0.5f).toInt()
+        val red = (channels[0] * 255f + 0.5f).toInt()
+        val green = (channels[1] * 255f + 0.5f).toInt()
+        val blue = (channels[2] * 255f + 0.5f).toInt()
+        return (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+    }
 
     private fun identityMatrix(): FloatArray = FloatArray(16).apply {
         this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f
