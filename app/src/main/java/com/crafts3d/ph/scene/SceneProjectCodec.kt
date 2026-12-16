@@ -86,7 +86,8 @@ object SceneProjectCodec {
                 .put("importedRigDataJson", item.importedRigDataJson ?: JSONObject.NULL)
                 .put("importedRigAssetId", item.importedRigAssetId ?: JSONObject.NULL)
                 .put("importedGltfMeshIndex", item.importedGltfMeshIndex ?: JSONObject.NULL)
-                .put("importedGltfPrimitiveIndex", item.importedGltfPrimitiveIndex ?: JSONObject.NULL))
+                .put("importedGltfPrimitiveIndex", item.importedGltfPrimitiveIndex ?: JSONObject.NULL)
+                .put("importedGltfNodeIndices", JSONArray().apply { item.importedGltfNodeIndices.forEach(::put) }))
         }
         root.put("objects", items)
         return root.toString()
@@ -189,13 +190,18 @@ object SceneProjectCodec {
                 },
                 importedGltfPrimitiveIndex = item.opt("importedGltfPrimitiveIndex").let { value ->
                     if (value == null || value === JSONObject.NULL) null else (value as? Int)?.also { if (it < 0) return null } ?: return null
-                }
+                },
+                importedGltfNodeIndices = item.optJSONArray("importedGltfNodeIndices")?.let { indices ->
+                    (0 until indices.length()).map { index ->
+                        indices.optInt(index, -1).also { if (it < 0) return null }
+                    }
+                } ?: emptyList()
             )
         }
         if (restored.any { item ->
                 (item.importedRigDataJson != null && item.importedRigAssetId.isNullOrBlank()) ||
-                    ((item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null) && item.importedRigAssetId.isNullOrBlank()) ||
-                    (item.importedRigAssetId == null && (item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null))
+                    ((item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null || item.importedGltfNodeIndices.isNotEmpty()) && item.importedRigAssetId.isNullOrBlank()) ||
+                    (item.importedRigAssetId == null && (item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null || item.importedGltfNodeIndices.isNotEmpty()))
             }) return null
         if (restored.map { it.id }.distinct().size != restored.size) return null
         if (restored.any {
