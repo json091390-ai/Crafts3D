@@ -360,7 +360,9 @@ object ZipModelImporter {
                 uri.isBlank() -> glbBinary ?: error("glTF buffer is missing")
                 else -> {
                     val resolved = resolveArchiveUri(path, uri)
-                    entries[resolved] ?: error("Missing glTF buffer: $uri")
+                    entries[resolved] ?: error(
+                        "Missing glTF sidecar buffer '$uri'. Import the extracted model folder or a ZIP containing the .gltf and all referenced files."
+                    )
                 }
             }
             require(data.size >= item.optInt("byteLength", 0)) { "glTF buffer is incomplete" }

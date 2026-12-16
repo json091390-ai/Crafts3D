@@ -4199,7 +4199,8 @@ class FullscreenEditor(
             } ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             } ?: lastNonCameraSelectionId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
@@ -4219,7 +4220,8 @@ class FullscreenEditor(
             val selectedObject = scene.selectedObject()?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             }
             val rig = manualRigSession.snapshot()
             val selectedJoint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
@@ -4348,16 +4350,21 @@ class FullscreenEditor(
             }
         }
         addAction("LOCK", GlossyIcon.LOCK) {
-            if (manualRigSession.toggleRootLock()) {
-                val currentRig = manualRigSession.snapshot()
-                val selectedRoot = currentRig?.rootJoints?.firstOrNull {
-                    it.id == manualRigSession.selectedId()
-                } ?: currentRig?.rootJoint
-                val locked = selectedRoot?.locked == true
-                Toast.makeText(context, if (locked) "ROOT BONES locked" else "ROOT BONES unlocked", Toast.LENGTH_SHORT).show()
+            val selectedId = manualRigSession.selectedId()
+            val selectedBefore = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }
+            if (selectedBefore == null) {
+                Toast.makeText(context, "Select a Bone first", Toast.LENGTH_SHORT).show()
+            } else if (manualRigSession.toggleRootLock()) {
+                val locked = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == selectedId }?.locked == true
+                val label = selectedBefore.name.ifBlank { "Bone" }
+                Toast.makeText(
+                    context,
+                    if (locked) "$label locked" else "$label unlocked",
+                    Toast.LENGTH_SHORT
+                ).show()
                 glView.requestRender()
             } else {
-                Toast.makeText(context, "Create ROOT BONES first", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Could not change the selected Bone lock", Toast.LENGTH_SHORT).show()
             }
         }
         addAction("DELETE BONES", GlossyIcon.DELETE) {
@@ -4438,13 +4445,34 @@ class FullscreenEditor(
         }
         addAction("BIND", GlossyIcon.SHAPE_LIBRARY) {
             val rig = manualRigSession.snapshot()
-            val item = scene.selectedObject() ?: rig?.sceneObjectParentId?.let { parentId ->
-                scene.allObjects().firstOrNull { it.id == parentId }
+            val selectedItem = scene.selectedObject()
+            val selectedGroup = selectedItem?.takeIf { it.type == SceneObjectType.GROUP }
+            // A one-mesh imported character group can be bound from its group selection.
+            // Multi-mesh groups still require selecting an individual child mesh; the
+            // current skin-binding state stores one mesh binding at a time.
+            val groupMesh = selectedGroup?.let { group ->
+                scene.allObjects().filter {
+                    it.parentId == group.id &&
+                        it.type != SceneObjectType.GROUP &&
+                        it.type != SceneObjectType.CAMERA
+                }.singleOrNull()
+            }
+            val item = when {
+                selectedGroup != null -> groupMesh
+                selectedItem != null -> selectedItem
+                else -> rig?.sceneObjectParentId?.let { parentId ->
+                    scene.allObjects().firstOrNull { it.id == parentId }
+                }
             }
             if (manualRigSkinBinding != null) {
                 Toast.makeText(context, "UNBIND the current mesh before binding another", Toast.LENGTH_SHORT).show()
             } else if (rig == null || item == null) {
-                Toast.makeText(context, "Select a mesh and create a rig first", Toast.LENGTH_SHORT).show()
+                val message = if (selectedGroup != null) {
+                    "Select a child mesh: multi-mesh group binding is not supported yet"
+                } else {
+                    "Select a mesh and create a rig first"
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             } else if (item.type == SceneObjectType.CAMERA || item.type == SceneObjectType.GROUP) {
                 Toast.makeText(context, "Select a mesh object, not a Camera or Group", Toast.LENGTH_SHORT).show()
             } else if (item.meshTopology != null) {

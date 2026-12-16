@@ -43,7 +43,14 @@ object ManualRigSolver {
         chain.reverse()
         if (chain.size < 2 || chain.first().role != RigJointRole.ROOT) return null
 
-        val points = chain.map { it.position }.toMutableList()
+        // A locked joint is an immovable anchor. Solve only the segment after
+        // the nearest locked ancestor so the selected Bone and all upstream
+        // joints retain their exact world positions.
+        val anchorIndex = chain.indexOfLast { it.locked }.coerceAtLeast(0)
+        if (anchorIndex >= chain.lastIndex) return null
+        val solveChain = chain.drop(anchorIndex)
+        if (solveChain.size < 2) return null
+        val points = solveChain.map { it.position }.toMutableList()
         val lengths = (0 until points.lastIndex).map { index -> distance(points[index], points[index + 1]) }
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
         val root = points.first()
@@ -51,7 +58,7 @@ object ManualRigSolver {
         if (distance(root, target) >= totalLength) {
             val direction = normalized(subtract(target, root)) ?: return null
             for (i in 1 until points.size) points[i] = add(points[i - 1], scale(direction, lengths[i - 1]))
-            val updated = replaceChain(rig, chain, points) ?: return null
+            val updated = replaceChain(rig, solveChain, points) ?: return null
             return Result(updated, distance(points.last(), target) <= tolerance, 1)
         }
 
@@ -69,14 +76,36 @@ object ManualRigSolver {
             }
             iterations++
         }
-        val updated = replaceChain(rig, chain, points) ?: return null
+        val updated = replaceChain(rig, solveChain, points) ?: return null
         return Result(updated, distance(points.last(), target) <= tolerance, iterations)
     }
 
     private fun replaceChain(rig: ManualRig, chain: List<RigJoint>, points: List<Vector3>): ManualRig? {
         val positions = chain.indices.associate { chain[it].id to points[it] }
+        val target = chain.last()
+        val oldTarget = target.position
+        val newTarget = points.last()
+        val delta = Vector3(
+            newTarget.x - oldTarget.x,
+            newTarget.y - oldTarget.y,
+            newTarget.z - oldTarget.z
+        )
+        val finalPositions = positions.toMutableMap()
+        fun propagatePositions(parentId: String) {
+            rig.joints.filter { it.parentJointId == parentId }.forEach { child ->
+                if (child.locked) return@forEach
+                finalPositions[child.id] = Vector3(
+                    child.position.x + delta.x,
+                    child.position.y + delta.y,
+                    child.position.z + delta.z
+                )
+                propagatePositions(child.id)
+            }
+        }
+        propagatePositions(target.id)
+
         return rig.copy(joints = rig.joints.map { joint ->
-            positions[joint.id]?.let { joint.copy(position = it) } ?: joint
+            finalPositions[joint.id]?.let { joint.copy(position = it) } ?: joint
         }).takeIf { it.isValid() }
     }
 

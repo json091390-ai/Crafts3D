@@ -638,4 +638,23 @@ class ManualRigSessionTest {
         assertTrue(updated.isValid())
     }
 
+    @Test
+    fun lockToggleAppliesToSelectedChildBoneAndCanUnlockIt() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val root = rig.rootJoint!!
+        val wrist = rig.joints.single { it.name == "Wrist" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.select(wrist.id))
+
+        assertTrue(session.toggleRootLock())
+        assertTrue(session.snapshot()!!.joints.single { it.id == wrist.id }.locked)
+        assertEquals(root.locked, session.snapshot()!!.joints.single { it.id == root.id }.locked)
+
+        assertTrue(session.toggleRootLock())
+        assertFalse(session.snapshot()!!.joints.single { it.id == wrist.id }.locked)
+    }
+
 }

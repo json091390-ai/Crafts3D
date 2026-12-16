@@ -88,4 +88,79 @@ class ManualRigSolverTest {
         assertTrue(solved.isValid())
     }
 
+    @Test
+    fun movingWristHandleCarriesUnlockedHandAndFingerDescendants() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val wrist = rig.joints.last()
+        val withHand = rig.appendJointTo(wrist.id, Vector3(0f, 2.5f, 0f), "Hand")!!
+        val hand = withHand.joints.last()
+        val withFinger = withHand.appendJointTo(hand.id, Vector3(0.5f, 2.5f, 0f), "Finger")!!
+        val finger = withFinger.joints.last()
+        val oldHandOffset = Vector3(hand.position.x - wrist.position.x, hand.position.y - wrist.position.y, hand.position.z - wrist.position.z)
+        val oldFingerOffset = Vector3(finger.position.x - hand.position.x, finger.position.y - hand.position.y, finger.position.z - hand.position.z)
+
+        val result = ManualRigSolver.solveToTarget(withFinger, wrist.id, Vector3(0.5f, 1.8f, 0f))
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val movedWrist = solved.joints.single { it.id == wrist.id }
+        val movedHand = solved.joints.single { it.id == hand.id }
+        val movedFinger = solved.joints.single { it.id == finger.id }
+        assertEquals(oldHandOffset.x, movedHand.position.x - movedWrist.position.x, 0.0001f)
+        assertEquals(oldHandOffset.y, movedHand.position.y - movedWrist.position.y, 0.0001f)
+        assertEquals(oldFingerOffset.x, movedFinger.position.x - movedHand.position.x, 0.0001f)
+        assertEquals(oldFingerOffset.y, movedFinger.position.y - movedHand.position.y, 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
+    fun lockedSelectedBoneCannotBeMovedByItsHandle() {
+        val rig = rigWithHandle(Vector3(1f, 1f, 0f))
+        val lockedRig = rig.copy(joints = rig.joints.map { joint ->
+            if (joint.id == rig.joints.last().id) joint.copy(locked = true) else joint
+        })
+        assertEquals(null, ManualRigSolver.solveToTarget(lockedRig, lockedRig.joints.last().id, Vector3(1f, 1f, 0f)))
+    }
+
+    @Test
+    fun unlockedRootStillActsAsStableSolverAnchor() {
+        val rig = rigWithHandle(Vector3(1f, 1f, 0f))
+        val unlockedRoot = rig.copy(joints = rig.joints.map { joint ->
+            if (joint.role == RigJointRole.ROOT) joint.copy(locked = false) else joint
+        })
+        val originalRoot = unlockedRoot.rootJoint!!.position
+
+        val result = ManualRigSolver.solveToTarget(
+            unlockedRoot,
+            unlockedRoot.joints.last().id,
+            Vector3(1f, 1f, 0f)
+        )
+
+        assertNotNull(result)
+        assertEquals(originalRoot, result!!.rig.rootJoint!!.position)
+        assertTrue(result.rig.isValid())
+    }
+
+    @Test
+    fun lockedIntermediateBoneAnchorsOnlyTheDescendantChain() {
+        val rig = rigWithHandle(Vector3(1f, 1f, 0f))
+        val middle = rig.joints[1]
+        val lockedRig = rig.copy(joints = rig.joints.map { joint ->
+            if (joint.id == middle.id) joint.copy(locked = true) else joint
+        })
+        val lockedPosition = middle.position
+
+        val result = ManualRigSolver.solveToTarget(
+            lockedRig,
+            lockedRig.joints.last().id,
+            Vector3(1f, 1.5f, 0f)
+        )
+
+        assertNotNull(result)
+        assertEquals(lockedPosition, result!!.rig.joints.single { it.id == middle.id }.position)
+        assertTrue(result.rig.isValid())
+    }
+
 }

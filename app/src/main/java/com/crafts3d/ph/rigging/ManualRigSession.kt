@@ -237,15 +237,15 @@ class ManualRigSession {
         return changed
     }
 
-    /** Toggle the root's position lock; child-bone editing remains available either way. */
+    /** Toggle the position lock on the currently selected Bone, regardless of its hierarchy role. */
     fun toggleRootLock(): Boolean {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
-            val root = rig.joints.firstOrNull {
-                it.id == selectedControlId && it.role == RigJointRole.ROOT
-            } ?: rig.rootJoint ?: return false
+            val selected = rig.joints.firstOrNull { it.id == selectedControlId }
+                ?: rig.rootJoint
+                ?: return false
             val updated = rig.copy(joints = rig.joints.map { joint ->
-                if (joint.id == root.id) joint.copy(locked = !root.locked) else joint
+                if (joint.id == selected.id) joint.copy(locked = !selected.locked) else joint
             })
             if (!updated.isValid()) return false
             activeRig = updated
