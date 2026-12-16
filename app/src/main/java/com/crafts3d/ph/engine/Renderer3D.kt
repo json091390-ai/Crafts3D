@@ -1832,7 +1832,6 @@ class Renderer3D(
         importedRigStructureOverrides = importedRigStructureOverrides.toMutableMap().apply {
             if (structure == null) remove(assetId) else put(assetId, structure)
         }
-        importedSkinnedPositions.clear()
     }
 
     /**
@@ -2925,9 +2924,16 @@ class Renderer3D(
         }
         val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull() ?: return 0
         val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return 0
+        val previousActiveTexture = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_ACTIVE_TEXTURE, previousActiveTexture, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        val previousTextureBinding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTextureBinding, 0)
         val texture = IntArray(1)
         GLES30.glGenTextures(1, texture, 0)
         if (texture[0] == 0) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTextureBinding[0])
+            GLES30.glActiveTexture(previousActiveTexture[0])
             bitmap.recycle()
             return 0
         }
@@ -2938,7 +2944,8 @@ class Renderer3D(
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTextureBinding[0])
+        GLES30.glActiveTexture(previousActiveTexture[0])
         bitmap.recycle()
         importedTextureIds[objectId] = hash to texture[0]
         return texture[0]
