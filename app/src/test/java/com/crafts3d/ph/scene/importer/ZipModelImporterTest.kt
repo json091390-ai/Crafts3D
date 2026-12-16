@@ -87,7 +87,7 @@ class ZipModelImporterTest {
             "models/character.mtl" to mtl,
             "models/textures/albedo.png" to texture
         ))).single()
-        assertEquals(36, imported.positions.size)
+        assertEquals(18, imported.positions.size)
         assertEquals(
             listOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, 1f),
             imported.texCoords
