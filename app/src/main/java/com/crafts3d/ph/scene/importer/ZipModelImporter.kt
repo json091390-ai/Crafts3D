@@ -384,6 +384,7 @@ object ZipModelImporter {
         val views = root.optJSONArray("bufferViews") ?: error("glTF has no bufferViews")
         val accessors = root.optJSONArray("accessors") ?: error("glTF has no accessors")
         val meshes = root.optJSONArray("meshes") ?: error("glTF has no meshes")
+        validateSkinAttributeAccessors(nodes, skins, meshes, accessors)
         val output = mutableListOf<ImportedMesh>()
         for (meshIndex in 0 until meshes.length()) {
             val mesh = meshes.getJSONObject(meshIndex)
@@ -579,6 +580,75 @@ object ZipModelImporter {
         val parent = modelPath.substringBeforeLast('/', "")
         val parentParts = parent.split('/').filter { it.isNotEmpty() }
         return (parentParts + decoded).joinToString("/")
+    }
+
+
+    /** Validate glTF skin attribute layouts before a skinned character is accepted. */
+    private fun validateSkinAttributeAccessors(
+        nodes: org.json.JSONArray?,
+        skins: org.json.JSONArray?,
+        meshes: org.json.JSONArray,
+        accessors: org.json.JSONArray
+    ) {
+        if (nodes == null) return
+        for (nodeIndex in 0 until nodes.length()) {
+            val node = nodes.getJSONObject(nodeIndex)
+            if (!node.has("skin") || !node.has("mesh")) continue
+            val meshIndex = node.getInt("mesh")
+            val skinIndex = node.getInt("skin")
+            require(meshIndex in 0 until meshes.length()) { "glTF skinned node references an invalid mesh" }
+            require(skins != null && skinIndex in 0 until skins.length()) { "glTF skinned node references an invalid skin" }
+            val skin = skins!!.getJSONObject(skinIndex)
+            val jointCount = skin.getJSONArray("joints").length()
+            val primitives = meshes.getJSONObject(meshIndex).optJSONArray("primitives")
+                ?: error("glTF skinned mesh has no primitives")
+            for (primitiveIndex in 0 until primitives.length()) {
+                val attributes = primitives.getJSONObject(primitiveIndex).optJSONObject("attributes")
+                    ?: error("glTF skinned primitive has no attributes")
+                val positionIndex = attributes.optInt("POSITION", -1)
+                val jointsIndex = attributes.optInt("JOINTS_0", -1)
+                val weightsIndex = attributes.optInt("WEIGHTS_0", -1)
+                require(positionIndex in 0 until accessors.length() &&
+                    jointsIndex in 0 until accessors.length() &&
+                    weightsIndex in 0 until accessors.length()) {
+                    "glTF skinned primitive is missing POSITION, JOINTS_0, or WEIGHTS_0"
+                }
+                val positionCount = accessors.getJSONObject(positionIndex).optInt("count", -1)
+                val joints = accessors.getJSONObject(jointsIndex)
+                val weights = accessors.getJSONObject(weightsIndex)
+                require(joints.optString("type") == "VEC4" &&
+                    joints.optInt("componentType") in setOf(5121, 5123) &&
+                    !joints.optBoolean("normalized") && !joints.has("sparse")) {
+                    "glTF JOINTS_0 must be an unsigned byte or short VEC4 accessor"
+                }
+                require(weights.optString("type") == "VEC4" &&
+                    weights.optInt("componentType") in setOf(5121, 5123, 5126) &&
+                    (weights.optInt("componentType") == 5126 || weights.optBoolean("normalized")) &&
+                    !weights.has("sparse")) {
+                    "glTF WEIGHTS_0 must be float or normalized unsigned VEC4 data"
+                }
+                require(joints.optInt("count", -1) == positionCount &&
+                    weights.optInt("count", -1) == positionCount) {
+                    "glTF skin attribute counts do not match POSITION"
+                }
+                require(jointCount > 0) { "glTF skin contains no joints" }
+            }
+        }
+        if (skins != null) for (skinIndex in 0 until skins.length()) {
+            val skin = skins.getJSONObject(skinIndex)
+            if (!skin.has("inverseBindMatrices")) continue
+            val accessorIndex = skin.getInt("inverseBindMatrices")
+            require(accessorIndex in 0 until accessors.length()) {
+                "glTF skin references an invalid inverse-bind accessor"
+            }
+            val accessor = accessors.getJSONObject(accessorIndex)
+            require(accessor.optString("type") == "MAT4" &&
+                accessor.optInt("componentType") == 5126 &&
+                !accessor.optBoolean("normalized") && !accessor.has("sparse") &&
+                accessor.optInt("count", -1) == skin.getJSONArray("joints").length()) {
+                "glTF inverse-bind matrices must be float MAT4 data matching the skin joints"
+            }
+        }
     }
 
     private fun readAccessor(
