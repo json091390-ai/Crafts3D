@@ -78,7 +78,7 @@ object ZipModelImporter {
         val entries = linkedMapOf<String, ByteArray>()
         var totalBytes = 0L
         sourceEntries.forEach { (rawName, bytes) ->
-            val normalized = rawName.replace('\\\\', '/')
+            val normalized = rawName.replace('\\', '/')
             require(normalized.isNotBlank() && !normalized.startsWith("/") &&
                 !normalized.startsWith("//") && !Regex("^[A-Za-z]:").containsMatchIn(normalized) &&
                 normalized.none { it == 0.toChar() } &&
