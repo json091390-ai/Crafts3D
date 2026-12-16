@@ -46,7 +46,8 @@ class SceneProjectCodecManualRigTest {
             importedRigDataJson = rigSource,
             importedRigAssetId = assetId,
             importedGltfMeshIndex = 2,
-            importedGltfPrimitiveIndex = 0
+            importedGltfPrimitiveIndex = 0,
+            importedGltfNodeIndices = listOf(1, 4)
         )
         val secondMesh = SceneObject(
             name = "Character Face",
@@ -55,7 +56,8 @@ class SceneProjectCodecManualRigTest {
             meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
             importedRigAssetId = assetId,
             importedGltfMeshIndex = 3,
-            importedGltfPrimitiveIndex = 1
+            importedGltfPrimitiveIndex = 1,
+            importedGltfNodeIndices = listOf(2)
         )
         val decoded = SceneProjectCodec.decode(SceneProjectCodec.encode(identity, listOf(firstMesh, secondMesh)))
         assertNotNull(decoded)
