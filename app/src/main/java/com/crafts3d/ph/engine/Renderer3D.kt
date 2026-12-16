@@ -1,6 +1,9 @@
 package com.crafts3d.ph.engine
 
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.opengl.GLUtils
+import android.util.Base64
 import com.crafts3d.ph.rigging.ImportedGltfRigDecoder
 import com.crafts3d.ph.rigging.ImportedGltfRigStructure
 import com.crafts3d.ph.rigging.ImportedGltfSkinningPoseEvaluator
@@ -44,6 +47,7 @@ class Renderer3D(
     // Imported glTF skin payloads are decoded once; only the pose-dependent vertex
     // positions are refreshed when the immutable ManualRig snapshot changes.
     private val importedRigStructures = HashMap<String, ImportedGltfRigStructure>()
+    @Volatile private var importedRigStructureOverrides: Map<String, ImportedGltfRigStructure> = emptyMap()
     private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
     private val importedSkinnedPositions = HashMap<String, Pair<Int, FloatArray>>()
     private val importedSkinningFailures = HashSet<String>()
@@ -62,6 +66,11 @@ class Renderer3D(
     private val lightMarkerColors = mutableMapOf<com.crafts3d.ph.scene.LightType, FloatBuffer>()
     private val lightMarkerPositions = mutableMapOf<com.crafts3d.ph.scene.LightType, FloatBuffer>()
     private var program = 0
+    private var texCoordLocation = -1
+    private var baseColorTextureLocation = -1
+    private var hasBaseColorTextureLocation = -1
+    private val importedTextureIds = HashMap<String, Pair<Int, Int>>()
+    private val importedTexCoordBuffers = HashMap<String, Pair<List<Float>, FloatBuffer>>()
     private val shadowPerformanceManager = ShadowPerformanceManager()
     // Directional shadow resources are recreated with each GL surface context.
     private var directionalShadowTarget: DirectionalShadowTarget? = null
@@ -810,6 +819,8 @@ class Renderer3D(
         attemptedDirectionalShadowResolution = 0
         attemptedPointShadowResolution = 0
         attemptedSpotShadowResolution = 0
+        importedTextureIds.clear()
+        importedTexCoordBuffers.clear()
         GLES30.glClearColor(0.035f, 0.047f, 0.067f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -835,6 +846,9 @@ class Renderer3D(
         }
         positionLocation = GLES30.glGetAttribLocation(program, "aPosition")
         colorLocation = GLES30.glGetAttribLocation(program, "aColor")
+        texCoordLocation = GLES30.glGetAttribLocation(program, "aTexCoord")
+        baseColorTextureLocation = GLES30.glGetUniformLocation(program, "uBaseColorTexture")
+        hasBaseColorTextureLocation = GLES30.glGetUniformLocation(program, "uHasBaseColorTexture")
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
         normalLocation = GLES30.glGetAttribLocation(program, "aNormal")
         modelLocation = GLES30.glGetUniformLocation(program, "uModel")
@@ -870,6 +884,8 @@ class Renderer3D(
         GLES30.glUniform1i(shadowMapLocation, 0)
         GLES30.glUniform1i(pointShadowMapLocation, 1)
         GLES30.glUniform1i(spotShadowMapLocation, 2)
+        GLES30.glUniform1i(baseColorTextureLocation, 3)
+        GLES30.glUniform1i(hasBaseColorTextureLocation, 0)
         GLES30.glUseProgram(0)
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
@@ -888,6 +904,9 @@ class Renderer3D(
             "aPosition" to positionLocation,
             "aColor" to colorLocation,
             "aNormal" to normalLocation,
+            "aTexCoord" to texCoordLocation,
+            "uBaseColorTexture" to baseColorTextureLocation,
+            "uHasBaseColorTexture" to hasBaseColorTextureLocation,
             "uMvp" to mvpLocation,
             "uModel" to modelLocation,
             "uNormalMatrix" to normalMatrixLocation,
@@ -1807,6 +1826,14 @@ class Renderer3D(
         selectedRigJointId = selectedJointId
     }
 
+    /** Publish an animated glTF node hierarchy for the imported skinning evaluator. */
+    fun setImportedGltfStructureOverride(assetId: String, structure: ImportedGltfRigStructure?) {
+        if (assetId.isBlank()) return
+        importedRigStructureOverrides = importedRigStructureOverrides.toMutableMap().apply {
+            if (structure == null) remove(assetId) else put(assetId, structure)
+        }
+    }
+
     /**
      * Resolve a rigged imported primitive into the expanded triangle-list positions
      * expected by PrimitiveMeshFactory. Original bind-pose data remains untouched;
@@ -1821,7 +1848,7 @@ class Renderer3D(
         val metadata = scene.allObjects().firstOrNull {
             it.importedRigAssetId == assetId && it.importedRigDataJson != null
         }?.importedRigDataJson ?: return null
-        val structure = try {
+        val structure = importedRigStructureOverrides[assetId] ?: try {
             importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         } catch (failure: Exception) {
             val key = "$assetId:structure"
@@ -1847,7 +1874,7 @@ class Renderer3D(
             return null
         }
         val poseKey = "$decodeKey:$nodeIndex"
-        val rigRevision = rig.hashCode()
+        val rigRevision = 31 * rig.hashCode() + structure.hashCode()
         val cached = importedSkinnedPositions[poseKey]
         val deformed = if (cached != null && cached.first == rigRevision) {
             cached.second
@@ -2450,7 +2477,10 @@ class Renderer3D(
         } else if (item.materialColor != null || isSelected) {
             recolorMesh(item.id, mesh, item.materialColor, isSelected)
         } else mesh
-        drawLitGeometry(displayMesh, drawMode)
+        val textureId = item.materialTextureBase64?.let { importedTexture(item.id, it) } ?: 0
+        val texCoords = item.meshTexCoords?.takeIf { it.size == displayMesh.vertexCount * 2 }
+            ?.let { importedTexCoords(item.id, it) }
+        drawLitGeometry(displayMesh, drawMode, texCoords, textureId)
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         // Explicit polygon edges are authoritative for edited meshes: this keeps
@@ -2776,7 +2806,7 @@ class Renderer3D(
         return result
     }
 
-    private fun drawLitGeometry(mesh: MeshData, mode: Int) {
+    private fun drawLitGeometry(mesh: MeshData, mode: Int, texCoords: FloatBuffer? = null, baseColorTextureId: Int = 0) {
         mesh.positions.position(0)
         mesh.colors.position(0)
         mesh.normals.position(0)
@@ -2827,6 +2857,9 @@ class Renderer3D(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
         val previousTexture2Binding = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture2Binding, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        val previousTexture3Binding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture3Binding, 0)
         try {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             if (shadowEnabled) {
@@ -2840,6 +2873,9 @@ class Renderer3D(
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (spotShadowEnabled) spotTexture else 0)
             if (spotShadowEnabled) GLES30.glUniformMatrix4fv(spotShadowMatrixLocation, 1, false, spotMatrix, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, baseColorTextureId)
+            GLES30.glUniform1i(hasBaseColorTextureLocation, if (baseColorTextureId != 0 && texCoords != null) 1 else 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glEnableVertexAttribArray(positionLocation)
             GLES30.glEnableVertexAttribArray(colorLocation)
@@ -2847,10 +2883,19 @@ class Renderer3D(
             GLES30.glVertexAttribPointer(positionLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.positions)
             GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.colors)
             GLES30.glVertexAttribPointer(normalLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
+            if (baseColorTextureId != 0 && texCoords != null) {
+                texCoords.position(0)
+                GLES30.glEnableVertexAttribArray(texCoordLocation)
+                GLES30.glVertexAttribPointer(texCoordLocation, 2, GLES30.GL_FLOAT, false, 0, texCoords)
+            } else {
+                GLES30.glDisableVertexAttribArray(texCoordLocation)
+                GLES30.glVertexAttrib2f(texCoordLocation, 0f, 0f)
+            }
             GLES30.glDrawArrays(mode, 0, mesh.vertexCount)
             GLES30.glDisableVertexAttribArray(positionLocation)
             GLES30.glDisableVertexAttribArray(colorLocation)
             GLES30.glDisableVertexAttribArray(normalLocation)
+            GLES30.glDisableVertexAttribArray(texCoordLocation)
         } finally {
             GLES30.glUniform1i(shadowEnabledLocation, 0)
             GLES30.glUniform1i(pointShadowEnabledLocation, 0)
@@ -2861,8 +2906,56 @@ class Renderer3D(
             GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, previousTexture1Binding[0])
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture2Binding[0])
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture3Binding[0])
+            GLES30.glUniform1i(hasBaseColorTextureLocation, 0)
             GLES30.glActiveTexture(previousActiveTexture[0])
             GLES30.glUniform1i(lightingLocation, 0)
+        }
+    }
+
+    /** Decode and upload an imported image once per object on the GL thread. */
+    private fun importedTexture(objectId: String, encoded: String): Int {
+        val hash = encoded.hashCode()
+        importedTextureIds[objectId]?.let { cached ->
+            if (cached.first == hash) return cached.second
+            GLES30.glDeleteTextures(1, intArrayOf(cached.second), 0)
+            importedTextureIds.remove(objectId)
+        }
+        val bytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull() ?: return 0
+        val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return 0
+        val previousActiveTexture = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_ACTIVE_TEXTURE, previousActiveTexture, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        val previousTextureBinding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTextureBinding, 0)
+        val texture = IntArray(1)
+        GLES30.glGenTextures(1, texture, 0)
+        if (texture[0] == 0) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTextureBinding[0])
+            GLES30.glActiveTexture(previousActiveTexture[0])
+            bitmap.recycle()
+            return 0
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTextureBinding[0])
+        GLES30.glActiveTexture(previousActiveTexture[0])
+        bitmap.recycle()
+        importedTextureIds[objectId] = hash to texture[0]
+        return texture[0]
+    }
+
+    private fun importedTexCoords(objectId: String, values: List<Float>): FloatBuffer {
+        val cached = importedTexCoordBuffers[objectId]
+        if (cached != null && cached.first == values) return cached.second
+        return floatBuffer(values.toFloatArray()).also {
+            importedTexCoordBuffers[objectId] = values.toList() to it
         }
     }
 
@@ -3172,12 +3265,14 @@ class Renderer3D(
             in vec3 aPosition;
             in vec3 aColor;
             in vec3 aNormal;
+            in vec2 aTexCoord;
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform mat4 uNormalMatrix;
             out vec3 vColor;
             out vec3 vWorldNormal;
             out vec3 vWorldPosition;
+            out vec2 vTexCoord;
             uniform mat4 uShadowMatrix;
             out vec4 vShadowPosition;
             uniform mat4 uSpotShadowMatrix;
@@ -3189,6 +3284,7 @@ class Renderer3D(
                 vColor = aColor;
                 vWorldPosition = worldPosition.xyz;
                 vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);
+                vTexCoord = aTexCoord;
                 vShadowPosition = uShadowMatrix * worldPosition;
                 vSpotShadowPosition = uSpotShadowMatrix * worldPosition;
             }
@@ -3198,6 +3294,7 @@ class Renderer3D(
             in vec3 vColor;
             in vec3 vWorldNormal;
             in vec3 vWorldPosition;
+            in vec2 vTexCoord;
             in vec4 vShadowPosition;
             in vec4 vSpotShadowPosition;
             uniform int uUseLighting;
@@ -3217,6 +3314,8 @@ class Renderer3D(
             uniform float uPointShadowFarPlane;
             uniform vec2 uPointShadowParams;
             uniform sampler2D uSpotShadowMap;
+            uniform sampler2D uBaseColorTexture;
+            uniform int uHasBaseColorTexture;
             uniform mat4 uSpotShadowMatrix;
             uniform int uSpotShadowEnabled;
             uniform int uSpotShadowLightIndex;
@@ -3280,6 +3379,12 @@ class Renderer3D(
             }
             void main() {
                 vec3 baseColor = vColor;
+                float baseAlpha = 1.0;
+                if (uHasBaseColorTexture == 1) {
+                    vec4 sampledBaseColor = texture(uBaseColorTexture, vTexCoord);
+                    baseColor *= sampledBaseColor.rgb;
+                    baseAlpha = sampledBaseColor.a;
+                }
                 if (uUseLighting == 1) {
                     vec3 normal = normalize(vWorldNormal);
                     vec3 illumination = vec3(0.20);
@@ -3320,7 +3425,7 @@ class Renderer3D(
                     }
                     baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
                 }
-                fragColor = vec4(baseColor, uOpacity);
+                fragColor = vec4(baseColor, uOpacity * baseAlpha);
             }
         """
     }

@@ -869,6 +869,7 @@ class FullscreenEditor(
                 // Path Motion is evaluated from the same playhead after regular object tracks,
                 // so attached FPV cameras follow their own paths on every scrub/playback frame.
                 if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
+                applyImportedGltfAnimation(frame)
                 if (changed) glView.requestRender()
             },
             onFrameRangeChanged = { stateId, start, end ->
@@ -1007,6 +1008,33 @@ class FullscreenEditor(
         refreshSelectionState()
     }
 
+    /** Preview the first embedded glTF animation through the existing Animation System playhead. */
+    private fun applyImportedGltfAnimation(frame: Int) {
+        val baseRig = manualRigSession.snapshot() ?: return
+        val rigOwner = scene.allObjects().firstOrNull {
+            it.importedRigAssetId != null && it.importedRigDataJson != null
+        } ?: return
+        val assetId = rigOwner.importedRigAssetId ?: return
+        val metadata = rigOwner.importedRigDataJson ?: return
+        val structure = runCatching {
+            importedAnimationStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
+        }.getOrNull() ?: return
+        if (structure.animationNames.isEmpty()) return
+        val pose = runCatching {
+            com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
+                rigDataJson = metadata,
+                structure = structure,
+                animationIndex = 0,
+                timeSeconds = frame.coerceAtLeast(0) / 30f,
+                baseRig = baseRig,
+                assetId = assetId
+            )
+        }.getOrNull() ?: return
+        renderer.setImportedGltfStructureOverride(assetId, pose.structure)
+        renderer.setManualRigOverlay(pose.rig, manualRigSession.selectedId())
+        glView.requestRender()
+    }
+
     private fun showInterpolationPanel() {
         val target = animationPanel.activeInterpolationTarget()
         val objectId = scene.selectedObject()?.id
@@ -1049,6 +1077,9 @@ class FullscreenEditor(
     /** Ask Android's document picker to select an OBJ, GLB, glTF, or ZIP model. */
     fun requestImportModel() = onImportModelRequested()
 
+    private val importedAnimationStructures =
+        mutableMapOf<String, com.crafts3d.ph.rigging.ImportedGltfRigStructure>()
+
     private data class PreparedModelImport(
         val meshes: List<com.crafts3d.ph.scene.importer.ImportedMesh>,
         val rigStructure: com.crafts3d.ph.rigging.ImportedGltfRigStructure?,
@@ -1088,7 +1119,21 @@ class FullscreenEditor(
             Handler(Looper.getMainLooper()).post {
                 val prepared = imported.getOrNull()
                 if (prepared == null) {
-                    Toast.makeText(context, imported.exceptionOrNull()?.message?.take(140) ?: "Model import failed", Toast.LENGTH_LONG).show()
+                    val failureMessage = imported.exceptionOrNull()?.message.orEmpty()
+                    if (failureMessage.startsWith("Missing glTF buffer:")) {
+                        Toast.makeText(
+                            context,
+                            "This glTF uses an external .bin file. Select the extracted model folder so Crafts3D can load the mesh resources.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        onImportModelFolderRequested()
+                    } else {
+                        Toast.makeText(
+                            context,
+                            failureMessage.take(140).ifBlank { "Model import failed" },
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                     return@post
                 }
                 commitPreparedModelImport(prepared)
@@ -1216,7 +1261,9 @@ class FullscreenEditor(
                         importedRigAssetId = mesh.rigAssetId,
                         importedGltfMeshIndex = mesh.sourceMeshIndex,
                         importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex,
-                        importedGltfNodeIndices = mesh.sourceNodeIndices
+                        importedGltfNodeIndices = mesh.sourceNodeIndices,
+                        meshTexCoords = mesh.texCoords,
+                        materialTextureBase64 = mesh.baseColorTextureBase64
                     )
                     if (!scene.addObject(item)) {
                         valid = false

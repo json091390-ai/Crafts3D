@@ -564,6 +564,9 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            // Root locking keeps its established anchored-root semantics; a locked
+            // child Bone cannot be directly edited through the Transform Inspector.
+            if (selected.locked && selected.role != RigJointRole.ROOT) return false
             val byParent = rig.joints.groupBy { it.parentJointId }
             val descendants = linkedSetOf<String>()
             fun collect(parentId: String) {
@@ -633,8 +636,9 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
-            // LOCK anchors the root against Bone Handle IK solving; it does not
-            // disable deliberate manual positioning through the Move Gizmo.
+            // Preserve the legacy movable-root behavior, but honor individual
+            // locks on child Bones for direct Move Gizmo edits.
+            if (selected.locked && selected.role != RigJointRole.ROOT) return false
             val dx = position.x - selected.position.x
             val dy = position.y - selected.position.y
             val dz = position.z - selected.position.z
@@ -685,6 +689,7 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val pivotJoint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            if (pivotJoint.locked && pivotJoint.role != RigJointRole.ROOT) return false
             val byParent = rig.joints.groupBy { it.parentJointId }
             val affected = mutableSetOf<String>()
             fun collectChildren(parentId: String) {

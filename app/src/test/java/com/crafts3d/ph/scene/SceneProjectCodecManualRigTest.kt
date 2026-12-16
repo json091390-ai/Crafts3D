@@ -28,7 +28,7 @@ class SceneProjectCodecManualRigTest {
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(rig, decoded!!.manualRig)
-        assertEquals(14, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
     }
 
     @Test fun roundTripsImportedGltfRigAssetAndSourceMeshReferences() {
@@ -47,7 +47,9 @@ class SceneProjectCodecManualRigTest {
             importedRigAssetId = assetId,
             importedGltfMeshIndex = 2,
             importedGltfPrimitiveIndex = 0,
-            importedGltfNodeIndices = listOf(1, 4)
+            importedGltfNodeIndices = listOf(1, 4),
+            meshTexCoords = listOf(0f, 0f, 1f, 0f, 0f, 1f),
+            materialTextureBase64 = "dGV4dHVyZQ=="
         )
         val secondMesh = SceneObject(
             name = "Character Face",

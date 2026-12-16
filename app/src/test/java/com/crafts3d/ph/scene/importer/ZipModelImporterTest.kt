@@ -9,6 +9,45 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class ZipModelImporterTest {
+    @Test
+    fun importsGltfBaseColorTextureAndExpandedTexCoords() {
+        val positions = java.nio.ByteBuffer.allocate(60).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            listOf(
+                0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f,
+                0f, 0f, 1f, 0f, 0f, 1f
+            ).forEach(::putFloat)
+        }.array()
+        val bufferUri = "data:application/octet-stream;base64," +
+            java.util.Base64.getEncoder().encodeToString(positions)
+        val textureBytes = "dGV4dHVyZQ=="
+        val document = org.json.JSONObject()
+            .put("buffers", org.json.JSONArray().put(org.json.JSONObject()
+                .put("uri", bufferUri).put("byteLength", positions.size)))
+            .put("bufferViews", org.json.JSONArray()
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 24)))
+            .put("accessors", org.json.JSONArray()
+                .put(org.json.JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
+                .put(org.json.JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 3).put("type", "VEC2")))
+            .put("images", org.json.JSONArray().put(org.json.JSONObject()
+                .put("uri", "data:image/png;base64,$textureBytes")))
+            .put("textures", org.json.JSONArray().put(org.json.JSONObject().put("source", 0)))
+            .put("materials", org.json.JSONArray().put(org.json.JSONObject()
+                .put("pbrMetallicRoughness", org.json.JSONObject()
+                    .put("baseColorTexture", org.json.JSONObject().put("index", 0)))))
+            .put("meshes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("primitives", org.json.JSONArray().put(org.json.JSONObject()
+                    .put("attributes", org.json.JSONObject().put("POSITION", 0).put("TEXCOORD_0", 1))
+                    .put("material", 0)))))
+        val imported = ZipModelImporter.readDocument(
+            java.io.ByteArrayInputStream(document.toString().toByteArray(Charsets.UTF_8)),
+            "textured.gltf"
+        ).single()
+        assertEquals(listOf(0f, 0f, 1f, 0f, 0f, 1f), imported.texCoords)
+        assertEquals(textureBytes, imported.baseColorTextureBase64)
+    }
+
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { stream ->
@@ -19,6 +58,41 @@ class ZipModelImporterTest {
             }
         }
         return output.toByteArray()
+    }
+
+    @Test
+    fun importsObjDiffuseTextureAndExpandedTextureCoordinatesFromZip() {
+        val obj = """
+            mtllib character.mtl
+            o Textured Character
+            v 0 0 0
+            v 1 0 0
+            v 1 1 0
+            v 0 1 0
+            vt 0 0
+            vt 1 0
+            vt 1 1
+            vt 0 1
+            usemtl Skin
+            f 1/1 2/2 3/3 4/4
+        """.trimIndent()
+        val mtl = """
+            newmtl Skin
+            Kd 1 1 1
+            map_Kd textures/albedo.png
+        """.trimIndent()
+        val texture = "sample-image-bytes"
+        val imported = ZipModelImporter.read(ByteArrayInputStream(zip(
+            "models/character.obj" to obj,
+            "models/character.mtl" to mtl,
+            "models/textures/albedo.png" to texture
+        ))).single()
+        assertEquals(18, imported.positions.size)
+        assertEquals(
+            listOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, 1f),
+            imported.texCoords
+        )
+        assertEquals(java.util.Base64.getEncoder().encodeToString(texture.toByteArray()), imported.baseColorTextureBase64)
     }
 
     @Test

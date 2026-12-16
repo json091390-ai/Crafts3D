@@ -16,7 +16,11 @@ data class ImportedMesh(
     val sourceMeshIndex: Int? = null,
     val sourcePrimitiveIndex: Int? = null,
     val sourceNodeIndices: List<Int> = emptyList(),
-    val materialColor: Int? = null
+    val materialColor: Int? = null,
+    /** Expanded TEXCOORD_0 values, two floats per expanded triangle vertex. */
+    val texCoords: List<Float>? = null,
+    /** Base-color image bytes encoded as Base64 so imported materials survive project save. */
+    val baseColorTextureBase64: String? = null
 )
 
 /** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
@@ -124,6 +128,8 @@ object ZipModelImporter {
         return out.toByteArray()
     }
 
+    private data class ObjMaterial(val color: Int, val diffuseTextureBase64: String?)
+
     private fun parseObj(
         bytes: ByteArray,
         baseName: String,
@@ -131,28 +137,46 @@ object ZipModelImporter {
         modelPath: String? = null
     ): List<ImportedMesh> {
         val sourceLines = bytes.toString(Charsets.UTF_8).lineSequence().toList()
-        val materials = linkedMapOf<String, Int>()
+        val materials = linkedMapOf<String, ObjMaterial>()
         if (modelPath != null) {
             sourceLines.filter { it.trimStart().startsWith("mtllib ") }.forEach { line ->
                 line.trim().split(Regex("\\s+")).drop(1).forEach { libraryName ->
                     val libraryPath = resolveArchiveUri(modelPath, libraryName)
                     entries[libraryPath]?.let { materialBytes ->
-                        materials.putAll(parseMtl(materialBytes))
+                        materials.putAll(parseMtl(materialBytes, entries, libraryPath))
                     }
                 }
             }
         }
         val vertices = mutableListOf<FloatArray>()
+        val texCoords = mutableListOf<FloatArray>()
         val output = mutableListOf<Float>()
+        val outputTexCoords = mutableListOf<Float>()
+        var hasCompleteTexCoords = true
         var objectName = baseName.ifBlank { "Imported OBJ" }
         var currentMaterialColor: Int? = null
+        var currentMaterialTexture: String? = null
         val meshes = mutableListOf<ImportedMesh>()
         fun flush() {
             if (output.isNotEmpty()) {
-                meshes += ImportedMesh(objectName, output.toList(), materialColor = currentMaterialColor)
+                val expandedUvs = outputTexCoords.takeIf {
+                    hasCompleteTexCoords && it.size == output.size / 3 * 2
+                }?.toList()
+                meshes += ImportedMesh(
+                    name = objectName,
+                    positions = output.toList(),
+                    materialColor = currentMaterialColor,
+                    texCoords = expandedUvs,
+                    baseColorTextureBase64 = currentMaterialTexture
+                )
                 output.clear()
+                outputTexCoords.clear()
+                hasCompleteTexCoords = true
             }
         }
+        fun resolveObjIndex(rawIndex: Int, size: Int): Int =
+            if (rawIndex > 0) rawIndex - 1 else size + rawIndex
+
         sourceLines.forEach { raw ->
             val line = raw.substringBefore('#').trim()
             if (line.isEmpty()) return@forEach
@@ -161,26 +185,50 @@ object ZipModelImporter {
                 "v" -> if (parts.size >= 4) vertices += floatArrayOf(
                     parts[1].toFloat(), parts[2].toFloat(), parts[3].toFloat()
                 )
+                "vt" -> if (parts.size >= 3) texCoords += floatArrayOf(
+                    parts[1].toFloat(), parts[2].toFloat()
+                )
                 "o", "g" -> {
                     flush()
                     objectName = parts.drop(1).joinToString(" ").ifBlank { baseName }
                 }
                 "usemtl" -> {
-                    val nextColor = materials[parts.drop(1).joinToString(" ")]
-                    if (nextColor != currentMaterialColor) {
+                    val material = materials[parts.drop(1).joinToString(" ")]
+                    val nextColor = material?.color
+                    val nextTexture = material?.diffuseTextureBase64
+                    if (nextColor != currentMaterialColor || nextTexture != currentMaterialTexture) {
                         flush()
                         currentMaterialColor = nextColor
+                        currentMaterialTexture = nextTexture
                     }
                 }
                 "f" -> {
+                    data class Corner(val vertexIndex: Int, val texCoordIndex: Int?)
                     val face = parts.drop(1).map { token ->
-                        val rawIndex = token.substringBefore('/').toInt()
-                        if (rawIndex > 0) rawIndex - 1 else vertices.size + rawIndex
+                        val indices = token.split('/')
+                        val vertexRaw = indices.firstOrNull()?.toIntOrNull()
+                            ?: error("OBJ contains an invalid face vertex")
+                        val vertexIndex = resolveObjIndex(vertexRaw, vertices.size)
+                        val texRaw = indices.getOrNull(1)?.takeIf { it.isNotBlank() }?.toIntOrNull()
+                        val texIndex = texRaw?.let { resolveObjIndex(it, texCoords.size) }
+                        require(vertexIndex in vertices.indices && (texIndex == null || texIndex in texCoords.indices)) {
+                            "OBJ contains an invalid face or texture coordinate index"
+                        }
+                        Corner(vertexIndex, texIndex)
                     }
-                    require(face.size >= 3 && face.all { it in vertices.indices }) { "OBJ contains an invalid face" }
+                    require(face.size >= 3) { "OBJ contains an invalid face" }
                     for (i in 1 until face.lastIndex) {
-                        listOf(face[0], face[i], face[i + 1]).forEach { index ->
-                            output.addAll(vertices[index].toList())
+                        listOf(face[0], face[i], face[i + 1]).forEach { corner ->
+                            output.addAll(vertices[corner.vertexIndex].toList())
+                            val uv = corner.texCoordIndex?.let(texCoords::get)
+                            if (uv == null) {
+                                hasCompleteTexCoords = false
+                                outputTexCoords.add(0f)
+                                outputTexCoords.add(0f)
+                            } else {
+                                outputTexCoords.add(uv[0])
+                                outputTexCoords.add(uv[1])
+                            }
                         }
                     }
                 }
@@ -190,21 +238,35 @@ object ZipModelImporter {
         return meshes
     }
 
-    private fun parseMtl(bytes: ByteArray): Map<String, Int> {
-        val materials = linkedMapOf<String, Int>()
+    private fun parseMtl(
+        bytes: ByteArray,
+        entries: Map<String, ByteArray>,
+        materialPath: String
+    ): Map<String, ObjMaterial> {
+        val materials = linkedMapOf<String, ObjMaterial>()
         var currentName: String? = null
         var red = 1f
         var green = 1f
         var blue = 1f
         var alpha = 1f
+        var diffuseMap: String? = null
         fun readFinite(value: String): Float = value.toFloat().also {
             require(it.isFinite()) { "OBJ material contains a non-finite color or alpha value" }
         }
         fun flush() {
             val name = currentName ?: return
             fun channel(value: Float) = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-            materials[name] = (channel(alpha) shl 24) or (channel(red) shl 16) or
+            val color = (channel(alpha) shl 24) or (channel(red) shl 16) or
                 (channel(green) shl 8) or channel(blue)
+            val texture = diffuseMap?.let { mapPath ->
+                val resolved = resolveArchiveUri(materialPath, mapPath)
+                val image = entries[resolved] ?: error("Missing OBJ diffuse texture: $mapPath")
+                require(image.isNotEmpty() && image.size <= MAX_ENTRY_BYTES) {
+                    "OBJ diffuse texture is empty or too large"
+                }
+                encodeBase64(image)
+            }
+            materials[name] = ObjMaterial(color, texture)
         }
         bytes.toString(Charsets.UTF_8).lineSequence().forEach { raw ->
             val line = raw.substringBefore('#').trim()
@@ -215,6 +277,7 @@ object ZipModelImporter {
                     flush()
                     currentName = parts.drop(1).joinToString(" ").ifBlank { null }
                     red = 1f; green = 1f; blue = 1f; alpha = 1f
+                    diffuseMap = null
                 }
                 "Kd" -> if (parts.size >= 4) {
                     red = readFinite(parts[1])
@@ -223,6 +286,11 @@ object ZipModelImporter {
                 }
                 "d" -> if (parts.size >= 2) alpha = readFinite(parts[1])
                 "Tr" -> if (parts.size >= 2) alpha = 1f - readFinite(parts[1])
+                "map_Kd" -> {
+                    val mapName = line.substringAfter("map_Kd").trim()
+                    diffuseMap = mapName.split(Regex("\\s+")).lastOrNull()
+                        ?.removeSurrounding("\"")?.takeIf { it.isNotBlank() }
+                }
             }
         }
         flush()
@@ -384,6 +452,12 @@ object ZipModelImporter {
         val views = root.optJSONArray("bufferViews") ?: error("glTF has no bufferViews")
         val accessors = root.optJSONArray("accessors") ?: error("glTF has no accessors")
         val meshes = root.optJSONArray("meshes") ?: error("glTF has no meshes")
+        val materials = root.optJSONArray("materials")
+        val resolvedTextures = if (materials == null) emptyMap() else
+            (0 until materials.length()).mapNotNull { materialIndex ->
+                resolveGltfMaterialTexture(root, materialIndex, entries, path, buffers, views)
+                    ?.let { materialIndex to it }
+            }.toMap()
         validateSkinAttributeAccessors(nodes, skins, meshes, accessors)
         val output = mutableListOf<ImportedMesh>()
         for (meshIndex in 0 until meshes.length()) {
@@ -399,15 +473,27 @@ object ZipModelImporter {
                 val positionAccessor = attributes.optInt("POSITION", -1)
                 require(positionAccessor >= 0) { "glTF primitive has no POSITION attribute" }
                 val positions = readAccessor(positionAccessor, accessors, views, buffers, 3, 5126)
+                val texCoordAccessor = attributes.optInt("TEXCOORD_0", -1)
+                val sourceTexCoords = if (texCoordAccessor >= 0) {
+                    readTexCoords(texCoordAccessor, accessors, views, buffers)
+                        .also { require(it.size == positions.size / 3 * 2) {
+                            "glTF TEXCOORD_0 count does not match POSITION"
+                        } }
+                } else null
                 val indices = if (primitive.has("indices")) {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
                 } else (0 until positions.size / 3).toList()
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
                 val expanded = mutableListOf<Float>()
+                val expandedTexCoords = if (sourceTexCoords != null) mutableListOf<Float>() else null
                 indices.forEach { index ->
                     require(index in 0 until positions.size / 3) { "glTF index is out of range" }
                     val offset = index * 3
                     expanded += positions[offset]; expanded += positions[offset + 1]; expanded += positions[offset + 2]
+                    sourceTexCoords?.let { uv ->
+                        expandedTexCoords!!.add(uv[index * 2])
+                        expandedTexCoords.add(uv[index * 2 + 1])
+                    }
                 }
                 if (expanded.isNotEmpty()) {
                     val meshName = mesh.optString("name", "Mesh ${meshIndex + 1}")
@@ -417,7 +503,9 @@ object ZipModelImporter {
                         }
                     }.orEmpty()
                     val primitiveName = meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else ""
-                    val materialColor = readGltfMaterialColor(root.optJSONArray("materials"), primitive.optInt("material", -1))
+                    val materialIndex = primitive.optInt("material", -1)
+                    val materialColor = readGltfMaterialColor(materials, materialIndex)
+                    val materialTexture = resolvedTextures[materialIndex]
                     val instances = referencingNodes.ifEmpty { listOf(-1) }
                     instances.forEach { nodeIndex ->
                         val node = if (nodeIndex >= 0) nodes!!.getJSONObject(nodeIndex) else null
@@ -436,7 +524,9 @@ object ZipModelImporter {
                             meshIndex,
                             primitiveIndex,
                             if (nodeIndex >= 0) listOf(nodeIndex) else emptyList(),
-                            materialColor
+                            materialColor,
+                            expandedTexCoords,
+                            materialTexture
                         )
                     }
                 }
@@ -446,6 +536,102 @@ object ZipModelImporter {
     }
 
 
+
+    /** Resolve the glTF PBR baseColorTexture image from URI, data URI, or GLB bufferView. */
+    private fun resolveGltfMaterialTexture(
+        root: JSONObject,
+        materialIndex: Int,
+        entries: Map<String, ByteArray>,
+        modelPath: String,
+        buffers: List<ByteArray>,
+        views: org.json.JSONArray
+    ): String? {
+        val materials = root.optJSONArray("materials") ?: return null
+        if (materialIndex !in 0 until materials.length()) return null
+        val pbr = materials.getJSONObject(materialIndex).optJSONObject("pbrMetallicRoughness") ?: return null
+        val textureInfo = pbr.optJSONObject("baseColorTexture") ?: return null
+        val textures = root.optJSONArray("textures") ?: error("glTF material references a missing textures array")
+        val textureIndex = textureInfo.optInt("index", -1)
+        require(textureIndex in 0 until textures.length()) { "glTF material references an invalid base-color texture" }
+        val imageIndex = textures.getJSONObject(textureIndex).optInt("source", -1)
+        val images = root.optJSONArray("images") ?: error("glTF texture references a missing images array")
+        require(imageIndex in 0 until images.length()) { "glTF texture references an invalid image" }
+        val image = images.getJSONObject(imageIndex)
+        val bytes = when {
+            image.has("uri") -> {
+                val uri = image.getString("uri")
+                if (uri.startsWith("data:")) {
+                    val comma = uri.indexOf(',')
+                    require(comma > 4 && uri.substring(0, comma).contains(";base64")) {
+                        "glTF image data URI must use Base64 encoding"
+                    }
+                    decodeBase64(uri.substring(comma + 1))
+                } else {
+                    val resolved = resolveArchiveUri(modelPath, uri)
+                    entries[resolved] ?: error("Missing glTF image: $uri")
+                }
+            }
+            image.has("bufferView") -> {
+                val viewIndex = image.getInt("bufferView")
+                require(viewIndex in 0 until views.length()) { "glTF image references an invalid bufferView" }
+                val view = views.getJSONObject(viewIndex)
+                val bufferIndex = view.optInt("buffer", -1)
+                require(bufferIndex in buffers.indices) { "glTF image references a missing buffer" }
+                val source = buffers[bufferIndex]
+                val offset = view.optLong("byteOffset", 0L)
+                val length = view.optLong("byteLength", -1L)
+                require(offset >= 0L && length > 0L && offset + length <= source.size.toLong() &&
+                    length <= MAX_ENTRY_BYTES) { "glTF embedded image bufferView is invalid" }
+                source.copyOfRange(offset.toInt(), (offset + length).toInt())
+            }
+            else -> error("glTF image has no URI or bufferView")
+        }
+        require(bytes.isNotEmpty() && bytes.size <= MAX_ENTRY_BYTES) { "glTF image is empty or too large" }
+        return encodeBase64(bytes)
+    }
+
+    /** Read glTF TEXCOORD_0 VEC2 accessors (float or normalized unsigned byte/short). */
+    private fun readTexCoords(
+        index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
+        buffers: List<ByteArray>
+    ): List<Float> {
+        require(index in 0 until accessors.length()) { "glTF TEXCOORD_0 accessor is invalid" }
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC2" && !accessor.has("sparse")) {
+            "glTF TEXCOORD_0 must be a non-sparse VEC2 accessor"
+        }
+        val component = accessor.optInt("componentType")
+        val componentBytes = when (component) { 5121 -> 1; 5123 -> 2; 5126 -> 4; else -> error("Unsupported glTF TEXCOORD_0 component type") }
+        val normalized = accessor.optBoolean("normalized", false)
+        require(component == 5126 || normalized) { "Integer glTF TEXCOORD_0 values must be normalized" }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "glTF TEXCOORD_0 has no valid bufferView" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices) { "glTF TEXCOORD_0 references a missing buffer" }
+        val source = buffers[bufferIndex]
+        val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+        val stride = view.optInt("byteStride", componentBytes * 2)
+        val count = accessor.optInt("count", -1)
+        require(count in 1..2_000_000 && start >= 0L && stride >= componentBytes * 2 &&
+            stride % componentBytes == 0) { "glTF TEXCOORD_0 layout is invalid" }
+        val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
+        return buildList(count * 2) {
+            for (vertex in 0 until count) for (channel in 0..1) {
+                val offset = start + vertex.toLong() * stride + channel * componentBytes
+                require(offset >= 0L && offset + componentBytes <= source.size.toLong()) {
+                    "glTF TEXCOORD_0 exceeds its buffer"
+                }
+                val value = when (component) {
+                    5121 -> (buffer.get(offset.toInt()).toInt() and 0xFF).toFloat() / if (normalized) 255f else 1f
+                    5123 -> (buffer.getShort(offset.toInt()).toInt() and 0xFFFF).toFloat() / if (normalized) 65535f else 1f
+                    else -> buffer.getFloat(offset.toInt())
+                }
+                require(value.isFinite()) { "glTF TEXCOORD_0 contains a non-finite value" }
+                add(value)
+            }
+        }
+    }
 
     private fun readGltfMaterialColor(materials: org.json.JSONArray?, materialIndex: Int): Int? {
         if (materialIndex < 0) return null
