@@ -44,6 +44,26 @@ class ImportedGltfSkinningDecoderTest {
         return JSONObject().put("format","crafts3d-gltf-rig-v1").put("gltf",gltf).toString()
     }
 
+    @Test fun decodesIndexedPrimitiveTriangleOrder() {
+        val wrapper = JSONObject(fixture())
+        val gltf = wrapper.getJSONObject("gltf")
+        val bufferObject = gltf.getJSONArray("buffers").getJSONObject(0)
+        val raw = Base64.getDecoder().decode(bufferObject.getString("uri").substringAfter(','))
+        val expanded = raw + byteArrayOf(2, 1, 0)
+        bufferObject.put("byteLength", expanded.size)
+        bufferObject.put("uri", "data:application/octet-stream;base64," + Base64.getEncoder().encodeToString(expanded))
+        gltf.getJSONArray("bufferViews").put(
+            JSONObject().put("buffer", 0).put("byteOffset", raw.size).put("byteLength", 3)
+        )
+        gltf.getJSONArray("accessors").put(
+            JSONObject().put("bufferView", 4).put("componentType", 5121).put("count", 3).put("type", "SCALAR")
+        )
+        gltf.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives").getJSONObject(0).put("indices", 4)
+
+        val decoded = ImportedGltfSkinningDecoder.decode(wrapper.toString(), 0, 0, 0)
+        assertArrayEquals(intArrayOf(2, 1, 0), decoded.triangleIndices)
+    }
+
     @Test fun decodesBinarySkinAttributesAndInverseBindMatrices() {
         val decoded = ImportedGltfSkinningDecoder.decode(fixture(), 0, 0, 0)
         assertEquals(9, decoded.positions.size)
