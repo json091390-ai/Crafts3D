@@ -14,7 +14,8 @@ data class ImportedMesh(
     val rigDataJson: String? = null,
     val rigAssetId: String? = null,
     val sourceMeshIndex: Int? = null,
-    val sourcePrimitiveIndex: Int? = null
+    val sourcePrimitiveIndex: Int? = null,
+    val sourceNodeIndices: List<Int> = emptyList()
 )
 
 /** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
@@ -309,13 +310,19 @@ object ZipModelImporter {
                 }
                 if (expanded.isNotEmpty()) {
                     val meshName = mesh.optString("name", "Mesh ${meshIndex + 1}")
+                    val referencingNodes = nodes?.let { nodeArray ->
+                        (0 until nodeArray.length()).filter { nodeIndex ->
+                            nodeArray.getJSONObject(nodeIndex).optInt("mesh", -1) == meshIndex
+                        }
+                    }.orEmpty()
                     output += ImportedMesh(
                         meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "",
                         expanded,
                         if (output.isEmpty()) preservedRigData else null,
                         rigAssetId,
                         meshIndex,
-                        primitiveIndex
+                        primitiveIndex,
+                        referencingNodes
                     )
                 }
             }
