@@ -59,5 +59,7 @@ data class SceneObject(
     /** Optional Scene Tree-only parent override; transform parenting remains parentId. */
     val sceneTreeParentOverride: Boolean = false,
     /** Scene Tree parent ID; may refer to a RigJoint when override is true. */
-    val sceneTreeParentId: String? = null
+    val sceneTreeParentId: String? = null,
+    /** Lossless embedded glTF skin, node hierarchy, joint/weight accessors and animation source. */
+    val importedRigDataJson: String? = null
 )
