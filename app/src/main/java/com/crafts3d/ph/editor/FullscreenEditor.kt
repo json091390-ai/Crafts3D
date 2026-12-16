@@ -143,6 +143,7 @@ class FullscreenEditor(
     private var rigJointAxisDrag: RigJointAxisDrag? = null
     private data class RigJointRotationDrag(
         val jointId: String,
+        val isBoneHandle: Boolean,
         val axis: com.crafts3d.ph.input.AxisHit,
         val pivot: com.crafts3d.ph.scene.Vector3,
         var lastVector: com.crafts3d.ph.scene.Vector3
@@ -293,8 +294,9 @@ class FullscreenEditor(
             val linkedParentId = rigSnapshot?.sceneObjectParentId
             if (linkedParentId != null) pendingRigSceneTargetId = linkedParentId
             manualRigParentWorldMatrix = linkedParentId?.let { scene.worldMatrix(it) }
-            if (manualRigViewportEnabled) {
-                renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            if (manualRigViewportEnabled) renderer.setManualRigOverlay(rigSnapshot, manualRigSession.selectedId())
+            if (::transformInspector.isInitialized && manualRigSession.selectedId() != null) {
+                refreshManualRigTransformInspector(rigSnapshot)
             }
             glView.requestRender()
             if (::sceneTree.isInitialized) sceneTree.refresh()
@@ -360,14 +362,15 @@ class FullscreenEditor(
                         rigHandleDrag = null
                         rigJointAxisDrag = null
                         rigJointRotationDrag = null
-                        if (jointAxisHit != null && selectedRigJoint != null &&
+                        if (jointAxisHit != null && (selectedRigJoint != null || selectedBoneHandle != null) &&
                             jointAxisHit.type == com.crafts3d.ph.input.GizmoHandleType.ROTATION_RING &&
                             jointAxisHit.axis != null
                         ) {
                             val axisVector = com.crafts3d.ph.scene.Vector3(
                                 jointAxisHit.worldAxisX, jointAxisHit.worldAxisY, jointAxisHit.worldAxisZ
                             )
-                            val pivot = selectedRigJoint.position
+                            val pivot = selectedBoneHandle?.position ?: selectedRigJoint!!.position
+                            val targetJointId = selectedBoneHandle?.sourceJointId ?: selectedRigJoint!!.id
                             val hit = renderer.screenToPlane(event.x, event.y, pivot, axisVector)
                             val initialVector = hit?.let {
                                 com.crafts3d.ph.scene.Vector3(
@@ -377,7 +380,7 @@ class FullscreenEditor(
                             if (initialVector != null) {
                                 rigTouchCaptured = true
                                 rigJointRotationDrag = RigJointRotationDrag(
-                                    selectedRigJoint.id, jointAxisHit, pivot, initialVector
+                                    targetJointId, selectedBoneHandle != null, jointAxisHit, pivot, initialVector
                                 )
                                 true
                             } else false
@@ -482,13 +485,12 @@ class FullscreenEditor(
                                 kotlin.math.atan2(signed, dot)
                             } else 0f
                             if (currentVector != null) rotationDrag.lastVector = currentVector
-                            val rotated = currentVector != null && manualRigSession.rotateJoint(
-                                rotationDrag.jointId,
-                                rotationDrag.axis.worldAxisX,
-                                rotationDrag.axis.worldAxisY,
-                                rotationDrag.axis.worldAxisZ,
-                                Math.toDegrees(deltaRadians.toDouble()).toFloat()
-                            )
+                            val deltaDegrees = Math.toDegrees(deltaRadians.toDouble()).toFloat()
+                            val rotated = currentVector != null && if (rotationDrag.isBoneHandle) {
+                                manualRigSession.rotateBoneHandle(rotationDrag.jointId, rotationDrag.axis.worldAxisX,
+                                    rotationDrag.axis.worldAxisY, rotationDrag.axis.worldAxisZ, deltaDegrees)
+                            } else manualRigSession.rotateJoint(rotationDrag.jointId, rotationDrag.axis.worldAxisX,
+                                rotationDrag.axis.worldAxisY, rotationDrag.axis.worldAxisZ, deltaDegrees)
                             if (rotated) {
                                 val liveRig = manualRigSession.snapshot()
                                 if (liveRig != null) {

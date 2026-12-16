@@ -781,6 +781,22 @@ class ManualRigSession {
         } else true
     }
 
+    /** Rotates the bound source joint and its descendant branch for a selected Bone Handle. */
+    fun rotateBoneHandle(handleId: String, axisX: Float, axisY: Float, axisZ: Float, degrees: Float): Boolean {
+        if (!axisX.isFinite() || !axisY.isFinite() || !axisZ.isFinite() || !degrees.isFinite()) return false
+        val rig = snapshot() ?: return false
+        val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
+        val source = rig.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
+        val length = kotlin.math.sqrt(axisX * axisX + axisY * axisY + axisZ * axisZ)
+        if (length <= 0.000001f || (source.locked && source.role != RigJointRole.ROOT)) return false
+        val rotation = com.crafts3d.ph.scene.Vector3(
+            source.rotation.x + axisX / length * degrees,
+            source.rotation.y + axisY / length * degrees,
+            source.rotation.z + axisZ / length * degrees
+        )
+        return setJointTransform(source.id, source.position, rotation, source.scale)
+    }
+
     /**
      * Moves an independent Bone Handle as an IK target. FABRIK solves only the
      * bound joint's root ancestry chain; the root stays anchored, segment lengths
