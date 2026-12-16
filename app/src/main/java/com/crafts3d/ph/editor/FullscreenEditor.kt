@@ -1149,6 +1149,7 @@ class FullscreenEditor(
                         require(manualRigSession.setRig(importedRig)) {
                             "Imported skeleton could not be registered in the Crafts3D Rigging System"
                         }
+                        importedRig.rootJoints.firstOrNull()?.let { manualRigSession.select(it.id) }
                     }
                     true
                 }.getOrDefault(false)
@@ -1162,9 +1163,8 @@ class FullscreenEditor(
                 val firstMeshId = added.firstOrNull { id -> scene.getObject(id)?.type == SceneObjectType.OBJECT }
                 (firstMeshId ?: groupId)?.let { scene.selectObject(it) }
                 val activeRig = manualRigSession.snapshot()
-                if (activeRig?.sceneObjectParentId == (groupId ?: firstMeshId) &&
-                    activeRig.joints.any { joint -> joint.id in activeRig.joints.map { it.id } }
-                ) {
+                val importedRigAttached = activeRig?.sceneObjectParentId == (groupId ?: firstMeshId)
+                if (importedRigAttached) {
                     pendingRigSceneTargetId = activeRig.sceneObjectParentId
                     manualRigViewportEnabled = true
                     renderer.setManualRigOverlay(activeRig, manualRigSession.selectedId())
@@ -1174,7 +1174,7 @@ class FullscreenEditor(
                 refreshSelectionState()
                 if (::sceneTree.isInitialized) sceneTree.refresh()
                 glView.requestRender()
-                val rigMessage = if (activeRig?.sceneObjectParentId == (groupId ?: firstMeshId)) {
+                val rigMessage = if (importedRigAttached) {
                     " with editable skeleton"
                 } else ""
                 Toast.makeText(context, "Imported ${meshes.size} mesh${if (meshes.size == 1) "" else "es"}$rigMessage", Toast.LENGTH_LONG).show()
