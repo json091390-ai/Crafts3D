@@ -158,4 +158,27 @@ class ZipModelImporterTest {
         }.exceptionOrNull()
         assertTrue(failure?.message?.contains("unsafe file path") == true)
     }
+
+    @Test
+    fun importsExtractedGltfFolderWithRelativeSidecarBuffer() {
+        val gltf = """{
+            "asset":{"version":"2.0"},
+            "buffers":[{"uri":"mesh.bin","byteLength":36}],
+            "bufferViews":[{"buffer":0,"byteLength":36}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+            "meshes":[{"name":"Folder Model","primitives":[{"attributes":{"POSITION":0}}]}],
+            "nodes":[{"name":"ModelNode","mesh":0,"translation":[4,0,0]}]
+        }"""
+        val imported = ZipModelImporter.readAssets(
+            mapOf(
+                "character/model.gltf" to gltf.toByteArray(Charsets.UTF_8),
+                "character/mesh.bin" to ByteArray(36)
+            )
+        )
+
+        assertEquals(1, imported.size)
+        assertEquals("Folder Model", imported.single().name)
+        assertEquals(4f, imported.single().positions[0], 0.0001f)
+        assertEquals(listOf(0), imported.single().sourceNodeIndices)
+    }
 }
