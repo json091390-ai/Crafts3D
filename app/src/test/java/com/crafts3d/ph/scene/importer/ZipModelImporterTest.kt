@@ -86,6 +86,24 @@ class ZipModelImporterTest {
     }
 
     @Test
+    fun rejectsSparseGltfVertexAccessorInsteadOfMisreadingIt() {
+        val gltf = """{
+            "asset":{"version":"2.0"},
+            "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAA","byteLength":12}],
+            "bufferViews":[{"buffer":0,"byteLength":12}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"VEC3","sparse":{"count":1}}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]
+        }"""
+        val failure = runCatching {
+            ZipModelImporter.readDocument(
+                ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
+                "sparse.gltf"
+            )
+        }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("unsupported normalized or sparse") == true)
+    }
+
+    @Test
     fun rejectsZipPathTraversal() {
         val failure = runCatching {
             ZipModelImporter.read(ByteArrayInputStream(zip("../outside.obj" to "not allowed")))
