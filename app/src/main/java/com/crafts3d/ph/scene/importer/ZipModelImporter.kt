@@ -221,7 +221,7 @@ object ZipModelImporter {
     /** Resolve a glTF relative URI inside its ZIP root, checking decoded path segments too. */
     private fun resolveArchiveUri(modelPath: String, uri: String): String {
         require(uri.isNotBlank() && !uri.startsWith("/") &&
-            !uri.contains('\\\\') && !uri.contains('?') && !uri.contains('#') &&
+            !uri.contains('\\') && !uri.contains('?') && !uri.contains('#') &&
             !Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(uri)
         ) { "glTF references an unsafe buffer path" }
         val decoded = uri.split('/').map { segment ->
@@ -229,7 +229,7 @@ object ZipModelImporter {
         }
         require(decoded.all { segment ->
             segment.isNotBlank() && segment != "." && segment != ".." &&
-                !segment.contains('/') && !segment.contains('\\\\') &&
+                !segment.contains('/') && !segment.contains('\\') &&
                 !segment.contains(':') && segment.none { it == 0.toChar() }
         }) { "glTF references an unsafe buffer path" }
         val parent = modelPath.substringBeforeLast('/', "")
