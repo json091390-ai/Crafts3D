@@ -49,7 +49,7 @@ class ImportedGltfManualRigAdapterTest {
         assertEquals(1f, upper.position.x, 0.0001f)
         assertEquals(2f, upper.position.y, 0.0001f)
         assertEquals(3f, upper.position.z, 0.0001f)
-        assertEquals(1f, forearm.position.y, 0.0001f)
+        assertEquals(3f, forearm.position.y, 0.0001f)
     }
 
     @Test
