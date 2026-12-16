@@ -83,7 +83,10 @@ object SceneProjectCodec {
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
                 .put("sceneTreeParentOverride", item.sceneTreeParentOverride)
                 .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL)
-                .put("importedRigDataJson", item.importedRigDataJson ?: JSONObject.NULL))
+                .put("importedRigDataJson", item.importedRigDataJson ?: JSONObject.NULL)
+                .put("importedRigAssetId", item.importedRigAssetId ?: JSONObject.NULL)
+                .put("importedGltfMeshIndex", item.importedGltfMeshIndex ?: JSONObject.NULL)
+                .put("importedGltfPrimitiveIndex", item.importedGltfPrimitiveIndex ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -177,9 +180,23 @@ object SceneProjectCodec {
                         ) return null
                         source
                     }
+                },
+                importedRigAssetId = item.opt("importedRigAssetId").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
+                },
+                importedGltfMeshIndex = item.opt("importedGltfMeshIndex").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else (value as? Int)?.also { if (it < 0) return null } ?: return null
+                },
+                importedGltfPrimitiveIndex = item.opt("importedGltfPrimitiveIndex").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else (value as? Int)?.also { if (it < 0) return null } ?: return null
                 }
             )
         }
+        if (restored.any { item ->
+                (item.importedRigDataJson != null && item.importedRigAssetId.isNullOrBlank()) ||
+                    ((item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null) && item.importedRigAssetId.isNullOrBlank()) ||
+                    (item.importedRigAssetId == null && (item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null))
+            }) return null
         if (restored.map { it.id }.distinct().size != restored.size) return null
         if (restored.any {
                 it.id.isBlank() || it.name.isBlank() || it.parentId == it.id ||
