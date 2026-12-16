@@ -55,6 +55,18 @@ object ImportedGltfSkinningPoseEvaluator {
                 // Non-joint intermediary nodes must retain matrix-authored affine
                 // transforms too; rebuilding from extracted TRS drops shear.
                 multiply(parentWorld, composeNodeLocal(node))
+            } else if (joint.bindWorldMatrix.size == 16 && joint.bindPoseMatrix.size == 16) {
+                // Apply the editable world-space TRS delta to the exact imported
+                // affine bind matrix. This preserves shear and other matrix-authored
+                // residuals while allowing the joint to move, rotate, and scale.
+                val currentPose = composeTrs(
+                    joint.position,
+                    eulerDegreesToQuaternion(joint.rotation),
+                    joint.scale
+                )
+                val bindPose = joint.bindPoseMatrix.toFloatArray()
+                val bindWorld = joint.bindWorldMatrix.toFloatArray()
+                multiply(multiply(currentPose, invert(bindPose)), bindWorld)
             } else {
                 composeTrs(joint.position, eulerDegreesToQuaternion(joint.rotation), joint.scale)
             }
