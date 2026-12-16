@@ -45,7 +45,7 @@ class Renderer3D(
     // positions are refreshed when the immutable ManualRig snapshot changes.
     private val importedRigStructures = HashMap<String, ImportedGltfRigStructure>()
     private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
-    private val importedSkinnedPositions = HashMap<String, Pair<Int, FloatArray>>()
+    private val importedSkinnedPositions = HashMap<String, Pair<Int, List<Float>>>()
     private val importedSkinningFailures = HashSet<String>()
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
@@ -1864,20 +1864,23 @@ class Renderer3D(
                     expanded[outputOffset + 1] = scenePositions[sourceOffset + 1]
                     expanded[outputOffset + 2] = scenePositions[sourceOffset + 2]
                 }
-                importedSkinnedPositions[poseKey] = rigRevision to expanded
+                // Create the boxed List view once per pose. Both the visible and
+                // shadow passes reuse this immutable cached view on subsequent frames.
+                val expandedList = expanded.asList()
+                importedSkinnedPositions[poseKey] = rigRevision to expandedList
                 // Keep the GL-thread cache bounded when many imported assets are opened.
                 if (importedSkinnedPositions.size > 48) {
                     val oldest = importedSkinnedPositions.keys.firstOrNull { it != poseKey }
                     if (oldest != null) importedSkinnedPositions.remove(oldest)
                 }
-                expanded
+                expandedList
             } catch (failure: Exception) {
                 val failureKey = "$poseKey:$rigRevision"
                 if (importedSkinningFailures.add(failureKey)) Log.w("Crafts3D-Skin", "Unable to evaluate imported skin pose", failure)
                 return null
             }
         }
-        return deformed.asList()
+        return deformed
     }
 
     /** Hit-test the active Move gizmo at the currently selected rig joint. */
