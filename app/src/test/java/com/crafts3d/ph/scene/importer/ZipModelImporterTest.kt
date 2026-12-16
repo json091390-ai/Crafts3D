@@ -61,6 +61,41 @@ class ZipModelImporterTest {
     }
 
     @Test
+    fun importsObjDiffuseTextureAndExpandedTextureCoordinatesFromZip() {
+        val obj = """
+            mtllib character.mtl
+            o Textured Character
+            v 0 0 0
+            v 1 0 0
+            v 1 1 0
+            v 0 1 0
+            vt 0 0
+            vt 1 0
+            vt 1 1
+            vt 0 1
+            usemtl Skin
+            f 1/1 2/2 3/3 4/4
+        """.trimIndent()
+        val mtl = """
+            newmtl Skin
+            Kd 1 1 1
+            map_Kd textures/albedo.png
+        """.trimIndent()
+        val texture = "sample-image-bytes"
+        val imported = ZipModelImporter.read(ByteArrayInputStream(zip(
+            "models/character.obj" to obj,
+            "models/character.mtl" to mtl,
+            "models/textures/albedo.png" to texture
+        ))).single()
+        assertEquals(36, imported.positions.size)
+        assertEquals(
+            listOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 0f, 1f, 1f, 0f, 1f),
+            imported.texCoords
+        )
+        assertEquals(java.util.Base64.getEncoder().encodeToString(texture.toByteArray()), imported.baseColorTextureBase64)
+    }
+
+    @Test
     fun importsObjQuadFromZipAsTwoTriangles() {
         val obj = """
             o Test Plane
