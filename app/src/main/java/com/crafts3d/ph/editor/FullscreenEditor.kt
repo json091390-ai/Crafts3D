@@ -83,7 +83,8 @@ class FullscreenEditor(
     context: Context,
     private val onSaveRequested: (String) -> Unit = {},
     private val onLoadRequested: () -> Unit = {},
-    private val onImportModelRequested: () -> Unit = {}
+    private val onImportModelRequested: () -> Unit = {},
+    private val onImportModelFolderRequested: () -> Unit = {}
 ) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
@@ -2899,6 +2900,9 @@ class FullscreenEditor(
         ).apply { topMargin = dp(6) })
         saveLoadContent.addView(projectActionButton("IMPORT ZIP / MODEL", "Import OBJ, GLB, glTF or ZIP model") {
             requestImportModel()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
+        saveLoadContent.addView(projectActionButton("IMPORT EXTRACTED FOLDER", "Import an extracted model folder with glTF sidecar files") {
+            onImportModelFolderRequested()
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
         panel.addView(saveLoadContent)
         return panel
