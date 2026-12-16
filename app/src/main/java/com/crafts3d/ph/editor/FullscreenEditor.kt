@@ -1211,7 +1211,7 @@ class FullscreenEditor(
                         type = SceneObjectType.OBJECT,
                         parentId = groupId,
                         meshPositions = mesh.positions,
-                        materialColor = 0xFF6699CC.toInt(),
+                        materialColor = mesh.materialColor ?: 0xFF6699CC.toInt(),
                         importedRigDataJson = mesh.rigDataJson,
                         importedRigAssetId = mesh.rigAssetId,
                         importedGltfMeshIndex = mesh.sourceMeshIndex,
