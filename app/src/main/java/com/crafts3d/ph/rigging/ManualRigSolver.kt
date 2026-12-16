@@ -84,16 +84,19 @@ object ManualRigSolver {
         val originalById = rig.joints.associateBy { it.id }
         val chainIndexById = chain.indices.associateBy { chain[it].id }
 
-        // A glTF joint's world orientation controls its outgoing child branch.
-        // Keep the locked anchor fixed; derive each movable chain joint's delta from
-        // its own outgoing segment (joint -> child), not its incoming segment.
+        // Each movable joint owns the orientation of its child branch. Interior
+        // joints follow their outgoing segment; the selected end joint follows its
+        // incoming segment so attached hands/fingers rotate with the forearm.
+        // The locked anchor at index 0 is never rotated.
         val rotationDeltaByChainIndex = mutableMapOf<Int, FloatArray>()
-        for (index in 1 until chain.lastIndex) {
+        for (index in 1..chain.lastIndex) {
             val joint = chain[index]
             if (!joint.locked) {
+                val segmentStart = if (index == chain.lastIndex) index - 1 else index
+                val segmentEnd = segmentStart + 1
                 rotationDeltaByChainIndex[index] = shortestArcQuaternion(
-                    subtract(chain[index + 1].position, chain[index].position),
-                    subtract(points[index + 1], points[index])
+                    subtract(chain[segmentEnd].position, chain[segmentStart].position),
+                    subtract(points[segmentEnd], points[segmentStart])
                 ) ?: continue
             }
         }
