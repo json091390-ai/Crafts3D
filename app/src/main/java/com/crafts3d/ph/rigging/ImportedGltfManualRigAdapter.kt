@@ -76,7 +76,9 @@ object ImportedGltfManualRigAdapter {
                 role = role,
                 locked = role == RigJointRole.ROOT,
                 rotation = quaternionToEulerDegrees(world.rotation),
-                scale = world.scale
+                scale = world.scale,
+                bindWorldMatrix = world.matrix.toList(),
+                bindPoseMatrix = world.bindPoseMatrix.toList()
             )
         }
         val rig = ManualRig(
@@ -89,7 +91,13 @@ object ImportedGltfManualRigAdapter {
         return rig
     }
 
-    private data class WorldTransform(val translation: Vector3, val rotation: FloatArray, val scale: Vector3)
+    private data class WorldTransform(
+        val translation: Vector3,
+        val rotation: FloatArray,
+        val scale: Vector3,
+        val matrix: FloatArray,
+        val bindPoseMatrix: FloatArray
+    )
 
     /**
      * Compose the exact authored column-major matrices (or generated TRS matrices)
@@ -139,26 +147,44 @@ object ImportedGltfManualRigAdapter {
         }
     }
 
+    /**
+     * QR-decomposes the linear part into an editable orthonormal TRS reference.
+     * Any upper-triangular shear residual remains in matrix and is never discarded:
+     * the skinning evaluator applies pose deltas to this exact bind-world matrix.
+     */
     private fun decomposeWorld(m: FloatArray): WorldTransform {
         require(m.size == 16 && m.all { it.isFinite() } &&
             kotlin.math.abs(m[3]) < 1e-5f && kotlin.math.abs(m[7]) < 1e-5f &&
             kotlin.math.abs(m[11]) < 1e-5f && kotlin.math.abs(m[15]-1f) < 1e-5f) {
             "Imported glTF joint world matrix is invalid"
         }
-        fun length(x: Float,y: Float,z: Float)=sqrt(x*x+y*y+z*z)
-        var sx=length(m[0],m[1],m[2]); val sy=length(m[4],m[5],m[6]); val sz=length(m[8],m[9],m[10])
-        require(sx>1e-6f && sy>1e-6f && sz>1e-6f) { "Imported glTF joint has a zero world scale" }
-        val det=m[0]*(m[5]*m[10]-m[9]*m[6])-m[4]*(m[1]*m[10]-m[9]*m[2])+m[8]*(m[1]*m[6]-m[5]*m[2])
-        if (det < 0f) sx = -sx
-        val r00=m[0]/sx; val r10=m[1]/sx; val r20=m[2]/sx
-        val r01=m[4]/sy; val r11=m[5]/sy; val r21=m[6]/sy
-        val r02=m[8]/sz; val r12=m[9]/sz; val r22=m[10]/sz
-        val d01=r00*r01+r10*r11+r20*r21
-        val d02=r00*r02+r10*r12+r20*r22
-        val d12=r01*r02+r11*r12+r21*r22
-        require(kotlin.math.abs(d01)<1e-4f && kotlin.math.abs(d02)<1e-4f && kotlin.math.abs(d12)<1e-4f) {
-            "Imported glTF joint world transform contains shear; this rig representation cannot preserve it safely"
-        }
+        fun dot(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float) =
+            ax*bx + ay*by + az*bz
+        fun length(x: Float, y: Float, z: Float) = sqrt(x*x + y*y + z*z)
+        val sx = length(m[0],m[1],m[2])
+        require(sx > 1e-6f) { "Imported glTF joint has a zero world scale" }
+        val x0=m[0]/sx; val x1=m[1]/sx; val x2=m[2]/sx
+        val projection=dot(x0,x1,x2,m[4],m[5],m[6])
+        val yRaw0=m[4]-x0*projection
+        val yRaw1=m[5]-x1*projection
+        val yRaw2=m[6]-x2*projection
+        val sy=length(yRaw0,yRaw1,yRaw2)
+        require(sy > 1e-6f) { "Imported glTF joint has a singular world transform" }
+        val y0=yRaw0/sy; val y1=yRaw1/sy; val y2=yRaw2/sy
+        var z0=x1*y2-x2*y1
+        var z1=x2*y0-x0*y2
+        var z2=x0*y1-x1*y0
+        val zLength=length(z0,z1,z2)
+        require(zLength > 1e-6f) { "Imported glTF joint has a singular world transform" }
+        z0/=zLength; z1/=zLength; z2/=zLength
+        val sz=dot(z0,z1,z2,m[8],m[9],m[10])
+        require(kotlin.math.abs(sz) > 1e-6f) { "Imported glTF joint has a zero world scale" }
+
+        // Rotation columns are orthonormal by construction; signed Z scale
+        // carries reflections while the exact shear remains in the bind matrix.
+        val r00=x0; val r10=x1; val r20=x2
+        val r01=y0; val r11=y1; val r21=y2
+        val r02=z0; val r12=z1; val r22=z2
         val trace=r00+r11+r22
         val q=FloatArray(4)
         if (trace>0f) {
@@ -171,7 +197,23 @@ object ImportedGltfManualRigAdapter {
             val f=sqrt(1f+r22-r00-r11)*2f; q[3]=(r10-r01)/f; q[0]=(r02+r20)/f; q[1]=(r12+r21)/f; q[2]=0.25f*f
         }
         val normalized=normalizeQuaternion(q)
-        return WorldTransform(Vector3(m[12],m[13],m[14]),normalized,Vector3(sx,sy,sz))
+        val translation=Vector3(m[12],m[13],m[14])
+        val scale=Vector3(sx,sy,sz)
+        val bindPose=composeTrs(translation,normalized,scale)
+        return WorldTransform(translation,normalized,scale,m.copyOf(),bindPose)
+    }
+
+    private fun composeTrs(translation: Vector3, q: FloatArray, scale: Vector3): FloatArray {
+        val x=q[0]; val y=q[1]; val z=q[2]; val w=q[3]
+        val xx=x*x; val yy=y*y; val zz=z*z
+        val xy=x*y; val xz=x*z; val yz=y*z
+        val wx=w*x; val wy=w*y; val wz=w*z
+        return identity().apply {
+            this[0]=(1f-2f*(yy+zz))*scale.x; this[1]=(2f*(xy+wz))*scale.x; this[2]=(2f*(xz-wy))*scale.x
+            this[4]=(2f*(xy-wz))*scale.y; this[5]=(1f-2f*(xx+zz))*scale.y; this[6]=(2f*(yz+wx))*scale.y
+            this[8]=(2f*(xz+wy))*scale.z; this[9]=(2f*(yz-wx))*scale.z; this[10]=(1f-2f*(xx+yy))*scale.z
+            this[12]=translation.x; this[13]=translation.y; this[14]=translation.z
+        }
     }
 
     private fun multiply(a: FloatArray,b: FloatArray): FloatArray {
