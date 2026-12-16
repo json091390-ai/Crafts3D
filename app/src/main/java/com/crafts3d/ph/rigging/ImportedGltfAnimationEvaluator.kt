@@ -71,7 +71,7 @@ object ImportedGltfAnimationEvaluator {
             val components = if (path == "rotation") 4 else 3
             val output = readAccessor(gltf, buffers, sampler.optInt("output", -1), if (components == 4) "VEC4" else "VEC3")
             require(times.count > 0 && times.values.all { it.isFinite() } &&
-                times.values.zipWithNext().all { (a, b) -> b > a }) {
+                (1 until times.values.size).all { index -> times.values[index] > times.values[index - 1] }) {
                 "Animation input times must be finite and strictly increasing"
             }
             val interpolation = sampler.optString("interpolation", "LINEAR")
