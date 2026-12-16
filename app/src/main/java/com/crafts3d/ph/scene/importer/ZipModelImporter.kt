@@ -243,18 +243,28 @@ object ZipModelImporter {
     ): List<Float> {
         val accessor = accessors.getJSONObject(index)
         require(accessor.optString("type") == "VEC3" && accessor.optInt("componentType") == expectedType)
-        val view = views.getJSONObject(accessor.getInt("bufferView"))
-        val source = buffers[view.getInt("buffer")]
-        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        require(!accessor.optBoolean("normalized") && !accessor.has("sparse")) {
+            "glTF uses an unsupported normalized or sparse vertex accessor"
+        }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "glTF vertex accessor has no valid bufferView" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices) { "glTF vertex accessor references a missing buffer" }
+        val source = buffers[bufferIndex]
+        val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
         val stride = view.optInt("byteStride", expectedComponents * 4)
         val count = accessor.getInt("count")
-        require(count > 0 && count <= 2_000_000 && stride >= expectedComponents * 4)
+        require(count in 1..2_000_000 && stride >= expectedComponents * 4 && stride % 4 == 0)
+        require(start >= 0L)
         val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
         val result = ArrayList<Float>(count * expectedComponents)
-        for (i in 0 until count) for (c in 0 until expectedComponents) {
-            val offset = start + i * stride + c * 4
-            require(offset >= 0 && offset + 4 <= source.size)
-            result += buffer.getFloat(offset)
+        for (i in 0 until count) for (component in 0 until expectedComponents) {
+            val offset = start + i.toLong() * stride + component * 4L
+            require(offset >= 0L && offset + 4L <= source.size.toLong()) {
+                "glTF vertex accessor exceeds its buffer"
+            }
+            result += buffer.getFloat(offset.toInt())
         }
         return result
     }
@@ -264,23 +274,30 @@ object ZipModelImporter {
         buffers: List<ByteArray>
     ): List<Int> {
         val accessor = accessors.getJSONObject(index)
-        require(accessor.optString("type") == "SCALAR")
+        require(accessor.optString("type") == "SCALAR" && !accessor.optBoolean("normalized") &&
+            !accessor.has("sparse")) { "glTF uses an unsupported index accessor" }
         val component = accessor.optInt("componentType")
         val size = when (component) { 5121 -> 1; 5123 -> 2; 5125 -> 4; else -> error("Unsupported glTF index type") }
-        val view = views.getJSONObject(accessor.getInt("bufferView"))
-        val source = buffers[view.getInt("buffer")]
-        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "glTF index accessor has no valid bufferView" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices) { "glTF index accessor references a missing buffer" }
+        val source = buffers[bufferIndex]
+        val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
         val stride = view.optInt("byteStride", size)
         val count = accessor.getInt("count")
-        require(count > 0 && count <= 6_000_000 && stride >= size)
+        require(count in 1..6_000_000 && stride >= size && start >= 0L)
         val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
         return (0 until count).map { i ->
-            val offset = start + i * stride
-            require(offset >= 0 && offset + size <= source.size)
+            val offset = start + i.toLong() * stride
+            require(offset >= 0L && offset + size <= source.size.toLong()) {
+                "glTF index accessor exceeds its buffer"
+            }
             when (component) {
-                5121 -> buffer.get(offset).toInt() and 0xFF
-                5123 -> buffer.getShort(offset).toInt() and 0xFFFF
-                else -> buffer.getInt(offset)
+                5121 -> buffer.get(offset.toInt()).toInt() and 0xFF
+                5123 -> buffer.getShort(offset.toInt()).toInt() and 0xFFFF
+                else -> buffer.getInt(offset.toInt())
             }
         }
     }
