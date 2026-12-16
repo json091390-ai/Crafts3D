@@ -1016,7 +1016,9 @@ class FullscreenEditor(
         } ?: return
         val assetId = rigOwner.importedRigAssetId ?: return
         val metadata = rigOwner.importedRigDataJson ?: return
-        val structure = runCatching { ImportedGltfRigDecoder.decode(metadata) }.getOrNull() ?: return
+        val structure = runCatching {
+            importedAnimationStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
+        }.getOrNull() ?: return
         if (structure.animationNames.isEmpty()) return
         val pose = runCatching {
             com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
@@ -1074,6 +1076,9 @@ class FullscreenEditor(
 
     /** Ask Android's document picker to select an OBJ, GLB, glTF, or ZIP model. */
     fun requestImportModel() = onImportModelRequested()
+
+    private val importedAnimationStructures =
+        mutableMapOf<String, com.crafts3d.ph.rigging.ImportedGltfRigStructure>()
 
     private data class PreparedModelImport(
         val meshes: List<com.crafts3d.ph.scene.importer.ImportedMesh>,
