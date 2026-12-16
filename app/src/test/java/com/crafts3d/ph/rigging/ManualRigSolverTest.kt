@@ -105,6 +105,39 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun movableSideBranchRotatesWithItsParentInsteadOfOnlyTranslating() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
+        val shoulder = base.joints.single { it.name == "Shoulder" }
+        val withWrist = base.appendJointTo(shoulder.id, Vector3(0f, 2f, 0f), "Wrist")!!
+        val wrist = withWrist.joints.single { it.name == "Wrist" }
+        val withBranch = withWrist.appendJointTo(shoulder.id, Vector3(1f, 1f, 0f), "Side Branch")!!
+        val branch = withBranch.joints.single { it.name == "Side Branch" }
+        val complete = withBranch.appendJointTo(branch.id, Vector3(2f, 1f, 0f), "Side Tip")!!
+        val tip = complete.joints.single { it.name == "Side Tip" }
+        val beforeBranch = branch.position
+        val beforeTip = tip.position
+        val beforeShoulder = shoulder.position
+
+        val result = ManualRigSolver.solveToTarget(
+            complete, wrist.id, Vector3(1f, 1.5f, 0f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val afterShoulder = solved.joints.single { it.id == shoulder.id }.position
+        val afterBranch = solved.joints.single { it.id == branch.id }.position
+        val afterTip = solved.joints.single { it.id == tip.id }.position
+        assertTrue(distance(afterBranch, afterShoulder) > 0.999f)
+        assertTrue(distance(afterBranch, afterShoulder) < 1.001f)
+        assertTrue(distance(afterTip, afterBranch) > 0.999f)
+        assertTrue(distance(afterTip, afterBranch) < 1.001f)
+        assertTrue(distance(beforeBranch, afterBranch) > 0.0001f)
+        assertTrue(distance(beforeTip, afterTip) > 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
     fun lockedSideBranchAndItsDescendantsStayFixedDuringIkSolve() {
         val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
             .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
