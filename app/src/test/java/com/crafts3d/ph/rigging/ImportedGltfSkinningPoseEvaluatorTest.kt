@@ -37,6 +37,48 @@ class ImportedGltfSkinningPoseEvaluatorTest {
         return Triple(skinning,structure,rig)
     }
 
+    @Test
+    fun exactShearedBindMatrixKeepsWeightedVerticesUnchangedAtBindPose() {
+        val shear = listOf(
+            1f,0f,0f,0f,
+            0.5f,1f,0f,0f,
+            0f,0f,1f,0f,
+            0f,0f,0f,1f
+        )
+        val inverseShear = floatArrayOf(
+            1f,0f,0f,0f,
+            -0.5f,1f,0f,0f,
+            0f,0f,1f,0f,
+            0f,0f,0f,1f
+        )
+        val positions = floatArrayOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f)
+        val skinning = ImportedGltfSkinningData(
+            positions = positions,
+            jointIndices = IntArray(12) { if (it % 4 == 0) 0 else 0 },
+            jointWeights = FloatArray(12) { if (it % 4 == 0) 1f else 0f },
+            inverseBindMatrices = listOf(inverseShear),
+            jointCount = 1
+        )
+        val structure = ImportedGltfRigStructure(
+            nodes = listOf(
+                ImportedGltfNode(0,"Mesh",null,Vector3(),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),0,0),
+                ImportedGltfNode(
+                    1,"ShearedRoot",null,Vector3(),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),
+                    null,null,localMatrix=shear
+                )
+            ),
+            skins = listOf(ImportedGltfSkin(0,"ShearedSkin",listOf(1),1,null)),
+            animationNames = emptyList()
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(structure,0,assetId)
+
+        val result = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning,structure,0,0,rig,assetId
+        )
+
+        assertArrayEquals(positions,result,0.0002f)
+    }
+
     @Test fun bindPoseKeepsImportedVerticesUnchanged() {
         val (skinning,structure,rig)=fixture(Vector3())
         val result=ImportedGltfSkinningPoseEvaluator.deformToScenePositions(skinning,structure,0,0,rig,assetId)
