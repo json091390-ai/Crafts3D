@@ -142,7 +142,7 @@ object ImportedGltfManualRigAdapter {
         fun length(x: Float,y: Float,z: Float)=sqrt(x*x+y*y+z*z)
         var sx=length(m[0],m[1],m[2]); val sy=length(m[4],m[5],m[6]); val sz=length(m[8],m[9],m[10])
         require(sx>1e-6f && sy>1e-6f && sz>1e-6f) { "Imported glTF joint has a zero world scale" }
-        val det=m[0]*(m[5]*m[10]-m[9]*m[6])-m[4]*(m[1]*m[10]-m[9]*m[2])+m[8]*(m[1]*m[6]-m[5]*m[4])
+        val det=m[0]*(m[5]*m[10]-m[9]*m[6])-m[4]*(m[1]*m[10]-m[9]*m[2])+m[8]*(m[1]*m[6]-m[5]*m[2])
         if (det < 0f) sx = -sx
         val r00=m[0]/sx; val r10=m[1]/sx; val r20=m[2]/sx
         val r01=m[4]/sy; val r11=m[5]/sy; val r21=m[6]/sy
