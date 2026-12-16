@@ -98,10 +98,15 @@ object ImportedGltfRigDecoder {
 
         val nodes = (0 until nodesJson.length()).map { index ->
             val node = nodesJson.getJSONObject(index)
-            require(!node.has("matrix")) { "glTF matrix-authored nodes are not supported for editable rig conversion yet" }
-            val translation = node.optFloatArray("translation", 3, floatArrayOf(0f, 0f, 0f))
-            val rotation = node.optFloatArray("rotation", 4, floatArrayOf(0f, 0f, 0f, 1f))
-            val scale = node.optFloatArray("scale", 3, floatArrayOf(1f, 1f, 1f))
+            val (translation, rotation, scale) = if (node.has("matrix")) {
+                node.readMatrixTransform()
+            } else {
+                Triple(
+                    node.optFloatArray("translation", 3, floatArrayOf(0f, 0f, 0f)),
+                    node.optFloatArray("rotation", 4, floatArrayOf(0f, 0f, 0f, 1f)),
+                    node.optFloatArray("scale", 3, floatArrayOf(1f, 1f, 1f))
+                )
+            }
             require((translation + rotation + scale).all { it.isFinite() }) {
                 "glTF node contains a non-finite transform"
             }
@@ -134,6 +139,75 @@ object ImportedGltfRigDecoder {
             animations.getJSONObject(index).optString("name", "Animation ${index + 1}")
         }
         return ImportedGltfRigStructure(nodes, skins, animationNames)
+    }
+
+
+    /**
+     * Decomposes a glTF column-major node matrix into TRS. Sheared matrices are
+     * rejected because the current ManualRig model cannot represent shear safely.
+     */
+    private fun JSONObject.readMatrixTransform(): Triple<FloatArray, FloatArray, FloatArray> {
+        require(!has("translation") && !has("rotation") && !has("scale")) {
+            "glTF node cannot define both matrix and TRS transforms"
+        }
+        val matrix = getJSONArray("matrix")
+        require(matrix.length() == 16) { "glTF node matrix must contain 16 values" }
+        val m = FloatArray(16) { matrix.getDouble(it).toFloat() }
+        require(m.all { it.isFinite() } && kotlin.math.abs(m[3]) < 1e-5f &&
+            kotlin.math.abs(m[7]) < 1e-5f && kotlin.math.abs(m[11]) < 1e-5f &&
+            kotlin.math.abs(m[15] - 1f) < 1e-5f) {
+            "glTF node matrix is invalid"
+        }
+        fun length(x: Float, y: Float, z: Float) = kotlin.math.sqrt(x*x + y*y + z*z)
+        var sx = length(m[0], m[1], m[2])
+        val sy = length(m[4], m[5], m[6])
+        val sz = length(m[8], m[9], m[10])
+        require(sx > 1e-6f && sy > 1e-6f && sz > 1e-6f) {
+            "glTF node matrix has a zero scale"
+        }
+        val determinant =
+            m[0] * (m[5] * m[10] - m[9] * m[6]) -
+            m[4] * (m[1] * m[10] - m[9] * m[2]) +
+            m[8] * (m[1] * m[6] - m[5] * m[2])
+        if (determinant < 0f) sx = -sx
+        val r00 = m[0] / sx; val r10 = m[1] / sx; val r20 = m[2] / sx
+        val r01 = m[4] / sy; val r11 = m[5] / sy; val r21 = m[6] / sy
+        val r02 = m[8] / sz; val r12 = m[9] / sz; val r22 = m[10] / sz
+        val dot01 = r00*r01 + r10*r11 + r20*r21
+        val dot02 = r00*r02 + r10*r12 + r20*r22
+        val dot12 = r01*r02 + r11*r12 + r21*r22
+        require(kotlin.math.abs(dot01) < 1e-4f && kotlin.math.abs(dot02) < 1e-4f &&
+            kotlin.math.abs(dot12) < 1e-4f) {
+            "glTF node matrix contains shear that Manual Rig cannot represent"
+        }
+        val trace = r00 + r11 + r22
+        val q = FloatArray(4)
+        if (trace > 0f) {
+            val factor = kotlin.math.sqrt(trace + 1f) * 2f
+            q[3] = 0.25f * factor
+            q[0] = (r21 - r12) / factor
+            q[1] = (r02 - r20) / factor
+            q[2] = (r10 - r01) / factor
+        } else if (r00 > r11 && r00 > r22) {
+            val factor = kotlin.math.sqrt(1f + r00 - r11 - r22) * 2f
+            q[3] = (r21 - r12) / factor
+            q[0] = 0.25f * factor
+            q[1] = (r01 + r10) / factor
+            q[2] = (r02 + r20) / factor
+        } else if (r11 > r22) {
+            val factor = kotlin.math.sqrt(1f + r11 - r00 - r22) * 2f
+            q[3] = (r02 - r20) / factor
+            q[0] = (r01 + r10) / factor
+            q[1] = 0.25f * factor
+            q[2] = (r12 + r21) / factor
+        } else {
+            val factor = kotlin.math.sqrt(1f + r22 - r00 - r11) * 2f
+            q[3] = (r10 - r01) / factor
+            q[0] = (r02 + r20) / factor
+            q[1] = (r12 + r21) / factor
+            q[2] = 0.25f * factor
+        }
+        return Triple(floatArrayOf(m[12], m[13], m[14]), q, floatArrayOf(sx, sy, sz))
     }
 
     private fun JSONObject.optFloatArray(key: String, expectedSize: Int, default: FloatArray): FloatArray {
