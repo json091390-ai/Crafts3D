@@ -91,8 +91,8 @@ object ImportedGltfManualRigAdapter {
                 parentJointId = parentNode?.let(idByNode::get),
                 role = role,
                 locked = role == RigJointRole.ROOT,
-                rotation = quaternionToEulerDegrees(node.rotation),
-                scale = node.scale
+                rotation = quaternionToEulerDegrees(world.rotation.toList()),
+                scale = world.scale
             )
         }
         val rig = ManualRig(
