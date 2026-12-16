@@ -1,6 +1,12 @@
 package com.crafts3d.ph.engine
 
 import android.graphics.Color
+import com.crafts3d.ph.rigging.ImportedGltfRigDecoder
+import com.crafts3d.ph.rigging.ImportedGltfRigStructure
+import com.crafts3d.ph.rigging.ImportedGltfSkinningPoseEvaluator
+import com.crafts3d.ph.scene.importer.ImportedGltfSkinningData
+import com.crafts3d.ph.scene.importer.ImportedGltfSkinningDecoder
+import android.util.Log
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -35,6 +41,12 @@ class Renderer3D(
 ) : GLSurfaceView.Renderer {
     @Volatile private var manualRigOverlay: ManualRig? = null
     @Volatile private var selectedRigJointId: String? = null
+    // Imported glTF skin payloads are decoded once; only the pose-dependent vertex
+    // positions are refreshed when the immutable ManualRig snapshot changes.
+    private val importedRigStructures = HashMap<String, ImportedGltfRigStructure>()
+    private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
+    private val importedSkinnedPositions = HashMap<String, Pair<Int, FloatArray>>()
+    private val importedSkinningFailures = HashSet<String>()
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
@@ -1583,7 +1595,7 @@ class Renderer3D(
                 smoothMeshes[item.id] = topology to it
             }
         } else {
-            item.meshPositions?.let { positions ->
+            (skinnedPositions ?: item.meshPositions)?.let { positions ->
                 val cached = editedMeshes[item.id]
                 if (cached != null && cached.first == positions) cached.second
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
@@ -1791,6 +1803,79 @@ class Renderer3D(
     fun setManualRigOverlay(rig: ManualRig?, selectedJointId: String? = null) {
         manualRigOverlay = rig
         selectedRigJointId = selectedJointId
+    }
+
+    /**
+     * Resolve a rigged imported primitive into the expanded triangle-list positions
+     * expected by PrimitiveMeshFactory. Original bind-pose data remains untouched;
+     * a failed or unsupported skin safely falls back to the imported static mesh.
+     */
+    private fun importedSkinnedTrianglePositions(item: SceneObject): List<Float>? {
+        val rig = manualRigOverlay ?: return null
+        val assetId = item.importedRigAssetId?.takeIf { it.isNotBlank() } ?: return null
+        val meshIndex = item.importedGltfMeshIndex ?: return null
+        val primitiveIndex = item.importedGltfPrimitiveIndex ?: return null
+        val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return null
+        val metadata = scene.allObjects().firstOrNull {
+            it.importedRigAssetId == assetId && it.importedRigDataJson != null
+        }?.importedRigDataJson ?: return null
+        val structure = try {
+            importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
+        } catch (failure: Exception) {
+            val key = "$assetId:structure"
+            if (importedSkinningFailures.add(key)) Log.w("Crafts3D-Skin", "Unable to decode imported rig structure", failure)
+            return null
+        }
+        val node = structure.node(nodeIndex) ?: return null
+        if (node.meshIndex != meshIndex) return null
+        val skinIndex = node.skinIndex ?: return null
+        if (!rig.isValid()) return null
+        val skin = structure.skins.getOrNull(skinIndex) ?: return null
+        if (skin.jointNodeIndices.any { jointNode ->
+                rig.joints.none { it.id == ImportedGltfSkinningPoseEvaluator.stableJointId(assetId, skinIndex, jointNode) }
+            }) return null
+
+        val decodeKey = "$assetId:$meshIndex:$primitiveIndex:$skinIndex"
+        val skinning = try {
+            importedSkinningData.getOrPut(decodeKey) {
+                ImportedGltfSkinningDecoder.decode(metadata, meshIndex, primitiveIndex, skinIndex)
+            }
+        } catch (failure: Exception) {
+            if (importedSkinningFailures.add(decodeKey)) Log.w("Crafts3D-Skin", "Unable to decode imported skin attributes", failure)
+            return null
+        }
+        val poseKey = "$decodeKey:$nodeIndex"
+        val rigRevision = rig.hashCode()
+        val cached = importedSkinnedPositions[poseKey]
+        val deformed = if (cached != null && cached.first == rigRevision) {
+            cached.second
+        } else {
+            try {
+                val scenePositions = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+                    skinning, structure, skinIndex, nodeIndex, rig, assetId
+                )
+                val expanded = FloatArray(skinning.triangleIndices.size * 3)
+                skinning.triangleIndices.forEachIndexed { outputVertex, sourceVertex ->
+                    val sourceOffset = sourceVertex * 3
+                    val outputOffset = outputVertex * 3
+                    expanded[outputOffset] = scenePositions[sourceOffset]
+                    expanded[outputOffset + 1] = scenePositions[sourceOffset + 1]
+                    expanded[outputOffset + 2] = scenePositions[sourceOffset + 2]
+                }
+                importedSkinnedPositions[poseKey] = rigRevision to expanded
+                // Keep the GL-thread cache bounded when many imported assets are opened.
+                if (importedSkinnedPositions.size > 48) {
+                    val oldest = importedSkinnedPositions.keys.firstOrNull { it != poseKey }
+                    if (oldest != null) importedSkinnedPositions.remove(oldest)
+                }
+                expanded
+            } catch (failure: Exception) {
+                val failureKey = "$poseKey:$rigRevision"
+                if (importedSkinningFailures.add(failureKey)) Log.w("Crafts3D-Skin", "Unable to evaluate imported skin pose", failure)
+                return null
+            }
+        }
+        return deformed.asList()
     }
 
     /** Hit-test the active Move gizmo at the currently selected rig joint. */
@@ -2328,6 +2413,7 @@ class Renderer3D(
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
+        val skinnedPositions = importedSkinnedTrianglePositions(item)
         val mesh = if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
