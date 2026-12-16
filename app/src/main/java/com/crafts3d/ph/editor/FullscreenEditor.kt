@@ -1048,15 +1048,32 @@ class FullscreenEditor(
     /** Ask Android's document picker to select an OBJ, GLB, glTF, or ZIP model. */
     fun requestImportModel() = onImportModelRequested()
 
+    private data class PreparedModelImport(
+        val meshes: List<com.crafts3d.ph.scene.importer.ImportedMesh>,
+        val rigStructure: com.crafts3d.ph.rigging.ImportedGltfRigStructure?,
+        val rigAssetId: String?,
+        val skinIndices: List<Int>
+    )
+
+    private fun prepareModelImport(meshes: List<com.crafts3d.ph.scene.importer.ImportedMesh>): PreparedModelImport {
+        val rigAssets = meshes.filter { it.rigDataJson != null }
+        val rigAssetIds = rigAssets.mapNotNull { it.rigAssetId }.distinct()
+        require(rigAssets.isEmpty() || (rigAssets.all { !it.rigAssetId.isNullOrBlank() } && rigAssetIds.size == 1)) {
+            "This archive contains multiple independent rigged assets; import one character archive at a time"
+        }
+        val rigStructure = rigAssets.firstOrNull()?.rigDataJson?.let(ImportedGltfRigDecoder::decode)
+        val skinIndices = rigStructure?.let { structure ->
+            meshes.flatMap { it.sourceNodeIndices }
+                .distinct()
+                .mapNotNull { structure.node(it)?.skinIndex }
+                .distinct()
+        }.orEmpty()
+        return PreparedModelImport(meshes, rigStructure, rigAssetIds.singleOrNull(), skinIndices)
+    }
+
     /** Parse, validate, and prepare imported skeletons before changing the live scene. */
     fun importModelFrom(uri: Uri, resolver: ContentResolver) {
         Toast.makeText(context, "Reading 3D model…", Toast.LENGTH_SHORT).show()
-        data class PreparedModelImport(
-            val meshes: List<com.crafts3d.ph.scene.importer.ImportedMesh>,
-            val rigStructure: com.crafts3d.ph.rigging.ImportedGltfRigStructure?,
-            val rigAssetId: String?,
-            val skinIndices: List<Int>
-        )
         Thread {
             val imported = runCatching {
                 val displayName = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -1065,19 +1082,7 @@ class FullscreenEditor(
                     ?: "model.zip"
                 val input = resolver.openInputStream(uri) ?: error("Unable to open selected model")
                 val meshes = input.use { ZipModelImporter.readDocument(it, displayName) }
-                val rigAssets = meshes.filter { it.rigDataJson != null }
-                val rigAssetIds = rigAssets.mapNotNull { it.rigAssetId }.distinct()
-                require(rigAssets.isEmpty() || (rigAssets.all { !it.rigAssetId.isNullOrBlank() } && rigAssetIds.size == 1)) {
-                    "This ZIP contains multiple independent rigged assets; import one character archive at a time"
-                }
-                val rigStructure = rigAssets.firstOrNull()?.rigDataJson?.let(ImportedGltfRigDecoder::decode)
-                val skinIndices = rigStructure?.let { structure ->
-                    meshes.flatMap { it.sourceNodeIndices }
-                        .distinct()
-                        .mapNotNull { structure.node(it)?.skinIndex }
-                        .distinct()
-                }.orEmpty()
-                PreparedModelImport(meshes, rigStructure, rigAssetIds.singleOrNull(), skinIndices)
+                prepareModelImport(meshes)
             }
             Handler(Looper.getMainLooper()).post {
                 val prepared = imported.getOrNull()
@@ -1085,111 +1090,182 @@ class FullscreenEditor(
                     Toast.makeText(context, imported.exceptionOrNull()?.message?.take(140) ?: "Model import failed", Toast.LENGTH_LONG).show()
                     return@post
                 }
-                val meshes = prepared.meshes
-                val rigStructure = prepared.rigStructure
-                val skinIndices = prepared.skinIndices
-                val added = mutableListOf<String>()
-                val success = runCatching {
-                    require(meshes.isNotEmpty()) { "No supported model meshes were found" }
-                    require(meshes.all { mesh ->
-                        mesh.positions.size >= 9 && mesh.positions.size % 9 == 0 &&
-                            mesh.positions.size <= 900_000 && mesh.positions.all { it.isFinite() }
-                    }) { "Imported mesh geometry is invalid or too large" }
-
-                    val shouldAttachRig = skinIndices.isNotEmpty()
-                    require(!shouldAttachRig || manualRigSession.snapshot() == null) {
-                        "This project already has an active rig. Multiple separate character rigs are not supported yet; use a new project to keep the existing rig safe"
-                    }
-                    require(!shouldAttachRig || manualRigSkinBinding == null) {
-                        "UNBIND the current mesh before importing another rigged character"
-                    }
-
-                    scene.performHistoryAction {
-                        var valid = true
-                        val groupId = if (meshes.size > 1) {
-                            val group = SceneObject(
-                                name = "Imported Character",
-                                type = SceneObjectType.GROUP
-                            )
-                            if (scene.addObject(group)) {
-                                added += group.id
-                                group.id
-                            } else {
-                                valid = false
-                                null
-                            }
-                        } else null
-
-                        for (mesh in meshes) {
-                            if (!valid) break
-                            val item = SceneObject(
-                                name = mesh.name.ifBlank { "Imported Model" },
-                                type = SceneObjectType.OBJECT,
-                                parentId = groupId,
-                                meshPositions = mesh.positions,
-                                materialColor = 0xFF6699CC.toInt(),
-                                importedRigDataJson = mesh.rigDataJson,
-                                importedRigAssetId = mesh.rigAssetId,
-                                importedGltfMeshIndex = mesh.sourceMeshIndex,
-                                importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex,
-                                importedGltfNodeIndices = mesh.sourceNodeIndices
-                            )
-                            if (!scene.addObject(item)) {
-                                valid = false
-                                break
-                            }
-                            added += item.id
-                        }
-                        if (!valid) added.firstOrNull()?.let { scene.removeObject(it) }
-                        valid
-                    }.also { require(it) { "Could not add the imported model to the scene" } }
-
-                    val rigParentId = added.firstOrNull { id ->
-                        scene.getObject(id)?.type == SceneObjectType.GROUP
-                    } ?: added.firstOrNull()
-                    val importedRig = if (shouldAttachRig && rigStructure != null && rigParentId != null) {
-                        ImportedGltfManualRigAdapter.toCombinedManualRig(
-                            structure = rigStructure,
-                            skinIndices = skinIndices,
-                            assetId = prepared.rigAssetId ?: error("Imported rig asset ID is missing"),
-                            sceneObjectParentId = rigParentId
-                        )
-                    } else null
-                    if (importedRig != null) {
-                        require(manualRigSession.setRig(importedRig)) {
-                            "Imported skeleton could not be registered in the Crafts3D Rigging System"
-                        }
-                        importedRig.rootJoints.firstOrNull()?.let { manualRigSession.select(it.id) }
-                    }
-                    true
-                }.getOrDefault(false)
-
-                if (!success) {
-                    added.firstOrNull()?.let { scene.removeObject(it) }
-                    Toast.makeText(context, "Import failed — current scene was kept unchanged", Toast.LENGTH_LONG).show()
-                    return@post
-                }
-                val groupId = added.firstOrNull { id -> scene.getObject(id)?.type == SceneObjectType.GROUP }
-                val firstMeshId = added.firstOrNull { id -> scene.getObject(id)?.type == SceneObjectType.OBJECT }
-                (firstMeshId ?: groupId)?.let { scene.selectObject(it) }
-                val activeRig = manualRigSession.snapshot()
-                val importedRigAttached = activeRig?.sceneObjectParentId == (groupId ?: firstMeshId)
-                if (importedRigAttached) {
-                    pendingRigSceneTargetId = activeRig?.sceneObjectParentId
-                    manualRigViewportEnabled = true
-                    renderer.setManualRigOverlay(activeRig, manualRigSession.selectedId())
-                    if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
-                    refreshManualRigTransformInspector(activeRig)
-                }
-                refreshSelectionState()
-                if (::sceneTree.isInitialized) sceneTree.refresh()
-                glView.requestRender()
-                val rigMessage = if (importedRigAttached) {
-                    " with editable skeleton"
-                } else ""
-                Toast.makeText(context, "Imported ${meshes.size} mesh${if (meshes.size == 1) "" else "es"}$rigMessage", Toast.LENGTH_LONG).show()
+                commitPreparedModelImport(prepared)
             }
         }.start()
+    }
+
+    /** Import an extracted model folder, including external glTF .bin sidecar files. */
+    fun importModelFolderFrom(treeUri: Uri, resolver: ContentResolver) {
+        Toast.makeText(context, "Reading extracted model folder…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val imported = runCatching {
+                val entries = linkedMapOf<String, ByteArray>()
+                val visitedDirectories = mutableSetOf<String>()
+                var totalBytes = 0L
+                var entryCount = 0
+                fun readDirectory(documentId: String, prefix: String, depth: Int) {
+                    require(depth <= 16) { "Model folder nesting is too deep" }
+                    require(visitedDirectories.add(documentId)) { "Model folder contains a directory cycle" }
+                    val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+                    val cursor = resolver.query(
+                        childrenUri,
+                        arrayOf(
+                            android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                            android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+                        ),
+                        null, null, null
+                    ) ?: error("Unable to read the selected model folder")
+                    cursor.use {
+                        while (it.moveToNext()) {
+                            val childId = it.getString(0) ?: error("Folder contains an invalid document")
+                            val name = it.getString(1) ?: error("Folder contains a file without a name")
+                            val mime = it.getString(2)
+                            require(name.isNotBlank() && name != "." && name != ".." &&
+                                !name.contains('/') && !name.contains('\\\\') && name.none { ch -> ch == 0.toChar() }) {
+                                "Folder contains an unsafe file name"
+                            }
+                            val relativePath = if (prefix.isBlank()) name else "$prefix/$name"
+                            if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
+                                readDirectory(childId, relativePath, depth + 1)
+                            } else {
+                                entryCount++
+                                require(entryCount <= 2048) { "Model folder contains too many files (limit 2048)" }
+                                val documentUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                                val bytes = resolver.openInputStream(documentUri)?.use { stream ->
+                                    val output = java.io.ByteArrayOutputStream()
+                                    val buffer = ByteArray(8192)
+                                    var fileBytes = 0L
+                                    while (true) {
+                                        val count = stream.read(buffer)
+                                        if (count < 0) break
+                                        fileBytes += count
+                                        require(fileBytes <= 64L * 1024L * 1024L) { "A model file exceeds the 64 MB limit" }
+                                        output.write(buffer, 0, count)
+                                    }
+                                    output.toByteArray()
+                                } ?: error("Unable to read model file: $name")
+                                totalBytes += bytes.size
+                                require(totalBytes <= 128L * 1024L * 1024L) { "Model folder exceeds the 128 MB import limit" }
+                                entries[relativePath] = bytes
+                            }
+                        }
+                    }
+                }
+                val rootId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                readDirectory(rootId, "", 0)
+                prepareModelImport(ZipModelImporter.readAssets(entries))
+            }
+            Handler(Looper.getMainLooper()).post {
+                val prepared = imported.getOrNull()
+                if (prepared == null) {
+                    Toast.makeText(context, imported.exceptionOrNull()?.message?.take(140) ?: "Folder import failed", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                commitPreparedModelImport(prepared)
+            }
+        }.start()
+    }
+
+    private fun commitPreparedModelImport(prepared: PreparedModelImport) {
+        val meshes = prepared.meshes
+        val rigStructure = prepared.rigStructure
+        val skinIndices = prepared.skinIndices
+        val added = mutableListOf<String>()
+        val success = runCatching {
+            require(meshes.isNotEmpty()) { "No supported model meshes were found" }
+            require(meshes.all { mesh ->
+                mesh.positions.size >= 9 && mesh.positions.size % 9 == 0 &&
+                    mesh.positions.size <= 900_000 && mesh.positions.all { it.isFinite() }
+            }) { "Imported mesh geometry is invalid or too large" }
+
+            val shouldAttachRig = skinIndices.isNotEmpty()
+            require(!shouldAttachRig || manualRigSession.snapshot() == null) {
+                "This project already has an active rig. Multiple separate character rigs are not supported yet; use a new project to keep the existing rig safe"
+            }
+            require(!shouldAttachRig || manualRigSkinBinding == null) {
+                "UNBIND the current mesh before importing another rigged character"
+            }
+
+            scene.performHistoryAction {
+                var valid = true
+                val groupId = if (meshes.size > 1) {
+                    val group = SceneObject(name = "Imported Character", type = SceneObjectType.GROUP)
+                    if (scene.addObject(group)) {
+                        added += group.id
+                        group.id
+                    } else {
+                        valid = false
+                        null
+                    }
+                } else null
+
+                for (mesh in meshes) {
+                    if (!valid) break
+                    val item = SceneObject(
+                        name = mesh.name.ifBlank { "Imported Model" },
+                        type = SceneObjectType.OBJECT,
+                        parentId = groupId,
+                        meshPositions = mesh.positions,
+                        materialColor = 0xFF6699CC.toInt(),
+                        importedRigDataJson = mesh.rigDataJson,
+                        importedRigAssetId = mesh.rigAssetId,
+                        importedGltfMeshIndex = mesh.sourceMeshIndex,
+                        importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex,
+                        importedGltfNodeIndices = mesh.sourceNodeIndices
+                    )
+                    if (!scene.addObject(item)) {
+                        valid = false
+                        break
+                    }
+                    added += item.id
+                }
+                if (!valid) added.firstOrNull()?.let { scene.removeObject(it) }
+                valid
+            }.also { require(it) { "Could not add the imported model to the scene" } }
+
+            val rigParentId = added.firstOrNull { id -> scene.getObject(id)?.type == SceneObjectType.GROUP }
+                ?: added.firstOrNull()
+            val importedRig = if (shouldAttachRig && rigStructure != null && rigParentId != null) {
+                ImportedGltfManualRigAdapter.toCombinedManualRig(
+                    structure = rigStructure,
+                    skinIndices = skinIndices,
+                    assetId = prepared.rigAssetId ?: error("Imported rig asset ID is missing"),
+                    sceneObjectParentId = rigParentId
+                )
+            } else null
+            if (importedRig != null) {
+                require(manualRigSession.setRig(importedRig)) {
+                    "Imported skeleton could not be registered in the Crafts3D Rigging System"
+                }
+                importedRig.rootJoints.firstOrNull()?.let { manualRigSession.select(it.id) }
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!success) {
+            added.firstOrNull()?.let { scene.removeObject(it) }
+            Toast.makeText(context, "Import failed — current scene was kept unchanged", Toast.LENGTH_LONG).show()
+            return
+        }
+        val groupId = added.firstOrNull { id -> scene.getObject(id)?.type == SceneObjectType.GROUP }
+        val firstMeshId = added.firstOrNull { id -> scene.getObject(id)?.type == SceneObjectType.OBJECT }
+        (firstMeshId ?: groupId)?.let { scene.selectObject(it) }
+        val activeRig = manualRigSession.snapshot()
+        val importedRigAttached = activeRig?.sceneObjectParentId == (groupId ?: firstMeshId)
+        if (importedRigAttached) {
+            pendingRigSceneTargetId = activeRig?.sceneObjectParentId
+            manualRigViewportEnabled = true
+            renderer.setManualRigOverlay(activeRig, manualRigSession.selectedId())
+            if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
+            refreshManualRigTransformInspector(activeRig)
+        }
+        refreshSelectionState()
+        if (::sceneTree.isInitialized) sceneTree.refresh()
+        glView.requestRender()
+        val rigMessage = if (importedRigAttached) " with editable skeleton" else ""
+        Toast.makeText(context, "Imported ${meshes.size} mesh${if (meshes.size == 1) "" else "es"}$rigMessage", Toast.LENGTH_LONG).show()
     }
 
     /** Current project Path Motion data, exposed for the upcoming editor controls. */
