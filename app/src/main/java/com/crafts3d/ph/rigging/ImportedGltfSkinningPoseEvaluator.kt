@@ -10,8 +10,9 @@ import kotlin.math.sin
 /**
  * Builds the glTF skin palette from the editable Crafts3D ManualRig pose.
  *
- * ImportedRigAdapter stores each joint's position, rotation and scale in scene/world
- * coordinates. Non-joint intermediary glTF nodes retain their imported local TRS.
+ * ImportedRigAdapter stores each joint's editable pose in scene/world coordinates
+ * alongside exact affine bind-world and editable bind-pose matrices. Non-joint
+ * intermediary glTF nodes retain their original local matrix or TRS.
  * Output vertices are returned in the same glTF scene-space convention
  * used by ZipModelImporter when it bakes a mesh node's world transform into positions.
  */
