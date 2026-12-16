@@ -106,9 +106,11 @@ class ImportedGltfRigStructureTest {
         val node = structure.node(0)!!
         assertEquals(16, node.localMatrix.size)
         assertEquals(0.5f, node.localMatrix[4], 0.0001f)
-        val failure = runCatching {
-            ImportedGltfManualRigAdapter.toManualRig(structure, 0, "sheared-matrix")
-        }.exceptionOrNull()
-        assertTrue(failure?.message?.contains("world transform contains shear") == true)
+        val rig = ImportedGltfManualRigAdapter.toManualRig(structure, 0, "sheared-matrix")
+        val joint = rig.joints.single()
+        assertTrue(rig.isValid())
+        assertEquals(16, joint.bindWorldMatrix.size)
+        assertEquals(16, joint.bindPoseMatrix.size)
+        assertEquals(node.localMatrix, joint.bindWorldMatrix)
     }
 }
