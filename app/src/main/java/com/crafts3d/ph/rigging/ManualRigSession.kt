@@ -241,7 +241,9 @@ class ManualRigSession {
     fun toggleRootLock(): Boolean {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
-            val selected = rig.joints.firstOrNull { it.id == selectedControlId } ?: return false
+            val selected = rig.joints.firstOrNull { it.id == selectedControlId }
+                ?: rig.rootJoint
+                ?: return false
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 if (joint.id == selected.id) joint.copy(locked = !selected.locked) else joint
             })
