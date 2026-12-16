@@ -1,0 +1,227 @@
+package com.crafts3d.ph.scene.importer
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+import kotlin.math.abs
+
+/** Decoded glTF vertex skin attributes, kept in the source primitive's vertex order. */
+data class ImportedGltfSkinningData(
+    val positions: FloatArray,
+    /** Four skin-local joint palette indices per source vertex. */
+    val jointIndices: IntArray,
+    /** Four normalized influence weights per source vertex. */
+    val jointWeights: FloatArray,
+    /** One column-major inverse-bind MAT4 per skin joint. */
+    val inverseBindMatrices: List<FloatArray>,
+    val jointCount: Int
+) {
+    init {
+        require(positions.size % 3 == 0)
+        val vertices = positions.size / 3
+        require(jointIndices.size == vertices * 4 && jointWeights.size == vertices * 4)
+        require(inverseBindMatrices.size == jointCount && inverseBindMatrices.all { it.size == 16 })
+    }
+
+    /**
+     * CPU linear-blend skinning. Each palette matrix must already be expressed in
+     * mesh-local space: inverse(meshWorld) * jointWorld * inverseBindMatrix.
+     * The returned array is independent and does not mutate the imported bind mesh.
+     */
+    fun deform(meshLocalJointMatrices: List<FloatArray>): FloatArray {
+        require(meshLocalJointMatrices.size == jointCount) { "Skin palette does not match imported joints" }
+        require(meshLocalJointMatrices.all { it.size == 16 && it.all(Float::isFinite) }) {
+            "Skin palette contains an invalid matrix"
+        }
+        val output = FloatArray(positions.size)
+        val vertices = positions.size / 3
+        for (vertex in 0 until vertices) {
+            val px = positions[vertex * 3]
+            val py = positions[vertex * 3 + 1]
+            val pz = positions[vertex * 3 + 2]
+            var x = 0f
+            var y = 0f
+            var z = 0f
+            for (influence in 0 until 4) {
+                val slot = vertex * 4 + influence
+                val weight = jointWeights[slot]
+                if (weight <= 0f) continue
+                val matrix = meshLocalJointMatrices[jointIndices[slot]]
+                x += (matrix[0] * px + matrix[4] * py + matrix[8] * pz + matrix[12]) * weight
+                y += (matrix[1] * px + matrix[5] * py + matrix[9] * pz + matrix[13]) * weight
+                z += (matrix[2] * px + matrix[6] * py + matrix[10] * pz + matrix[14]) * weight
+            }
+            output[vertex * 3] = x
+            output[vertex * 3 + 1] = y
+            output[vertex * 3 + 2] = z
+        }
+        return output
+    }
+}
+
+/**
+ * Decodes actual binary JOINTS_0 / WEIGHTS_0 and inverse-bind accessor contents
+ * from the losslessly embedded glTF payload. Metadata-only validation is not enough:
+ * this rejects bad indices, non-finite values, empty weight sums and truncated data.
+ */
+object ImportedGltfSkinningDecoder {
+    fun decode(
+        rigDataJson: String,
+        meshIndex: Int,
+        primitiveIndex: Int,
+        skinIndex: Int
+    ): ImportedGltfSkinningData {
+        require(rigDataJson.length <= 96 * 1024 * 1024) { "Imported glTF rig data is too large" }
+        val wrapper = JSONObject(rigDataJson)
+        require(wrapper.optString("format") == "crafts3d-gltf-rig-v1") {
+            "Unsupported imported glTF rig data format"
+        }
+        val gltf = wrapper.getJSONObject("gltf")
+        val meshes = gltf.getJSONArray("meshes")
+        val skins = gltf.getJSONArray("skins")
+        val accessors = gltf.getJSONArray("accessors")
+        val views = gltf.getJSONArray("bufferViews")
+        val buffers = decodeBuffers(gltf.optJSONArray("buffers"))
+        val mesh = meshes.getJSONObject(meshIndex)
+        val primitive = mesh.getJSONArray("primitives").getJSONObject(primitiveIndex)
+        val attributes = primitive.getJSONObject("attributes")
+        val positionAccessor = attributes.getInt("POSITION")
+        val jointsAccessor = attributes.getInt("JOINTS_0")
+        val weightsAccessor = attributes.getInt("WEIGHTS_0")
+        val skin = skins.getJSONObject(skinIndex)
+        val jointCount = skin.getJSONArray("joints").length()
+        require(jointCount > 0) { "glTF skin contains no joints" }
+
+        val positions = readFloatAccessor(positionAccessor, 3, accessors, views, buffers)
+        val joints = readJointAccessor(jointsAccessor, accessors, views, buffers)
+        val weights = readWeightAccessor(weightsAccessor, accessors, views, buffers)
+        val vertexCount = positions.size / 3
+        require(joints.size == vertexCount * 4 && weights.size == vertexCount * 4) {
+            "glTF skin attributes do not match POSITION vertex count"
+        }
+        for (vertex in 0 until vertexCount) {
+            var sum = 0f
+            for (slot in 0 until 4) {
+                val index = vertex * 4 + slot
+                require(joints[index] in 0 until jointCount) {
+                    "glTF vertex references a joint outside its skin palette"
+                }
+                val weight = weights[index]
+                require(weight.isFinite() && weight >= 0f) { "glTF vertex has an invalid skin weight" }
+                sum += weight
+            }
+            require(sum.isFinite() && sum > 1e-8f) { "glTF vertex has no usable skin weights" }
+            for (slot in 0 until 4) weights[vertex * 4 + slot] /= sum
+        }
+
+        val inverseBind = if (skin.has("inverseBindMatrices")) {
+            readFloatAccessor(skin.getInt("inverseBindMatrices"), 16, accessors, views, buffers)
+                .also { require(it.size == jointCount * 16) { "glTF inverse-bind count does not match skin joints" } }
+                .chunked(16).map { it.toFloatArray() }
+        } else {
+            List(jointCount) { identityMatrix() }
+        }
+        require(inverseBind.all { matrix -> matrix.all(Float::isFinite) && abs(matrix[3]) < 1e-5f &&
+            abs(matrix[7]) < 1e-5f && abs(matrix[11]) < 1e-5f && abs(matrix[15]) > 1e-8f }) {
+            "glTF inverse-bind matrix data is invalid"
+        }
+        return ImportedGltfSkinningData(positions, joints, weights, inverseBind, jointCount)
+    }
+
+    private fun decodeBuffers(array: JSONArray?): List<ByteArray> {
+        require(array != null && array.length() > 0) { "glTF skin data has no embedded buffers" }
+        return (0 until array.length()).map { index ->
+            val uri = array.getJSONObject(index).optString("uri")
+            require(uri.startsWith("data:") && uri.substringBefore(',').contains(";base64")) {
+                "Imported glTF skin buffer is not embedded"
+            }
+            val comma = uri.indexOf(',')
+            require(comma >= 0)
+            Base64.getDecoder().decode(uri.substring(comma + 1))
+        }
+    }
+
+    private data class AccessorLayout(
+        val source: ByteArray,
+        val start: Int,
+        val stride: Int,
+        val count: Int,
+        val componentType: Int,
+        val normalized: Boolean
+    )
+
+    private fun layout(
+        index: Int, components: Int, componentBytes: Int,
+        accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>
+    ): AccessorLayout {
+        require(index in 0 until accessors.length()) { "glTF references an invalid skin accessor" }
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == when (components) { 3 -> "VEC3"; 4 -> "VEC4"; 16 -> "MAT4"; else -> "" })
+        require(!accessor.has("sparse")) { "Sparse glTF skin accessors are not supported yet" }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "glTF skin accessor has no bufferView" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices) { "glTF skin accessor references a missing buffer" }
+        val startLong = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+        val packed = components * componentBytes
+        val stride = view.optInt("byteStride", packed)
+        val count = accessor.optInt("count", -1)
+        require(startLong >= 0L && startLong <= Int.MAX_VALUE && count in 1..2_000_000 && stride >= packed)
+        val end = startLong + (count - 1L) * stride + packed
+        require(end <= buffers[bufferIndex].size.toLong()) { "glTF skin accessor exceeds its buffer" }
+        return AccessorLayout(buffers[bufferIndex], startLong.toInt(), stride, count,
+            accessor.optInt("componentType"), accessor.optBoolean("normalized"))
+    }
+
+    private fun readFloatAccessor(index: Int, components: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>): FloatArray {
+        val layout = layout(index, components, 4, accessors, views, buffers)
+        require(layout.componentType == 5126 && !layout.normalized) { "glTF float skin accessor has an invalid component type" }
+        val buffer = ByteBuffer.wrap(layout.source).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(layout.count * components) { flat ->
+            val vertex = flat / components
+            val component = flat % components
+            buffer.getFloat(layout.start + vertex * layout.stride + component * 4)
+        }.also { require(it.all(Float::isFinite)) { "glTF skin accessor contains non-finite values" } }
+    }
+
+    private fun readJointAccessor(index: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>): IntArray {
+        val accessor = accessors.getJSONObject(index)
+        val component = accessor.optInt("componentType")
+        require(component == 5121 || component == 5123) { "glTF JOINTS_0 must use unsigned byte or short values" }
+        val size = if (component == 5121) 1 else 2
+        val layout = layout(index, 4, size, accessors, views, buffers)
+        require(!layout.normalized) { "glTF JOINTS_0 cannot be normalized" }
+        val buffer = ByteBuffer.wrap(layout.source).order(ByteOrder.LITTLE_ENDIAN)
+        return IntArray(layout.count * 4) { flat ->
+            val offset = layout.start + (flat / 4) * layout.stride + (flat % 4) * size
+            if (size == 1) buffer.get(offset).toInt() and 0xFF else buffer.getShort(offset).toInt() and 0xFFFF
+        }
+    }
+
+    private fun readWeightAccessor(index: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>): FloatArray {
+        val accessor = accessors.getJSONObject(index)
+        val component = accessor.optInt("componentType")
+        require(component == 5126 || component == 5121 || component == 5123) {
+            "glTF WEIGHTS_0 must use float, unsigned byte, or unsigned short values"
+        }
+        val size = when (component) { 5126 -> 4; 5121 -> 1; else -> 2 }
+        val layout = layout(index, 4, size, accessors, views, buffers)
+        require(component == 5126 && !layout.normalized || component != 5126 && layout.normalized) {
+            "glTF WEIGHTS_0 normalization is invalid"
+        }
+        val buffer = ByteBuffer.wrap(layout.source).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(layout.count * 4) { flat ->
+            val offset = layout.start + (flat / 4) * layout.stride + (flat % 4) * size
+            when (component) {
+                5126 -> buffer.getFloat(offset)
+                5121 -> (buffer.get(offset).toInt() and 0xFF) / 255f
+                else -> (buffer.getShort(offset).toInt() and 0xFFFF) / 65535f
+            }
+        }
+    }
+
+    private fun identityMatrix() = FloatArray(16).also { it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f }
+}
