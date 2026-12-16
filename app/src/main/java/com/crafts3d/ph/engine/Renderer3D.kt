@@ -684,6 +684,7 @@ class Renderer3D(
     }
 
     fun setTransformMode(mode: TransformMode) { transformMode = mode }
+    fun currentTransformMode(): TransformMode = transformMode
     fun setGlobalAxis(enabled: Boolean) { globalAxis = enabled }
     fun setEditingMode(enabled: Boolean) { editingMode = enabled }
 
@@ -1913,12 +1914,14 @@ class Renderer3D(
         val selectedJoint = rig.joints.firstOrNull { it.id == selectedRigJointId }
         val selectedHandle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val selectedPosition = selectedHandle?.position ?: selectedJoint?.position ?: return null
-        val rotate = selectedHandle == null && transformMode == TransformMode.ROTATE
+        val mode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        val rotate = mode == TransformMode.ROTATE
+        val scale = mode == TransformMode.SCALE
         return pickGizmoAxisAtPosition(
             screenX, screenY, selectedPosition,
             rotationMode = rotate,
-            scaleMode = false,
-            globalAxis = true,
+            scaleMode = scale,
+            globalAxis = globalAxis,
             gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
             includeOtherHandles = rotate
         )
@@ -1968,18 +1971,18 @@ class Renderer3D(
         val joint = rig.joints.firstOrNull { it.id == selectedRigJointId }
         val handle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val position = handle?.position ?: joint?.position ?: return
-        val displayMode = if (handle != null || transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
-        if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE) return
+        val displayMode = if (transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE && displayMode != TransformMode.SCALE) return
         val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, position.x, position.y, position.z)
         Matrix.scaleM(model, 0, scale, scale, scale)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
-        if (displayMode == TransformMode.ROTATE) {
-            drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
-        } else {
-            drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        when (displayMode) {
+            TransformMode.ROTATE -> drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
+            TransformMode.SCALE -> drawGeometry(scalePositions, scaleColors, scalePositions.limit() / 3, GLES30.GL_TRIANGLES)
+            else -> drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
         }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
@@ -2031,8 +2034,9 @@ class Renderer3D(
         }
         geometry.joints.forEach { joint ->
             val color = when {
-                joint.jointId == selectedRigJointId -> ManualRigVisuals.SELECTED_JOINT_COLOR
                 joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT -> ManualRigVisuals.ROOT_LOCKED_COLOR
+                joint.locked -> ManualRigVisuals.LOCKED_JOINT_COLOR
+                joint.jointId == selectedRigJointId -> ManualRigVisuals.SELECTED_JOINT_COLOR
                 else -> ManualRigVisuals.JOINT_COLOR
             }
             val red = android.graphics.Color.red(color) / 255f
