@@ -67,11 +67,11 @@ class ZipModelImporterTest {
     fun preservesRiggedGltfSkinHierarchyAndAnimationSource() {
         val gltf = """{
             "asset":{"version":"2.0"},
-            "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","byteLength":36}],
-            "bufferViews":[{"buffer":0,"byteLength":36}],
-            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+            "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","byteLength":60}],
+            "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteLength":12},{"buffer":0,"byteLength":48}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"}],
             "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.2,0.4,0.6,1.0]}}],
-            "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+            "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"material":0}]}],
             "nodes":[
                 {"name":"RootJoint","translation":[1,0,0],"children":[1,2]},
                 {"name":"Character","mesh":0,"skin":0,"translation":[2,0,0]},
