@@ -4350,12 +4350,14 @@ class FullscreenEditor(
         addAction("LOCK", GlossyIcon.LOCK) {
             val currentRig = manualRigSession.snapshot()
             val selectedControlId = manualRigSession.selectedId()
-            val selectedJoint = currentRig?.joints?.firstOrNull { it.id == selectedControlId }
-                ?: currentRig?.boneHandles?.firstOrNull { it.id == selectedControlId }
-                    ?.sourceJointId?.let { sourceId ->
-                        currentRig.joints.firstOrNull { it.id == sourceId }
-                    }
-                ?: currentRig?.rootJoint
+            val selectedJoint = currentRig?.let { rig ->
+                rig.joints.firstOrNull { it.id == selectedControlId }
+                    ?: rig.boneHandles.firstOrNull { it.id == selectedControlId }
+                        ?.sourceJointId?.let { sourceId ->
+                            rig.joints.firstOrNull { it.id == sourceId }
+                        }
+                    ?: rig.rootJoint
+            }
             if (selectedJoint != null && manualRigSession.toggleJointLock(selectedJoint.id)) {
                 val locked = manualRigSession.snapshot()?.joints
                     ?.firstOrNull { it.id == selectedJoint.id }?.locked == true
