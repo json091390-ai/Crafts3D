@@ -76,6 +76,16 @@ class ZipModelImporterTest {
     }
 
     @Test
+    fun rejectsPercentEncodedTraversalInGltfBufferUri() {
+        val gltf = """{"asset":{"version":"2.0"},"buffers":[{"uri":"%2e%2e/outside.bin","byteLength":1}]}"""
+        val archive = zip("models/character.gltf" to gltf)
+        val failure = runCatching {
+            ZipModelImporter.read(ByteArrayInputStream(archive))
+        }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("unsafe buffer path") == true)
+    }
+
+    @Test
     fun rejectsZipPathTraversal() {
         val failure = runCatching {
             ZipModelImporter.read(ByteArrayInputStream(zip("../outside.obj" to "not allowed")))
