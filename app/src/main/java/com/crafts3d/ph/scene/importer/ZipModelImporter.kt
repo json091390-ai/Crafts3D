@@ -12,6 +12,7 @@ data class ImportedMesh(val name: String, val positions: List<Float>)
 object ZipModelImporter {
     private const val MAX_TOTAL_BYTES = 128L * 1024L * 1024L
     private const val MAX_ENTRY_BYTES = 64L * 1024L * 1024L
+    private const val MAX_ENTRIES = 2048
 
     /** Reads one selected model file or a ZIP archive containing model assets. */
     fun readDocument(input: InputStream, fileName: String): List<ImportedMesh> {
@@ -31,14 +32,22 @@ object ZipModelImporter {
     fun read(input: InputStream): List<ImportedMesh> {
         val entries = linkedMapOf<String, ByteArray>()
         var total = 0L
+        var entryCount = 0
         ZipInputStream(input.buffered()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (!entry.isDirectory) {
-                    val name = entry.name.replace('\\', '/')
-                    require(!name.startsWith("/") && name.split('/').none { it == ".." }) {
-                        "ZIP contains an unsafe file path"
-                    }
+                    entryCount++
+                    require(entryCount <= MAX_ENTRIES) { "ZIP contains too many files (limit 2048)" }
+                    val rawName = entry.name.replace('\\', '/')
+                    require(
+                        rawName.isNotBlank() && !rawName.startsWith("/") &&
+                            !rawName.startsWith("//") && !rawName.startsWith(Regex("^[A-Za-z]:")) &&
+                            rawName.none { it == '\\u0000' } &&
+                            rawName.split('/').none { it == ".." }
+                    ) { "ZIP contains an unsafe file path" }
+                    val name = rawName.split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
+                    require(name.isNotBlank() && name !in entries) { "ZIP contains a duplicate or invalid file path" }
                     val bytes = zip.readBytesLimited(MAX_ENTRY_BYTES)
                     total += bytes.size
                     require(total <= MAX_TOTAL_BYTES) { "ZIP is too large to import (limit 128 MB)" }
