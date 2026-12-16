@@ -66,6 +66,30 @@ object ZipModelImporter {
                 zip.closeEntry()
             }
         }
+        return readAssets(entries)
+    }
+
+    /**
+     * Imports an already enumerated directory/archive asset map. Paths remain
+     * relative to the selected root so glTF sidecar buffers resolve correctly.
+     */
+    fun readAssets(sourceEntries: Map<String, ByteArray>): List<ImportedMesh> {
+        require(sourceEntries.size <= MAX_ENTRIES) { "Model folder contains too many files (limit 2048)" }
+        val entries = linkedMapOf<String, ByteArray>()
+        var totalBytes = 0L
+        sourceEntries.forEach { (rawName, bytes) ->
+            val normalized = rawName.replace('\\\\', '/')
+            require(normalized.isNotBlank() && !normalized.startsWith("/") &&
+                !normalized.startsWith("//") && !Regex("^[A-Za-z]:").containsMatchIn(normalized) &&
+                normalized.none { it == 0.toChar() } &&
+                normalized.split('/').none { it.isBlank() || it == "." || it == ".." }) {
+                "Model folder contains an unsafe file path"
+            }
+            require(bytes.size <= MAX_ENTRY_BYTES) { "A model asset exceeds the 64 MB file limit" }
+            totalBytes += bytes.size
+            require(totalBytes <= MAX_TOTAL_BYTES) { "Model folder is too large to import (limit 128 MB)" }
+            require(entries.put(normalized, bytes) == null) { "Model folder contains duplicate paths" }
+        }
         val assets = entries.keys.filter {
             val ext = it.substringAfterLast('.', "").lowercase()
             ext == "obj" || ext == "gltf" || ext == "glb"
