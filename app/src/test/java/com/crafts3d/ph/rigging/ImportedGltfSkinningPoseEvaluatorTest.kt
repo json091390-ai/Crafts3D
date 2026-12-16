@@ -77,6 +77,16 @@ class ImportedGltfSkinningPoseEvaluatorTest {
         )
 
         assertArrayEquals(positions,result,0.0002f)
+
+        val movedRig = rig.copy(joints = rig.joints.map { it.copy(position = Vector3(1f,0f,0f)) })
+        val moved = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning,structure,0,0,movedRig,assetId
+        )
+        assertArrayEquals(
+            floatArrayOf(1f,0f,0f, 2f,0f,0f, 1f,1f,0f),
+            moved,
+            0.0002f
+        )
     }
 
     @Test fun bindPoseKeepsImportedVerticesUnchanged() {
