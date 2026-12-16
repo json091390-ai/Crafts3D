@@ -81,6 +81,9 @@ class ZipModelImporterTest {
         )
         assertEquals(1, imported.size)
         val rigData = imported.single().rigDataJson
+        assertTrue(imported.single().rigAssetId?.isNotBlank() == true)
+        assertEquals(0, imported.single().sourceMeshIndex)
+        assertEquals(0, imported.single().sourcePrimitiveIndex)
         assertTrue(rigData?.contains("CharacterRig") == true)
         assertTrue(rigData?.contains("RootJoint") == true)
         assertTrue(rigData?.contains("Idle") == true)
