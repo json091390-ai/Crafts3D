@@ -4,7 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Base64
 import kotlin.math.abs
 
 /** Decoded glTF vertex skin attributes, kept in the source primitive's vertex order. */
@@ -139,7 +138,7 @@ object ImportedGltfSkinningDecoder {
             }
             val comma = uri.indexOf(',')
             require(comma >= 0)
-            Base64.getDecoder().decode(uri.substring(comma + 1))
+            decodeBase64(uri.substring(comma + 1))
         }
     }
 
@@ -221,6 +220,39 @@ object ImportedGltfSkinningDecoder {
                 else -> (buffer.getShort(offset).toInt() and 0xFFFF) / 65535f
             }
         }
+    }
+
+    /** API-24-compatible Base64 decoder; java.util.Base64 requires API 26 on Android. */
+    private fun decodeBase64(encoded: String): ByteArray {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val output = java.io.ByteArrayOutputStream(encoded.length * 3 / 4)
+        var accumulator = 0
+        var bitCount = 0
+        var paddingStarted = false
+        var paddingCount = 0
+        encoded.forEach { char ->
+            if (char == '=') {
+                paddingStarted = true
+                paddingCount++
+                require(paddingCount <= 2) { "glTF data URI has invalid Base64 padding" }
+            } else {
+                require(!paddingStarted) { "glTF data URI has invalid Base64 padding" }
+                val value = alphabet.indexOf(char)
+                require(value >= 0) { "glTF data URI contains invalid Base64 data" }
+                accumulator = (accumulator shl 6) or value
+                bitCount += 6
+                if (bitCount >= 8) {
+                    bitCount -= 8
+                    output.write((accumulator shr bitCount) and 0xFF)
+                }
+            }
+        }
+        require(encoded.length % 4 == 0 && (paddingCount == 0 || encoded.length >= 4))
+        require((paddingCount == 0 && bitCount == 0) ||
+            (paddingCount == 1 && bitCount == 2) || (paddingCount == 2 && bitCount == 4)) {
+            "glTF data URI has invalid Base64 padding"
+        }
+        return output.toByteArray()
     }
 
     private fun identityMatrix() = FloatArray(16).also { it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f }
