@@ -1098,7 +1098,7 @@ class FullscreenEditor(
 
                     val shouldAttachRig = skinIndices.isNotEmpty()
                     require(!shouldAttachRig || manualRigSession.snapshot() == null) {
-                        "Close or save the current rigged project before importing another rigged character"
+                        "This project already has an active rig. Multiple separate character rigs are not supported yet; use a new project to keep the existing rig safe"
                     }
                     require(!shouldAttachRig || manualRigSkinBinding == null) {
                         "UNBIND the current mesh before importing another rigged character"
