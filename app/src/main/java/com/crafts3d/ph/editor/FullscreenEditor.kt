@@ -1051,6 +1051,12 @@ class FullscreenEditor(
     /** Parse, validate, and prepare imported skeletons before changing the live scene. */
     fun importModelFrom(uri: Uri, resolver: ContentResolver) {
         Toast.makeText(context, "Reading 3D model…", Toast.LENGTH_SHORT).show()
+        data class PreparedModelImport(
+            val meshes: List<com.crafts3d.ph.scene.importer.ImportedMesh>,
+            val rigStructure: com.crafts3d.ph.rigging.ImportedGltfRigStructure?,
+            val rigAssetId: String?,
+            val skinIndices: List<Int>
+        )
         Thread {
             val imported = runCatching {
                 val displayName = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -1058,14 +1064,30 @@ class FullscreenEditor(
                     ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
                     ?: "model.zip"
                 val input = resolver.openInputStream(uri) ?: error("Unable to open selected model")
-                input.use { ZipModelImporter.readDocument(it, displayName) }
+                val meshes = input.use { ZipModelImporter.readDocument(it, displayName) }
+                val rigAssets = meshes.filter { it.rigDataJson != null }
+                val rigAssetIds = rigAssets.mapNotNull { it.rigAssetId }.distinct()
+                require(rigAssets.isEmpty() || (rigAssets.all { !it.rigAssetId.isNullOrBlank() } && rigAssetIds.size == 1)) {
+                    "This ZIP contains multiple independent rigged assets; import one character archive at a time"
+                }
+                val rigStructure = rigAssets.firstOrNull()?.rigDataJson?.let(ImportedGltfRigDecoder::decode)
+                val skinIndices = rigStructure?.let { structure ->
+                    meshes.flatMap { it.sourceNodeIndices }
+                        .distinct()
+                        .mapNotNull { structure.node(it)?.skinIndex }
+                        .distinct()
+                }.orEmpty()
+                PreparedModelImport(meshes, rigStructure, rigAssetIds.singleOrNull(), skinIndices)
             }
             Handler(Looper.getMainLooper()).post {
-                val meshes = imported.getOrNull()
-                if (meshes == null) {
+                val prepared = imported.getOrNull()
+                if (prepared == null) {
                     Toast.makeText(context, imported.exceptionOrNull()?.message?.take(140) ?: "Model import failed", Toast.LENGTH_LONG).show()
                     return@post
                 }
+                val meshes = prepared.meshes
+                val rigStructure = prepared.rigStructure
+                val skinIndices = prepared.skinIndices
                 val added = mutableListOf<String>()
                 val success = runCatching {
                     require(meshes.isNotEmpty()) { "No supported model meshes were found" }
@@ -1074,18 +1096,6 @@ class FullscreenEditor(
                             mesh.positions.size <= 900_000 && mesh.positions.all { it.isFinite() }
                     }) { "Imported mesh geometry is invalid or too large" }
 
-                    val rigAssets = meshes.filter { it.rigDataJson != null }
-                    val rigAssetIds = rigAssets.mapNotNull { it.rigAssetId }.distinct()
-                    require(rigAssets.isEmpty() || (rigAssets.all { !it.rigAssetId.isNullOrBlank() } && rigAssetIds.size == 1)) {
-                        "This ZIP contains multiple independent rigged assets; import one character archive at a time"
-                    }
-                    val rigStructure = rigAssets.firstOrNull()?.rigDataJson?.let(ImportedGltfRigDecoder::decode)
-                    val skinIndices = rigStructure?.let { structure ->
-                        meshes.flatMap { it.sourceNodeIndices }
-                            .distinct()
-                            .mapNotNull { structure.node(it)?.skinIndex }
-                            .distinct()
-                    }.orEmpty()
                     val shouldAttachRig = skinIndices.isNotEmpty()
                     require(!shouldAttachRig || manualRigSession.snapshot() == null) {
                         "Close or save the current rigged project before importing another rigged character"
@@ -1098,7 +1108,7 @@ class FullscreenEditor(
                         var valid = true
                         val groupId = if (meshes.size > 1) {
                             val group = SceneObject(
-                                name = meshes.first().name.substringBeforeLast(" ").ifBlank { "Imported Character" },
+                                name = "Imported Character",
                                 type = SceneObjectType.GROUP
                             )
                             if (scene.addObject(group)) {
@@ -1141,7 +1151,7 @@ class FullscreenEditor(
                         ImportedGltfManualRigAdapter.toCombinedManualRig(
                             structure = rigStructure,
                             skinIndices = skinIndices,
-                            assetId = rigAssetIds.single(),
+                            assetId = prepared.rigAssetId ?: error("Imported rig asset ID is missing"),
                             sceneObjectParentId = rigParentId
                         )
                     } else null
@@ -1165,7 +1175,7 @@ class FullscreenEditor(
                 val activeRig = manualRigSession.snapshot()
                 val importedRigAttached = activeRig?.sceneObjectParentId == (groupId ?: firstMeshId)
                 if (importedRigAttached) {
-                    pendingRigSceneTargetId = activeRig.sceneObjectParentId
+                    pendingRigSceneTargetId = activeRig?.sceneObjectParentId
                     manualRigViewportEnabled = true
                     renderer.setManualRigOverlay(activeRig, manualRigSession.selectedId())
                     if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
