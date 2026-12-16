@@ -15,13 +15,17 @@ data class ImportedGltfSkinningData(
     val jointWeights: FloatArray,
     /** One column-major inverse-bind MAT4 per skin joint. */
     val inverseBindMatrices: List<FloatArray>,
-    val jointCount: Int
+    val jointCount: Int,
+    /** Source-vertex indices in triangle draw order; defaults to non-indexed sequential triangles. */
+    val triangleIndices: IntArray = IntArray(positions.size / 3) { it }
 ) {
     init {
         require(positions.size % 3 == 0)
         val vertices = positions.size / 3
         require(jointIndices.size == vertices * 4 && jointWeights.size == vertices * 4)
         require(inverseBindMatrices.size == jointCount && inverseBindMatrices.all { it.size == 16 })
+        require(triangleIndices.isNotEmpty() && triangleIndices.size % 3 == 0)
+        require(triangleIndices.all { it in 0 until vertices })
     }
 
     /**
@@ -97,6 +101,7 @@ object ImportedGltfSkinningDecoder {
         val joints = readJointAccessor(jointsAccessor, accessors, views, buffers)
         val weights = readWeightAccessor(weightsAccessor, accessors, views, buffers)
         val vertexCount = positions.size / 3
+        val triangleIndices = readTriangleIndices(primitive, accessors, views, buffers, vertexCount)
         require(joints.size == vertexCount * 4 && weights.size == vertexCount * 4) {
             "glTF skin attributes do not match POSITION vertex count"
         }
@@ -126,7 +131,56 @@ object ImportedGltfSkinningDecoder {
             abs(matrix[7]) < 1e-5f && abs(matrix[11]) < 1e-5f && abs(matrix[15]) > 1e-8f }) {
             "glTF inverse-bind matrix data is invalid"
         }
-        return ImportedGltfSkinningData(positions, joints, weights, inverseBind, jointCount)
+        return ImportedGltfSkinningData(positions, joints, weights, inverseBind, jointCount, triangleIndices)
+    }
+
+    private fun readTriangleIndices(
+        primitive: JSONObject,
+        accessors: JSONArray,
+        views: JSONArray,
+        buffers: List<ByteArray>,
+        vertexCount: Int
+    ): IntArray {
+        if (!primitive.has("indices")) return IntArray(vertexCount) { it }.also {
+            require(it.size % 3 == 0) { "glTF non-indexed primitive is not a triangle list" }
+        }
+        val accessorIndex = primitive.getInt("indices")
+        require(accessorIndex in 0 until accessors.length()) { "glTF primitive references an invalid index accessor" }
+        val accessor = accessors.getJSONObject(accessorIndex)
+        require(accessor.optString("type") == "SCALAR" && !accessor.optBoolean("normalized") &&
+            !accessor.has("sparse")) { "glTF triangle indices use an unsupported accessor layout" }
+        val componentType = accessor.optInt("componentType")
+        val componentBytes = when (componentType) {
+            5121 -> 1
+            5123 -> 2
+            5125 -> 4
+            else -> error("glTF triangle indices must use unsigned byte, short, or int")
+        }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "glTF index accessor has no bufferView" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices) { "glTF index accessor references a missing buffer" }
+        val count = accessor.optInt("count", -1)
+        val startLong = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+        val stride = view.optInt("byteStride", componentBytes)
+        require(count > 0 && count % 3 == 0 && startLong >= 0L &&
+            stride >= componentBytes && startLong <= Int.MAX_VALUE)
+        val end = startLong + (count - 1L) * stride + componentBytes
+        require(end <= buffers[bufferIndex].size.toLong()) { "glTF index accessor exceeds its buffer" }
+        val source = ByteBuffer.wrap(buffers[bufferIndex]).order(ByteOrder.LITTLE_ENDIAN)
+        return IntArray(count) { index ->
+            val offset = startLong.toInt() + index * stride
+            val value = when (componentType) {
+                5121 -> source.get(offset).toInt() and 0xFF
+                5123 -> source.getShort(offset).toInt() and 0xFFFF
+                else -> source.getInt(offset).toLong().also {
+                    require(it >= 0L && it <= Int.MAX_VALUE) { "glTF triangle index is out of range" }
+                }.toInt()
+            }
+            require(value in 0 until vertexCount) { "glTF triangle index references a missing vertex" }
+            value
+        }
     }
 
     private fun decodeBuffers(array: JSONArray?): List<ByteArray> {
