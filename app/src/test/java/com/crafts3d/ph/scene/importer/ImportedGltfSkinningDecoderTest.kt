@@ -1,0 +1,79 @@
+package com.crafts3d.ph.scene.importer
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+
+class ImportedGltfSkinningDecoderTest {
+    private fun fixture(): String {
+        val bytes = ByteBuffer.allocate(36 + 12 + 48 + 64).order(ByteOrder.LITTLE_ENDIAN)
+        // Three source positions.
+        listOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f).forEach(bytes::putFloat)
+        // JOINTS_0: each vertex uses joint 0 for all four slots.
+        repeat(12) { bytes.put(0) }
+        // WEIGHTS_0: each vertex uses full influence from slot 0.
+        repeat(3) { bytes.putFloat(1f); repeat(3) { bytes.putFloat(0f) } }
+        // One identity inverse-bind matrix.
+        val identity = FloatArray(16)
+        identity[0] = 1f; identity[5] = 1f; identity[10] = 1f; identity[15] = 1f
+        identity.forEach(bytes::putFloat)
+        val uri = "data:application/octet-stream;base64," + Base64.getEncoder().encodeToString(bytes.array())
+        val gltf = JSONObject()
+            .put("asset", JSONObject().put("version", "2.0"))
+            .put("buffers", JSONArray().put(JSONObject().put("uri", uri).put("byteLength", bytes.capacity())))
+            .put("bufferViews", JSONArray()
+                .put(JSONObject().put("buffer",0).put("byteOffset",0).put("byteLength",36))
+                .put(JSONObject().put("buffer",0).put("byteOffset",36).put("byteLength",12))
+                .put(JSONObject().put("buffer",0).put("byteOffset",48).put("byteLength",48))
+                .put(JSONObject().put("buffer",0).put("byteOffset",96).put("byteLength",64)))
+            .put("accessors", JSONArray()
+                .put(JSONObject().put("bufferView",0).put("componentType",5126).put("count",3).put("type","VEC3"))
+                .put(JSONObject().put("bufferView",1).put("componentType",5121).put("count",3).put("type","VEC4"))
+                .put(JSONObject().put("bufferView",2).put("componentType",5126).put("count",3).put("type","VEC4"))
+                .put(JSONObject().put("bufferView",3).put("componentType",5126).put("count",1).put("type","MAT4")))
+            .put("meshes", JSONArray().put(JSONObject().put("primitives", JSONArray().put(
+                JSONObject().put("attributes", JSONObject().put("POSITION",0).put("JOINTS_0",1).put("WEIGHTS_0",2))
+            ))))
+            .put("skins", JSONArray().put(JSONObject().put("joints", JSONArray().put(0)).put("inverseBindMatrices",3)))
+        return JSONObject().put("format","crafts3d-gltf-rig-v1").put("gltf",gltf).toString()
+    }
+
+    @Test fun decodesBinarySkinAttributesAndInverseBindMatrices() {
+        val decoded = ImportedGltfSkinningDecoder.decode(fixture(), 0, 0, 0)
+        assertEquals(9, decoded.positions.size)
+        assertEquals(12, decoded.jointIndices.size)
+        assertEquals(12, decoded.jointWeights.size)
+        assertEquals(1, decoded.jointCount)
+        assertEquals(1f, decoded.jointWeights[0], 0f)
+        assertEquals(1f, decoded.inverseBindMatrices.single()[15], 0f)
+    }
+
+    @Test fun identityPaletteKeepsBindPoseAndTranslationPaletteDeformsVertices() {
+        val decoded = ImportedGltfSkinningDecoder.decode(fixture(), 0, 0, 0)
+        val identity = FloatArray(16).also { it[0]=1f; it[5]=1f; it[10]=1f; it[15]=1f }
+        assertArrayEquals(decoded.positions, decoded.deform(listOf(identity)), 0.00001f)
+        val translated = identity.copyOf().also { it[12]=2f; it[13]=3f; it[14]=4f }
+        val result = decoded.deform(listOf(translated))
+        assertArrayEquals(floatArrayOf(2f,3f,4f, 3f,3f,4f, 2f,4f,4f), result, 0.00001f)
+    }
+
+    @Test fun rejectsJointIndicesOutsideTheSkinPalette() {
+        val source = fixture().replace("\"count\":3,\"type\":\"VEC4\"", "\"count\":3,\"type\":\"VEC4\"")
+        // Corrupt the first JOINTS_0 byte in the embedded payload to point past the one-joint skin.
+        val wrapper = JSONObject(source)
+        val gltf = wrapper.getJSONObject("gltf")
+        val uri = gltf.getJSONArray("buffers").getJSONObject(0).getString("uri")
+        val raw = Base64.getDecoder().decode(uri.substringAfter(','))
+        raw[36] = 1
+        gltf.getJSONArray("buffers").getJSONObject(0).put("uri",
+            "data:application/octet-stream;base64," + Base64.getEncoder().encodeToString(raw))
+        val failure = runCatching { ImportedGltfSkinningDecoder.decode(wrapper.toString(),0,0,0) }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("outside its skin palette") == true)
+    }
+}
