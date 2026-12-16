@@ -1,0 +1,258 @@
+package com.crafts3d.ph.scene.importer
+
+import org.json.JSONObject
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.ZipInputStream
+
+data class ImportedMesh(val name: String, val positions: List<Float>)
+
+/** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
+object ZipModelImporter {
+    private const val MAX_TOTAL_BYTES = 128L * 1024L * 1024L
+    private const val MAX_ENTRY_BYTES = 64L * 1024L * 1024L
+
+    /** Reads one selected model file or a ZIP archive containing model assets. */
+    fun readDocument(input: InputStream, fileName: String): List<ImportedMesh> {
+        val extension = fileName.substringAfterLast('.', "").lowercase()
+        if (extension == "zip") return read(input)
+        val bytes = input.readBytesLimited(MAX_TOTAL_BYTES)
+        val baseName = fileName.substringAfterLast('/').substringBeforeLast('.').ifBlank { "Imported Model" }
+        val meshes = when (extension) {
+            "obj" -> parseObj(bytes, baseName)
+            "glb" -> parseGlb(emptyMap(), fileName, bytes)
+            "gltf" -> parseGltf(emptyMap(), fileName, bytes)
+            else -> error("Choose an OBJ, GLB, glTF, or ZIP file")
+        }
+        require(meshes.isNotEmpty()) { "No supported triangle mesh was found in the selected file" }
+        return meshes
+    }
+    fun read(input: InputStream): List<ImportedMesh> {
+        val entries = linkedMapOf<String, ByteArray>()
+        var total = 0L
+        ZipInputStream(input.buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) {
+                    val name = entry.name.replace('\\', '/')
+                    require(!name.startsWith("/") && name.split('/').none { it == ".." }) {
+                        "ZIP contains an unsafe file path"
+                    }
+                    val bytes = zip.readBytesLimited(MAX_ENTRY_BYTES)
+                    total += bytes.size
+                    require(total <= MAX_TOTAL_BYTES) { "ZIP is too large to import (limit 128 MB)" }
+                    entries[name] = bytes
+                }
+                zip.closeEntry()
+            }
+        }
+        val assets = entries.keys.filter {
+            val ext = it.substringAfterLast('.', "").lowercase()
+            ext == "obj" || ext == "gltf" || ext == "glb"
+        }
+        require(assets.isNotEmpty()) { "ZIP has no supported OBJ, GLB or glTF model" }
+        val result = mutableListOf<ImportedMesh>()
+        assets.forEach { path ->
+            val parsed = when (path.substringAfterLast('.').lowercase()) {
+                "obj" -> parseObj(entries.getValue(path), path.substringAfterLast('/').substringBeforeLast('.'))
+                "gltf" -> parseGltf(entries, path, entries.getValue(path))
+                "glb" -> parseGlb(entries, path, entries.getValue(path))
+                else -> emptyList()
+            }
+            result += parsed
+        }
+        require(result.isNotEmpty()) { "No supported triangle mesh was found in the ZIP" }
+        return result
+    }
+
+    private fun InputStream.readBytesLimited(limit: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var count = 0L
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            count += read
+            require(count <= limit) { "ZIP entry exceeds the 64 MB import limit" }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun parseObj(bytes: ByteArray, baseName: String): List<ImportedMesh> {
+        val vertices = mutableListOf<FloatArray>()
+        val output = mutableListOf<Float>()
+        var objectName = baseName.ifBlank { "Imported OBJ" }
+        val meshes = mutableListOf<ImportedMesh>()
+        fun flush() {
+            if (output.isNotEmpty()) {
+                meshes += ImportedMesh(objectName, output.toList())
+                output.clear()
+            }
+        }
+        bytes.toString(Charsets.UTF_8).lineSequence().forEach { raw ->
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) return@forEach
+            val parts = line.split(Regex("\\s+"))
+            when (parts[0]) {
+                "v" -> if (parts.size >= 4) vertices += floatArrayOf(
+                    parts[1].toFloat(), parts[2].toFloat(), parts[3].toFloat()
+                )
+                "o", "g" -> {
+                    flush()
+                    objectName = parts.drop(1).joinToString(" ").ifBlank { baseName }
+                }
+                "f" -> {
+                    val face = parts.drop(1).map { token ->
+                        val rawIndex = token.substringBefore('/').toInt()
+                        if (rawIndex > 0) rawIndex - 1 else vertices.size + rawIndex
+                    }
+                    require(face.size >= 3 && face.all { it in vertices.indices }) { "OBJ contains an invalid face" }
+                    for (i in 1 until face.lastIndex) {
+                        listOf(face[0], face[i], face[i + 1]).forEach { index ->
+                            output.addAll(vertices[index].toList())
+                        }
+                    }
+                }
+            }
+        }
+        flush()
+        return meshes
+    }
+
+    private fun parseGlb(entries: Map<String, ByteArray>, path: String, bytes: ByteArray): List<ImportedMesh> {
+        require(bytes.size >= 20)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        require(buffer.int == 0x46546C67 && buffer.int == 2) { "Invalid GLB header" }
+        val declaredLength = buffer.int
+        require(declaredLength in 20..bytes.size)
+        var json: ByteArray? = null
+        var binary: ByteArray? = null
+        while (buffer.position() + 8 <= declaredLength) {
+            val length = buffer.int
+            val type = buffer.int
+            require(length >= 0 && buffer.position().toLong() + length <= declaredLength)
+            val chunk = ByteArray(length)
+            buffer.get(chunk)
+            when (type) {
+                0x4E4F534A -> json = chunk
+                0x004E4942 -> binary = chunk
+            }
+        }
+        val jsonBytes = json ?: error("GLB has no JSON chunk")
+        return parseGltf(entries, path, jsonBytes, binary)
+    }
+
+    private fun parseGltf(
+        entries: Map<String, ByteArray>,
+        path: String,
+        jsonBytes: ByteArray,
+        glbBinary: ByteArray? = null
+    ): List<ImportedMesh> {
+        val root = JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r', '\t'))
+        val buffersJson = root.optJSONArray("buffers")
+        val buffers = mutableListOf<ByteArray>()
+        if (buffersJson != null) for (i in 0 until buffersJson.length()) {
+            val item = buffersJson.getJSONObject(i)
+            val uri = item.optString("uri", "")
+            val data = when {
+                uri.startsWith("data:") -> {
+                    val comma = uri.indexOf(',')
+                    require(comma >= 0 && uri.substring(0, comma).contains(";base64"))
+                    android.util.Base64.decode(uri.substring(comma + 1), android.util.Base64.DEFAULT)
+                }
+                uri.isBlank() -> glbBinary ?: error("glTF buffer is missing")
+                else -> {
+                    val parent = path.substringBeforeLast('/', "")
+                    val resolved = (if (parent.isEmpty()) uri else "$parent/$uri")
+                    require(!resolved.split('/').any { it == ".." } && !uri.startsWith("/")) {
+                        "glTF references an unsafe buffer path"
+                    }
+                    entries[resolved] ?: error("Missing glTF buffer: $uri")
+                }
+            }
+            require(data.size >= item.optInt("byteLength", 0)) { "glTF buffer is incomplete" }
+            buffers += data
+        }
+        val views = root.optJSONArray("bufferViews") ?: error("glTF has no bufferViews")
+        val accessors = root.optJSONArray("accessors") ?: error("glTF has no accessors")
+        val meshes = root.optJSONArray("meshes") ?: error("glTF has no meshes")
+        val output = mutableListOf<ImportedMesh>()
+        for (meshIndex in 0 until meshes.length()) {
+            val mesh = meshes.getJSONObject(meshIndex)
+            val primitives = mesh.optJSONArray("primitives") ?: continue
+            for (primitiveIndex in 0 until primitives.length()) {
+                val primitive = primitives.getJSONObject(primitiveIndex)
+                if (primitive.optInt("mode", 4) != 4) continue
+                val attributes = primitive.optJSONObject("attributes") ?: continue
+                val positionAccessor = attributes.optInt("POSITION", -1)
+                if (positionAccessor < 0) continue
+                val positions = readAccessor(positionAccessor, accessors, views, buffers, 3, 5126)
+                val indices = if (primitive.has("indices")) {
+                    readIndices(primitive.getInt("indices"), accessors, views, buffers)
+                } else positions.indices step 3
+                require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
+                val expanded = mutableListOf<Float>()
+                indices.forEach { index ->
+                    require(index in 0 until positions.size / 3) { "glTF index is out of range" }
+                    val offset = index * 3
+                    expanded += positions[offset]; expanded += positions[offset + 1]; expanded += positions[offset + 2]
+                }
+                if (expanded.isNotEmpty()) {
+                    val meshName = mesh.optString("name", "Mesh ${meshIndex + 1}")
+                    output += ImportedMesh(meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "", expanded)
+                }
+            }
+        }
+        return output
+    }
+
+    private fun readAccessor(
+        index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
+        buffers: List<ByteArray>, expectedComponents: Int, expectedType: Int
+    ): List<Float> {
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC3" && accessor.optInt("componentType") == expectedType)
+        val view = views.getJSONObject(accessor.getInt("bufferView"))
+        val source = buffers[view.getInt("buffer")]
+        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        val stride = view.optInt("byteStride", expectedComponents * 4)
+        val count = accessor.getInt("count")
+        require(count > 0 && count <= 2_000_000 && stride >= expectedComponents * 4)
+        val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
+        val result = ArrayList<Float>(count * expectedComponents)
+        for (i in 0 until count) for (c in 0 until expectedComponents) {
+            val offset = start + i * stride + c * 4
+            require(offset >= 0 && offset + 4 <= source.size)
+            result += buffer.getFloat(offset)
+        }
+        return result
+    }
+
+    private fun readIndices(
+        index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
+        buffers: List<ByteArray>
+    ): List<Int> {
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "SCALAR")
+        val component = accessor.optInt("componentType")
+        val size = when (component) { 5121 -> 1; 5123 -> 2; 5125 -> 4; else -> error("Unsupported glTF index type") }
+        val view = views.getJSONObject(accessor.getInt("bufferView"))
+        val source = buffers[view.getInt("buffer")]
+        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        val stride = view.optInt("byteStride", size)
+        val count = accessor.getInt("count")
+        require(count > 0 && count <= 6_000_000 && stride >= size)
+        val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
+        return (0 until count).map { i ->
+            val offset = start + i * stride
+            require(offset >= 0 && offset + size <= source.size)
+            when (component) {
+                5121 -> buffer.get(offset).toInt() and 0xFF
+                5123 -> buffer.getShort(offset).toInt() and 0xFFFF
+                else -> buffer.getInt(offset)
+            }
+        }
+    }
+}
