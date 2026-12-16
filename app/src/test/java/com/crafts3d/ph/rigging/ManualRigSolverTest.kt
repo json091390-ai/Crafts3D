@@ -63,6 +63,43 @@ class ManualRigSolverTest {
         assertEquals(null, ManualRigSolver.solve(rig, rig.ikHandles.single().id, maxIterations = 0))
     }
     @Test
+    fun movingWristHandleCarriesHandAndFingerDescendantsWithWrist() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val upper = root.appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+        val wristRig = upper.appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val wrist = wristRig.joints.single { it.name == "Wrist" }
+        val handRig = wristRig.appendJointTo(wrist.id, Vector3(0.25f, 2f, 0f), "Palm")!!
+        val palm = handRig.joints.single { it.name == "Palm" }
+        val fingerRig = handRig.appendJointTo(palm.id, Vector3(0.5f, 2f, 0f), "Finger 1")!!
+        val finger = fingerRig.joints.single { it.name == "Finger 1" }
+        val completeRig = fingerRig.appendJointTo(finger.id, Vector3(0.75f, 2f, 0f), "Finger Tip")!!
+        val withHandle = completeRig.createBoneHandleForJoint(
+            wrist.id, Vector3(0.4f, 2f, 0f), "Wrist Handle"
+        )!!
+        val originalPositions = withHandle.joints.associate { it.id to it.position }
+        val target = Vector3(1f, 1.5f, 0f)
+
+        val result = ManualRigSolver.solveToTarget(withHandle, wrist.id, target)
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val solvedWrist = solved.joints.single { it.id == wrist.id }.position
+        val wristDelta = Vector3(
+            solvedWrist.x - originalPositions.getValue(wrist.id).x,
+            solvedWrist.y - originalPositions.getValue(wrist.id).y,
+            solvedWrist.z - originalPositions.getValue(wrist.id).z
+        )
+        listOf(palm.id, finger.id).forEach { id ->
+            val before = originalPositions.getValue(id)
+            assertEquals(
+                Vector3(before.x + wristDelta.x, before.y + wristDelta.y, before.z + wristDelta.z),
+                solved.joints.single { it.id == id }.position
+            )
+        }
+        assertTrue(solved.isValid())
+    }
+
+    @Test
     fun solvesSecondRootBranchWithoutMovingFirstRootOrItsBones() {
         val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
             .appendJoint(Vector3(0f, 1f, 0f), "Left Bone 1")!!

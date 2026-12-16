@@ -74,10 +74,33 @@ object ManualRigSolver {
     }
 
     private fun replaceChain(rig: ManualRig, chain: List<RigJoint>, points: List<Vector3>): ManualRig? {
-        val positions = chain.indices.associate { chain[it].id to points[it] }
-        return rig.copy(joints = rig.joints.map { joint ->
-            positions[joint.id]?.let { joint.copy(position = it) } ?: joint
-        }).takeIf { it.isValid() }
+        val solvedPositions = chain.indices.associate { chain[it].id to points[it] }
+        val originalById = rig.joints.associateBy { it.id }
+        val chainIndexById = chain.indices.associateBy { chain[it].id }
+
+        // Branches attached to a solved chain must follow their nearest chain
+        // ancestor; otherwise hands and fingers remain behind when the wrist moves.
+        val updatedJoints = rig.joints.map { joint ->
+            val solvedPosition = solvedPositions[joint.id]
+            if (solvedPosition != null) {
+                joint.copy(position = solvedPosition)
+            } else {
+                var ancestor = joint.parentJointId?.let(originalById::get)
+                var nearestChainIndex: Int? = null
+                val visited = mutableSetOf<String>()
+                while (ancestor != null && visited.add(ancestor.id)) {
+                    nearestChainIndex = chainIndexById[ancestor.id]
+                    if (nearestChainIndex != null) break
+                    ancestor = ancestor.parentJointId?.let(originalById::get)
+                }
+                val index = nearestChainIndex
+                if (index == null) joint else {
+                    val delta = subtract(points[index], chain[index].position)
+                    joint.copy(position = add(joint.position, delta))
+                }
+            }
+        }
+        return rig.copy(joints = updatedJoints).takeIf { it.isValid() }
     }
 
     private fun subtract(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
