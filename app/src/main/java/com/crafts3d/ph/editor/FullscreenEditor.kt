@@ -392,7 +392,11 @@ class FullscreenEditor(
                             val selectedId = selectedBoneHandle?.id ?: selectedRigJoint!!.id
                             val selectedPosition = selectedBoneHandle?.position ?: selectedRigJoint!!.position
                             val boundJoint = selectedBoneHandle?.sourceJointId?.let { id -> activeRigForGizmo?.joints?.firstOrNull { it.id == id } } ?: selectedRigJoint
-                            val activeMode = renderer.currentTransformMode().let { if (it == TransformMode.SELECT) TransformMode.MOVE else it }
+                            // Rig controls never scale: map the global Scale tool to Move
+                            // for this Bone/Bone Handle drag so a Move axis cannot scale it.
+                            val activeMode = renderer.currentTransformMode().let {
+                                if (it == TransformMode.SELECT || it == TransformMode.SCALE) TransformMode.MOVE else it
+                            }
                             rigTouchCaptured = true
                             rigJointAxisDrag = RigJointAxisDrag(
                                 jointId = selectedId,
