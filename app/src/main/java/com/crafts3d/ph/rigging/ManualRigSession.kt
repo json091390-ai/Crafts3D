@@ -237,15 +237,13 @@ class ManualRigSession {
         return changed
     }
 
-    /** Toggle the root's position lock; child-bone editing remains available either way. */
-    fun toggleRootLock(): Boolean {
+    /** Toggle the lock on one specific Bone without changing any other Bone's state. */
+    fun toggleJointLock(jointId: String): Boolean {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
-            val root = rig.joints.firstOrNull {
-                it.id == selectedControlId && it.role == RigJointRole.ROOT
-            } ?: rig.rootJoint ?: return false
-            val updated = rig.copy(joints = rig.joints.map { joint ->
-                if (joint.id == root.id) joint.copy(locked = !root.locked) else joint
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            val updated = rig.copy(joints = rig.joints.map { current ->
+                if (current.id == jointId) current.copy(locked = !joint.locked) else current
             })
             if (!updated.isValid()) return false
             activeRig = updated
@@ -253,6 +251,17 @@ class ManualRigSession {
         }
         if (changed) notifyListeners()
         return changed
+    }
+
+    /** Backward-compatible root lock action; when a root is selected, toggle that root. */
+    fun toggleRootLock(): Boolean {
+        val rootId = synchronized(lock) {
+            val rig = activeRig ?: return false
+            rig.joints.firstOrNull {
+                it.id == selectedControlId && it.role == RigJointRole.ROOT
+            }?.id ?: rig.rootJoint?.id
+        } ?: return false
+        return toggleJointLock(rootId)
     }
 
     /**

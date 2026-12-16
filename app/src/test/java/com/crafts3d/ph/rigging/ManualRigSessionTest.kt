@@ -353,6 +353,43 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun lockingSelectedChildBoneOnlyChangesThatBoneAndCanBeUnlocked() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val root = rig.rootJoint!!
+        val upper = rig.joints.single { it.name == "Upper Arm" }
+        val wrist = rig.joints.single { it.name == "Wrist" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.select(wrist.id))
+
+        assertTrue(session.toggleJointLock(wrist.id))
+        var updated = session.snapshot()!!
+        assertTrue(updated.joints.single { it.id == wrist.id }.locked)
+        assertEquals(root.locked, updated.joints.single { it.id == root.id }.locked)
+        assertEquals(upper.locked, updated.joints.single { it.id == upper.id }.locked)
+
+        assertTrue(session.toggleJointLock(wrist.id))
+        updated = session.snapshot()!!
+        assertFalse(updated.joints.single { it.id == wrist.id }.locked)
+    }
+
+    @Test
+    fun togglingBoneHandleSelectionLocksItsSourceJoint() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Wrist")!!
+        val wrist = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(wrist.id, Vector3(1f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.select(rig.boneHandles.single().id))
+
+        assertTrue(session.toggleJointLock(wrist.id))
+        assertTrue(session.snapshot()!!.joints.single { it.id == wrist.id }.locked)
+    }
+
+    @Test
     fun deletingSelectedBoneReparentsChildrenAndKeepsOtherBones() {
         val rig = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f), "Bone 1")!!

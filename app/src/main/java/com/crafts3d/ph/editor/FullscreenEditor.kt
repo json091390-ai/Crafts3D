@@ -4348,16 +4348,30 @@ class FullscreenEditor(
             }
         }
         addAction("LOCK", GlossyIcon.LOCK) {
-            if (manualRigSession.toggleRootLock()) {
-                val currentRig = manualRigSession.snapshot()
-                val selectedRoot = currentRig?.rootJoints?.firstOrNull {
-                    it.id == manualRigSession.selectedId()
-                } ?: currentRig?.rootJoint
-                val locked = selectedRoot?.locked == true
-                Toast.makeText(context, if (locked) "ROOT BONES locked" else "ROOT BONES unlocked", Toast.LENGTH_SHORT).show()
+            val currentRig = manualRigSession.snapshot()
+            val selectedControlId = manualRigSession.selectedId()
+            val selectedJoint = currentRig?.joints?.firstOrNull { it.id == selectedControlId }
+                ?: currentRig?.boneHandles?.firstOrNull { it.id == selectedControlId }
+                    ?.sourceJointId?.let { sourceId ->
+                        currentRig.joints.firstOrNull { it.id == sourceId }
+                    }
+                ?: currentRig?.rootJoint
+            if (selectedJoint != null && manualRigSession.toggleJointLock(selectedJoint.id)) {
+                val locked = manualRigSession.snapshot()?.joints
+                    ?.firstOrNull { it.id == selectedJoint.id }?.locked == true
+                val label = if (selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
+                    "ROOT BONE"
+                } else {
+                    selectedJoint.name
+                }
+                Toast.makeText(
+                    context,
+                    "$label " + if (locked) "locked" else "unlocked",
+                    Toast.LENGTH_SHORT
+                ).show()
                 glView.requestRender()
             } else {
-                Toast.makeText(context, "Create ROOT BONES first", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Select a Bone to lock or unlock", Toast.LENGTH_SHORT).show()
             }
         }
         addAction("DELETE BONES", GlossyIcon.DELETE) {
