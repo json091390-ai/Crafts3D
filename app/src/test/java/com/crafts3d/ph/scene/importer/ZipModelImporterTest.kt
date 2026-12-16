@@ -70,7 +70,8 @@ class ZipModelImporterTest {
             "buffers":[{"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","byteLength":36}],
             "bufferViews":[{"buffer":0,"byteLength":36}],
             "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
-            "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0}}]}],
+            "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.2,0.4,0.6,1.0]}}],
+            "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0},"material":0}]}],
             "nodes":[
                 {"name":"RootJoint","translation":[1,0,0],"children":[1,2]},
                 {"name":"Character","mesh":0,"skin":0,"translation":[2,0,0]},
@@ -93,6 +94,7 @@ class ZipModelImporterTest {
         assertEquals(3f, imported.first().positions[0], 0.0001f)
         assertEquals(1f, imported.last().positions[0], 0.0001f)
         assertEquals(3f, imported.last().positions[1], 0.0001f)
+        assertEquals(0xFF336699.toInt(), imported.first().materialColor)
         assertTrue(rigData?.contains("CharacterRig") == true)
         assertTrue(rigData?.contains("RootJoint") == true)
         assertTrue(rigData?.contains("Idle") == true)
