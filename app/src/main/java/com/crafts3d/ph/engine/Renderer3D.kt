@@ -44,6 +44,7 @@ class Renderer3D(
     // Imported glTF skin payloads are decoded once; only the pose-dependent vertex
     // positions are refreshed when the immutable ManualRig snapshot changes.
     private val importedRigStructures = HashMap<String, ImportedGltfRigStructure>()
+    private val importedRigMetadata = HashMap<String, String>()
     private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
     private val importedSkinnedPositions = HashMap<String, Pair<Int, List<Float>>>()
     private val importedSkinningFailures = HashSet<String>()
@@ -1818,9 +1819,9 @@ class Renderer3D(
         val meshIndex = item.importedGltfMeshIndex ?: return null
         val primitiveIndex = item.importedGltfPrimitiveIndex ?: return null
         val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return null
-        val metadata = scene.allObjects().firstOrNull {
+        val metadata = importedRigMetadata[assetId] ?: scene.allObjects().firstOrNull {
             it.importedRigAssetId == assetId && it.importedRigDataJson != null
-        }?.importedRigDataJson ?: return null
+        }?.importedRigDataJson?.also { importedRigMetadata[assetId] = it } ?: return null
         val structure = try {
             importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         } catch (failure: Exception) {
