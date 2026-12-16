@@ -301,7 +301,7 @@ object ZipModelImporter {
                 }
                 if (expanded.isNotEmpty()) {
                     val meshName = mesh.optString("name", "Mesh ${meshIndex + 1}")
-                    output += ImportedMesh(meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "", expanded, preservedRigData)
+                    output += ImportedMesh(meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else "", expanded, if (output.isEmpty()) preservedRigData else null)
                 }
             }
         }
