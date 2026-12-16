@@ -84,6 +84,7 @@ class ZipModelImporterTest {
         assertTrue(imported.single().rigAssetId?.isNotBlank() == true)
         assertEquals(0, imported.single().sourceMeshIndex)
         assertEquals(0, imported.single().sourcePrimitiveIndex)
+        assertEquals(listOf(1), imported.single().sourceNodeIndices)
         assertTrue(rigData?.contains("CharacterRig") == true)
         assertTrue(rigData?.contains("RootJoint") == true)
         assertTrue(rigData?.contains("Idle") == true)
