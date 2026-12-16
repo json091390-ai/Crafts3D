@@ -224,6 +224,9 @@ object ManualRigSolver {
     }
 
     private fun dot(a: Vector3, b: Vector3) = a.x*b.x + a.y*b.y + a.z*b.z
+    private fun cross(a: Vector3, b: Vector3) = Vector3(
+        a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x
+    )
     private fun subtract(a: Vector3, b: Vector3) = Vector3(a.x - b.x, a.y - b.y, a.z - b.z)
     private fun add(a: Vector3, b: Vector3) = Vector3(a.x + b.x, a.y + b.y, a.z + b.z)
     private fun scale(a: Vector3, s: Float) = Vector3(a.x * s, a.y * s, a.z * s)
