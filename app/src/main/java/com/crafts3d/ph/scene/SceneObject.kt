@@ -67,5 +67,7 @@ data class SceneObject(
     /** Original glTF mesh index used to reconnect this object to its source node hierarchy. */
     val importedGltfMeshIndex: Int? = null,
     /** Original glTF primitive index within the source mesh. */
-    val importedGltfPrimitiveIndex: Int? = null
+    val importedGltfPrimitiveIndex: Int? = null,
+    /** All source glTF nodes that instance this mesh; one mesh may be reused by multiple nodes. */
+    val importedGltfNodeIndices: List<Int> = emptyList()
 )
