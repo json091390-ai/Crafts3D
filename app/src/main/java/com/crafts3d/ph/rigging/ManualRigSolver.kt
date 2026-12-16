@@ -42,10 +42,15 @@ object ManualRigSolver {
         }
         chain.reverse()
         if (chain.size < 2 || chain.first().role != RigJointRole.ROOT) return null
-        // The root is an anchored IK base by design. Any locked child on the
-        // solved ancestry chain is a hard stop: the solver must not move it.
-        if (chain.drop(1).any { it.locked }) return null
+        // A locked joint is an immovable anchor, not a reason to disable the
+        // entire descendant chain. Solve only the movable suffix after the
+        // last locked joint. A locked target itself remains non-editable.
+        if (chain.last().locked) return null
+        val anchorIndex = chain.indexOfLast { it.locked }
+        val movableChain = chain.drop(anchorIndex)
+        if (movableChain.size < 2) return null
 
+        val chain = movableChain
         val points = chain.map { it.position }.toMutableList()
         val lengths = (0 until points.lastIndex).map { index -> distance(points[index], points[index + 1]) }
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
@@ -81,23 +86,31 @@ object ManualRigSolver {
         val originalById = rig.joints.associateBy { it.id }
         val chainIndexById = chain.indices.associateBy { chain[it].id }
 
-        // Off-chain descendants follow their nearest solved ancestor so hands,
-        // fingers and other attached branches do not remain behind at the old pose.
+        // Propagate each solved joint's translation through movable side branches.
+        // A locked joint is a fixed boundary: neither it nor anything beneath it
+        // is translated as a side effect of moving an ancestor.
         val updatedJoints = rig.joints.map { joint ->
             val solvedPosition = solvedPositions[joint.id]
             if (solvedPosition != null) {
                 joint.copy(position = solvedPosition)
+            } else if (joint.locked) {
+                joint
             } else {
                 var ancestor = joint.parentJointId?.let(originalById::get)
                 var nearestChainIndex: Int? = null
+                var blockedByLockedAncestor = false
                 val visited = mutableSetOf<String>()
                 while (ancestor != null && visited.add(ancestor.id)) {
+                    if (ancestor.locked) {
+                        blockedByLockedAncestor = true
+                        break
+                    }
                     nearestChainIndex = chainIndexById[ancestor.id]
                     if (nearestChainIndex != null) break
                     ancestor = ancestor.parentJointId?.let(originalById::get)
                 }
                 val index = nearestChainIndex
-                if (index == null) joint else {
+                if (blockedByLockedAncestor || index == null) joint else {
                     val delta = subtract(points[index], chain[index].position)
                     joint.copy(position = add(joint.position, delta))
                 }
