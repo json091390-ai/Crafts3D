@@ -72,7 +72,7 @@ class ZipModelImporterTest {
             "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
             "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0}}]}],
             "nodes":[
-                {"name":"RootJoint"},
+                {"name":"RootJoint","translation":[1,0,0],"children":[1,2]},
                 {"name":"Character","mesh":0,"skin":0,"translation":[2,0,0]},
                 {"name":"CharacterClone","mesh":0,"skin":0,"translation":[0,3,0]}
             ],
@@ -90,7 +90,8 @@ class ZipModelImporterTest {
         assertEquals(0, imported.first().sourcePrimitiveIndex)
         assertEquals(listOf(1), imported.first().sourceNodeIndices)
         assertEquals(listOf(2), imported.last().sourceNodeIndices)
-        assertEquals(2f, imported.first().positions[0], 0.0001f)
+        assertEquals(3f, imported.first().positions[0], 0.0001f)
+        assertEquals(1f, imported.last().positions[0], 0.0001f)
         assertEquals(3f, imported.last().positions[1], 0.0001f)
         assertTrue(rigData?.contains("CharacterRig") == true)
         assertTrue(rigData?.contains("RootJoint") == true)
