@@ -34,23 +34,21 @@ object ManualRigSolver {
         ) return null
         val byId = rig.joints.associateBy { it.id }
         val end = byId[targetJointId] ?: return null
-        val chain = mutableListOf<RigJoint>()
+        val ancestryChain = mutableListOf<RigJoint>()
         var current: RigJoint? = end
         while (current != null) {
-            chain.add(current)
+            ancestryChain.add(current)
             current = current.parentJointId?.let(byId::get)
         }
-        chain.reverse()
-        if (chain.size < 2 || chain.first().role != RigJointRole.ROOT) return null
+        ancestryChain.reverse()
+        if (ancestryChain.size < 2 || ancestryChain.first().role != RigJointRole.ROOT) return null
         // A locked joint is an immovable anchor, not a reason to disable the
         // entire descendant chain. Solve only the movable suffix after the
         // last locked joint. A locked target itself remains non-editable.
-        if (chain.last().locked) return null
-        val anchorIndex = chain.indexOfLast { it.locked }
-        val movableChain = chain.drop(anchorIndex)
-        if (movableChain.size < 2) return null
-
-        val chain = movableChain
+        if (ancestryChain.last().locked) return null
+        val anchorIndex = ancestryChain.indexOfLast { it.locked }
+        val chain = ancestryChain.drop(anchorIndex)
+        if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
         val lengths = (0 until points.lastIndex).map { index -> distance(points[index], points[index + 1]) }
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
