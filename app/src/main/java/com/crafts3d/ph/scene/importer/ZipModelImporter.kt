@@ -387,8 +387,12 @@ object ZipModelImporter {
             }
             val values = node.getJSONArray("matrix")
             require(values.length() == 16) { "glTF node matrix must contain 16 values" }
-            return FloatArray(16) { values.getDouble(it).toFloat() }.also {
-                require(it.all { value -> value.isFinite() }) { "glTF node matrix is not finite" }
+            return FloatArray(16) { values.getDouble(it).toFloat() }.also { matrix ->
+                require(matrix.all { value -> value.isFinite() } &&
+                    kotlin.math.abs(matrix[3]) < 1e-5f && kotlin.math.abs(matrix[7]) < 1e-5f &&
+                    kotlin.math.abs(matrix[11]) < 1e-5f && kotlin.math.abs(matrix[15] - 1f) < 1e-5f) {
+                    "glTF node matrix is not a valid affine transform"
+                }
             }
         }
         fun read(key: String, count: Int, defaults: FloatArray): FloatArray {
