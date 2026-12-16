@@ -1123,7 +1123,7 @@ class FullscreenEditor(
                             val name = it.getString(1) ?: error("Folder contains a file without a name")
                             val mime = it.getString(2)
                             require(name.isNotBlank() && name != "." && name != ".." &&
-                                !name.contains('/') && !name.contains('\\\\') && name.none { ch -> ch == 0.toChar() }) {
+                                !name.contains('/') && !name.contains('\\') && name.none { ch -> ch == 0.toChar() }) {
                                 "Folder contains an unsafe file name"
                             }
                             val relativePath = if (prefix.isBlank()) name else "$prefix/$name"
