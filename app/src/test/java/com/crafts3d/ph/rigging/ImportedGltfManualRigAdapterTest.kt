@@ -141,4 +141,29 @@ class ImportedGltfManualRigAdapterTest {
         assertEquals(90f, child.rotation.z, 0.01f)
         assertEquals(2f, child.scale.x, 0.0001f)
     }
+
+    @Test
+    fun rejectsHierarchyInducedShearInsteadOfSilentlyInventingJointOrientation() {
+        val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
+            "gltf",
+            JSONObject(
+                """{
+                  "asset":{"version":"2.0"},
+                  "nodes":[
+                    {"name":"Root","scale":[2,1,1],"children":[1]},
+                    {"name":"RotatedChild","rotation":[0,0,0.38268343,0.9238795]}
+                  ],
+                  "skins":[{"name":"ShearedHierarchy","joints":[0,1]}]
+                }"""
+            )
+        )
+        val failure = runCatching {
+            ImportedGltfManualRigAdapter.toManualRig(
+                ImportedGltfRigDecoder.decode(wrapper.toString()), 0, "sheared-hierarchy"
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure?.message?.contains("world transform contains shear") == true)
+    }
+
 }
