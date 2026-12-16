@@ -1082,7 +1082,8 @@ class FullscreenEditor(
                                 importedRigDataJson = mesh.rigDataJson,
                                 importedRigAssetId = mesh.rigAssetId,
                                 importedGltfMeshIndex = mesh.sourceMeshIndex,
-                                importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex
+                                importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex,
+                                importedGltfNodeIndices = mesh.sourceNodeIndices
                             )
                             if (!scene.addObject(item)) {
                                 valid = false
