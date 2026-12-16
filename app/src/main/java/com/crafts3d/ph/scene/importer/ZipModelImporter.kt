@@ -4,6 +4,8 @@ import org.json.JSONObject
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.util.zip.ZipInputStream
 
 data class ImportedMesh(val name: String, val positions: List<Float>)
@@ -176,11 +178,7 @@ object ZipModelImporter {
                 }
                 uri.isBlank() -> glbBinary ?: error("glTF buffer is missing")
                 else -> {
-                    val parent = path.substringBeforeLast('/', "")
-                    val resolved = (if (parent.isEmpty()) uri else "$parent/$uri")
-                    require(!resolved.split('/').any { it == ".." } && !uri.startsWith("/")) {
-                        "glTF references an unsafe buffer path"
-                    }
+                    val resolved = resolveArchiveUri(path, uri)
                     entries[resolved] ?: error("Missing glTF buffer: $uri")
                 }
             }
@@ -218,6 +216,25 @@ object ZipModelImporter {
             }
         }
         return output
+    }
+
+    /** Resolve a glTF relative URI inside its ZIP root, checking decoded path segments too. */
+    private fun resolveArchiveUri(modelPath: String, uri: String): String {
+        require(uri.isNotBlank() && !uri.startsWith("/") &&
+            !uri.contains('\\\\') && !uri.contains('?') && !uri.contains('#') &&
+            !Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(uri)
+        ) { "glTF references an unsafe buffer path" }
+        val decoded = uri.split('/').map { segment ->
+            URLDecoder.decode(segment.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+        }
+        require(decoded.all { segment ->
+            segment.isNotBlank() && segment != "." && segment != ".." &&
+                !segment.contains('/') && !segment.contains('\\\\') &&
+                !segment.contains(':') && segment.none { it == 0.toChar() }
+        }) { "glTF references an unsafe buffer path" }
+        val parent = modelPath.substringBeforeLast('/', "")
+        val parentParts = parent.split('/').filter { it.isNotEmpty() }
+        return (parentParts + decoded).joinToString("/")
     }
 
     private fun readAccessor(
