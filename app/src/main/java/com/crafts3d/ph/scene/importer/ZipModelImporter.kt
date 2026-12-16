@@ -128,6 +128,8 @@ object ZipModelImporter {
         return out.toByteArray()
     }
 
+    private data class ObjMaterial(val color: Int, val diffuseTextureBase64: String?)
+
     private fun parseObj(
         bytes: ByteArray,
         baseName: String,
@@ -135,28 +137,46 @@ object ZipModelImporter {
         modelPath: String? = null
     ): List<ImportedMesh> {
         val sourceLines = bytes.toString(Charsets.UTF_8).lineSequence().toList()
-        val materials = linkedMapOf<String, Int>()
+        val materials = linkedMapOf<String, ObjMaterial>()
         if (modelPath != null) {
             sourceLines.filter { it.trimStart().startsWith("mtllib ") }.forEach { line ->
                 line.trim().split(Regex("\\s+")).drop(1).forEach { libraryName ->
                     val libraryPath = resolveArchiveUri(modelPath, libraryName)
                     entries[libraryPath]?.let { materialBytes ->
-                        materials.putAll(parseMtl(materialBytes))
+                        materials.putAll(parseMtl(materialBytes, entries, libraryPath))
                     }
                 }
             }
         }
         val vertices = mutableListOf<FloatArray>()
+        val texCoords = mutableListOf<FloatArray>()
         val output = mutableListOf<Float>()
+        val outputTexCoords = mutableListOf<Float>()
+        var hasCompleteTexCoords = true
         var objectName = baseName.ifBlank { "Imported OBJ" }
         var currentMaterialColor: Int? = null
+        var currentMaterialTexture: String? = null
         val meshes = mutableListOf<ImportedMesh>()
         fun flush() {
             if (output.isNotEmpty()) {
-                meshes += ImportedMesh(objectName, output.toList(), materialColor = currentMaterialColor)
+                val expandedUvs = outputTexCoords.takeIf {
+                    hasCompleteTexCoords && it.size == output.size / 3 * 2
+                }?.toList()
+                meshes += ImportedMesh(
+                    name = objectName,
+                    positions = output.toList(),
+                    materialColor = currentMaterialColor,
+                    texCoords = expandedUvs,
+                    baseColorTextureBase64 = currentMaterialTexture
+                )
                 output.clear()
+                outputTexCoords.clear()
+                hasCompleteTexCoords = true
             }
         }
+        fun resolveObjIndex(rawIndex: Int, size: Int): Int =
+            if (rawIndex > 0) rawIndex - 1 else size + rawIndex
+
         sourceLines.forEach { raw ->
             val line = raw.substringBefore('#').trim()
             if (line.isEmpty()) return@forEach
@@ -165,26 +185,50 @@ object ZipModelImporter {
                 "v" -> if (parts.size >= 4) vertices += floatArrayOf(
                     parts[1].toFloat(), parts[2].toFloat(), parts[3].toFloat()
                 )
+                "vt" -> if (parts.size >= 3) texCoords += floatArrayOf(
+                    parts[1].toFloat(), parts[2].toFloat()
+                )
                 "o", "g" -> {
                     flush()
                     objectName = parts.drop(1).joinToString(" ").ifBlank { baseName }
                 }
                 "usemtl" -> {
-                    val nextColor = materials[parts.drop(1).joinToString(" ")]
-                    if (nextColor != currentMaterialColor) {
+                    val material = materials[parts.drop(1).joinToString(" ")]
+                    val nextColor = material?.color
+                    val nextTexture = material?.diffuseTextureBase64
+                    if (nextColor != currentMaterialColor || nextTexture != currentMaterialTexture) {
                         flush()
                         currentMaterialColor = nextColor
+                        currentMaterialTexture = nextTexture
                     }
                 }
                 "f" -> {
+                    data class Corner(val vertexIndex: Int, val texCoordIndex: Int?)
                     val face = parts.drop(1).map { token ->
-                        val rawIndex = token.substringBefore('/').toInt()
-                        if (rawIndex > 0) rawIndex - 1 else vertices.size + rawIndex
+                        val indices = token.split('/')
+                        val vertexRaw = indices.firstOrNull()?.toIntOrNull()
+                            ?: error("OBJ contains an invalid face vertex")
+                        val vertexIndex = resolveObjIndex(vertexRaw, vertices.size)
+                        val texRaw = indices.getOrNull(1)?.takeIf { it.isNotBlank() }?.toIntOrNull()
+                        val texIndex = texRaw?.let { resolveObjIndex(it, texCoords.size) }
+                        require(vertexIndex in vertices.indices && (texIndex == null || texIndex in texCoords.indices)) {
+                            "OBJ contains an invalid face or texture coordinate index"
+                        }
+                        Corner(vertexIndex, texIndex)
                     }
-                    require(face.size >= 3 && face.all { it in vertices.indices }) { "OBJ contains an invalid face" }
+                    require(face.size >= 3) { "OBJ contains an invalid face" }
                     for (i in 1 until face.lastIndex) {
-                        listOf(face[0], face[i], face[i + 1]).forEach { index ->
-                            output.addAll(vertices[index].toList())
+                        listOf(face[0], face[i], face[i + 1]).forEach { corner ->
+                            output.addAll(vertices[corner.vertexIndex].toList())
+                            val uv = corner.texCoordIndex?.let(texCoords::get)
+                            if (uv == null) {
+                                hasCompleteTexCoords = false
+                                outputTexCoords.add(0f)
+                                outputTexCoords.add(0f)
+                            } else {
+                                outputTexCoords.add(uv[0])
+                                outputTexCoords.add(uv[1])
+                            }
                         }
                     }
                 }
@@ -194,21 +238,35 @@ object ZipModelImporter {
         return meshes
     }
 
-    private fun parseMtl(bytes: ByteArray): Map<String, Int> {
-        val materials = linkedMapOf<String, Int>()
+    private fun parseMtl(
+        bytes: ByteArray,
+        entries: Map<String, ByteArray>,
+        materialPath: String
+    ): Map<String, ObjMaterial> {
+        val materials = linkedMapOf<String, ObjMaterial>()
         var currentName: String? = null
         var red = 1f
         var green = 1f
         var blue = 1f
         var alpha = 1f
+        var diffuseMap: String? = null
         fun readFinite(value: String): Float = value.toFloat().also {
             require(it.isFinite()) { "OBJ material contains a non-finite color or alpha value" }
         }
         fun flush() {
             val name = currentName ?: return
             fun channel(value: Float) = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-            materials[name] = (channel(alpha) shl 24) or (channel(red) shl 16) or
+            val color = (channel(alpha) shl 24) or (channel(red) shl 16) or
                 (channel(green) shl 8) or channel(blue)
+            val texture = diffuseMap?.let { mapPath ->
+                val resolved = resolveArchiveUri(materialPath, mapPath)
+                val image = entries[resolved] ?: error("Missing OBJ diffuse texture: $mapPath")
+                require(image.isNotEmpty() && image.size <= MAX_ENTRY_BYTES) {
+                    "OBJ diffuse texture is empty or too large"
+                }
+                encodeBase64(image)
+            }
+            materials[name] = ObjMaterial(color, texture)
         }
         bytes.toString(Charsets.UTF_8).lineSequence().forEach { raw ->
             val line = raw.substringBefore('#').trim()
@@ -219,6 +277,7 @@ object ZipModelImporter {
                     flush()
                     currentName = parts.drop(1).joinToString(" ").ifBlank { null }
                     red = 1f; green = 1f; blue = 1f; alpha = 1f
+                    diffuseMap = null
                 }
                 "Kd" -> if (parts.size >= 4) {
                     red = readFinite(parts[1])
@@ -227,6 +286,11 @@ object ZipModelImporter {
                 }
                 "d" -> if (parts.size >= 2) alpha = readFinite(parts[1])
                 "Tr" -> if (parts.size >= 2) alpha = 1f - readFinite(parts[1])
+                "map_Kd" -> {
+                    val mapName = line.substringAfter("map_Kd").trim()
+                    diffuseMap = mapName.split(Regex("\\s+")).lastOrNull()
+                        ?.removeSurrounding("\"")?.takeIf { it.isNotBlank() }
+                }
             }
         }
         flush()
