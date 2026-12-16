@@ -76,6 +76,30 @@ class ZipModelImporterTest {
     }
 
     @Test
+    fun rejectsNodeSkinReferenceEvenWhenSkinArrayIsMissing() {
+        val gltf = """{"asset":{"version":"2.0"},"nodes":[{"mesh":0,"skin":0}]}"""
+        val failure = runCatching {
+            ZipModelImporter.readDocument(
+                ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
+                "invalid-skin.gltf"
+            )
+        }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("skeleton or animation") == true)
+    }
+
+    @Test
+    fun rejectsRequiredGltfExtensionsInsteadOfImportingIncompleteGeometry() {
+        val gltf = """{"asset":{"version":"2.0"},"extensionsRequired":["KHR_draco_mesh_compression"]}"""
+        val failure = runCatching {
+            ZipModelImporter.readDocument(
+                ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
+                "compressed.gltf"
+            )
+        }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("extension") == true)
+    }
+
+    @Test
     fun rejectsPercentEncodedTraversalInGltfBufferUri() {
         val gltf = """{"asset":{"version":"2.0"},"buffers":[{"uri":"%2e%2e/outside.bin","byteLength":1}]}"""
         val archive = zip("models/character.gltf" to gltf)
