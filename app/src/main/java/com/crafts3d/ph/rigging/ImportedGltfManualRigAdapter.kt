@@ -9,15 +9,10 @@ import kotlin.math.sqrt
 
 /**
  * Converts one glTF skin's joint-node subset into the editor's ManualRig data model.
- * Non-joint transform nodes are traversed for world positions; bone links connect to
- * the nearest ancestor that is itself listed in the skin's joints array.
+ * Non-joint transform nodes are traversed for exact world transforms; bone links
+ * connect to the nearest ancestor that is itself listed in the skin's joints array.
  */
 object ImportedGltfManualRigAdapter {
-    /**
-     * Builds one editor rig for every skin referenced by this imported model.
-     * Each skin keeps its own stable joint IDs; independent skin roots remain
-     * separate branches in the combined ManualRig.
-     */
     fun toCombinedManualRig(
         structure: ImportedGltfRigStructure,
         skinIndices: Collection<Int>,
@@ -28,20 +23,14 @@ object ImportedGltfManualRigAdapter {
         require(requested.isNotEmpty() && requested.distinct().size == requested.size) {
             "Imported model has no unique glTF skins to convert"
         }
-        val converted = requested.map { skinIndex ->
-            toManualRig(structure, skinIndex, assetId, sceneObjectParentId)
-        }
+        val converted = requested.map { toManualRig(structure, it, assetId, sceneObjectParentId) }
         val combined = ManualRig(
             id = stableId("$assetId:combined-manual-rig"),
-            name = converted.map { it.name }.distinct().let { names ->
-                if (names.size == 1) names.single() else "Imported Character Rig"
-            },
+            name = converted.map { it.name }.distinct().let { if ( it.size == 1) it.single() else "Imported Character Rig" },
             joints = converted.flatMap { it.joints },
             sceneObjectParentId = sceneObjectParentId
         )
-        require(combined.isValid()) {
-            "Imported glTF skins cannot be combined into one editable Crafts3D rig"
-        }
+        require(combined.isValid()) { "Imported glTF skins cannot be combined into one editable Crafts3D rig" }
         return combined
     }
 
@@ -62,18 +51,13 @@ object ImportedGltfManualRigAdapter {
             var nearest: Int? = null
             while (ancestor != null) {
                 require(visited.add(ancestor)) { "glTF node hierarchy contains a cycle" }
-                if (ancestor in jointNodeSet) {
-                    nearest = ancestor
-                    break
-                }
+                if (ancestor in jointNodeSet) { nearest = ancestor; break }
                 ancestor = structure.node(ancestor)?.parentNodeIndex
             }
             nearest
         }
         val childCounts = parentJointByNode.values.filterNotNull().groupingBy { it }.eachCount()
-        val idByNode = skin.jointNodeIndices.associateWith { nodeIndex ->
-            stableId("$assetId:skin:$skinIndex:node:$nodeIndex")
-        }
+        val idByNode = skin.jointNodeIndices.associateWith { stableId("$assetId:skin:$skinIndex:node:$it") }
         val joints = skin.jointNodeIndices.map { nodeIndex ->
             val node = structure.node(nodeIndex)
                 ?: throw IllegalArgumentException("Imported skin references a missing node")
@@ -91,7 +75,7 @@ object ImportedGltfManualRigAdapter {
                 parentJointId = parentNode?.let(idByNode::get),
                 role = role,
                 locked = role == RigJointRole.ROOT,
-                rotation = quaternionToEulerDegrees(world.rotation.toList()),
+                rotation = quaternionToEulerDegrees(world.rotation),
                 scale = world.scale
             )
         }
@@ -107,6 +91,12 @@ object ImportedGltfManualRigAdapter {
 
     private data class WorldTransform(val translation: Vector3, val rotation: FloatArray, val scale: Vector3)
 
+    /**
+     * Compose the full column-major affine matrices in hierarchy order before
+     * decomposing. The previous component-wise TRS accumulation lost shear caused
+     * by rotated children beneath non-uniformly-scaled ancestors and silently
+     * produced incorrect joint orientations.
+     */
     private fun worldTransform(structure: ImportedGltfRigStructure, nodeIndex: Int): WorldTransform {
         val chain = mutableListOf<ImportedGltfNode>()
         val visited = HashSet<Int>()
@@ -117,82 +107,93 @@ object ImportedGltfManualRigAdapter {
             chain += cursor
             cursor = cursor.parentNodeIndex?.let { structure.node(it) }
         }
-        var translation = Vector3()
-        var rotation = floatArrayOf(0f, 0f, 0f, 1f)
-        var scale = Vector3(1f, 1f, 1f)
-        for (node in chain.asReversed()) {
-            val localRotation = node.rotation.toFloatArray()
-            val scaledTranslation = Vector3(
-                node.translation.x * scale.x,
-                node.translation.y * scale.y,
-                node.translation.z * scale.z
-            )
-            val rotatedTranslation = rotate(scaledTranslation, rotation)
-            translation = Vector3(
-                translation.x + rotatedTranslation.x,
-                translation.y + rotatedTranslation.y,
-                translation.z + rotatedTranslation.z
-            )
-            rotation = normalizeQuaternion(multiplyQuaternion(rotation, localRotation))
-            scale = Vector3(scale.x * node.scale.x, scale.y * node.scale.y, scale.z * node.scale.z)
+        var world = identity()
+        chain.asReversed().forEach { node ->
+            world = multiply(world, composeLocal(node))
         }
-        require(listOf(translation.x, translation.y, translation.z, scale.x, scale.y, scale.z).all { it.isFinite() }) {
-            "Imported glTF joint transform is not finite"
-        }
-        require(kotlin.math.abs(scale.x) > 1e-6f && kotlin.math.abs(scale.y) > 1e-6f && kotlin.math.abs(scale.z) > 1e-6f) {
-            "Imported glTF joint has a zero world scale"
-        }
-        return WorldTransform(translation, rotation, scale)
+        return decomposeWorld(world)
     }
 
-    private fun rotate(v: Vector3, q: FloatArray): Vector3 {
-        val u = Vector3(q[0], q[1], q[2])
-        val dotUV = u.x * v.x + u.y * v.y + u.z * v.z
-        val dotUU = u.x * u.x + u.y * u.y + u.z * u.z
-        val cross = Vector3(
-            u.y * v.z - u.z * v.y,
-            u.z * v.x - u.x * v.z,
-            u.x * v.y - u.y * v.x
-        )
-        val s = q[3]
-        return Vector3(
-            2f * dotUV * u.x + (s * s - dotUU) * v.x + 2f * s * cross.x,
-            2f * dotUV * u.y + (s * s - dotUU) * v.y + 2f * s * cross.y,
-            2f * dotUV * u.z + (s * s - dotUU) * v.z + 2f * s * cross.z
-        )
+    private fun composeLocal(node: ImportedGltfNode): FloatArray {
+        val q = normalizeQuaternion(node.rotation.toFloatArray())
+        val x=q[0]; val y=q[1]; val z=q[2]; val w=q[3]
+        val xx=x*x; val yy=y*y; val zz=z*z
+        val xy=x*y; val xz=x*z; val yz=y*z
+        val wx=w*x; val wy=w*y; val wz=w*z
+        val sx=node.scale.x; val sy=node.scale.y; val sz=node.scale.z
+        require(listOf(node.translation.x,node.translation.y,node.translation.z,sx,sy,sz).all { it.isFinite() } &&
+            kotlin.math.abs(sx)>1e-6f && kotlin.math.abs(sy)>1e-6f && kotlin.math.abs(sz)>1e-6f) {
+            "Imported glTF joint has an invalid local transform"
+        }
+        return identity().apply {
+            this[0]=(1f-2f*(yy+zz))*sx; this[1]=(2f*(xy+wz))*sx; this[2]=(2f*(xz-wy))*sx
+            this[4]=(2f*(xy-wz))*sy; this[5]=(1f-2f*(xx+zz))*sy; this[6]=(2f*(yz+wx))*sy
+            this[8]=(2f*(xz+wy))*sz; this[9]=(2f*(yz-wx))*sz; this[10]=(1f-2f*(xx+yy))*sz
+            this[12]=node.translation.x; this[13]=node.translation.y; this[14]=node.translation.z
+        }
     }
 
-    private fun multiplyQuaternion(a: FloatArray, b: FloatArray): FloatArray = floatArrayOf(
-        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
-    )
+    private fun decomposeWorld(m: FloatArray): WorldTransform {
+        require(m.size == 16 && m.all { it.isFinite() } &&
+            kotlin.math.abs(m[3]) < 1e-5f && kotlin.math.abs(m[7]) < 1e-5f &&
+            kotlin.math.abs(m[11]) < 1e-5f && kotlin.math.abs(m[15]-1f) < 1e-5f) {
+            "Imported glTF joint world matrix is invalid"
+        }
+        fun length(x: Float,y: Float,z: Float)=sqrt(x*x+y*y+z*z)
+        var sx=length(m[0],m[1],m[2]); val sy=length(m[4],m[5],m[6]); val sz=length(m[8],m[9],m[10])
+        require(sx>1e-6f && sy>1e-6f && sz>1e-6f) { "Imported glTF joint has a zero world scale" }
+        val det=m[0]*(m[5]*m[10]-m[9]*m[6])-m[4]*(m[1]*m[10]-m[9]*m[2])+m[8]*(m[1]*m[6]-m[5]*m[4])
+        if (det < 0f) sx = -sx
+        val r00=m[0]/sx; val r10=m[1]/sx; val r20=m[2]/sx
+        val r01=m[4]/sy; val r11=m[5]/sy; val r21=m[6]/sy
+        val r02=m[8]/sz; val r12=m[9]/sz; val r22=m[10]/sz
+        val d01=r00*r01+r10*r11+r20*r21
+        val d02=r00*r02+r10*r12+r20*r22
+        val d12=r01*r02+r11*r12+r21*r22
+        require(kotlin.math.abs(d01)<1e-4f && kotlin.math.abs(d02)<1e-4f && kotlin.math.abs(d12)<1e-4f) {
+            "Imported glTF joint world transform contains shear; this rig representation cannot preserve it safely"
+        }
+        val trace=r00+r11+r22
+        val q=FloatArray(4)
+        if (trace>0f) {
+            val f=sqrt(trace+1f)*2f; q[3]=0.25f*f; q[0]=(r21-r12)/f; q[1]=(r02-r20)/f; q[2]=(r10-r01)/f
+        } else if (r00>r11 && r00>r22) {
+            val f=sqrt(1f+r00-r11-r22)*2f; q[3]=(r21-r12)/f; q[0]=0.25f*f; q[1]=(r01+r10)/f; q[2]=(r02+r20)/f
+        } else if (r11>r22) {
+            val f=sqrt(1f+r11-r00-r22)*2f; q[3]=(r02-r20)/f; q[0]=(r01+r10)/f; q[1]=0.25f*f; q[2]=(r12+r21)/f
+        } else {
+            val f=sqrt(1f+r22-r00-r11)*2f; q[3]=(r10-r01)/f; q[0]=(r02+r20)/f; q[1]=(r12+r21)/f; q[2]=0.25f*f
+        }
+        val normalized=normalizeQuaternion(q)
+        return WorldTransform(Vector3(m[12],m[13],m[14]),normalized,Vector3(sx,sy,sz))
+    }
 
+    private fun multiply(a: FloatArray,b: FloatArray): FloatArray {
+        val out=FloatArray(16)
+        for (column in 0..3) for (row in 0..3) {
+            var v=0f
+            for (k in 0..3) v += a[k*4+row]*b[column*4+k]
+            out[column*4+row]=v
+        }
+        return out
+    }
+    private fun identity()=FloatArray(16).also { it[0]=1f;it[5]=1f;it[10]=1f;it[15]=1f }
     private fun normalizeQuaternion(q: FloatArray): FloatArray {
-        val length = sqrt(q.sumOf { it.toDouble() * it.toDouble() }).toFloat()
-        require(length.isFinite() && length > 1e-8f) { "Imported glTF node has an invalid rotation quaternion" }
-        return FloatArray(4) { q[it] / length }
+        require(q.size==4 && q.all { it.isFinite() }) { "Imported glTF node has an invalid rotation quaternion" }
+        val length=sqrt(q.sumOf { it.toDouble()*it.toDouble() }).toFloat()
+        require(length.isFinite() && length>1e-8f) { "Imported glTF node has an invalid rotation quaternion" }
+        return FloatArray(4) { q[it]/length }
     }
-
-    private fun quaternionToEulerDegrees(q: List<Float>): Vector3 {
-        require(q.size == 4 && q.all { it.isFinite() }) { "Imported glTF node has an invalid rotation quaternion" }
-        val normalized = normalizeQuaternion(q.toFloatArray())
-        val x = normalized[0]; val y = normalized[1]; val z = normalized[2]; val w = normalized[3]
-        val sinr = 2f * (w * x + y * z)
-        val cosr = 1f - 2f * (x * x + y * y)
-        val sinp = 2f * (w * y - z * x)
-        val siny = 2f * (w * z + x * y)
-        val cosy = 1f - 2f * (y * y + z * z)
+    private fun quaternionToEulerDegrees(q: FloatArray): Vector3 {
+        val x=q[0];val y=q[1];val z=q[2];val w=q[3]
+        val sinr=2f*(w*x+y*z); val cosr=1f-2f*(x*x+y*y)
+        val sinp=2f*(w*y-z*x); val siny=2f*(w*z+x*y); val cosy=1f-2f*(y*y+z*z)
         return Vector3(
-            Math.toDegrees(atan2(sinr, cosr).toDouble()).toFloat(),
-            Math.toDegrees(asin(sinp.coerceIn(-1f, 1f).toDouble())).toFloat(),
-            Math.toDegrees(atan2(siny, cosy).toDouble()).toFloat()
+            Math.toDegrees(atan2(sinr,cosr).toDouble()).toFloat(),
+            Math.toDegrees(asin(sinp.coerceIn(-1f,1f).toDouble())).toFloat(),
+            Math.toDegrees(atan2(siny,cosy).toDouble()).toFloat()
         )
     }
-
-    private fun stableId(value: String): String =
-        UUID.nameUUIDFromBytes(value.toByteArray(StandardCharsets.UTF_8)).toString()
-
-    private fun Int?.orZero(): Int = this ?: 0
+    private fun stableId(value: String)=UUID.nameUUIDFromBytes(value.toByteArray(StandardCharsets.UTF_8)).toString()
+    private fun Int?.orZero()=this ?: 0
 }
