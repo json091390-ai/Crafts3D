@@ -27,6 +27,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val openModelDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && ::editor.isInitialized) {
+            editor.importModelFrom(uri, contentResolver)
+        }
+    }
+
+    private val openModelFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null && ::editor.isInitialized) {
+            editor.importModelFolderFrom(uri, contentResolver)
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,7 +58,20 @@ class MainActivity : AppCompatActivity() {
         editor = FullscreenEditor(
             context = this,
             onSaveRequested = { fileName -> createProjectDocument.launch(fileName) },
-            onLoadRequested = { openProjectDocument.launch(arrayOf("*/*")) }
+            onLoadRequested = { openProjectDocument.launch(arrayOf("*/*")) },
+            onImportModelRequested = {
+                openModelDocument.launch(arrayOf(
+                    "model/obj",
+                    "model/gltf+json",
+                    "model/gltf-binary",
+                    "application/zip",
+                    "application/octet-stream",
+                    "*/*"
+                ))
+            },
+            onImportModelFolderRequested = {
+                openModelFolder.launch(null)
+            }
         )
         setContentView(editor)
     }

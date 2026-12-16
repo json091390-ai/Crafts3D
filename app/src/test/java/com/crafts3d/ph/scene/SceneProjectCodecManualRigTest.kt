@@ -28,7 +28,41 @@ class SceneProjectCodecManualRigTest {
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
         assertEquals(rig, decoded!!.manualRig)
-        assertEquals(13, JSONObject(encoded).getInt("schemaVersion"))
+        assertEquals(14, JSONObject(encoded).getInt("schemaVersion"))
+    }
+
+    @Test fun roundTripsImportedGltfRigAssetAndSourceMeshReferences() {
+        val identity = ProjectIdentity.create("Imported glTF Rig")
+        val rigSource = JSONObject()
+            .put("format", "crafts3d-gltf-rig-v1")
+            .put("gltf", JSONObject().put("skins", org.json.JSONArray().put(JSONObject().put("joints", org.json.JSONArray().put(0)))))
+            .toString()
+        val assetId = "imported-rig-asset"
+        val firstMesh = SceneObject(
+            name = "Character Body",
+            type = SceneObjectType.OBJECT,
+            projectId = identity.id,
+            meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            importedRigDataJson = rigSource,
+            importedRigAssetId = assetId,
+            importedGltfMeshIndex = 2,
+            importedGltfPrimitiveIndex = 0,
+            importedGltfNodeIndices = listOf(1, 4)
+        )
+        val secondMesh = SceneObject(
+            name = "Character Face",
+            type = SceneObjectType.OBJECT,
+            projectId = identity.id,
+            meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            importedRigAssetId = assetId,
+            importedGltfMeshIndex = 3,
+            importedGltfPrimitiveIndex = 1,
+            importedGltfNodeIndices = listOf(2)
+        )
+        val decoded = SceneProjectCodec.decode(SceneProjectCodec.encode(identity, listOf(firstMesh, secondMesh)))
+        assertNotNull(decoded)
+        assertEquals(firstMesh, decoded!!.objects[0])
+        assertEquals(secondMesh, decoded.objects[1])
     }
 
     @Test fun roundTripsRigSceneTreeParentReference() {

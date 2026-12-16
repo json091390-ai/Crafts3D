@@ -34,7 +34,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 13
+    const val CURRENT_SCHEMA_VERSION = 14
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -82,7 +82,12 @@ object SceneProjectCodec {
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
                 .put("sceneTreeParentOverride", item.sceneTreeParentOverride)
-                .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL))
+                .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL)
+                .put("importedRigDataJson", item.importedRigDataJson ?: JSONObject.NULL)
+                .put("importedRigAssetId", item.importedRigAssetId ?: JSONObject.NULL)
+                .put("importedGltfMeshIndex", item.importedGltfMeshIndex ?: JSONObject.NULL)
+                .put("importedGltfPrimitiveIndex", item.importedGltfPrimitiveIndex ?: JSONObject.NULL)
+                .put("importedGltfNodeIndices", JSONArray().apply { item.importedGltfNodeIndices.forEach(::put) }))
         }
         root.put("objects", items)
         return root.toString()
@@ -165,9 +170,39 @@ object SceneProjectCodec {
                 sceneTreeParentOverride = item.optBoolean("sceneTreeParentOverride", false),
                 sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
                     if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
-                }
+                },
+                importedRigDataJson = item.opt("importedRigDataJson").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else {
+                        val source = value as? String ?: return null
+                        if (source.length > 96 * 1024 * 1024) return null
+                        val rigDocument = runCatching { JSONObject(source) }.getOrNull() ?: return null
+                        if (rigDocument.optString("format") != "crafts3d-gltf-rig-v1" ||
+                            rigDocument.optJSONObject("gltf") == null
+                        ) return null
+                        source
+                    }
+                },
+                importedRigAssetId = item.opt("importedRigAssetId").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
+                },
+                importedGltfMeshIndex = item.opt("importedGltfMeshIndex").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else (value as? Int)?.also { if (it < 0) return null } ?: return null
+                },
+                importedGltfPrimitiveIndex = item.opt("importedGltfPrimitiveIndex").let { value ->
+                    if (value == null || value === JSONObject.NULL) null else (value as? Int)?.also { if (it < 0) return null } ?: return null
+                },
+                importedGltfNodeIndices = item.optJSONArray("importedGltfNodeIndices")?.let { indices ->
+                    (0 until indices.length()).map { index ->
+                        indices.optInt(index, -1).also { if (it < 0) return null }
+                    }
+                } ?: emptyList()
             )
         }
+        if (restored.any { item ->
+                (item.importedRigDataJson != null && item.importedRigAssetId.isNullOrBlank()) ||
+                    ((item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null || item.importedGltfNodeIndices.isNotEmpty()) && item.importedRigAssetId.isNullOrBlank()) ||
+                    (item.importedRigAssetId == null && (item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null || item.importedGltfNodeIndices.isNotEmpty()))
+            }) return null
         if (restored.map { it.id }.distinct().size != restored.size) return null
         if (restored.any {
                 it.id.isBlank() || it.name.isBlank() || it.parentId == it.id ||

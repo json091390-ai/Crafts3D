@@ -1,0 +1,95 @@
+package com.crafts3d.ph.rigging
+
+import com.crafts3d.ph.scene.Vector3
+import com.crafts3d.ph.scene.importer.ImportedGltfSkinningData
+import org.junit.Assert.assertArrayEquals
+import org.junit.Test
+
+class ImportedGltfSkinningPoseEvaluatorTest {
+    private val assetId = "pose-evaluator-test-asset"
+
+    private fun fixture(rootPosition: Vector3): Triple<ImportedGltfSkinningData, ImportedGltfRigStructure, ManualRig> {
+        val skinning = ImportedGltfSkinningData(
+            positions = floatArrayOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f),
+            jointIndices = IntArray(12),
+            jointWeights = FloatArray(12) { index -> if (index % 4 == 0) 1f else 0f },
+            inverseBindMatrices = listOf(FloatArray(16).also {
+                it[0]=1f; it[5]=1f; it[10]=1f; it[15]=1f
+            }),
+            jointCount = 1
+        )
+        val structure = ImportedGltfRigStructure(
+            nodes = listOf(
+                ImportedGltfNode(0,"Mesh",null,Vector3(),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),0,0),
+                ImportedGltfNode(1,"Root",null,Vector3(),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),null,null)
+            ),
+            skins = listOf(ImportedGltfSkin(0,"Skin",listOf(1),1,null)),
+            animationNames = emptyList()
+        )
+        val joint = RigJoint(
+            id = ImportedGltfSkinningPoseEvaluator.stableJointId(assetId,0,1),
+            name = "Root",
+            position = rootPosition,
+            role = RigJointRole.ROOT,
+            locked = true
+        )
+        val rig = ManualRig(name="Imported Rig",joints=listOf(joint))
+        return Triple(skinning,structure,rig)
+    }
+
+    @Test fun bindPoseKeepsImportedVerticesUnchanged() {
+        val (skinning,structure,rig)=fixture(Vector3())
+        val result=ImportedGltfSkinningPoseEvaluator.deformToScenePositions(skinning,structure,0,0,rig,assetId)
+        assertArrayEquals(skinning.positions,result,0.00001f)
+    }
+
+    @Test fun nestedRotatedAndScaledImportedJointsKeepTheBindPose() {
+        val positions = floatArrayOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f)
+        val rootInverse = floatArrayOf(
+            0f,-0.5f,0f,0f,
+            0.5f,0f,0f,0f,
+            0f,0f,0.5f,0f,
+            0f,0f,0f,1f
+        )
+        val childInverse = rootInverse.copyOf().also { it[12]=-1f; it[13]=-1f }
+        val skinning = ImportedGltfSkinningData(
+            positions = positions,
+            jointIndices = IntArray(12) { if (it % 4 == 0) 1 else 0 },
+            jointWeights = FloatArray(12) { if (it % 4 == 0) 1f else 0f },
+            inverseBindMatrices = listOf(rootInverse, childInverse),
+            jointCount = 2
+        )
+        val qz90 = listOf(0f,0f,0.7071068f,0.7071068f)
+        val structure = ImportedGltfRigStructure(
+            nodes = listOf(
+                ImportedGltfNode(0,"Mesh",null,Vector3(),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),0,0),
+                ImportedGltfNode(1,"Root",null,Vector3(),qz90,Vector3(2f,2f,2f),null,null),
+                ImportedGltfNode(2,"Offset",1,Vector3(1f,0f,0f),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),null,null),
+                ImportedGltfNode(3,"Child",2,Vector3(0f,1f,0f),listOf(0f,0f,0f,1f),Vector3(1f,1f,1f),null,null)
+            ),
+            skins = listOf(ImportedGltfSkin(0,"NestedSkin",listOf(1,3),1,null)),
+            animationNames = emptyList()
+        )
+        val rootId = ImportedGltfSkinningPoseEvaluator.stableJointId(assetId,0,1)
+        val childId = ImportedGltfSkinningPoseEvaluator.stableJointId(assetId,0,3)
+        val rig = ManualRig(
+            name = "Nested Rig",
+            joints = listOf(
+                RigJoint(id=rootId,name="Root",position=Vector3(),role=RigJointRole.ROOT,
+                    rotation=Vector3(0f,0f,90f),scale=Vector3(2f,2f,2f)),
+                RigJoint(id=childId,name="Child",position=Vector3(-2f,2f,0f),parentJointId=rootId,
+                    role=RigJointRole.END,rotation=Vector3(0f,0f,90f),scale=Vector3(2f,2f,2f))
+            )
+        )
+        val result = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning,structure,0,0,rig,assetId
+        )
+        assertArrayEquals(positions,result,0.0002f)
+    }
+
+    @Test fun movingImportedRootBoneDeformsAllWeightedVertices() {
+        val (skinning,structure,rig)=fixture(Vector3(2f,3f,4f))
+        val result=ImportedGltfSkinningPoseEvaluator.deformToScenePositions(skinning,structure,0,0,rig,assetId)
+        assertArrayEquals(floatArrayOf(2f,3f,4f, 3f,3f,4f, 2f,4f,4f),result,0.00001f)
+    }
+}
