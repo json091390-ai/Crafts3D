@@ -197,6 +197,9 @@ object ZipModelImporter {
         var green = 1f
         var blue = 1f
         var alpha = 1f
+        fun readFinite(value: String): Float = value.toFloat().also {
+            require(it.isFinite()) { "OBJ material contains a non-finite color or alpha value" }
+        }
         fun flush() {
             val name = currentName ?: return
             fun channel(value: Float) = (value.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
@@ -214,12 +217,12 @@ object ZipModelImporter {
                     red = 1f; green = 1f; blue = 1f; alpha = 1f
                 }
                 "Kd" -> if (parts.size >= 4) {
-                    red = parts[1].toFloat()
-                    green = parts[2].toFloat()
-                    blue = parts[3].toFloat()
+                    red = readFinite(parts[1])
+                    green = readFinite(parts[2])
+                    blue = readFinite(parts[3])
                 }
-                "d" -> if (parts.size >= 2) alpha = parts[1].toFloat()
-                "Tr" -> if (parts.size >= 2) alpha = 1f - parts[1].toFloat()
+                "d" -> if (parts.size >= 2) alpha = readFinite(parts[1])
+                "Tr" -> if (parts.size >= 2) alpha = 1f - readFinite(parts[1])
             }
         }
         flush()
@@ -449,7 +452,7 @@ object ZipModelImporter {
             "glTF primitive references an invalid material"
         }
         val pbr = materials.getJSONObject(materialIndex).optJSONObject("pbrMetallicRoughness")
-        val factor = pbr?.optJSONArray("baseColorFactor") ?: return null
+        val factor = pbr?.optJSONArray("baseColorFactor") ?: return 0xFFFFFFFF.toInt()
         require(factor.length() == 4) { "glTF material has an invalid baseColorFactor" }
         val channels = FloatArray(4) { index ->
             factor.getDouble(index).toFloat().also {
