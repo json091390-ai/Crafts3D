@@ -52,7 +52,9 @@ object ImportedGltfSkinningPoseEvaluator {
             // a joint from those absolute values avoids applying ancestor rotation or
             // scale twice; intermediary non-joint nodes still compose hierarchically.
             val world = if (joint == null) {
-                multiply(parentWorld, composeTrs(node.translation, node.rotation.toFloatArray(), node.scale))
+                // Non-joint intermediary nodes must retain matrix-authored affine
+                // transforms too; rebuilding from extracted TRS drops shear.
+                multiply(parentWorld, composeNodeLocal(node))
             } else {
                 composeTrs(joint.position, eulerDegreesToQuaternion(joint.rotation), joint.scale)
             }
@@ -102,6 +104,16 @@ object ImportedGltfSkinningPoseEvaluator {
             cx * cy * sz - sx * sy * cz,
             cx * cy * cz + sx * sy * sz
         )
+    }
+
+    private fun composeNodeLocal(node: ImportedGltfNode): FloatArray {
+        if (node.localMatrix.isNotEmpty()) {
+            require(node.localMatrix.size == 16 && node.localMatrix.all { it.isFinite() }) {
+                "Imported glTF intermediary node has an invalid authored matrix"
+            }
+            return node.localMatrix.toFloatArray()
+        }
+        return composeTrs(node.translation, node.rotation.toFloatArray(), node.scale)
     }
 
     private fun composeTrs(translation: Vector3, q: FloatArray, scale: Vector3): FloatArray {
