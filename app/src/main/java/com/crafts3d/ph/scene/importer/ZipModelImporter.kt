@@ -203,7 +203,7 @@ object ZipModelImporter {
                 val positions = readAccessor(positionAccessor, accessors, views, buffers, 3, 5126)
                 val indices = if (primitive.has("indices")) {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
-                } else positions.indices step 3
+                } else (positions.indices step 3).toList()
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
                 val expanded = mutableListOf<Float>()
                 indices.forEach { index ->
