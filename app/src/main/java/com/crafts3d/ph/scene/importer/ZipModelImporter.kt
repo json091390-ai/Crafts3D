@@ -394,8 +394,8 @@ object ZipModelImporter {
         fun read(key: String, count: Int, defaults: FloatArray): FloatArray {
             val array = node.optJSONArray(key) ?: return defaults
             require(array.length() == count) { "glTF node has an invalid $key transform" }
-            return FloatArray(count) { array.getDouble(it).toFloat() }.also {
-                require(it.all(Float::isFinite)) { "glTF node has a non-finite $key transform" }
+            return FloatArray(count) { array.getDouble(it).toFloat() }.also { values ->
+                require(values.all { value -> value.isFinite() }) { "glTF node has a non-finite $key transform" }
             }
         }
         val t = read("translation", 3, floatArrayOf(0f, 0f, 0f))
