@@ -71,7 +71,11 @@ class ZipModelImporterTest {
             "bufferViews":[{"buffer":0,"byteLength":36}],
             "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
             "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0}}]}],
-            "nodes":[{"name":"RootJoint"},{"name":"Character","mesh":0,"skin":0}],
+            "nodes":[
+                {"name":"RootJoint"},
+                {"name":"Character","mesh":0,"skin":0,"translation":[2,0,0]},
+                {"name":"CharacterClone","mesh":0,"skin":0,"translation":[0,3,0]}
+            ],
             "skins":[{"name":"CharacterRig","joints":[0],"skeleton":0}],
             "animations":[{"name":"Idle","samplers":[],"channels":[]}]
         }"""
@@ -79,12 +83,15 @@ class ZipModelImporterTest {
             ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
             "character.gltf"
         )
-        assertEquals(1, imported.size)
-        val rigData = imported.single().rigDataJson
-        assertTrue(imported.single().rigAssetId?.isNotBlank() == true)
-        assertEquals(0, imported.single().sourceMeshIndex)
-        assertEquals(0, imported.single().sourcePrimitiveIndex)
-        assertEquals(listOf(1), imported.single().sourceNodeIndices)
+        assertEquals(2, imported.size)
+        val rigData = imported.first().rigDataJson
+        assertTrue(imported.all { it.rigAssetId?.isNotBlank() == true })
+        assertEquals(0, imported.first().sourceMeshIndex)
+        assertEquals(0, imported.first().sourcePrimitiveIndex)
+        assertEquals(listOf(1), imported.first().sourceNodeIndices)
+        assertEquals(listOf(2), imported.last().sourceNodeIndices)
+        assertEquals(2f, imported.first().positions[0], 0.0001f)
+        assertEquals(3f, imported.last().positions[1], 0.0001f)
         assertTrue(rigData?.contains("CharacterRig") == true)
         assertTrue(rigData?.contains("RootJoint") == true)
         assertTrue(rigData?.contains("Idle") == true)
