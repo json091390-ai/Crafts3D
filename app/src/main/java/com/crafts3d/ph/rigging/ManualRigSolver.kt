@@ -54,7 +54,7 @@ object ManualRigSolver {
         // joints still take precedence when they occur farther down the chain.
         val childCounts = rig.joints.mapNotNull { it.parentJointId }
             .groupingBy { it }.eachCount()
-        val lockedAnchorIndex = ancestryChain.indexOfLast { it.locked }
+        val lockedAnchorIndex = maxOf(0, ancestryChain.indexOfLast { it.locked }) // ROOT is always a hard IK anchor, even if its editor lock toggle is off.
         val branchingAnchorIndex = ancestryChain.dropLast(1)
             .indexOfLast { (childCounts[it.id] ?: 0) > 1 }
         val anchorIndex = maxOf(lockedAnchorIndex, branchingAnchorIndex)
