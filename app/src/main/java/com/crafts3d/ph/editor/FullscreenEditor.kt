@@ -1322,9 +1322,11 @@ class FullscreenEditor(
                 }
                 importedRig.rootJoints.firstOrNull()?.let { manualRigSession.select(it.id) }
             }
-            importedGltfSkinBindings = if (importedRig != null) {
-                buildImportedGltfSkinBindings(scene.allObjects(), prepared.rigAssetId)
-            } else emptyList()
+            if (importedRig != null) {
+                importedGltfSkinBindings = buildImportedGltfSkinBindings(
+                    scene.allObjects(), prepared.rigAssetId, importedRig
+                )
+            }
             true
         }.getOrDefault(false)
 
@@ -2849,10 +2851,15 @@ class FullscreenEditor(
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
                 glView.requestRender()
                 if (restored) {
-                    importedGltfSkinBindings = buildImportedGltfSkinBindings(
-                        scene.allObjects(),
-                        document!!.objects.firstNotNullOfOrNull { it.importedRigAssetId }
-                    )
+                    val loadedRig = document!!.manualRig
+                    val rigParentId = loadedRig?.sceneObjectParentId
+                    val loadedAssetId = document.objects.firstOrNull { it.id == rigParentId }?.importedRigAssetId
+                        ?: document.objects.firstOrNull {
+                            it.parentId == rigParentId && it.importedRigAssetId != null
+                        }?.importedRigAssetId
+                    importedGltfSkinBindings = if (loadedRig != null) {
+                        buildImportedGltfSkinBindings(scene.allObjects(), loadedAssetId, loadedRig)
+                    } else emptyList()
                     scene.ensureDefaultCamera()
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
@@ -4810,13 +4817,26 @@ class FullscreenEditor(
     /** Build one native skinning binding per imported skinned primitive instance. */
     private fun buildImportedGltfSkinBindings(
         objects: List<SceneObject>,
-        assetId: String?
+        assetId: String?,
+        rig: ManualRig
     ): List<ImportedGltfSkinBinding> {
         if (assetId.isNullOrBlank()) return emptyList()
         val assetObjects = objects.filter { it.importedRigAssetId == assetId }
         val rigDataJson = assetObjects.firstNotNullOfOrNull { it.importedRigDataJson } ?: return emptyList()
         val structure = runCatching { ImportedGltfRigDecoder.decode(rigDataJson) }.getOrNull()
             ?: return emptyList()
+        val usedSkinIndices = assetObjects.mapNotNull { item ->
+            item.importedGltfNodeIndices.singleOrNull()?.let { structure.node(it)?.skinIndex }
+        }.toSet()
+        val rigJointIds = rig.joints.map { it.id }.toSet()
+        val expectedJointIds = usedSkinIndices.flatMap { skinIndex ->
+            structure.skins.getOrNull(skinIndex)?.jointNodeIndices.orEmpty().map { nodeIndex ->
+                com.crafts3d.ph.rigging.ImportedGltfSkinningPoseEvaluator.stableJointId(
+                    assetId, skinIndex, nodeIndex
+                )
+            }
+        }.toSet()
+        if (expectedJointIds.isEmpty() || !rigJointIds.containsAll(expectedJointIds)) return emptyList()
         return assetObjects.mapNotNull { item ->
             val meshIndex = item.importedGltfMeshIndex ?: return@mapNotNull null
             val primitiveIndex = item.importedGltfPrimitiveIndex ?: return@mapNotNull null
