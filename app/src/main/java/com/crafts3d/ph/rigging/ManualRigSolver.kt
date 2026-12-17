@@ -94,10 +94,23 @@ object ManualRigSolver {
         // two-bone limb (root -> elbow -> wrist), place the elbow on the pole
         // side of the root/end axis using the law of cosines. This preserves
         // both segment lengths exactly and avoids FABRIK's arbitrary bend plane.
-        if (chain.size == 3) {
+        if (chain.size >= 3) {
             val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
             if (pole != null && pole.position.x.isFinite() && pole.position.y.isFinite() && pole.position.z.isFinite()) {
-                applyTwoBonePole(points, lengths[0], lengths[1], pole.position)
+                // Use the final two segments as the elbow/forearm pair. A branching
+                // torso or clavicle may add one or more upstream joints to the solved
+                // chain; those must not prevent the actual elbow from receiving pole control.
+                val elbowIndex = points.lastIndex - 1
+                val upperArmStartIndex = elbowIndex - 1
+                applyTwoBonePole(
+                    points,
+                    upperArmStartIndex,
+                    elbowIndex,
+                    points.lastIndex,
+                    lengths[elbowIndex - 1],
+                    lengths[elbowIndex],
+                    pole.position
+                )
             }
         }
 
@@ -112,12 +125,15 @@ object ManualRigSolver {
      */
     private fun applyTwoBonePole(
         points: MutableList<Vector3>,
+        rootIndex: Int,
+        elbowIndex: Int,
+        endIndex: Int,
         firstLength: Float,
         secondLength: Float,
         polePosition: Vector3
     ) {
-        val root = points[0]
-        val end = points[2]
+        val root = points[rootIndex]
+        val end = points[endIndex]
         val axisVector = subtract(end, root)
         val endDistance = distance(root, end)
         val axis = normalized(axisVector) ?: return
@@ -129,7 +145,7 @@ object ManualRigSolver {
         val poleOffset = subtract(polePosition, root)
         val poleProjection = subtract(poleOffset, scale(axis, dot(poleOffset, axis)))
         val poleDirection = normalized(poleProjection) ?: return
-        points[1] = add(add(root, scale(axis, along)), scale(poleDirection, radius))
+        points[elbowIndex] = add(add(root, scale(axis, along)), scale(poleDirection, radius))
     }
 
     private fun replaceChain(rig: ManualRig, chain: List<RigJoint>, points: List<Vector3>): ManualRig? {
