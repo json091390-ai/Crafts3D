@@ -80,10 +80,13 @@ class ZipModelImporterTest {
 
     @Test
     fun importsSparseGltfNormalsWithoutBaseBufferView() {
-        val bytes = java.nio.ByteBuffer.allocate(36 + 1 + 12)
+        // Sparse FLOAT values begin at a 4-byte-aligned offset, as required by glTF.
+        val sparseValueOffset = 40
+        val bytes = java.nio.ByteBuffer.allocate(sparseValueOffset + 12)
             .order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
                 repeat(9) { putFloat(0f) }
                 put(1)
+                while (position() < sparseValueOffset) put(0)
                 putFloat(0f)
                 putFloat(0f)
                 putFloat(1f)
@@ -96,7 +99,7 @@ class ZipModelImporterTest {
         val bufferViews = org.json.JSONArray()
             .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
             .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 1))
-            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 37).put("byteLength", 12))
+            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", sparseValueOffset).put("byteLength", 12))
         val positionAccessor = org.json.JSONObject()
             .put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3")
         val sparseNormalAccessor = org.json.JSONObject()
