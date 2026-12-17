@@ -396,4 +396,39 @@ class ZipModelImporterTest {
         assertEquals(0f, importedNormals[2], 0.0002f)
     }
 
+    @Test
+    fun encodesEmbeddedGltfImageBufferViewWithoutChangingTextureBytes() {
+        val texture = "embedded-image".toByteArray(Charsets.UTF_8)
+        val binary = java.nio.ByteBuffer.allocate(36 + texture.size)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                repeat(9) { putFloat(0f) }
+                put(texture)
+            }.array()
+        val uri = "data:application/octet-stream;base64," +
+            java.util.Base64.getEncoder().encodeToString(binary)
+        val gltf = org.json.JSONObject()
+            .put("buffers", org.json.JSONArray().put(org.json.JSONObject()
+                .put("uri", uri).put("byteLength", binary.size)))
+            .put("bufferViews", org.json.JSONArray()
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", texture.size)))
+            .put("accessors", org.json.JSONArray().put(org.json.JSONObject()
+                .put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3")))
+            .put("images", org.json.JSONArray().put(org.json.JSONObject()
+                .put("bufferView", 1).put("mimeType", "image/png")))
+            .put("textures", org.json.JSONArray().put(org.json.JSONObject().put("source", 0)))
+            .put("materials", org.json.JSONArray().put(org.json.JSONObject()
+                .put("pbrMetallicRoughness", org.json.JSONObject()
+                    .put("baseColorTexture", org.json.JSONObject().put("index", 0)))))
+            .put("meshes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("primitives", org.json.JSONArray().put(org.json.JSONObject()
+                    .put("attributes", org.json.JSONObject().put("POSITION", 0))
+                    .put("material", 0)))))
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(gltf.toString().toByteArray(Charsets.UTF_8)),
+            "embedded-texture.gltf"
+        ).single()
+        assertEquals(java.util.Base64.getEncoder().encodeToString(texture), imported.baseColorTextureBase64)
+    }
+
 }
