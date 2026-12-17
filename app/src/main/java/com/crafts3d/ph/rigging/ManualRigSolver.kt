@@ -47,7 +47,17 @@ object ManualRigSolver {
         // entire descendant chain. Solve only the movable suffix after the
         // last locked joint. A locked target itself remains non-editable.
         if (ancestryChain.last().locked) return null
-        val anchorIndex = ancestryChain.indexOfLast { it.locked }
+        // A limb must not pull the torso or the opposite limbs when its handle
+        // moves. The nearest branching ancestor is the limb's structural anchor:
+        // sibling branches (neck, opposite arm, legs, etc.) remain fixed while
+        // only the selected branch below that joint is solved. Explicitly locked
+        // joints still take precedence when they occur farther down the chain.
+        val childCounts = rig.joints.mapNotNull { it.parentJointId }
+            .groupingBy { it }.eachCount()
+        val lockedAnchorIndex = ancestryChain.indexOfLast { it.locked }
+        val branchingAnchorIndex = ancestryChain.dropLast(1)
+            .indexOfLast { (childCounts[it.id] ?: 0) > 1 }
+        val anchorIndex = maxOf(lockedAnchorIndex, branchingAnchorIndex)
         val chain = ancestryChain.drop(anchorIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()

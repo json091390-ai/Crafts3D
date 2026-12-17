@@ -571,7 +571,9 @@ class ManualRigSession {
             val descendants = linkedSetOf<String>()
             fun collect(parentId: String) {
                 byParent[parentId].orEmpty().forEach { child ->
-                    if (descendants.add(child.id)) collect(child.id)
+                    // A locked child is a hard branch boundary. Neither it nor
+                    // anything below it may be carried by its parent's transform.
+                    if (!child.locked && descendants.add(child.id)) collect(child.id)
                 }
             }
             collect(jointId)
@@ -645,6 +647,8 @@ class ManualRigSession {
             val byParent = rig.joints.groupBy { it.parentJointId }
             val affected = mutableSetOf<String>()
             fun collect(id: String) {
+                val joint = rig.joints.firstOrNull { it.id == id } ?: return
+                if (id != jointId && joint.locked) return
                 if (!affected.add(id)) return
                 byParent[id].orEmpty().forEach { collect(it.id) }
             }
@@ -694,7 +698,8 @@ class ManualRigSession {
             val affected = mutableSetOf<String>()
             fun collectChildren(parentId: String) {
                 byParent[parentId].orEmpty().forEach { child ->
-                    if (affected.add(child.id)) collectChildren(child.id)
+                    // Locked joints terminate this rotation branch.
+                    if (!child.locked && affected.add(child.id)) collectChildren(child.id)
                 }
             }
             collectChildren(jointId)

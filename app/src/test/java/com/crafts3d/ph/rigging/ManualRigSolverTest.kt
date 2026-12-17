@@ -68,6 +68,37 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun selectedArmHandleDoesNotTranslateTorsoOrOppositeLimbs() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val spineRig = root.appendJoint(Vector3(0f, 1f, 0f), "Spine")!!
+        val spine = spineRig.joints.single { it.name == "Spine" }
+        val chestRig = spineRig.appendJoint(Vector3(0f, 2f, 0f), "Chest")!!
+        val chest = chestRig.joints.single { it.name == "Chest" }
+        val neckRig = chestRig.appendJointTo(chest.id, Vector3(0f, 3f, 0f), "Neck")!!
+        val neck = neckRig.joints.single { it.name == "Neck" }
+        val leftRig = neckRig.appendJointTo(chest.id, Vector3(-1f, 2f, 0f), "Left Shoulder")!!
+        val left = leftRig.joints.single { it.name == "Left Shoulder" }
+        val rightRig = leftRig.appendJointTo(chest.id, Vector3(1f, 2f, 0f), "Right Shoulder")!!
+        val right = rightRig.joints.single { it.name == "Right Shoulder" }
+        val elbowRig = rightRig.appendJointTo(right.id, Vector3(2f, 2f, 0f), "Elbow")!!
+        val elbow = elbowRig.joints.single { it.name == "Elbow" }
+        val wristRig = elbowRig.appendJointTo(elbow.id, Vector3(3f, 2f, 0f), "Wrist")!!
+        val wrist = wristRig.joints.single { it.name == "Wrist" }
+        val before = wristRig.joints.associate { it.id to it.position }
+
+        val result = ManualRigSolver.solveToTarget(wristRig, wrist.id, Vector3(2.6f, 2.7f, 0f))
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        for (fixed in listOf(spine, chest, neck, left)) {
+            assertEquals(before.getValue(fixed.id), solved.joints.single { it.id == fixed.id }.position)
+        }
+        assertTrue(distance(before.getValue(right.id), solved.joints.single { it.id == right.id }.position) > 0.0001f)
+        assertTrue(distance(before.getValue(elbow.id), solved.joints.single { it.id == elbow.id }.position) > 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
     fun lockedChildBoneBlocksIkSolveWithoutChangingRigPose() {
         val base = rigWithHandle(Vector3(1f, 1f, 0f))
         val wrist = base.joints.last()
@@ -105,34 +136,39 @@ class ManualRigSolverTest {
     }
 
     @Test
-    fun movableSideBranchRotatesWithItsParentInsteadOfOnlyTranslating() {
-        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
-            .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
-        val shoulder = base.joints.single { it.name == "Shoulder" }
-        val withWrist = base.appendJointTo(shoulder.id, Vector3(0f, 2f, 0f), "Wrist")!!
-        val wrist = withWrist.joints.single { it.name == "Wrist" }
-        val withBranch = withWrist.appendJointTo(shoulder.id, Vector3(1f, 1f, 0f), "Side Branch")!!
-        val branch = withBranch.joints.single { it.name == "Side Branch" }
-        val complete = withBranch.appendJointTo(branch.id, Vector3(2f, 1f, 0f), "Side Tip")!!
-        val tip = complete.joints.single { it.name == "Side Tip" }
-        val beforeBranch = branch.position
-        val beforeTip = tip.position
+    fun branchingJointAnchorsItsSiblingBranchWhileSelectedLimbMoves() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val spineRig = root.appendJoint(Vector3(0f, 1f, 0f), "Spine")!!
+        val spine = spineRig.joints.single { it.name == "Spine" }
+        val chestRig = spineRig.appendJoint(Vector3(0f, 2f, 0f), "Chest")!!
+        val chest = chestRig.joints.single { it.name == "Chest" }
+        val neckRig = chestRig.appendJointTo(chest.id, Vector3(0f, 3f, 0f), "Neck")!!
+        val neck = neckRig.joints.single { it.name == "Neck" }
+        val oppositeArmRig = neckRig.appendJointTo(chest.id, Vector3(-1f, 2f, 0f), "Opposite Arm")!!
+        val oppositeArm = oppositeArmRig.joints.single { it.name == "Opposite Arm" }
+        val shoulderRig = oppositeArmRig.appendJointTo(chest.id, Vector3(1f, 2f, 0f), "Shoulder")!!
+        val shoulder = shoulderRig.joints.single { it.name == "Shoulder" }
+        val elbowRig = shoulderRig.appendJointTo(shoulder.id, Vector3(2f, 2f, 0f), "Elbow")!!
+        val elbow = elbowRig.joints.single { it.name == "Elbow" }
+        val wristRig = elbowRig.appendJointTo(elbow.id, Vector3(3f, 2f, 0f), "Wrist")!!
+        val wrist = wristRig.joints.single { it.name == "Wrist" }
+        val legRig = wristRig.appendJointTo(root.joints.first().id, Vector3(0f, -1f, 0f), "Leg")!!
+        val leg = legRig.joints.single { it.name == "Leg" }
+        val footRig = legRig.appendJointTo(leg.id, Vector3(0f, -2f, 0f), "Foot")!!
+        val foot = footRig.joints.single { it.name == "Foot" }
+        val before = footRig.joints.associate { it.id to it.position }
 
         val result = ManualRigSolver.solveToTarget(
-            complete, wrist.id, Vector3(1f, 1.5f, 0f)
+            footRig, wrist.id, Vector3(2.6f, 2.7f, 0f)
         )
 
         assertNotNull(result)
         val solved = result!!.rig
-        val afterShoulder = solved.joints.single { it.id == shoulder.id }.position
-        val afterBranch = solved.joints.single { it.id == branch.id }.position
-        val afterTip = solved.joints.single { it.id == tip.id }.position
-        assertTrue(distance(afterBranch, afterShoulder) > 0.999f)
-        assertTrue(distance(afterBranch, afterShoulder) < 1.001f)
-        assertTrue(distance(afterTip, afterBranch) > 0.999f)
-        assertTrue(distance(afterTip, afterBranch) < 1.001f)
-        assertTrue(distance(beforeBranch, afterBranch) > 0.0001f)
-        assertTrue(distance(beforeTip, afterTip) > 0.0001f)
+        for (fixed in listOf(spine, chest, neck, oppositeArm, leg, foot)) {
+            assertEquals(before.getValue(fixed.id), solved.joints.single { it.id == fixed.id }.position)
+        }
+        assertTrue(distance(before.getValue(shoulder.id), solved.joints.single { it.id == shoulder.id }.position) > 0.0001f)
+        assertTrue(distance(before.getValue(elbow.id), solved.joints.single { it.id == elbow.id }.position) > 0.0001f)
         assertTrue(solved.isValid())
     }
 
