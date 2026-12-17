@@ -96,7 +96,7 @@ object ManualRigSolver {
         // both segment lengths exactly and avoids FABRIK's arbitrary bend plane.
         if (chain.size == 3) {
             val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
-            if (pole != null && pole.position.isFinite()) {
+            if (pole != null && pole.position.x.isFinite() && pole.position.y.isFinite() && pole.position.z.isFinite()) {
                 applyTwoBonePole(points, lengths[0], lengths[1], pole.position)
             }
         }
