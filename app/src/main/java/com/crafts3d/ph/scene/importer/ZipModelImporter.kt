@@ -336,19 +336,24 @@ object ZipModelImporter {
     }
 
     /** Base64 encoder independent of java.util.Base64 (minSdk 24). */
-    private fun encodeBase64(bytes: ByteArray): String {
+    private fun encodeBase64(bytes: ByteArray): String = encodeBase64(bytes, 0, bytes.size)
+
+    /** Encodes a validated byte range without first copying it into a temporary array. */
+    private fun encodeBase64(bytes: ByteArray, offset: Int, length: Int): String {
+        require(offset >= 0 && length >= 0 && offset.toLong() + length <= bytes.size.toLong())
         val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-        val output = StringBuilder(((bytes.size + 2) / 3) * 4)
-        var index = 0
-        while (index < bytes.size) {
+        val output = StringBuilder(((length + 2) / 3) * 4)
+        val end = offset + length
+        var index = offset
+        while (index < end) {
             val a = bytes[index++].toInt() and 0xFF
-            val hasB = index < bytes.size
+            val hasB = index < end
             val b = if (hasB) bytes[index++].toInt() and 0xFF else 0
-            val hasC = index < bytes.size
+            val hasC = index < end
             val c = if (hasC) bytes[index++].toInt() and 0xFF else 0
             output.append(alphabet[a ushr 2])
             output.append(alphabet[((a and 3) shl 4) or (b ushr 4)])
-            output.append(if (hasB) alphabet[((b and 15) shl 2) or (c ushr 6)] else '=')
+            output.append(if (hasB) alphabet[((b and 15) shl 2) or (c ushr 6)) else '=')
             output.append(if (hasC) alphabet[c and 63] else '=')
         }
         return output.toString()
@@ -603,10 +608,10 @@ object ZipModelImporter {
         val images = root.optJSONArray("images") ?: error("glTF texture references a missing images array")
         require(imageIndex in 0 until images.length()) { "glTF texture references an invalid image" }
         val image = images.getJSONObject(imageIndex)
-        val bytes = when {
+        val encoded = when {
             image.has("uri") -> {
                 val uri = image.getString("uri")
-                if (uri.startsWith("data:")) {
+                val bytes = if (uri.startsWith("data:")) {
                     val comma = uri.indexOf(',')
                     require(comma > 4 && uri.substring(0, comma).contains(";base64")) {
                         "glTF image data URI must use Base64 encoding"
@@ -616,6 +621,10 @@ object ZipModelImporter {
                     val resolved = resolveArchiveUri(modelPath, uri)
                     entries[resolved] ?: error("Missing glTF image: $uri")
                 }
+                require(bytes.isNotEmpty() && bytes.size <= MAX_ENTRY_BYTES) {
+                    "glTF image is empty or too large"
+                }
+                encodeBase64(bytes)
             }
             image.has("bufferView") -> {
                 val viewIndex = image.getInt("bufferView")
@@ -628,12 +637,11 @@ object ZipModelImporter {
                 val length = view.optLong("byteLength", -1L)
                 require(offset >= 0L && length > 0L && offset + length <= source.size.toLong() &&
                     length <= MAX_ENTRY_BYTES) { "glTF embedded image bufferView is invalid" }
-                source.copyOfRange(offset.toInt(), (offset + length).toInt())
+                encodeBase64(source, offset.toInt(), length.toInt())
             }
             else -> error("glTF image has no URI or bufferView")
         }
-        require(bytes.isNotEmpty() && bytes.size <= MAX_ENTRY_BYTES) { "glTF image is empty or too large" }
-        return encodeBase64(bytes)
+        return encoded
     }
 
     /** Read glTF TEXCOORD_0 VEC2 accessors (float or normalized unsigned byte/short). */
