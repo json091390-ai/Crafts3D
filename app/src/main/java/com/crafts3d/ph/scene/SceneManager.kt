@@ -44,6 +44,10 @@ class SceneManager {
         restoreExternalHistoryState = restore
     }
 
+    /** Store independent, read-only snapshots so identity-based renderer caches cannot go stale. */
+    private fun immutableMeshSnapshot(values: List<Float>?): List<Float>? =
+        values?.let { java.util.Collections.unmodifiableList(ArrayList(it)) }
+
     private fun copyForHistory(item: SceneObject): SceneObject = item.copy(
         meshPositions = item.meshPositions?.toList(),
         meshNormals = item.meshNormals?.toList(),
@@ -269,11 +273,13 @@ class SceneManager {
             (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
         ) return@synchronized false
         // Independent objects and hierarchy children are both linked to the active project.
-        objects[sceneObject.id] = if (sceneObject.projectId == projectIdentity.id) {
-            sceneObject
-        } else {
-            sceneObject.copy(projectId = projectIdentity.id)
-        }
+        // Copy mutable caller-owned geometry at the scene boundary. The renderer's
+        // identity cache relies on these list instances remaining stable until an edit.
+        objects[sceneObject.id] = sceneObject.copy(
+            projectId = projectIdentity.id,
+            meshPositions = immutableMeshSnapshot(sceneObject.meshPositions),
+            meshNormals = immutableMeshSnapshot(sceneObject.meshNormals)
+        )
         true
     }
 
@@ -816,8 +822,16 @@ class SceneManager {
                 }
             }
 
+            // A restored project may still be backed by mutable deserialization lists.
+            // Snapshot geometry before publishing it to render/cache consumers.
+            val restoredSnapshots = restoredObjects.map { item ->
+                item.copy(
+                    meshPositions = immutableMeshSnapshot(item.meshPositions),
+                    meshNormals = immutableMeshSnapshot(item.meshNormals)
+                )
+            }
             objects.clear()
-            restoredObjects.forEach { objects[it.id] = it }
+            restoredSnapshots.forEach { objects[it.id] = it }
             projectIdentity = identity.copy(name = identity.name.trim())
             selectedObjectId = null
             activeCameraId = restoredActiveCameraId?.takeIf { incoming[it]?.type == SceneObjectType.CAMERA }
