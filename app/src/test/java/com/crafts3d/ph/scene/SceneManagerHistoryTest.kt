@@ -211,4 +211,45 @@ class SceneManagerHistoryTest {
         scene.performHistoryAction { assertTrue(scene.addObject(sphere)) }
         assertFalse(scene.canRedo())
     }
+
+    @Test
+    fun geometryEditsInvalidateImportedNormalsAndUndoRestoresThem() {
+        val scene = SceneManager()
+        val originalPositions = listOf(
+            0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f
+        )
+        val originalNormals = List(9) { if (it % 3 == 2) 1f else 0f }
+        val imported = SceneObject(
+            name = "Imported Triangle",
+            type = SceneObjectType.OBJECT,
+            meshPositions = originalPositions,
+            meshNormals = originalNormals
+        )
+        assertTrue(scene.performHistoryAction { scene.addObject(imported) })
+
+        val editedPositions = listOf(
+            0f, 0f, 0f, 2f, 0f, 0f, 0f, 2f, 0f
+        )
+        assertTrue(scene.performHistoryAction {
+            scene.updateMeshPositions(imported.id, editedPositions)
+        })
+        assertEquals(editedPositions, scene.getObject(imported.id)?.meshPositions)
+        assertNull(scene.getObject(imported.id)?.meshNormals)
+
+        assertTrue(scene.undo())
+        assertEquals(originalPositions, scene.getObject(imported.id)?.meshPositions)
+        assertEquals(originalNormals, scene.getObject(imported.id)?.meshNormals)
+        assertTrue(scene.redo())
+        assertEquals(editedPositions, scene.getObject(imported.id)?.meshPositions)
+        assertNull(scene.getObject(imported.id)?.meshNormals)
+
+        val topology = MeshTopology(
+            vertices = listOf(Vector3(0f, 0f, 0f), Vector3(2f, 0f, 0f), Vector3(0f, 2f, 0f)),
+            edges = listOf(MeshEdge(0, 1), MeshEdge(1, 2), MeshEdge(2, 0)),
+            faces = listOf(MeshFace(listOf(0, 1, 2)))
+        )
+        assertTrue(scene.updateMeshGeometry(imported.id, editedPositions, topology))
+        assertNull(scene.getObject(imported.id)?.meshNormals)
+    }
+
 }
