@@ -123,6 +123,49 @@ class ZipModelImporterTest {
         assertEquals(listOf(0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f), imported.normals)
     }
 
+    @Test
+    fun indexedGltfExpansionPreservesTriangleVertexOrderForPositionsAndUvs() {
+        val bytes = java.nio.ByteBuffer.allocate(66).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            listOf(
+                0f, 0f, 0f,
+                1f, 0f, 0f,
+                0f, 1f, 0f
+            ).forEach(::putFloat)
+            listOf(
+                0f, 0f,
+                1f, 0f,
+                0f, 1f
+            ).forEach(::putFloat)
+            putShort(2)
+            putShort(0)
+            putShort(1)
+        }.array()
+        val uri = "data:application/octet-stream;base64," +
+            java.util.Base64.getEncoder().encodeToString(bytes)
+        val document = org.json.JSONObject()
+            .put("buffers", org.json.JSONArray().put(org.json.JSONObject()
+                .put("uri", uri).put("byteLength", bytes.size)))
+            .put("bufferViews", org.json.JSONArray()
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 24))
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 60).put("byteLength", 6)))
+            .put("accessors", org.json.JSONArray()
+                .put(org.json.JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
+                .put(org.json.JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 3).put("type", "VEC2"))
+                .put(org.json.JSONObject().put("bufferView", 2).put("componentType", 5123).put("count", 3).put("type", "SCALAR")))
+            .put("meshes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("primitives", org.json.JSONArray().put(org.json.JSONObject()
+                    .put("attributes", org.json.JSONObject().put("POSITION", 0).put("TEXCOORD_0", 1))
+                    .put("indices", 2)))))
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(document.toString().toByteArray(Charsets.UTF_8)),
+            "indexed-order.gltf"
+        ).single()
+
+        assertEquals(listOf(0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f), imported.positions)
+        assertEquals(listOf(0f, 1f, 0f, 0f, 1f, 0f), imported.texCoords)
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { stream ->
