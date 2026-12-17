@@ -107,7 +107,7 @@ object ImportedGltfSkinningPoseEvaluator {
         meshNodeIndex: Int,
         rig: ManualRig,
         assetId: String
-    ): FloatArray {
+    ): FloatArray? {
         require(assetId.isNotBlank()) { "Imported rig asset ID is missing" }
         val skin = structure.skins.getOrNull(skinIndex)
             ?: throw IllegalArgumentException("Imported glTF skin does not exist")
