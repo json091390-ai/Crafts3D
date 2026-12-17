@@ -49,7 +49,7 @@ class Renderer3D(
     private val importedRigStructures = HashMap<String, ImportedGltfRigStructure>()
     @Volatile private var importedRigStructureOverrides: Map<String, ImportedGltfRigStructure> = emptyMap()
     private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
-    private val importedSkinnedPositions = HashMap<String, Pair<Int, FloatArray>>()
+    private val importedSkinnedPositions = HashMap<String, Pair<Int, List<Float>>>()
     private val importedSkinningFailures = HashSet<String>()
     // Rebuilt once per GL frame and shared by visible and shadow skinning passes.
     private val frameImportedRigMetadata = HashMap<String, String>()
@@ -57,6 +57,13 @@ class Renderer3D(
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
     private data class LoopCutPreview(val objectId: String, val edgePositions: FloatArray)
+    /** Identity-based key: scene geometry is stored as immutable snapshots. */
+    private class MeshSourceKey(val positions: List<Float>, val normals: List<Float>?) {
+        override fun equals(other: Any?): Boolean = other is MeshSourceKey &&
+            positions === other.positions && normals === other.normals
+        override fun hashCode(): Int = 31 * System.identityHashCode(positions) +
+            (normals?.let(System::identityHashCode) ?: 0)
+    }
     @Volatile private var loopCutPreview: LoopCutPreview? = null
     @Volatile private var pathMotionPaths: List<BezierMotionPath> = emptyList()
     data class PathGizmoTarget(val pathId: String, val pointIndex: Int, val control: PathControlKind)
@@ -134,8 +141,8 @@ class Renderer3D(
     private lateinit var cubePositions: FloatBuffer
     private lateinit var cubeColors: FloatBuffer
     private val primitiveMeshes = mutableMapOf<PrimitiveMesh, MeshData>()
-    private val editedMeshes = mutableMapOf<String, Pair<List<Float>, MeshData>>()
-    private val importedSkinnedNormals = mutableMapOf<String, Pair<Int, FloatArray>>()
+    private val editedMeshes = mutableMapOf<String, Pair<MeshSourceKey, MeshData>>()
+    private val importedSkinnedNormals = mutableMapOf<String, Pair<Int, List<Float>>>()
     private val smoothMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
     private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
@@ -1630,7 +1637,7 @@ class Renderer3D(
             }
         } else {
             (skinnedPositions ?: item.meshPositions)?.let { positions ->
-                val cacheKey = positions + (sourceNormals ?: emptyList())
+                val cacheKey = MeshSourceKey(positions, sourceNormals)
                 val cached = editedMeshes[item.id]
                 if (cached != null && cached.first == cacheKey) cached.second
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
@@ -1916,20 +1923,21 @@ class Renderer3D(
                     expanded[outputOffset + 1] = scenePositions[sourceOffset + 1]
                     expanded[outputOffset + 2] = scenePositions[sourceOffset + 2]
                 }
-                importedSkinnedPositions[poseKey] = rigRevision to expanded
+                val expandedList = expanded.asList()
+                importedSkinnedPositions[poseKey] = rigRevision to expandedList
                 // Keep the GL-thread cache bounded when many imported assets are opened.
                 if (importedSkinnedPositions.size > 48) {
                     val oldest = importedSkinnedPositions.keys.firstOrNull { it != poseKey }
                     if (oldest != null) importedSkinnedPositions.remove(oldest)
                 }
-                expanded
+                expandedList
             } catch (failure: Exception) {
                 val failureKey = "$poseKey:$rigRevision"
                 if (importedSkinningFailures.add(failureKey)) Log.w("Crafts3D-Skin", "Unable to evaluate imported skin pose", failure)
                 return null
             }
         }
-        return deformed.asList()
+        return deformed
     }
 
     /** Deform imported source normals with the same active skin palette as vertex positions. */
@@ -1977,15 +1985,16 @@ class Renderer3D(
                 expanded[outputOffset + 1] = sceneNormals[sourceOffset + 1]
                 expanded[outputOffset + 2] = sceneNormals[sourceOffset + 2]
             }
-            importedSkinnedNormals[poseKey] = rigRevision to expanded
+            val expandedList = expanded.asList()
+            importedSkinnedNormals[poseKey] = rigRevision to expandedList
             if (importedSkinnedNormals.size > 48) {
                 importedSkinnedNormals.keys.firstOrNull { it != poseKey }?.let(importedSkinnedNormals::remove)
             }
-            expanded
+            expandedList
         } catch (failure: Exception) {
             return null
         }
-        return deformed.asList()
+        return deformed
     }
 
     /** Hit-test the active Move gizmo at the currently selected rig joint. */
@@ -2542,7 +2551,7 @@ class Renderer3D(
             }
         } else {
             (skinnedPositions ?: item.meshPositions)?.let { positions ->
-                val cacheKey = positions + (sourceNormals ?: emptyList())
+                val cacheKey = MeshSourceKey(positions, sourceNormals)
                 val cached = editedMeshes[item.id]
                 if (cached != null && cached.first == cacheKey) cached.second
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {

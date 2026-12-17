@@ -252,4 +252,45 @@ class SceneManagerHistoryTest {
         assertNull(scene.getObject(imported.id)?.meshNormals)
     }
 
+
+    @Test
+    fun addObjectSnapshotsMutableMeshPositionAndNormalLists() {
+        val scene = SceneManager()
+        val positions = mutableListOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        val normals = mutableListOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
+        val expectedPositions = positions.toList()
+        val expectedNormals = normals.toList()
+        val imported = SceneObject(name = "Imported Mesh", type = SceneObjectType.OBJECT,
+            meshPositions = positions, meshNormals = normals)
+
+        assertTrue(scene.addObject(imported))
+        positions[0] = 99f
+        normals[2] = -1f
+
+        assertEquals(expectedPositions, scene.getObject(imported.id)?.meshPositions)
+        assertEquals(expectedNormals, scene.getObject(imported.id)?.meshNormals)
+        assertTrue(runCatching {
+            (scene.getObject(imported.id)!!.meshPositions as MutableList<Float>)[0] = 42f
+        }.isFailure)
+    }
+
+    @Test
+    fun replaceSceneSnapshotsMutableMeshPositionAndNormalLists() {
+        val scene = SceneManager()
+        val identity = ProjectIdentity.create("Snapshot Test")
+        val positions = mutableListOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        val normals = mutableListOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
+        val expectedPositions = positions.toList()
+        val expectedNormals = normals.toList()
+        val restored = SceneObject(name = "Restored Mesh", type = SceneObjectType.OBJECT,
+            projectId = identity.id, meshPositions = positions, meshNormals = normals)
+
+        assertTrue(scene.replaceScene(identity, listOf(restored)))
+        positions[0] = 99f
+        normals[2] = -1f
+
+        assertEquals(expectedPositions, scene.getObject(restored.id)?.meshPositions)
+        assertEquals(expectedNormals, scene.getObject(restored.id)?.meshNormals)
+    }
+
 }
