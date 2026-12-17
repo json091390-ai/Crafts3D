@@ -1622,7 +1622,7 @@ class Renderer3D(
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
                     PrimitiveMeshFactory.createFromSmoothPositions(positions)
                 } else {
-                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions)
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions, item.meshNormals)
                 }).also {
                     editedMeshes[item.id] = positions.toList() to it
                 }

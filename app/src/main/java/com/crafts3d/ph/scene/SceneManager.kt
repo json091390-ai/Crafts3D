@@ -46,6 +46,7 @@ class SceneManager {
 
     private fun copyForHistory(item: SceneObject): SceneObject = item.copy(
         meshPositions = item.meshPositions?.toList(),
+        meshNormals = item.meshNormals?.toList(),
         meshTopology = item.meshTopology?.let { topology ->
             topology.copy(
                 vertices = topology.vertices.toList(),

@@ -20,7 +20,9 @@ data class ImportedMesh(
     /** Expanded TEXCOORD_0 values, two floats per expanded triangle vertex. */
     val texCoords: List<Float>? = null,
     /** Base-color image bytes encoded as Base64 so imported materials survive project save. */
-    val baseColorTextureBase64: String? = null
+    val baseColorTextureBase64: String? = null,
+    /** Expanded source NORMAL values in triangle draw order. */
+    val normals: List<Float>? = null
 )
 
 /** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
@@ -480,12 +482,20 @@ object ZipModelImporter {
                             "glTF TEXCOORD_0 count does not match POSITION"
                         } }
                 } else null
+                val normalAccessor = attributes.optInt("NORMAL", -1)
+                val sourceNormals = if (normalAccessor >= 0) {
+                    readNormals(normalAccessor, accessors, views, buffers)
+                        .also { require(it.size == positions.size) {
+                            "glTF NORMAL count does not match POSITION"
+                        } }
+                } else null
                 val indices = if (primitive.has("indices")) {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
                 } else (0 until positions.size / 3).toList()
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
                 val expanded = mutableListOf<Float>()
                 val expandedTexCoords = if (sourceTexCoords != null) mutableListOf<Float>() else null
+                val expandedNormals = if (sourceNormals != null) mutableListOf<Float>() else null
                 indices.forEach { index ->
                     require(index in 0 until positions.size / 3) { "glTF index is out of range" }
                     val offset = index * 3
@@ -493,6 +503,11 @@ object ZipModelImporter {
                     sourceTexCoords?.let { uv ->
                         expandedTexCoords!!.add(uv[index * 2])
                         expandedTexCoords.add(uv[index * 2 + 1])
+                    }
+                    sourceNormals?.let { normal ->
+                        expandedNormals!!.add(normal[index * 3])
+                        expandedNormals.add(normal[index * 3 + 1])
+                        expandedNormals.add(normal[index * 3 + 2])
                     }
                 }
                 if (expanded.isNotEmpty()) {
@@ -526,7 +541,10 @@ object ZipModelImporter {
                             if (nodeIndex >= 0) listOf(nodeIndex) else emptyList(),
                             materialColor,
                             expandedTexCoords,
-                            materialTexture
+                            materialTexture,
+                            expandedNormals?.let { values ->
+                                if (nodeIndex >= 0) transformNormals(values, worldMatrix) else values.toList()
+                            }
                         )
                     }
                 }
@@ -536,6 +554,34 @@ object ZipModelImporter {
     }
 
 
+
+    /** Applies the inverse-transpose 3x3 normal matrix and renormalizes each vector. */
+    private fun transformNormals(values: List<Float>, matrix: FloatArray): List<Float> {
+        require(values.size % 3 == 0 && matrix.size >= 16)
+        val a = matrix[0]; val b = matrix[4]; val c = matrix[8]
+        val d = matrix[1]; val e = matrix[5]; val f = matrix[9]
+        val g = matrix[2]; val h = matrix[6]; val i = matrix[10]
+        val c00 = e * i - f * h; val c01 = f * g - d * i; val c02 = d * h - e * g
+        val c10 = c * h - b * i; val c11 = a * i - c * g; val c12 = b * g - a * h
+        val c20 = b * f - c * e; val c21 = c * d - a * f; val c22 = a * e - b * d
+        val determinant = a * c00 + b * c01 + c * c02
+        require(determinant.isFinite() && kotlin.math.abs(determinant) > 1e-10f) {
+            "glTF node transform is singular; cannot transform vertex normals"
+        }
+        val inverseDeterminant = 1f / determinant
+        val output = ArrayList<Float>(values.size)
+        for (offset in values.indices step 3) {
+            val x = values[offset]; val y = values[offset + 1]; val z = values[offset + 2]
+            var nx = (c00 * x + c01 * y + c02 * z) * inverseDeterminant
+            var ny = (c10 * x + c11 * y + c12 * z) * inverseDeterminant
+            var nz = (c20 * x + c21 * y + c22 * z) * inverseDeterminant
+            val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+            if (length > 1e-8f && length.isFinite()) { nx /= length; ny /= length; nz /= length }
+            else { nx = 0f; ny = 1f; nz = 0f }
+            output.add(nx); output.add(ny); output.add(nz)
+        }
+        return output
+    }
 
     /** Resolve the glTF PBR baseColorTexture image from URI, data URI, or GLB bufferView. */
     private fun resolveGltfMaterialTexture(
@@ -833,6 +879,55 @@ object ZipModelImporter {
                 !accessor.optBoolean("normalized") && !accessor.has("sparse") &&
                 accessor.optInt("count", -1) == skin.getJSONArray("joints").length()) {
                 "glTF inverse-bind matrices must be float MAT4 data matching the skin joints"
+            }
+        }
+    }
+
+    /** Reads glTF NORMAL as float VEC3 or normalized signed-byte/short VEC3. */
+    private fun readNormals(
+        index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
+        buffers: List<ByteArray>
+    ): List<Float> {
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC3" && !accessor.has("sparse")) {
+            "glTF NORMAL uses an unsupported accessor layout"
+        }
+        val componentType = accessor.optInt("componentType")
+        val componentBytes = when (componentType) {
+            5126 -> 4
+            5120 -> 1
+            5122 -> 2
+            else -> error("glTF NORMAL must use float, signed byte, or signed short components")
+        }
+        require(if (componentType == 5126) !accessor.optBoolean("normalized") else accessor.optBoolean("normalized")) {
+            "glTF NORMAL normalization flag is invalid"
+        }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "glTF NORMAL accessor has no valid bufferView" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices) { "glTF NORMAL accessor references a missing buffer" }
+        val source = buffers[bufferIndex]
+        val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+        val packed = componentBytes * 3
+        val stride = view.optInt("byteStride", packed)
+        val count = accessor.optInt("count", -1)
+        require(count in 1..2_000_000 && start >= 0L && start <= Int.MAX_VALUE && stride >= packed)
+        val end = start + (count - 1L) * stride + packed
+        require(end <= source.size.toLong()) { "glTF NORMAL accessor exceeds its buffer" }
+        val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
+        return buildList(count * 3) {
+            repeat(count) { vertex ->
+                repeat(3) { component ->
+                    val offset = start.toInt() + vertex * stride + component * componentBytes
+                    val value = when (componentType) {
+                        5126 -> buffer.getFloat(offset)
+                        5120 -> (buffer.get(offset).toInt() / 127f).coerceAtLeast(-1f)
+                        else -> (buffer.getShort(offset).toInt() / 32767f).coerceAtLeast(-1f)
+                    }
+                    require(value.isFinite()) { "glTF NORMAL contains a non-finite value" }
+                    add(value)
+                }
             }
         }
     }
