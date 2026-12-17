@@ -102,4 +102,53 @@ class ImportedGltfSkinningDecoderTest {
         val failure = runCatching { ImportedGltfSkinningDecoder.decode(wrapper.toString(),0,0,0) }.exceptionOrNull()
         assertTrue(failure?.message?.contains("outside its skin palette") == true)
     }
+    @Test fun nonUniformJointScaleUsesInverseTransposeForNormals() {
+        val identity = FloatArray(16).also {
+            it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f
+        }
+        val skinning = ImportedGltfSkinningData(
+            positions = floatArrayOf(0f, 0f, 0f),
+            jointIndices = intArrayOf(0, 0, 0, 0),
+            jointWeights = floatArrayOf(1f, 0f, 0f, 0f),
+            inverseBindMatrices = listOf(identity),
+            jointCount = 1,
+            triangleIndices = intArrayOf(0, 0, 0),
+            normals = floatArrayOf(1f, 1f, 0f)
+        )
+        val nonUniformScale = identity.copyOf().also {
+            it[0] = 2f
+        }
+
+        val result = skinning.deformNormals(listOf(nonUniformScale))!!
+
+        assertEquals(0.4472136f, result[0], 0.0002f)
+        assertEquals(0.8944272f, result[1], 0.0002f)
+        assertEquals(0f, result[2], 0.0002f)
+    }
+
+    @Test fun blendsNormalsFromMultipleJointInfluencesBeforeNormalization() {
+        val identity = FloatArray(16).also {
+            it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f
+        }
+        val quarterTurn = FloatArray(16).also {
+            it[1] = 1f; it[4] = -1f; it[10] = 1f; it[15] = 1f
+        }
+        val skinning = ImportedGltfSkinningData(
+            positions = floatArrayOf(0f, 0f, 0f),
+            jointIndices = intArrayOf(0, 1, 0, 0),
+            jointWeights = floatArrayOf(0.75f, 0.25f, 0f, 0f),
+            inverseBindMatrices = listOf(identity, identity),
+            jointCount = 2,
+            triangleIndices = intArrayOf(0, 0, 0),
+            normals = floatArrayOf(1f, 0f, 0f)
+        )
+
+        val result = skinning.deformNormals(listOf(identity, quarterTurn))!!
+
+        val length = kotlin.math.sqrt(0.75f * 0.75f + 0.25f * 0.25f)
+        assertEquals(0.75f / length, result[0], 0.0002f)
+        assertEquals(0.25f / length, result[1], 0.0002f)
+        assertEquals(0f, result[2], 0.0002f)
+    }
+
 }
