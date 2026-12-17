@@ -35,7 +35,8 @@ class SceneProjectCodecMeshMetadataTest {
                 -1f, -1f, 0f, 1f, 1f, 0f, -1f, 1f, 0f
             ),
             meshTopology = topology,
-            smoothSurface = true
+            smoothSurface = true,
+            meshNormals = List(18) { if (it % 3 == 2) 1f else 0f }
         )
         check(scene.addObject(shape))
         return scene
@@ -53,6 +54,7 @@ class SceneProjectCodecMeshMetadataTest {
         assertEquals(listOf(MeshEdge(0, 1)), restored.meshTopology!!.cutEdges)
         assertEquals(listOf(MeshEdge(2, 3)), restored.meshTopology!!.subdivisionEdges)
         assertTrue(restored.smoothSurface)
+        assertEquals(List(18) { if (it % 3 == 2) 1f else 0f }, restored.meshNormals)
         assertEquals(2, restored.meshTopology!!.subdivisionLevel)
     }
 
