@@ -71,7 +71,7 @@ object PrimitiveMeshFactory {
         return MeshData(floatBuffer(values.toList()), floatBuffer(colors.toList()), floatBuffer(normals.toList()), values.size / 3)
     }
 
-    fun createFromPositions(primitive: PrimitiveMesh, values: List<Float>): MeshData {
+    fun createFromPositions(primitive: PrimitiveMesh, values: List<Float>, sourceNormals: List<Float>? = null): MeshData {
         require(values.size >= 9 && values.size % 9 == 0 && values.all { it.isFinite() })
         val positions = values.toList()
         val colors = List(positions.size) { index ->
@@ -81,7 +81,17 @@ object PrimitiveMeshFactory {
                 else -> 0.90f
             }
         }
-        val normals = buildNormals(primitive, positions)
+        val normals = sourceNormals?.also { supplied ->
+            require(supplied.size == positions.size && supplied.all { it.isFinite() }) {
+                "Imported mesh normals must match the triangle vertex positions"
+            }
+        }?.let { supplied ->
+            supplied.chunked(3).flatMap { normal ->
+                val length = kotlin.math.sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2])
+                if (length > 1e-8f) listOf(normal[0] / length, normal[1] / length, normal[2] / length)
+                else listOf(0f, 1f, 0f)
+            }
+        } ?: buildNormals(primitive, positions)
         return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3)
     }
 
