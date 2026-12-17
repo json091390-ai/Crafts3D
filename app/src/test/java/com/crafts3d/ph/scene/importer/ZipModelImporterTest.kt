@@ -80,32 +80,43 @@ class ZipModelImporterTest {
 
     @Test
     fun importsSparseGltfNormalsWithoutBaseBufferView() {
-        val bytes = java.nio.ByteBuffer.allocate(36 + 1 + 12).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
-            repeat(9) { putFloat(0f) }
-            put(1)
-            putFloat(0f); putFloat(0f); putFloat(1f)
-        }.array()
+        val bytes = java.nio.ByteBuffer.allocate(36 + 1 + 12)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                repeat(9) { putFloat(0f) }
+                put(1)
+                putFloat(0f)
+                putFloat(0f)
+                putFloat(1f)
+            }.array()
         val uri = "data:application/octet-stream;base64," +
             java.util.Base64.getEncoder().encodeToString(bytes)
+        val buffer = org.json.JSONObject()
+            .put("uri", uri)
+            .put("byteLength", bytes.size)
+        val bufferViews = org.json.JSONArray()
+            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 1))
+            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 37).put("byteLength", 12))
+        val positionAccessor = org.json.JSONObject()
+            .put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3")
+        val sparseNormalAccessor = org.json.JSONObject()
+            .put("componentType", 5126).put("count", 3).put("type", "VEC3")
+            .put("sparse", org.json.JSONObject().put("count", 1)
+                .put("indices", org.json.JSONObject().put("bufferView", 1).put("componentType", 5121))
+                .put("values", org.json.JSONObject().put("bufferView", 2)))
+        val attributes = org.json.JSONObject().put("POSITION", 0).put("NORMAL", 1)
+        val primitive = org.json.JSONObject().put("attributes", attributes)
+        val mesh = org.json.JSONObject().put("primitives", org.json.JSONArray().put(primitive))
         val document = org.json.JSONObject()
-            .put("buffers", org.json.JSONArray().put(org.json.JSONObject()
-                .put("uri", uri).put("byteLength", bytes.size)))
-            .put("bufferViews", org.json.JSONArray()
-                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
-                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 1))
-                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 37).put("byteLength", 12)))
-            .put("accessors", org.json.JSONArray()
-                .put(org.json.JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
-                .put(org.json.JSONObject().put("componentType", 5126).put("count", 3).put("type", "VEC3")
-                    .put("sparse", org.json.JSONObject().put("count", 1)
-                        .put("indices", org.json.JSONObject().put("bufferView", 1).put("componentType", 5121))
-                        .put("values", org.json.JSONObject().put("bufferView", 2))))
-            .put("meshes", org.json.JSONArray().put(org.json.JSONObject()
-                .put("primitives", org.json.JSONArray().put(org.json.JSONObject()
-                    .put("attributes", org.json.JSONObject().put("POSITION", 0).put("NORMAL", 1))))))
+            .put("buffers", org.json.JSONArray().put(buffer))
+            .put("bufferViews", bufferViews)
+            .put("accessors", org.json.JSONArray().put(positionAccessor).put(sparseNormalAccessor))
+            .put("meshes", org.json.JSONArray().put(mesh))
+
         val imported = ZipModelImporter.readDocument(
             ByteArrayInputStream(document.toString().toByteArray(Charsets.UTF_8)), "sparse-normal.gltf"
         ).single()
+
         assertEquals(listOf(0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f), imported.normals)
     }
 
