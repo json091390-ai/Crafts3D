@@ -493,9 +493,12 @@ object ZipModelImporter {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
                 } else (0 until positions.size / 3).toList()
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
-                val expanded = mutableListOf<Float>()
-                val expandedTexCoords = if (sourceTexCoords != null) mutableListOf<Float>() else null
-                val expandedNormals = if (sourceNormals != null) mutableListOf<Float>() else null
+                // Each index contributes exactly three position components and, when
+                // present, two UV or three normal components. Reserve the final size once
+                // to avoid repeated backing-array growth for large imported characters.
+                val expanded = ArrayList<Float>(indices.size * 3)
+                val expandedTexCoords = if (sourceTexCoords != null) ArrayList<Float>(indices.size * 2) else null
+                val expandedNormals = if (sourceNormals != null) ArrayList<Float>(indices.size * 3) else null
                 indices.forEach { index ->
                     require(index in 0 until positions.size / 3) { "glTF index is out of range" }
                     val offset = index * 3
