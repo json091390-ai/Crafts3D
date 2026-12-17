@@ -592,7 +592,10 @@ class ManualRigSessionTest {
         assertEquals(-arm.position.x, mirroredArm.position.x)
         assertEquals(-hand.position.x, mirroredHand.position.x)
         assertEquals(2, updated.boneHandles.size)
-        assertEquals(mirroredHand.id, updated.boneHandles.last().sourceJointId)
+        val mirroredHandle = updated.boneHandles.last()
+        assertEquals(mirroredHand.id, mirroredHandle.sourceJointId)
+        assertEquals(Vector3(-0.4f, 0f, 0f), mirroredHandle.sourceOffset)
+        assertEquals(Vector3(-2.4f, 2f, 0f), mirroredHandle.position)
         assertEquals(arm.position, updated.joints.single { it.id == arm.id }.position)
         assertEquals(hand.position, updated.joints.single { it.id == hand.id }.position)
     }
