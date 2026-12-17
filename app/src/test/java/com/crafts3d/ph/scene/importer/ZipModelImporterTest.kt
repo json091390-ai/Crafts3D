@@ -396,4 +396,22 @@ class ZipModelImporterTest {
         assertEquals(0f, importedNormals[2], 0.0002f)
     }
 
+    @Test
+    fun rejectsMalformedBase64PaddingInGltfDataUri() {
+        val gltf = """{
+            "asset":{"version":"2.0"},
+            "buffers":[{"uri":"data:application/octet-stream;base64,AA=A","byteLength":1}],
+            "bufferViews":[{"buffer":0,"byteLength":1}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"VEC3"}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]
+        }"""
+        val failure = runCatching {
+            ZipModelImporter.readDocument(
+                ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
+                "invalid-base64.gltf"
+            )
+        }.exceptionOrNull()
+        assertTrue(failure?.message?.contains("Base64 padding") == true)
+    }
+
 }
