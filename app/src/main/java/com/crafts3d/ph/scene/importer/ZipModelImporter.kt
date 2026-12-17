@@ -484,7 +484,7 @@ object ZipModelImporter {
                 } else null
                 val normalAccessor = attributes.optInt("NORMAL", -1)
                 val sourceNormals = if (normalAccessor >= 0) {
-                    readAccessor(normalAccessor, accessors, views, buffers, 3, 5126)
+                    readNormals(normalAccessor, accessors, views, buffers)
                         .also { require(it.size == positions.size) {
                             "glTF NORMAL count does not match POSITION"
                         } }
@@ -879,6 +879,55 @@ object ZipModelImporter {
                 !accessor.optBoolean("normalized") && !accessor.has("sparse") &&
                 accessor.optInt("count", -1) == skin.getJSONArray("joints").length()) {
                 "glTF inverse-bind matrices must be float MAT4 data matching the skin joints"
+            }
+        }
+    }
+
+    /** Reads glTF NORMAL as float VEC3 or normalized signed-byte/short VEC3. */
+    private fun readNormals(
+        index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
+        buffers: List<ByteArray>
+    ): List<Float> {
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC3" && !accessor.has("sparse")) {
+            "glTF NORMAL uses an unsupported accessor layout"
+        }
+        val componentType = accessor.optInt("componentType")
+        val componentBytes = when (componentType) {
+            5126 -> 4
+            5120 -> 1
+            5122 -> 2
+            else -> error("glTF NORMAL must use float, signed byte, or signed short components")
+        }
+        require(if (componentType == 5126) !accessor.optBoolean("normalized") else accessor.optBoolean("normalized")) {
+            "glTF NORMAL normalization flag is invalid"
+        }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "glTF NORMAL accessor has no valid bufferView" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices) { "glTF NORMAL accessor references a missing buffer" }
+        val source = buffers[bufferIndex]
+        val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+        val packed = componentBytes * 3
+        val stride = view.optInt("byteStride", packed)
+        val count = accessor.optInt("count", -1)
+        require(count in 1..2_000_000 && start >= 0L && start <= Int.MAX_VALUE && stride >= packed)
+        val end = start + (count - 1L) * stride + packed
+        require(end <= source.size.toLong()) { "glTF NORMAL accessor exceeds its buffer" }
+        val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
+        return buildList(count * 3) {
+            repeat(count) { vertex ->
+                repeat(3) { component ->
+                    val offset = start.toInt() + vertex * stride + component * componentBytes
+                    val value = when (componentType) {
+                        5126 -> buffer.getFloat(offset)
+                        5120 -> (buffer.get(offset).toInt() / 127f).coerceAtLeast(-1f)
+                        else -> (buffer.getShort(offset).toInt() / 32767f).coerceAtLeast(-1f)
+                    }
+                    require(value.isFinite()) { "glTF NORMAL contains a non-finite value" }
+                    add(value)
+                }
             }
         }
     }
