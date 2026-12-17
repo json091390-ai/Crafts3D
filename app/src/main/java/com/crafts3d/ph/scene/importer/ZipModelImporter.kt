@@ -353,7 +353,7 @@ object ZipModelImporter {
             val c = if (hasC) bytes[index++].toInt() and 0xFF else 0
             output.append(alphabet[a ushr 2])
             output.append(alphabet[((a and 3) shl 4) or (b ushr 4)])
-            output.append(if (hasB) alphabet[((b and 15) shl 2) or (c ushr 6)) else '=')
+            output.append(if (hasB) alphabet[((b and 15) shl 2) or (c ushr 6)] else '=')
             output.append(if (hasC) alphabet[c and 63] else '=')
         }
         return output.toString()
