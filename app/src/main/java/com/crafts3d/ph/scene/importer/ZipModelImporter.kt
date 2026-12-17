@@ -366,11 +366,22 @@ object ZipModelImporter {
             val length = buffer.int
             val type = buffer.int
             require(length >= 0 && buffer.position().toLong() + length <= declaredLength)
-            val chunk = ByteArray(length)
-            buffer.get(chunk)
             when (type) {
-                0x4E4F534A -> json = chunk
-                0x004E4942 -> binary = chunk
+                0x4E4F534A -> {
+                    val chunk = ByteArray(length)
+                    buffer.get(chunk)
+                    json = chunk
+                }
+                0x004E4942 -> {
+                    val chunk = ByteArray(length)
+                    buffer.get(chunk)
+                    binary = chunk
+                }
+                else -> {
+                    // Unknown GLB chunks are ignored by this importer; skip their
+                    // payload without allocating and copying an unused array.
+                    buffer.position(buffer.position() + length)
+                }
             }
         }
         val jsonBytes = json ?: error("GLB has no JSON chunk")
