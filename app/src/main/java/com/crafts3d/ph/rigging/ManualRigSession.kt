@@ -13,6 +13,11 @@ class ManualRigSession {
     private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
 
+    /**
+     * Returns a coherent rig snapshot. Bone Handles marked as following are placed
+     * at their source joint plus the persisted world-space offset; the first drag
+     * clears that mode so later source-pose changes cannot pull the control away.
+     */
     fun snapshot(): ManualRig? = synchronized(lock) {
         val rig = activeRig ?: return@synchronized null
         val byId = rig.joints.associateBy { it.id }
