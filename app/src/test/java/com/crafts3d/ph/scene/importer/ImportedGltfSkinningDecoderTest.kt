@@ -48,6 +48,32 @@ class ImportedGltfSkinningDecoderTest {
         return JSONObject().put("format","crafts3d-gltf-rig-v1").put("gltf",gltf).toString()
     }
 
+    @Test fun decodesSparseNormalAccessorWithoutBaseBufferView() {
+        val wrapper = JSONObject(fixture())
+        val gltf = wrapper.getJSONObject("gltf")
+        val buffer = gltf.getJSONArray("buffers").getJSONObject(0)
+        val original = Base64.getDecoder().decode(buffer.getString("uri").substringAfter(','))
+        val sparseBytes = ByteBuffer.allocate(original.size + 1 + 12).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put(original)
+            put(1)
+            putFloat(0f); putFloat(1f); putFloat(0f)
+        }.array()
+        buffer.put("byteLength", sparseBytes.size)
+        buffer.put("uri", "data:application/octet-stream;base64," + Base64.getEncoder().encodeToString(sparseBytes))
+        val views = gltf.getJSONArray("bufferViews")
+        views.put(JSONObject().put("buffer", 0).put("byteOffset", original.size).put("byteLength", 1))
+        views.put(JSONObject().put("buffer", 0).put("byteOffset", original.size + 1).put("byteLength", 12))
+        val normalAccessor = gltf.getJSONArray("accessors").getJSONObject(1)
+        normalAccessor.remove("bufferView")
+        normalAccessor.put("sparse", JSONObject().put("count", 1)
+            .put("indices", JSONObject().put("bufferView", 5).put("componentType", 5121))
+            .put("values", JSONObject().put("bufferView", 6)))
+
+        val decoded = ImportedGltfSkinningDecoder.decode(wrapper.toString(), 0, 0, 0)
+
+        assertArrayEquals(floatArrayOf(1f,0f,0f, 0f,1f,0f, 1f,0f,0f), decoded.normals!!, 0f)
+    }
+
     @Test fun decodesIndexedPrimitiveTriangleOrder() {
         val wrapper = JSONObject(fixture())
         val gltf = wrapper.getJSONObject("gltf")
