@@ -11,6 +11,7 @@ on:
     branches:
       - baseline/build114
       - feature/crafts3d-functional-ik-rigging
+      - fix/ik-locked-anchor-isolation
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
