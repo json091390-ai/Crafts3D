@@ -216,7 +216,7 @@ data class ManualRig(
      */
     fun createBoneHandlesForJoints(
         sourceJointIds: Collection<String>,
-        offset: Float = 0.45f
+        offset: Float = 0.08f
     ): ManualRig? {
         val selectedIds = sourceJointIds.toList()
         if (selectedIds.isEmpty() || selectedIds.any { it.isBlank() } ||
@@ -234,15 +234,37 @@ data class ManualRig(
         var updated = this
         for (joint in selected) {
             val parent = joints.firstOrNull { it.id == joint.parentJointId } ?: return null
-            val dx = joint.position.x - parent.position.x
-            val dy = joint.position.y - parent.position.y
-            val dz = joint.position.z - parent.position.z
-            val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            val direction = Vector3(
+                joint.position.x - parent.position.x,
+                joint.position.y - parent.position.y,
+                joint.position.z - parent.position.z
+            )
+            val length = kotlin.math.sqrt(
+                direction.x * direction.x + direction.y * direction.y + direction.z * direction.z
+            )
             if (!length.isFinite() || length <= 0.000001f) return null
+            val axis = Vector3(direction.x / length, direction.y / length, direction.z / length)
+            // Place the handle beside the source bone, not beyond its endpoint.
+            // The offset scales with bone length and is capped for large world units.
+            val reference = if (kotlin.math.abs(axis.y) < 0.85f) {
+                Vector3(0f, 1f, 0f)
+            } else Vector3(1f, 0f, 0f)
+            val perpendicular = Vector3(
+                axis.y * reference.z - axis.z * reference.y,
+                axis.z * reference.x - axis.x * reference.z,
+                axis.x * reference.y - axis.y * reference.x
+            )
+            val perpendicularLength = kotlin.math.sqrt(
+                perpendicular.x * perpendicular.x +
+                    perpendicular.y * perpendicular.y +
+                    perpendicular.z * perpendicular.z
+            )
+            if (!perpendicularLength.isFinite() || perpendicularLength <= 1e-6f) return null
+            val distance = minOf(length * 0.12f, offset)
             val handlePosition = Vector3(
-                joint.position.x + dx / length * offset,
-                joint.position.y + dy / length * offset,
-                joint.position.z + dz / length * offset
+                joint.position.x + perpendicular.x / perpendicularLength * distance,
+                joint.position.y + perpendicular.y / perpendicularLength * distance,
+                joint.position.z + perpendicular.z / perpendicularLength * distance
             )
             updated = updated.createBoneHandleForJoint(
                 sourceJointId = joint.id,

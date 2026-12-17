@@ -102,6 +102,25 @@ class ManualRigTest {
     }
 
     @Test
+    fun boneHandlesSpawnBesideTheirSourceBoneAtAScaleAwareOffset() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "UpperArm")!!
+        val bone = rig.joints.single { it.name == "UpperArm" }
+
+        val updated = rig.createBoneHandlesForJoints(listOf(bone.id))
+
+        assertNotNull(updated)
+        val handle = updated!!.boneHandles.single()
+        val dx = handle.position.x - bone.position.x
+        val dy = handle.position.y - bone.position.y
+        val dz = handle.position.z - bone.position.z
+        val distance = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        assertTrue("handle must remain close to its source bone", distance in 0.001f..0.081f)
+        assertTrue("handle should sit beside, not along, the bone axis", kotlin.math.abs(dy) < 0.0001f)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
     fun supportsAdditionalIndependentRootBranchesInOneRig() {
         val rig = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f), "Torso")!!
