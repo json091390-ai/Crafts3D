@@ -262,20 +262,85 @@ object ImportedGltfSkinningDecoder {
         require(index in 0 until accessors.length()) { "glTF references an invalid skin accessor" }
         val accessor = accessors.getJSONObject(index)
         require(accessor.optString("type") == when (components) { 3 -> "VEC3"; 4 -> "VEC4"; 16 -> "MAT4"; else -> "" })
-        require(!accessor.has("sparse")) { "Sparse glTF skin accessors are not supported yet" }
-        val viewIndex = accessor.optInt("bufferView", -1)
-        require(viewIndex in 0 until views.length()) { "glTF skin accessor has no bufferView" }
-        val view = views.getJSONObject(viewIndex)
-        val bufferIndex = view.optInt("buffer", -1)
-        require(bufferIndex in buffers.indices) { "glTF skin accessor references a missing buffer" }
-        val startLong = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
         val packed = components * componentBytes
-        val stride = view.optInt("byteStride", packed)
         val count = accessor.optInt("count", -1)
-        require(startLong >= 0L && startLong <= Int.MAX_VALUE && count in 1..2_000_000 && stride >= packed)
-        val end = startLong + (count - 1L) * stride + packed
-        require(end <= buffers[bufferIndex].size.toLong()) { "glTF skin accessor exceeds its buffer" }
-        return AccessorLayout(buffers[bufferIndex], startLong.toInt(), stride, count,
+        require(count in 1..2_000_000) { "glTF skin accessor count is invalid" }
+        val dense = ByteArray(count * packed)
+        if (accessor.has("bufferView")) {
+            val viewIndex = accessor.getInt("bufferView")
+            require(viewIndex in 0 until views.length()) { "glTF skin accessor has an invalid bufferView" }
+            val view = views.getJSONObject(viewIndex)
+            val bufferIndex = view.optInt("buffer", -1)
+            require(bufferIndex in buffers.indices) { "glTF skin accessor references a missing buffer" }
+            val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+            val stride = view.optInt("byteStride", packed)
+            require(start >= 0L && stride >= packed && stride % componentBytes == 0) {
+                "glTF skin accessor layout is invalid"
+            }
+            val end = start + (count - 1L) * stride + packed
+            require(end <= buffers[bufferIndex].size.toLong()) { "glTF skin accessor exceeds its buffer" }
+            repeat(count) { element ->
+                System.arraycopy(buffers[bufferIndex], (start + element.toLong() * stride).toInt(),
+                    dense, element * packed, packed)
+            }
+        } else {
+            require(accessor.has("sparse")) { "glTF skin accessor has no bufferView or sparse values" }
+        }
+        if (accessor.has("sparse")) {
+            val sparse = accessor.getJSONObject("sparse")
+            val sparseCount = sparse.optInt("count", -1)
+            require(sparseCount in 1..count) { "glTF skin sparse count is invalid" }
+            val indices = sparse.getJSONObject("indices")
+            val indexType = indices.optInt("componentType")
+            val indexBytes = when (indexType) {
+                5121 -> 1
+                5123 -> 2
+                5125 -> 4
+                else -> error("glTF sparse indices must use unsigned byte, short, or int")
+            }
+            val indexViewIndex = indices.optInt("bufferView", -1)
+            require(indexViewIndex in 0 until views.length()) { "glTF skin sparse indices have no bufferView" }
+            val indexView = views.getJSONObject(indexViewIndex)
+            require(!indexView.has("byteStride")) { "glTF sparse index bufferView cannot be strided" }
+            val indexBufferIndex = indexView.optInt("buffer", -1)
+            require(indexBufferIndex in buffers.indices) { "glTF skin sparse indices reference a missing buffer" }
+            val indexStart = indexView.optLong("byteOffset", 0L) + indices.optLong("byteOffset", 0L)
+            val indexEnd = indexStart + sparseCount.toLong() * indexBytes
+            require(indexStart >= 0L && indexEnd <= buffers[indexBufferIndex].size.toLong()) {
+                "glTF skin sparse indices exceed their buffer"
+            }
+            val indexBuffer = ByteBuffer.wrap(buffers[indexBufferIndex]).order(ByteOrder.LITTLE_ENDIAN)
+            val values = sparse.getJSONObject("values")
+            val valueViewIndex = values.optInt("bufferView", -1)
+            require(valueViewIndex in 0 until views.length()) { "glTF skin sparse values have no bufferView" }
+            val valueView = views.getJSONObject(valueViewIndex)
+            require(!valueView.has("byteStride")) { "glTF sparse value bufferView cannot be strided" }
+            val valueBufferIndex = valueView.optInt("buffer", -1)
+            require(valueBufferIndex in buffers.indices) { "glTF skin sparse values reference a missing buffer" }
+            val valueStart = valueView.optLong("byteOffset", 0L) + values.optLong("byteOffset", 0L)
+            val valueEnd = valueStart + sparseCount.toLong() * packed
+            require(valueStart >= 0L && valueEnd <= buffers[valueBufferIndex].size.toLong()) {
+                "glTF skin sparse values exceed their buffer"
+            }
+            var previous = -1
+            repeat(sparseCount) { sparseIndex ->
+                val offset = (indexStart + sparseIndex.toLong() * indexBytes).toInt()
+                val element = when (indexType) {
+                    5121 -> indexBuffer.get(offset).toInt() and 0xFF
+                    5123 -> indexBuffer.getShort(offset).toInt() and 0xFFFF
+                    else -> indexBuffer.getInt(offset).toLong().also {
+                        require(it in 0..Int.MAX_VALUE.toLong()) { "glTF skin sparse index is out of range" }
+                    }.toInt()
+                }
+                require(element in 0 until count && element > previous) {
+                    "glTF skin sparse indices must be unique, increasing, and in range"
+                }
+                previous = element
+                System.arraycopy(buffers[valueBufferIndex], (valueStart + sparseIndex.toLong() * packed).toInt(),
+                    dense, element * packed, packed)
+            }
+        }
+        return AccessorLayout(dense, 0, packed, count,
             accessor.optInt("componentType"), accessor.optBoolean("normalized"))
     }
 
