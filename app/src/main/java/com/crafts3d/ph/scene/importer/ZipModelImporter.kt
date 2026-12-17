@@ -20,7 +20,9 @@ data class ImportedMesh(
     /** Expanded TEXCOORD_0 values, two floats per expanded triangle vertex. */
     val texCoords: List<Float>? = null,
     /** Base-color image bytes encoded as Base64 so imported materials survive project save. */
-    val baseColorTextureBase64: String? = null
+    val baseColorTextureBase64: String? = null,
+    /** Expanded source NORMAL values in triangle draw order. */
+    val normals: List<Float>? = null
 )
 
 /** Reads OBJ, glTF 2.0 and binary glTF assets from a ZIP without extracting paths to disk. */
@@ -480,12 +482,20 @@ object ZipModelImporter {
                             "glTF TEXCOORD_0 count does not match POSITION"
                         } }
                 } else null
+                val normalAccessor = attributes.optInt("NORMAL", -1)
+                val sourceNormals = if (normalAccessor >= 0) {
+                    readAccessor(normalAccessor, accessors, views, buffers, 3, 5126)
+                        .also { require(it.size == positions.size) {
+                            "glTF NORMAL count does not match POSITION"
+                        } }
+                } else null
                 val indices = if (primitive.has("indices")) {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
                 } else (0 until positions.size / 3).toList()
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
                 val expanded = mutableListOf<Float>()
                 val expandedTexCoords = if (sourceTexCoords != null) mutableListOf<Float>() else null
+                val expandedNormals = if (sourceNormals != null) mutableListOf<Float>() else null
                 indices.forEach { index ->
                     require(index in 0 until positions.size / 3) { "glTF index is out of range" }
                     val offset = index * 3
@@ -493,6 +503,11 @@ object ZipModelImporter {
                     sourceTexCoords?.let { uv ->
                         expandedTexCoords!!.add(uv[index * 2])
                         expandedTexCoords.add(uv[index * 2 + 1])
+                    }
+                    sourceNormals?.let { normal ->
+                        expandedNormals!!.add(normal[index * 3])
+                        expandedNormals.add(normal[index * 3 + 1])
+                        expandedNormals.add(normal[index * 3 + 2])
                     }
                 }
                 if (expanded.isNotEmpty()) {
@@ -526,7 +541,10 @@ object ZipModelImporter {
                             if (nodeIndex >= 0) listOf(nodeIndex) else emptyList(),
                             materialColor,
                             expandedTexCoords,
-                            materialTexture
+                            materialTexture,
+                            expandedNormals?.let { values ->
+                                if (nodeIndex >= 0) transformNormals(values, worldMatrix) else values.toList()
+                            }
                         )
                     }
                 }
@@ -536,6 +554,34 @@ object ZipModelImporter {
     }
 
 
+
+    /** Applies the inverse-transpose 3x3 normal matrix and renormalizes each vector. */
+    private fun transformNormals(values: List<Float>, matrix: FloatArray): List<Float> {
+        require(values.size % 3 == 0 && matrix.size >= 16)
+        val a = matrix[0]; val b = matrix[4]; val c = matrix[8]
+        val d = matrix[1]; val e = matrix[5]; val f = matrix[9]
+        val g = matrix[2]; val h = matrix[6]; val i = matrix[10]
+        val c00 = e * i - f * h; val c01 = f * g - d * i; val c02 = d * h - e * g
+        val c10 = c * h - b * i; val c11 = a * i - c * g; val c12 = b * g - a * h
+        val c20 = b * f - c * e; val c21 = c * d - a * f; val c22 = a * e - b * d
+        val determinant = a * c00 + b * c01 + c * c02
+        require(determinant.isFinite() && kotlin.math.abs(determinant) > 1e-10f) {
+            "glTF node transform is singular; cannot transform vertex normals"
+        }
+        val inverseDeterminant = 1f / determinant
+        val output = ArrayList<Float>(values.size)
+        for (offset in values.indices step 3) {
+            val x = values[offset]; val y = values[offset + 1]; val z = values[offset + 2]
+            var nx = (c00 * x + c01 * y + c02 * z) * inverseDeterminant
+            var ny = (c10 * x + c11 * y + c12 * z) * inverseDeterminant
+            var nz = (c20 * x + c21 * y + c22 * z) * inverseDeterminant
+            val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+            if (length > 1e-8f && length.isFinite()) { nx /= length; ny /= length; nz /= length }
+            else { nx = 0f; ny = 1f; nz = 0f }
+            output.add(nx); output.add(ny); output.add(nz)
+        }
+        return output
+    }
 
     /** Resolve the glTF PBR baseColorTexture image from URI, data URI, or GLB bufferView. */
     private fun resolveGltfMaterialTexture(
