@@ -438,7 +438,10 @@ object ZipModelImporter {
         }
         // Embed source buffers so skin, node, joint, weight and animation accessors survive project save.
         val preservedRigData = if (hasRigData) {
-            val preservedRoot = JSONObject(root.toString())
+            // The parsed root is local to this import. Buffers have already been
+            // resolved into `buffers`, so embed them in place instead of
+            // serializing and reparsing the entire JSON tree.
+            val preservedRoot = root
             val preservedBuffers = preservedRoot.optJSONArray("buffers")
             if (preservedBuffers != null) {
                 for (bufferIndex in 0 until preservedBuffers.length()) {
