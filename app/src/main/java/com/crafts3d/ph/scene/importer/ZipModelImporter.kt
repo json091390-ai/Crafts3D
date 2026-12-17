@@ -850,13 +850,12 @@ object ZipModelImporter {
                 val weights = accessors.getJSONObject(weightsIndex)
                 require(joints.optString("type") == "VEC4" &&
                     joints.optInt("componentType") in setOf(5121, 5123) &&
-                    !joints.optBoolean("normalized") && !joints.has("sparse")) {
+                    !joints.optBoolean("normalized")) {
                     "glTF JOINTS_0 must be an unsigned byte or short VEC4 accessor"
                 }
                 require(weights.optString("type") == "VEC4" &&
                     weights.optInt("componentType") in setOf(5121, 5123, 5126) &&
-                    (weights.optInt("componentType") == 5126 || weights.optBoolean("normalized")) &&
-                    !weights.has("sparse")) {
+                    (weights.optInt("componentType") == 5126 || weights.optBoolean("normalized"))) {
                     "glTF WEIGHTS_0 must be float or normalized unsigned VEC4 data"
                 }
                 require(joints.optInt("count", -1) == positionCount &&
@@ -876,7 +875,7 @@ object ZipModelImporter {
             val accessor = accessors.getJSONObject(accessorIndex)
             require(accessor.optString("type") == "MAT4" &&
                 accessor.optInt("componentType") == 5126 &&
-                !accessor.optBoolean("normalized") && !accessor.has("sparse") &&
+                !accessor.optBoolean("normalized") &&
                 accessor.optInt("count", -1) == skin.getJSONArray("joints").length()) {
                 "glTF inverse-bind matrices must be float MAT4 data matching the skin joints"
             }
