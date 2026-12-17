@@ -220,7 +220,7 @@ class ZipModelImporterTest {
             "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteLength":12},{"buffer":0,"byteLength":48}],
             "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"}],
             "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.2,0.4,0.6,1.0]}}],
-            "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"material":0}]}],
+            "meshes":[{"name":"CharacterMesh","primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"material":0},{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"material":0}]}],
             "nodes":[
                 {"name":"RootJoint","translation":[1,0,0],"children":[1,2]},
                 {"name":"Character","mesh":0,"skin":0,"translation":[2,0,0]},
@@ -233,7 +233,10 @@ class ZipModelImporterTest {
             ByteArrayInputStream(gltf.toByteArray(Charsets.UTF_8)),
             "character.gltf"
         )
-        assertEquals(2, imported.size)
+        assertEquals(4, imported.size)
+        assertEquals(listOf(0, 1, 0, 1), imported.map { it.sourcePrimitiveIndex })
+        assertEquals(listOf(3f, 3f, 1f, 1f), imported.map { it.positions[0] })
+        assertEquals(listOf(0f, 0f, 3f, 3f), imported.map { it.positions[1] })
         val rigData = imported.first().rigDataJson
         assertTrue(imported.all { it.rigAssetId?.isNotBlank() == true })
         assertEquals(0, imported.first().sourceMeshIndex)
