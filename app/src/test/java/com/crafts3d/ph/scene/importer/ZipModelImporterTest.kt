@@ -314,4 +314,40 @@ class ZipModelImporterTest {
         assertEquals("Painted Triangle", imported.single().name)
         assertEquals(0xFF1A33CC.toInt(), imported.single().materialColor)
     }
+    @Test
+    fun transformsImportedGltfNormalsByInverseTransposeOfNodeScale() {
+        val bytes = java.nio.ByteBuffer.allocate(72).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            listOf(
+                0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f,
+                1f, 1f, 0f, 1f, 1f, 0f, 1f, 1f, 0f
+            ).forEach(::putFloat)
+        }.array()
+        val uri = "data:application/octet-stream;base64," +
+            java.util.Base64.getEncoder().encodeToString(bytes)
+        val document = org.json.JSONObject()
+            .put("buffers", org.json.JSONArray().put(org.json.JSONObject()
+                .put("uri", uri).put("byteLength", bytes.size)))
+            .put("bufferViews", org.json.JSONArray()
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 36)))
+            .put("accessors", org.json.JSONArray()
+                .put(org.json.JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
+                .put(org.json.JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 3).put("type", "VEC3")))
+            .put("meshes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("primitives", org.json.JSONArray().put(org.json.JSONObject()
+                    .put("attributes", org.json.JSONObject().put("POSITION", 0).put("NORMAL", 1))))))
+            .put("nodes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("mesh", 0).put("scale", org.json.JSONArray().put(2).put(1).put(1))))
+
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(document.toString().toByteArray(Charsets.UTF_8)),
+            "scaled-normal.gltf"
+        ).single()
+
+        val expectedLength = kotlin.math.sqrt(5f)
+        assertEquals(1f / expectedLength, imported.normals!![0], 0.0002f)
+        assertEquals(2f / expectedLength, imported.normals[1], 0.0002f)
+        assertEquals(0f, imported.normals[2], 0.0002f)
+    }
+
 }
