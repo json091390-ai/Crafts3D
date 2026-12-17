@@ -506,21 +506,27 @@ object ZipModelImporter {
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
                 // Reserve exact triangle-list capacity up front. Growing boxed Float
                 // lists repeatedly creates avoidable copies and GC pressure on large rigs.
-                val expanded = ArrayList<Float>(indices.size * 3)
-                val expandedTexCoords = if (sourceTexCoords != null) ArrayList<Float>(indices.size * 2) else null
-                val expandedNormals = if (sourceNormals != null) ArrayList<Float>(indices.size * 3) else null
-                indices.forEach { index ->
+                // Use primitive arrays for expanded draw streams. Boxed Float lists
+                // create large temporary object graphs during character import.
+                val expanded = FloatArray(indices.size * 3)
+                val expandedTexCoords = if (sourceTexCoords != null) FloatArray(indices.size * 2) else null
+                val expandedNormals = if (sourceNormals != null) FloatArray(indices.size * 3) else null
+                indices.forEachIndexed { vertexIndex, index ->
                     require(index in 0 until positions.size / 3) { "glTF index is out of range" }
-                    val offset = index * 3
-                    expanded += positions[offset]; expanded += positions[offset + 1]; expanded += positions[offset + 2]
+                    val sourceOffset = index * 3
+                    val outputOffset = vertexIndex * 3
+                    expanded[outputOffset] = positions[sourceOffset]
+                    expanded[outputOffset + 1] = positions[sourceOffset + 1]
+                    expanded[outputOffset + 2] = positions[sourceOffset + 2]
                     sourceTexCoords?.let { uv ->
-                        expandedTexCoords!!.add(uv[index * 2])
-                        expandedTexCoords.add(uv[index * 2 + 1])
+                        val uvOffset = vertexIndex * 2
+                        expandedTexCoords!![uvOffset] = uv[index * 2]
+                        expandedTexCoords[uvOffset + 1] = uv[index * 2 + 1]
                     }
                     sourceNormals?.let { normal ->
-                        expandedNormals!!.add(normal[index * 3])
-                        expandedNormals.add(normal[index * 3 + 1])
-                        expandedNormals.add(normal[index * 3 + 2])
+                        expandedNormals!![outputOffset] = normal[sourceOffset]
+                        expandedNormals[outputOffset + 1] = normal[sourceOffset + 1]
+                        expandedNormals[outputOffset + 2] = normal[sourceOffset + 2]
                     }
                 }
                 if (expanded.isNotEmpty()) {
@@ -542,17 +548,17 @@ object ZipModelImporter {
                         } else primitiveName
                         output += ImportedMesh(
                             instanceName,
-                            worldPositions,
+                            worldPositions.asList(),
                             if (output.isEmpty()) preservedRigData else null,
                             rigAssetId,
                             meshIndex,
                             primitiveIndex,
                             if (nodeIndex >= 0) listOf(nodeIndex) else emptyList(),
                             materialColor,
-                            expandedTexCoords,
+                            expandedTexCoords?.asList(),
                             materialTexture,
                             expandedNormals?.let { values ->
-                                if (nodeIndex >= 0) transformNormals(values, worldMatrix) else values.toList()
+                                (if (nodeIndex >= 0) transformNormals(values, worldMatrix) else values).asList()
                             }
                         )
                     }
@@ -565,7 +571,7 @@ object ZipModelImporter {
 
 
     /** Applies the inverse-transpose 3x3 normal matrix and renormalizes each vector. */
-    private fun transformNormals(values: List<Float>, matrix: FloatArray): List<Float> {
+    private fun transformNormals(values: FloatArray, matrix: FloatArray): FloatArray {
         require(values.size % 3 == 0 && matrix.size >= 16)
         val a = matrix[0]; val b = matrix[4]; val c = matrix[8]
         val d = matrix[1]; val e = matrix[5]; val f = matrix[9]
@@ -578,7 +584,7 @@ object ZipModelImporter {
             "glTF node transform is singular; cannot transform vertex normals"
         }
         val inverseDeterminant = 1f / determinant
-        val output = ArrayList<Float>(values.size)
+        val output = FloatArray(values.size)
         for (offset in values.indices step 3) {
             val x = values[offset]; val y = values[offset + 1]; val z = values[offset + 2]
             var nx = (c00 * x + c01 * y + c02 * z) * inverseDeterminant
@@ -587,7 +593,7 @@ object ZipModelImporter {
             val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
             if (length > 1e-8f && length.isFinite()) { nx /= length; ny /= length; nz /= length }
             else { nx = 0f; ny = 1f; nz = 0f }
-            output.add(nx); output.add(ny); output.add(nz)
+            output[offset] = nx; output[offset + 1] = ny; output[offset + 2] = nz
         }
         return output
     }
@@ -790,16 +796,16 @@ object ZipModelImporter {
         return out
     }
 
-    private fun transformPositions(positions: List<Float>, matrix: FloatArray): List<Float> {
+    private fun transformPositions(positions: FloatArray, matrix: FloatArray): FloatArray {
         require(positions.size % 3 == 0 && matrix.size == 16)
-        val output = ArrayList<Float>(positions.size)
+        val output = FloatArray(positions.size)
         for (offset in positions.indices step 3) {
             val x = positions[offset]; val y = positions[offset + 1]; val z = positions[offset + 2]
             val tx = matrix[0]*x + matrix[4]*y + matrix[8]*z + matrix[12]
             val ty = matrix[1]*x + matrix[5]*y + matrix[9]*z + matrix[13]
             val tz = matrix[2]*x + matrix[6]*y + matrix[10]*z + matrix[14]
             require(tx.isFinite() && ty.isFinite() && tz.isFinite()) { "glTF node transform produced invalid mesh positions" }
-            output += tx; output += ty; output += tz
+            output[offset] = tx; output[offset + 1] = ty; output[offset + 2] = tz
         }
         return output
     }
