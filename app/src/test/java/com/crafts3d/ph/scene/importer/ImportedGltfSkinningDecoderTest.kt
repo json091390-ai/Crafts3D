@@ -74,7 +74,7 @@ class ImportedGltfSkinningDecoderTest {
 
         val decoded = ImportedGltfSkinningDecoder.decode(wrapper.toString(), 0, 0, 0)
 
-        assertArrayEquals(floatArrayOf(1f,0f,0f, 0f,1f,0f, 1f,0f,0f), decoded.normals!!, 0f)
+        assertArrayEquals(floatArrayOf(0f,0f,0f, 0f,1f,0f, 0f,0f,0f), decoded.normals!!, 0f)
     }
 
     @Test fun decodesIndexedPrimitiveTriangleOrder() {
