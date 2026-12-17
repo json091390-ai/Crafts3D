@@ -51,6 +51,8 @@ class Renderer3D(
     private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
     private val importedSkinnedPositions = HashMap<String, Pair<Int, FloatArray>>()
     private val importedSkinningFailures = HashSet<String>()
+    // Rebuilt once per GL frame and shared by visible and shadow skinning passes.
+    private val frameImportedRigMetadata = HashMap<String, String>()
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
@@ -997,6 +999,14 @@ class Renderer3D(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // Preserve the previous first-match behavior while avoiding a full scene scan
+        // for every skinned primitive (positions and normals, visible and shadow pass).
+        frameImportedRigMetadata.clear()
+        scene.allObjects().forEach { item ->
+            val assetId = item.importedRigAssetId?.takeIf { it.isNotBlank() } ?: return@forEach
+            val metadata = item.importedRigDataJson ?: return@forEach
+            frameImportedRigMetadata.putIfAbsent(assetId, metadata)
+        }
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val fpvId = fpvCameraId
@@ -1849,9 +1859,7 @@ class Renderer3D(
         val meshIndex = item.importedGltfMeshIndex ?: return null
         val primitiveIndex = item.importedGltfPrimitiveIndex ?: return null
         val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return null
-        val metadata = scene.allObjects().firstOrNull {
-            it.importedRigAssetId == assetId && it.importedRigDataJson != null
-        }?.importedRigDataJson ?: return null
+        val metadata = frameImportedRigMetadata[assetId] ?: return null
         val structure = importedRigStructureOverrides[assetId] ?: try {
             importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         } catch (failure: Exception) {
@@ -1918,9 +1926,7 @@ class Renderer3D(
         val meshIndex = item.importedGltfMeshIndex ?: return null
         val primitiveIndex = item.importedGltfPrimitiveIndex ?: return null
         val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return null
-        val metadata = scene.allObjects().firstOrNull {
-            it.importedRigAssetId == assetId && it.importedRigDataJson != null
-        }?.importedRigDataJson ?: return null
+        val metadata = frameImportedRigMetadata[assetId] ?: return null
         val structure = importedRigStructureOverrides[assetId] ?: try {
             importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         } catch (failure: Exception) {
