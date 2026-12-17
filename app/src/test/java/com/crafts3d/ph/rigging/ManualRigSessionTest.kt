@@ -781,4 +781,26 @@ class ManualRigSessionTest {
         assertEquals(draggedPosition, afterSourceMove.position)
     }
 
+    @Test
+    fun followingBoneHandleKeepsItsOffsetWhenTheWholeRigIsRotatedAndTranslated() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "UpperArm")!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(source.id, Vector3(0.3f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.transformWorldPositions { position ->
+            Vector3(-position.y + 5f, position.x + 2f, position.z)
+        })
+
+        val updated = session.snapshot()!!
+        val movedSource = updated.joints.single { it.id == source.id }
+        val handle = updated.boneHandles.single()
+        assertTrue(handle.followsSource)
+        assertEquals(Vector3(4f, 2f, 0f), movedSource.position)
+        assertEquals(Vector3(4f, 2.3f, 0f), handle.position)
+        assertEquals(Vector3(0f, 0.3f, 0f), handle.sourceOffset)
+    }
+
 }
