@@ -17,7 +17,9 @@ data class ImportedGltfSkinningData(
     val inverseBindMatrices: List<FloatArray>,
     val jointCount: Int,
     /** Source-vertex indices in triangle draw order; defaults to non-indexed sequential triangles. */
-    val triangleIndices: IntArray = IntArray(positions.size / 3) { it }
+    val triangleIndices: IntArray = IntArray(positions.size / 3) { it },
+    /** Optional source vertex normals in the same source-vertex order as positions. */
+    val normals: FloatArray? = null
 ) {
     init {
         require(positions.size % 3 == 0)
@@ -26,6 +28,7 @@ data class ImportedGltfSkinningData(
         require(inverseBindMatrices.size == jointCount && inverseBindMatrices.all { it.size == 16 })
         require(triangleIndices.isNotEmpty() && triangleIndices.size % 3 == 0)
         require(triangleIndices.all { it in 0 until vertices })
+        require(normals == null || (normals.size == positions.size && normals.all(Float::isFinite)))
     }
 
     /**
@@ -59,6 +62,51 @@ data class ImportedGltfSkinningData(
             output[vertex * 3] = x
             output[vertex * 3 + 1] = y
             output[vertex * 3 + 2] = z
+        }
+        return output
+    }
+
+    /**
+     * Linear-blend skinning for normals. Each joint's inverse-transpose 3x3
+     * matrix is applied without translation; the weighted result is normalized.
+     */
+    fun deformNormals(meshLocalJointMatrices: List<FloatArray>): FloatArray? {
+        val source = normals ?: return null
+        require(meshLocalJointMatrices.size == jointCount && meshLocalJointMatrices.all {
+            it.size == 16 && it.all(Float::isFinite)
+        }) { "Skin palette contains an invalid normal matrix" }
+        val output = FloatArray(source.size)
+        for (vertex in 0 until source.size / 3) {
+            val offset = vertex * 3
+            val sx = source[offset]; val sy = source[offset + 1]; val sz = source[offset + 2]
+            var nx = 0f; var ny = 0f; var nz = 0f
+            for (influence in 0 until 4) {
+                val slot = vertex * 4 + influence
+                val weight = jointWeights[slot]
+                if (weight <= 0f) continue
+                val m = meshLocalJointMatrices[jointIndices[slot]]
+                val a=m[0]; val b=m[4]; val c=m[8]
+                val d=m[1]; val e=m[5]; val f=m[9]
+                val g=m[2]; val h=m[6]; val i=m[10]
+                val c00=e*i-f*h; val c01=f*g-d*i; val c02=d*h-e*g
+                val c10=c*h-b*i; val c11=a*i-c*g; val c12=b*g-a*h
+                val c20=b*f-c*e; val c21=c*d-a*f; val c22=a*e-b*d
+                val determinant=a*c00+b*c01+c*c02
+                if (!determinant.isFinite() || kotlin.math.abs(determinant) <= 1e-10f) continue
+                val invDet=1f/determinant
+                nx += (c00*sx+c01*sy+c02*sz)*invDet*weight
+                ny += (c10*sx+c11*sy+c12*sz)*invDet*weight
+                nz += (c20*sx+c21*sy+c22*sz)*invDet*weight
+            }
+            var length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+            if (!length.isFinite() || length <= 1e-8f) {
+                nx=sx; ny=sy; nz=sz
+                length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+            }
+            if (length.isFinite() && length > 1e-8f) {
+                nx/=length; ny/=length; nz/=length
+            } else { nx=0f; ny=1f; nz=0f }
+            output[offset]=nx; output[offset+1]=ny; output[offset+2]=nz
         }
         return output
     }
@@ -98,6 +146,8 @@ object ImportedGltfSkinningDecoder {
         require(jointCount > 0) { "glTF skin contains no joints" }
 
         val positions = readFloatAccessor(positionAccessor, 3, accessors, views, buffers)
+        val normals = attributes.optInt("NORMAL", -1).takeIf { it >= 0 }?.let { readNormalAccessor(it, accessors, views, buffers) }
+        require(normals == null || normals.size == positions.size) { "glTF NORMAL count does not match POSITION" }
         val joints = readJointAccessor(jointsAccessor, accessors, views, buffers)
         val weights = readWeightAccessor(weightsAccessor, accessors, views, buffers)
         val vertexCount = positions.size / 3
@@ -131,7 +181,7 @@ object ImportedGltfSkinningDecoder {
             abs(matrix[7]) < 1e-5f && abs(matrix[11]) < 1e-5f && abs(matrix[15]) > 1e-8f }) {
             "glTF inverse-bind matrix data is invalid"
         }
-        return ImportedGltfSkinningData(positions, joints, weights, inverseBind, jointCount, triangleIndices)
+        return ImportedGltfSkinningData(positions, joints, weights, inverseBind, jointCount, triangleIndices, normals)
     }
 
     private fun readTriangleIndices(
@@ -212,21 +262,106 @@ object ImportedGltfSkinningDecoder {
         require(index in 0 until accessors.length()) { "glTF references an invalid skin accessor" }
         val accessor = accessors.getJSONObject(index)
         require(accessor.optString("type") == when (components) { 3 -> "VEC3"; 4 -> "VEC4"; 16 -> "MAT4"; else -> "" })
-        require(!accessor.has("sparse")) { "Sparse glTF skin accessors are not supported yet" }
-        val viewIndex = accessor.optInt("bufferView", -1)
-        require(viewIndex in 0 until views.length()) { "glTF skin accessor has no bufferView" }
-        val view = views.getJSONObject(viewIndex)
-        val bufferIndex = view.optInt("buffer", -1)
-        require(bufferIndex in buffers.indices) { "glTF skin accessor references a missing buffer" }
-        val startLong = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
         val packed = components * componentBytes
-        val stride = view.optInt("byteStride", packed)
         val count = accessor.optInt("count", -1)
-        require(startLong >= 0L && startLong <= Int.MAX_VALUE && count in 1..2_000_000 && stride >= packed)
-        val end = startLong + (count - 1L) * stride + packed
-        require(end <= buffers[bufferIndex].size.toLong()) { "glTF skin accessor exceeds its buffer" }
-        return AccessorLayout(buffers[bufferIndex], startLong.toInt(), stride, count,
+        require(count in 1..2_000_000) { "glTF skin accessor count is invalid" }
+        val dense = ByteArray(count * packed)
+        if (accessor.has("bufferView")) {
+            val viewIndex = accessor.getInt("bufferView")
+            require(viewIndex in 0 until views.length()) { "glTF skin accessor has an invalid bufferView" }
+            val view = views.getJSONObject(viewIndex)
+            val bufferIndex = view.optInt("buffer", -1)
+            require(bufferIndex in buffers.indices) { "glTF skin accessor references a missing buffer" }
+            val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+            val stride = view.optInt("byteStride", packed)
+            require(start >= 0L && stride >= packed && stride % componentBytes == 0) {
+                "glTF skin accessor layout is invalid"
+            }
+            val end = start + (count - 1L) * stride + packed
+            require(end <= buffers[bufferIndex].size.toLong()) { "glTF skin accessor exceeds its buffer" }
+            repeat(count) { element ->
+                System.arraycopy(buffers[bufferIndex], (start + element.toLong() * stride).toInt(),
+                    dense, element * packed, packed)
+            }
+        } else {
+            require(accessor.has("sparse")) { "glTF skin accessor has no bufferView or sparse values" }
+        }
+        if (accessor.has("sparse")) {
+            val sparse = accessor.getJSONObject("sparse")
+            val sparseCount = sparse.optInt("count", -1)
+            require(sparseCount in 1..count) { "glTF skin sparse count is invalid" }
+            val indices = sparse.getJSONObject("indices")
+            val indexType = indices.optInt("componentType")
+            val indexBytes = when (indexType) {
+                5121 -> 1
+                5123 -> 2
+                5125 -> 4
+                else -> error("glTF sparse indices must use unsigned byte, short, or int")
+            }
+            val indexViewIndex = indices.optInt("bufferView", -1)
+            require(indexViewIndex in 0 until views.length()) { "glTF skin sparse indices have no bufferView" }
+            val indexView = views.getJSONObject(indexViewIndex)
+            require(!indexView.has("byteStride")) { "glTF sparse index bufferView cannot be strided" }
+            val indexBufferIndex = indexView.optInt("buffer", -1)
+            require(indexBufferIndex in buffers.indices) { "glTF skin sparse indices reference a missing buffer" }
+            val indexStart = indexView.optLong("byteOffset", 0L) + indices.optLong("byteOffset", 0L)
+            val indexEnd = indexStart + sparseCount.toLong() * indexBytes
+            require(indexStart >= 0L && indexEnd <= buffers[indexBufferIndex].size.toLong()) {
+                "glTF skin sparse indices exceed their buffer"
+            }
+            val indexBuffer = ByteBuffer.wrap(buffers[indexBufferIndex]).order(ByteOrder.LITTLE_ENDIAN)
+            val values = sparse.getJSONObject("values")
+            val valueViewIndex = values.optInt("bufferView", -1)
+            require(valueViewIndex in 0 until views.length()) { "glTF skin sparse values have no bufferView" }
+            val valueView = views.getJSONObject(valueViewIndex)
+            require(!valueView.has("byteStride")) { "glTF sparse value bufferView cannot be strided" }
+            val valueBufferIndex = valueView.optInt("buffer", -1)
+            require(valueBufferIndex in buffers.indices) { "glTF skin sparse values reference a missing buffer" }
+            val valueStart = valueView.optLong("byteOffset", 0L) + values.optLong("byteOffset", 0L)
+            val valueEnd = valueStart + sparseCount.toLong() * packed
+            require(valueStart >= 0L && valueEnd <= buffers[valueBufferIndex].size.toLong()) {
+                "glTF skin sparse values exceed their buffer"
+            }
+            var previous = -1
+            repeat(sparseCount) { sparseIndex ->
+                val offset = (indexStart + sparseIndex.toLong() * indexBytes).toInt()
+                val element = when (indexType) {
+                    5121 -> indexBuffer.get(offset).toInt() and 0xFF
+                    5123 -> indexBuffer.getShort(offset).toInt() and 0xFFFF
+                    else -> indexBuffer.getInt(offset).toLong().also {
+                        require(it in 0..Int.MAX_VALUE.toLong()) { "glTF skin sparse index is out of range" }
+                    }.toInt()
+                }
+                require(element in 0 until count && element > previous) {
+                    "glTF skin sparse indices must be unique, increasing, and in range"
+                }
+                previous = element
+                System.arraycopy(buffers[valueBufferIndex], (valueStart + sparseIndex.toLong() * packed).toInt(),
+                    dense, element * packed, packed)
+            }
+        }
+        return AccessorLayout(dense, 0, packed, count,
             accessor.optInt("componentType"), accessor.optBoolean("normalized"))
+    }
+
+    private fun readNormalAccessor(index: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>): FloatArray {
+        val accessor = accessors.getJSONObject(index)
+        val component = accessor.optInt("componentType")
+        val bytes = when (component) { 5126 -> 4; 5120 -> 1; 5122 -> 2; else -> error("glTF NORMAL has an unsupported component type") }
+        val layout = layout(index, 3, bytes, accessors, views, buffers)
+        require(component == 5126 && !layout.normalized ||
+            (component == 5120 || component == 5122) && layout.normalized) {
+            "glTF NORMAL normalization is invalid"
+        }
+        val buffer = ByteBuffer.wrap(layout.source).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(layout.count * 3) { flat ->
+            val offset = layout.start + (flat / 3) * layout.stride + (flat % 3) * bytes
+            when (component) {
+                5126 -> buffer.getFloat(offset)
+                5120 -> (buffer.get(offset).toInt() / 127f).coerceAtLeast(-1f)
+                else -> (buffer.getShort(offset).toInt() / 32767f).coerceAtLeast(-1f)
+            }
+        }.also { require(it.all(Float::isFinite)) { "glTF NORMAL contains non-finite values" } }
     }
 
     private fun readFloatAccessor(index: Int, components: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>): FloatArray {

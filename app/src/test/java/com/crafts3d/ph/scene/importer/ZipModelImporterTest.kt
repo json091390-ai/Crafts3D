@@ -10,6 +10,36 @@ import java.util.zip.ZipOutputStream
 
 class ZipModelImporterTest {
     @Test
+    fun importsAndExpandsOriginalGltfNormalsAlongsideTrianglePositions() {
+        val bytes = java.nio.ByteBuffer.allocate(72).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            listOf(
+                0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f,
+                0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f
+            ).forEach(::putFloat)
+        }.array()
+        val uri = "data:application/octet-stream;base64," +
+            java.util.Base64.getEncoder().encodeToString(bytes)
+        val document = org.json.JSONObject()
+            .put("buffers", org.json.JSONArray().put(org.json.JSONObject()
+                .put("uri", uri).put("byteLength", bytes.size)))
+            .put("bufferViews", org.json.JSONArray()
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 36)))
+            .put("accessors", org.json.JSONArray()
+                .put(org.json.JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
+                .put(org.json.JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 3).put("type", "VEC3")))
+            .put("meshes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("primitives", org.json.JSONArray().put(org.json.JSONObject()
+                    .put("attributes", org.json.JSONObject().put("POSITION", 0).put("NORMAL", 1))))))
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(document.toString().toByteArray(Charsets.UTF_8)),
+            "smooth.gltf"
+        ).single()
+        assertEquals(listOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f), imported.normals)
+        assertEquals(imported.positions.size, imported.normals?.size)
+    }
+
+    @Test
     fun importsGltfBaseColorTextureAndExpandedTexCoords() {
         val positions = java.nio.ByteBuffer.allocate(60).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
             listOf(
@@ -47,6 +77,51 @@ class ZipModelImporterTest {
         assertEquals(textureBytes, imported.baseColorTextureBase64)
     }
 
+
+    @Test
+    fun importsSparseGltfNormalsWithoutBaseBufferView() {
+        // Sparse FLOAT values begin at a 4-byte-aligned offset, as required by glTF.
+        val sparseValueOffset = 40
+        val bytes = java.nio.ByteBuffer.allocate(sparseValueOffset + 12)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                repeat(9) { putFloat(0f) }
+                put(1)
+                while (position() < sparseValueOffset) put(0)
+                putFloat(0f)
+                putFloat(0f)
+                putFloat(1f)
+            }.array()
+        val uri = "data:application/octet-stream;base64," +
+            java.util.Base64.getEncoder().encodeToString(bytes)
+        val buffer = org.json.JSONObject()
+            .put("uri", uri)
+            .put("byteLength", bytes.size)
+        val bufferViews = org.json.JSONArray()
+            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 1))
+            .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", sparseValueOffset).put("byteLength", 12))
+        val positionAccessor = org.json.JSONObject()
+            .put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3")
+        val sparseNormalAccessor = org.json.JSONObject()
+            .put("componentType", 5126).put("count", 3).put("type", "VEC3")
+            .put("sparse", org.json.JSONObject().put("count", 1)
+                .put("indices", org.json.JSONObject().put("bufferView", 1).put("componentType", 5121))
+                .put("values", org.json.JSONObject().put("bufferView", 2)))
+        val attributes = org.json.JSONObject().put("POSITION", 0).put("NORMAL", 1)
+        val primitive = org.json.JSONObject().put("attributes", attributes)
+        val mesh = org.json.JSONObject().put("primitives", org.json.JSONArray().put(primitive))
+        val document = org.json.JSONObject()
+            .put("buffers", org.json.JSONArray().put(buffer))
+            .put("bufferViews", bufferViews)
+            .put("accessors", org.json.JSONArray().put(positionAccessor).put(sparseNormalAccessor))
+            .put("meshes", org.json.JSONArray().put(mesh))
+
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(document.toString().toByteArray(Charsets.UTF_8)), "sparse-normal.gltf"
+        ).single()
+
+        assertEquals(listOf(0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f), imported.normals)
+    }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val output = ByteArrayOutputStream()
@@ -284,4 +359,41 @@ class ZipModelImporterTest {
         assertEquals("Painted Triangle", imported.single().name)
         assertEquals(0xFF1A33CC.toInt(), imported.single().materialColor)
     }
+    @Test
+    fun transformsImportedGltfNormalsByInverseTransposeOfNodeScale() {
+        val bytes = java.nio.ByteBuffer.allocate(72).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            listOf(
+                0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f,
+                1f, 1f, 0f, 1f, 1f, 0f, 1f, 1f, 0f
+            ).forEach(::putFloat)
+        }.array()
+        val uri = "data:application/octet-stream;base64," +
+            java.util.Base64.getEncoder().encodeToString(bytes)
+        val document = org.json.JSONObject()
+            .put("buffers", org.json.JSONArray().put(org.json.JSONObject()
+                .put("uri", uri).put("byteLength", bytes.size)))
+            .put("bufferViews", org.json.JSONArray()
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", 36))
+                .put(org.json.JSONObject().put("buffer", 0).put("byteOffset", 36).put("byteLength", 36)))
+            .put("accessors", org.json.JSONArray()
+                .put(org.json.JSONObject().put("bufferView", 0).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
+                .put(org.json.JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", 3).put("type", "VEC3")))
+            .put("meshes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("primitives", org.json.JSONArray().put(org.json.JSONObject()
+                    .put("attributes", org.json.JSONObject().put("POSITION", 0).put("NORMAL", 1))))))
+            .put("nodes", org.json.JSONArray().put(org.json.JSONObject()
+                .put("mesh", 0).put("scale", org.json.JSONArray().put(2).put(1).put(1))))
+
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(document.toString().toByteArray(Charsets.UTF_8)),
+            "scaled-normal.gltf"
+        ).single()
+
+        val importedNormals = imported.normals ?: error("Imported glTF normals are missing")
+        val expectedLength = kotlin.math.sqrt(5f)
+        assertEquals(1f / expectedLength, importedNormals[0], 0.0002f)
+        assertEquals(2f / expectedLength, importedNormals[1], 0.0002f)
+        assertEquals(0f, importedNormals[2], 0.0002f)
+    }
+
 }

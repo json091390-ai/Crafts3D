@@ -73,5 +73,7 @@ data class SceneObject(
     /** Expanded per-vertex UV coordinates for imported textured meshes. */
     val meshTexCoords: List<Float>? = null,
     /** Base64-encoded image for the material's glTF base-color texture. */
-    val materialTextureBase64: String? = null
+    val materialTextureBase64: String? = null,
+    /** Optional expanded imported vertex normals, three floats per mesh vertex. */
+    val meshNormals: List<Float>? = null
 )
