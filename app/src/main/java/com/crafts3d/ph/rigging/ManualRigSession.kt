@@ -456,7 +456,9 @@ class ManualRigSession {
                     id = java.util.UUID.randomUUID().toString(),
                     name = handle.name + " Mirror",
                     sourceJointId = idMap.getValue(handle.sourceJointId),
-                    position = mirrored(handle.position)
+                    position = mirrored(handle.position),
+                    // Reflect the world-space offset vector across the same X centerline.
+                    sourceOffset = handle.sourceOffset.copy(x = -handle.sourceOffset.x)
                 )
             }
             val mirroredIkHandles = rig.ikHandles.filter { it.targetJointId in idMap }.map { handle ->
@@ -542,7 +544,9 @@ class ManualRigSession {
                     sourceJointId = idMap.getValue(handle.sourceJointId),
                     position = com.crafts3d.ph.scene.Vector3(
                         centerX * 2f - handle.position.x, handle.position.y, handle.position.z
-                    )
+                    ),
+                    // Reflect the offset vector, not its point; centerX does not affect vectors.
+                    sourceOffset = handle.sourceOffset.copy(x = -handle.sourceOffset.x)
                 )
             }
             val mirroredIkHandles = rig.ikHandles.filter { it.targetJointId in idMap }.map { handle ->
