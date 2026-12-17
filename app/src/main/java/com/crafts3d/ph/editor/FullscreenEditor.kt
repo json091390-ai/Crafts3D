@@ -76,6 +76,7 @@ import com.crafts3d.ph.rigging.ManualRig
 import com.crafts3d.ph.rigging.ManualRigSolver
 import com.crafts3d.ph.rigging.ImportedGltfRigDecoder
 import com.crafts3d.ph.rigging.ImportedGltfManualRigAdapter
+import com.crafts3d.ph.rigging.ImportedGltfSkinBinding
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -97,6 +98,8 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Immutable rest-pose binding for the currently attached mesh. */
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
+    /** Native source-weight skinning bindings for every skinned GLB primitive instance. */
+    private var importedGltfSkinBindings: List<ImportedGltfSkinBinding> = emptyList()
     /** Last parent world matrix used to carry linked rig controls with their Shape. */
     private var manualRigParentWorldMatrix: FloatArray? = null
     /** Last rig joint positions used to propagate bone motion to Scene Tree children. */
@@ -1319,6 +1322,9 @@ class FullscreenEditor(
                 }
                 importedRig.rootJoints.firstOrNull()?.let { manualRigSession.select(it.id) }
             }
+            importedGltfSkinBindings = if (importedRig != null) {
+                buildImportedGltfSkinBindings(scene.allObjects(), prepared.rigAssetId)
+            } else emptyList()
             true
         }.getOrDefault(false)
 
@@ -2814,6 +2820,7 @@ class FullscreenEditor(
                 val previousLights = lightManager.allLights()
                 val previousSelectedLightId = lightManager.selectedLightId()
                 val previousManualRig = manualRigSession.snapshot()
+                val previousImportedGltfSkinBindings = importedGltfSkinBindings
                 val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
                 val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
@@ -2836,11 +2843,16 @@ class FullscreenEditor(
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
                     manualRigSession.setRig(previousManualRig)
+                    importedGltfSkinBindings = previousImportedGltfSkinBindings
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
                 glView.requestRender()
                 if (restored) {
+                    importedGltfSkinBindings = buildImportedGltfSkinBindings(
+                        scene.allObjects(),
+                        document!!.objects.firstNotNullOfOrNull { it.importedRigAssetId }
+                    )
                     scene.ensureDefaultCamera()
                     scene.activateCamera(
                         document!!.activeCameraId ?: com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID
@@ -4795,8 +4807,44 @@ class FullscreenEditor(
         manualRigJointWorldPositions = rig.joints.associate { it.id to it.position }
     }
 
-    /** Applies deformation from the immutable rest mesh after each successful IK solve. */
+    /** Build one native skinning binding per imported skinned primitive instance. */
+    private fun buildImportedGltfSkinBindings(
+        objects: List<SceneObject>,
+        assetId: String?
+    ): List<ImportedGltfSkinBinding> {
+        if (assetId.isNullOrBlank()) return emptyList()
+        val assetObjects = objects.filter { it.importedRigAssetId == assetId }
+        val rigDataJson = assetObjects.firstNotNullOfOrNull { it.importedRigDataJson } ?: return emptyList()
+        val structure = runCatching { ImportedGltfRigDecoder.decode(rigDataJson) }.getOrNull()
+            ?: return emptyList()
+        return assetObjects.mapNotNull { item ->
+            val meshIndex = item.importedGltfMeshIndex ?: return@mapNotNull null
+            val primitiveIndex = item.importedGltfPrimitiveIndex ?: return@mapNotNull null
+            val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return@mapNotNull null
+            if (structure.node(nodeIndex)?.skinIndex == null) return@mapNotNull null
+            ImportedGltfSkinBinding.create(
+                objectId = item.id,
+                rigDataJson = rigDataJson,
+                structure = structure,
+                meshIndex = meshIndex,
+                primitiveIndex = primitiveIndex,
+                meshNodeIndex = nodeIndex,
+                assetId = assetId
+            )
+        }
+    }
+
+    /** Imported GLB characters use their original glTF skin weights and inverse-bind palette. */
     private fun applyManualRigSkinning(rig: ManualRig) {
+        if (importedGltfSkinBindings.isNotEmpty()) {
+            importedGltfSkinBindings.forEach { binding ->
+                val objectWorld = scene.worldMatrix(binding.objectId) ?: return@forEach
+                val deformed = binding.deformToObjectLocalPositions(rig, objectWorld) ?: return@forEach
+                scene.updateMeshPositions(binding.objectId, deformed)
+            }
+            glView.requestRender()
+            return
+        }
         val binding = manualRigSkinBinding ?: return
         val currentJoints = manualRigJointPositionsInObjectSpace(binding.objectId, rig) ?: return
         val deformed = binding.deform(currentJoints) ?: return
