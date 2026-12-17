@@ -302,16 +302,23 @@ object ZipModelImporter {
     /** JVM- and Android-API-24-compatible Base64 decoder for glTF data URIs. */
     private fun decodeBase64(encoded: String): ByteArray {
         val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-        val output = java.io.ByteArrayOutputStream(encoded.length * 3 / 4)
+        require(encoded.length % 4 == 0) { "glTF data URI has invalid Base64 length" }
+        val paddingCount = when {
+            encoded.endsWith("==") -> 2
+            encoded.endsWith("=") -> 1
+            else -> 0
+        }
+        val output = ByteArray((encoded.length / 4) * 3 - paddingCount)
+        var outputIndex = 0
         var accumulator = 0
         var bitCount = 0
         var paddingStarted = false
-        var paddingCount = 0
+        var observedPadding = 0
         encoded.forEach { char ->
             if (char == '=') {
                 paddingStarted = true
-                paddingCount++
-                require(paddingCount <= 2) { "glTF data URI has invalid Base64 padding" }
+                observedPadding++
+                require(observedPadding <= 2) { "glTF data URI has invalid Base64 padding" }
             } else {
                 require(!paddingStarted) { "glTF data URI has invalid Base64 padding" }
                 val value = alphabet.indexOf(char)
@@ -320,19 +327,18 @@ object ZipModelImporter {
                 bitCount += 6
                 if (bitCount >= 8) {
                     bitCount -= 8
-                    output.write((accumulator shr bitCount) and 0xFF)
+                    require(outputIndex < output.size) { "glTF data URI has invalid Base64 padding" }
+                    output[outputIndex++] = ((accumulator shr bitCount) and 0xFF).toByte()
                 }
             }
         }
-        require(encoded.length % 4 == 0 && (paddingCount == 0 || encoded.length >= 4)) {
-            "glTF data URI has invalid Base64 length"
-        }
-        require((paddingCount == 0 && bitCount == 0) ||
-            (paddingCount == 1 && bitCount == 2) ||
-            (paddingCount == 2 && bitCount == 4)) {
+        require(observedPadding == paddingCount && outputIndex == output.size &&
+            ((paddingCount == 0 && bitCount == 0) ||
+                (paddingCount == 1 && bitCount == 2) ||
+                (paddingCount == 2 && bitCount == 4))) {
             "glTF data URI has invalid Base64 padding"
         }
-        return output.toByteArray()
+        return output
     }
 
     /** Base64 encoder independent of java.util.Base64 (minSdk 24). */
