@@ -60,9 +60,9 @@ class ImportedGltfSkinningDecoderTest {
             JSONObject().put("buffer", 0).put("byteOffset", raw.size).put("byteLength", 3)
         )
         gltf.getJSONArray("accessors").put(
-            JSONObject().put("bufferView", 4).put("componentType", 5121).put("count", 3).put("type", "SCALAR")
+            JSONObject().put("bufferView", 5).put("componentType", 5121).put("count", 3).put("type", "SCALAR")
         )
-        gltf.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives").getJSONObject(0).put("indices", 4)
+        gltf.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives").getJSONObject(0).put("indices", 5)
 
         val decoded = ImportedGltfSkinningDecoder.decode(wrapper.toString(), 0, 0, 0)
         assertArrayEquals(intArrayOf(2, 1, 0), decoded.triangleIndices)
@@ -95,7 +95,7 @@ class ImportedGltfSkinningDecoderTest {
         val gltf = wrapper.getJSONObject("gltf")
         val uri = gltf.getJSONArray("buffers").getJSONObject(0).getString("uri")
         val raw = Base64.getDecoder().decode(uri.substringAfter(','))
-        raw[36] = 1
+        raw[72] = 1
         gltf.getJSONArray("buffers").getJSONObject(0).put("uri",
             "data:application/octet-stream;base64," + Base64.getEncoder().encodeToString(raw))
         val failure = runCatching { ImportedGltfSkinningDecoder.decode(wrapper.toString(),0,0,0) }.exceptionOrNull()
