@@ -883,15 +883,14 @@ object ZipModelImporter {
         }
     }
 
-    /** Reads glTF NORMAL as float VEC3 or normalized signed-byte/short VEC3. */
+    /** Reads dense or sparse glTF NORMAL VEC3 accessors. Sparse indices are strictly increasing per glTF 2.0. */
     private fun readNormals(
         index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
         buffers: List<ByteArray>
     ): List<Float> {
+        require(index in 0 until accessors.length()) { "glTF NORMAL accessor is invalid" }
         val accessor = accessors.getJSONObject(index)
-        require(accessor.optString("type") == "VEC3" && !accessor.has("sparse")) {
-            "glTF NORMAL uses an unsupported accessor layout"
-        }
+        require(accessor.optString("type") == "VEC3") { "glTF NORMAL must be a VEC3 accessor" }
         val componentType = accessor.optInt("componentType")
         val componentBytes = when (componentType) {
             5126 -> 4
@@ -899,27 +898,94 @@ object ZipModelImporter {
             5122 -> 2
             else -> error("glTF NORMAL must use float, signed byte, or signed short components")
         }
-        require(if (componentType == 5126) !accessor.optBoolean("normalized") else accessor.optBoolean("normalized")) {
+        val normalized = accessor.optBoolean("normalized")
+        require(if (componentType == 5126) !normalized else normalized) {
             "glTF NORMAL normalization flag is invalid"
         }
-        val viewIndex = accessor.optInt("bufferView", -1)
-        require(viewIndex in 0 until views.length()) { "glTF NORMAL accessor has no valid bufferView" }
-        val view = views.getJSONObject(viewIndex)
-        val bufferIndex = view.optInt("buffer", -1)
-        require(bufferIndex in buffers.indices) { "glTF NORMAL accessor references a missing buffer" }
-        val source = buffers[bufferIndex]
-        val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
-        val packed = componentBytes * 3
-        val stride = view.optInt("byteStride", packed)
         val count = accessor.optInt("count", -1)
-        require(count in 1..2_000_000 && start >= 0L && start <= Int.MAX_VALUE && stride >= packed)
-        val end = start + (count - 1L) * stride + packed
-        require(end <= source.size.toLong()) { "glTF NORMAL accessor exceeds its buffer" }
-        val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
+        require(count in 1..2_000_000) { "glTF NORMAL count is invalid" }
+        val packed = componentBytes * 3
+        val output = ByteArray(count * packed)
+        if (accessor.has("bufferView")) {
+            val viewIndex = accessor.getInt("bufferView")
+            require(viewIndex in 0 until views.length()) { "glTF NORMAL accessor has an invalid bufferView" }
+            val view = views.getJSONObject(viewIndex)
+            val bufferIndex = view.optInt("buffer", -1)
+            require(bufferIndex in buffers.indices) { "glTF NORMAL accessor references a missing buffer" }
+            val source = buffers[bufferIndex]
+            val start = view.optLong("byteOffset", 0L) + accessor.optLong("byteOffset", 0L)
+            val stride = view.optInt("byteStride", packed)
+            require(start >= 0L && stride >= packed && stride % componentBytes == 0) {
+                "glTF NORMAL accessor layout is invalid"
+            }
+            val end = start + (count - 1L) * stride + packed
+            require(end <= source.size.toLong()) { "glTF NORMAL accessor exceeds its buffer" }
+            repeat(count) { vertex ->
+                System.arraycopy(source, (start + vertex.toLong() * stride).toInt(), output, vertex * packed, packed)
+            }
+        } else {
+            require(accessor.has("sparse")) { "glTF NORMAL accessor has no bufferView or sparse values" }
+        }
+        if (accessor.has("sparse")) {
+            val sparse = accessor.getJSONObject("sparse")
+            val sparseCount = sparse.optInt("count", -1)
+            require(sparseCount in 1..count) { "glTF NORMAL sparse count is invalid" }
+            val indices = sparse.getJSONObject("indices")
+            val indexComponent = indices.optInt("componentType")
+            val indexBytes = when (indexComponent) {
+                5121 -> 1
+                5123 -> 2
+                5125 -> 4
+                else -> error("glTF sparse indices must use unsigned byte, short, or int")
+            }
+            val indexViewIndex = indices.optInt("bufferView", -1)
+            require(indexViewIndex in 0 until views.length()) { "glTF NORMAL sparse indices have no valid bufferView" }
+            val indexView = views.getJSONObject(indexViewIndex)
+            require(!indexView.has("byteStride")) { "glTF sparse index bufferView cannot be strided" }
+            val indexBufferIndex = indexView.optInt("buffer", -1)
+            require(indexBufferIndex in buffers.indices) { "glTF NORMAL sparse indices reference a missing buffer" }
+            val indexStart = indexView.optLong("byteOffset", 0L) + indices.optLong("byteOffset", 0L)
+            val indexEnd = indexStart + sparseCount.toLong() * indexBytes
+            require(indexStart >= 0L && indexEnd <= buffers[indexBufferIndex].size.toLong()) {
+                "glTF NORMAL sparse indices exceed their buffer"
+            }
+            val indexBuffer = ByteBuffer.wrap(buffers[indexBufferIndex]).order(ByteOrder.LITTLE_ENDIAN)
+            val values = sparse.getJSONObject("values")
+            val valueViewIndex = values.optInt("bufferView", -1)
+            require(valueViewIndex in 0 until views.length()) { "glTF NORMAL sparse values have no valid bufferView" }
+            val valueView = views.getJSONObject(valueViewIndex)
+            require(!valueView.has("byteStride")) { "glTF sparse value bufferView cannot be strided" }
+            val valueBufferIndex = valueView.optInt("buffer", -1)
+            require(valueBufferIndex in buffers.indices) { "glTF NORMAL sparse values reference a missing buffer" }
+            val valueStart = valueView.optLong("byteOffset", 0L) + values.optLong("byteOffset", 0L)
+            val valueEnd = valueStart + sparseCount.toLong() * packed
+            require(valueStart >= 0L && valueEnd <= buffers[valueBufferIndex].size.toLong()) {
+                "glTF NORMAL sparse values exceed their buffer"
+            }
+            val valueBuffer = ByteBuffer.wrap(buffers[valueBufferIndex]).order(ByteOrder.LITTLE_ENDIAN)
+            var previous = -1
+            repeat(sparseCount) { sparseIndex ->
+                val indexOffset = (indexStart + sparseIndex.toLong() * indexBytes).toInt()
+                val vertex = when (indexComponent) {
+                    5121 -> indexBuffer.get(indexOffset).toInt() and 0xFF
+                    5123 -> indexBuffer.getShort(indexOffset).toInt() and 0xFFFF
+                    else -> indexBuffer.getInt(indexOffset).toLong().also {
+                        require(it in 0..Int.MAX_VALUE.toLong()) { "glTF NORMAL sparse index is out of range" }
+                    }.toInt()
+                }
+                require(vertex in 0 until count && vertex > previous) {
+                    "glTF NORMAL sparse indices must be unique, increasing, and in range"
+                }
+                previous = vertex
+                System.arraycopy(buffers[valueBufferIndex], (valueStart + sparseIndex.toLong() * packed).toInt(),
+                    output, vertex * packed, packed)
+            }
+        }
+        val buffer = ByteBuffer.wrap(output).order(ByteOrder.LITTLE_ENDIAN)
         return buildList(count * 3) {
             repeat(count) { vertex ->
                 repeat(3) { component ->
-                    val offset = start.toInt() + vertex * stride + component * componentBytes
+                    val offset = vertex * packed + component * componentBytes
                     val value = when (componentType) {
                         5126 -> buffer.getFloat(offset)
                         5120 -> (buffer.get(offset).toInt() / 127f).coerceAtLeast(-1f)
