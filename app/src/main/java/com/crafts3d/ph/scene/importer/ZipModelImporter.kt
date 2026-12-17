@@ -454,6 +454,17 @@ object ZipModelImporter {
         val views = root.optJSONArray("bufferViews") ?: error("glTF has no bufferViews")
         val accessors = root.optJSONArray("accessors") ?: error("glTF has no accessors")
         val meshes = root.optJSONArray("meshes") ?: error("glTF has no meshes")
+        // Resolve mesh instances once. Scanning every node for every primitive
+        // multiplies import work for characters with many meshes and primitives.
+        val referencingNodesByMesh = mutableMapOf<Int, MutableList<Int>>()
+        if (nodes != null) {
+            for (nodeIndex in 0 until nodes.length()) {
+                val referencedMesh = nodes.getJSONObject(nodeIndex).optInt("mesh", -1)
+                if (referencedMesh >= 0) {
+                    referencingNodesByMesh.getOrPut(referencedMesh) { mutableListOf() }.add(nodeIndex)
+                }
+            }
+        }
         val materials = root.optJSONArray("materials")
         val resolvedTextures = if (materials == null) emptyMap() else
             (0 until materials.length()).mapNotNull { materialIndex ->
@@ -493,9 +504,11 @@ object ZipModelImporter {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
                 } else (0 until positions.size / 3).toList()
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
-                val expanded = mutableListOf<Float>()
-                val expandedTexCoords = if (sourceTexCoords != null) mutableListOf<Float>() else null
-                val expandedNormals = if (sourceNormals != null) mutableListOf<Float>() else null
+                // Reserve exact triangle-list capacity up front. Growing boxed Float
+                // lists repeatedly creates avoidable copies and GC pressure on large rigs.
+                val expanded = ArrayList<Float>(indices.size * 3)
+                val expandedTexCoords = if (sourceTexCoords != null) ArrayList<Float>(indices.size * 2) else null
+                val expandedNormals = if (sourceNormals != null) ArrayList<Float>(indices.size * 3) else null
                 indices.forEach { index ->
                     require(index in 0 until positions.size / 3) { "glTF index is out of range" }
                     val offset = index * 3
@@ -512,11 +525,7 @@ object ZipModelImporter {
                 }
                 if (expanded.isNotEmpty()) {
                     val meshName = mesh.optString("name", "Mesh ${meshIndex + 1}")
-                    val referencingNodes = nodes?.let { nodeArray ->
-                        (0 until nodeArray.length()).filter { nodeIndex ->
-                            nodeArray.getJSONObject(nodeIndex).optInt("mesh", -1) == meshIndex
-                        }
-                    }.orEmpty()
+                    val referencingNodes = referencingNodesByMesh[meshIndex].orEmpty()
                     val primitiveName = meshName + if (primitives.length() > 1) " ${primitiveIndex + 1}" else ""
                     val materialIndex = primitive.optInt("material", -1)
                     val materialColor = readGltfMaterialColor(materials, materialIndex)
