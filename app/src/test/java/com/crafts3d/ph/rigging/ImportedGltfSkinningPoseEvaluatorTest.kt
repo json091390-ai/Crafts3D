@@ -18,7 +18,8 @@ class ImportedGltfSkinningPoseEvaluatorTest {
             inverseBindMatrices = listOf(FloatArray(16).also {
                 it[0]=1f; it[5]=1f; it[10]=1f; it[15]=1f
             }),
-            jointCount = 1
+            jointCount = 1,
+            normals = floatArrayOf(1f,0f,0f, 1f,0f,0f, 1f,0f,0f)
         )
         val structure = ImportedGltfRigStructure(
             nodes = listOf(
@@ -89,6 +90,32 @@ class ImportedGltfSkinningPoseEvaluatorTest {
             moved,
             0.0002f
         )
+    }
+
+    @Test
+    fun rotatingImportedJointTransformsNormalsAndKeepsThemUnitLength() {
+        val (skinning, structure, rig) = fixture(Vector3())
+        val rotated = rig.copy(joints = rig.joints.map {
+            it.copy(rotation = Vector3(0f, 0f, 90f))
+        })
+        val normals = ImportedGltfSkinningPoseEvaluator.deformToSceneNormals(
+            skinning, structure, 0, 0, rotated, assetId
+        )
+        assertArrayEquals(
+            floatArrayOf(0f,1f,0f, 0f,1f,0f, 0f,1f,0f),
+            normals!!,
+            0.0002f
+        )
+        assertTrue(normals!!.all { it.isFinite() })
+        for (vertex in 0 until normals.size / 3) {
+            val offset = vertex * 3
+            val length = kotlin.math.sqrt(
+                normals[offset] * normals[offset] +
+                    normals[offset + 1] * normals[offset + 1] +
+                    normals[offset + 2] * normals[offset + 2]
+            )
+            assertEquals(1f, length, 0.0002f)
+        }
     }
 
     @Test fun bindPoseKeepsImportedVerticesUnchanged() {

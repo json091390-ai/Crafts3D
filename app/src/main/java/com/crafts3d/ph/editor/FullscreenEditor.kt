@@ -1287,7 +1287,8 @@ class FullscreenEditor(
                         importedGltfPrimitiveIndex = mesh.sourcePrimitiveIndex,
                         importedGltfNodeIndices = mesh.sourceNodeIndices,
                         meshTexCoords = mesh.texCoords,
-                        materialTextureBase64 = mesh.baseColorTextureBase64
+                        materialTextureBase64 = mesh.baseColorTextureBase64,
+                        meshNormals = mesh.normals
                     )
                     if (!scene.addObject(item)) {
                         valid = false

@@ -100,6 +100,86 @@ object ImportedGltfSkinningPoseEvaluator {
         }
     }
 
+    fun deformToSceneNormals(
+        skinning: ImportedGltfSkinningData,
+        structure: ImportedGltfRigStructure,
+        skinIndex: Int,
+        meshNodeIndex: Int,
+        rig: ManualRig,
+        assetId: String
+    ): FloatArray? {
+        require(assetId.isNotBlank()) { "Imported rig asset ID is missing" }
+        val skin = structure.skins.getOrNull(skinIndex)
+            ?: throw IllegalArgumentException("Imported glTF skin does not exist")
+        val meshNode = structure.node(meshNodeIndex)
+            ?: throw IllegalArgumentException("Imported glTF mesh node does not exist")
+        require(meshNode.meshIndex != null && meshNode.skinIndex == skinIndex) {
+            "Imported glTF node is not attached to the requested skin"
+        }
+
+        val rigById = rig.joints.associateBy { it.id }
+        val jointByNode = skin.jointNodeIndices.associateWith { nodeIndex ->
+            val id = stableJointId(assetId, skinIndex, nodeIndex)
+            rigById[id] ?: throw IllegalArgumentException("Imported rig is missing joint node $nodeIndex")
+        }
+        val worldCache = HashMap<Int, FloatArray>()
+        val visiting = HashSet<Int>()
+
+        fun worldMatrix(nodeIndex: Int): FloatArray {
+            worldCache[nodeIndex]?.let { return it }
+            require(visiting.add(nodeIndex)) { "glTF node hierarchy contains a cycle" }
+            val node = structure.node(nodeIndex)
+                ?: throw IllegalArgumentException("glTF node hierarchy references a missing node")
+            val parentWorld = node.parentNodeIndex?.let(::worldMatrix) ?: identity()
+            val joint = jointByNode[nodeIndex]
+            // The adapter exposes editable joint transforms in world space. Building
+            // a joint from those absolute values avoids applying ancestor rotation or
+            // scale twice; intermediary non-joint nodes still compose hierarchically.
+            val world = if (joint == null) {
+                // Non-joint intermediary nodes must retain matrix-authored affine
+                // transforms too; rebuilding from extracted TRS drops shear.
+                multiply(parentWorld, composeNodeLocal(node))
+            } else if (joint.bindWorldMatrix.size == 16 && joint.bindPoseMatrix.size == 16) {
+                // Apply the editable world-space TRS delta to the exact imported
+                // affine bind matrix. This preserves shear and other matrix-authored
+                // residuals while allowing the joint to move, rotate, and scale.
+                val currentPose = composeTrs(
+                    joint.position,
+                    eulerDegreesToQuaternion(joint.rotation),
+                    joint.scale
+                )
+                val bindPose = joint.bindPoseMatrix.toFloatArray()
+                val bindWorld = joint.bindWorldMatrix.toFloatArray()
+                multiply(multiply(currentPose, invert(bindPose)), bindWorld)
+            } else {
+                composeTrs(joint.position, eulerDegreesToQuaternion(joint.rotation), joint.scale)
+            }
+            visiting.remove(nodeIndex)
+            worldCache[nodeIndex] = world
+            return world
+        }
+
+        val meshWorld = worldMatrix(meshNodeIndex)
+        val inverseMeshWorld = invert(meshWorld)
+        val palette = skin.jointNodeIndices.mapIndexed { slot, nodeIndex ->
+            val jointWorld = worldMatrix(nodeIndex)
+            multiply(multiply(inverseMeshWorld, jointWorld), skinning.inverseBindMatrices[slot])
+        }
+        val deformedMeshLocal = skinning.deformNormals(palette) ?: return null
+        return FloatArray(deformedMeshLocal.size).also { output ->
+            for (vertex in 0 until deformedMeshLocal.size / 3) {
+                val offset = vertex * 3
+                val transformed = transformNormal(
+                    meshWorld,
+                    deformedMeshLocal[offset], deformedMeshLocal[offset + 1], deformedMeshLocal[offset + 2]
+                )
+                output[offset] = transformed[0]
+                output[offset + 1] = transformed[1]
+                output[offset + 2] = transformed[2]
+            }
+        }
+    }
+
     fun stableJointId(assetId: String, skinIndex: Int, nodeIndex: Int): String =
         UUID.nameUUIDFromBytes("$assetId:skin:$skinIndex:node:$nodeIndex".toByteArray(StandardCharsets.UTF_8)).toString()
 
@@ -190,6 +270,26 @@ object ImportedGltfSkinningPoseEvaluator {
         }
         return FloatArray(16) { index -> rows[index % 4][4 + index / 4].toFloat() }
             .also { require(it.all(Float::isFinite)) { "glTF inverse transform is not finite" } }
+    }
+
+    private fun transformNormal(matrix: FloatArray, x: Float, y: Float, z: Float): FloatArray {
+        val a=matrix[0]; val b=matrix[4]; val c=matrix[8]
+        val d=matrix[1]; val e=matrix[5]; val f=matrix[9]
+        val g=matrix[2]; val h=matrix[6]; val i=matrix[10]
+        val c00=e*i-f*h; val c01=f*g-d*i; val c02=d*h-e*g
+        val c10=c*h-b*i; val c11=a*i-c*g; val c12=b*g-a*h
+        val c20=b*f-c*e; val c21=c*d-a*f; val c22=a*e-b*d
+        val determinant=a*c00+b*c01+c*c02
+        require(determinant.isFinite() && kotlin.math.abs(determinant)>1e-10f) {
+            "glTF mesh-node normal transform is singular"
+        }
+        var nx=(c00*x+c01*y+c02*z)/determinant
+        var ny=(c10*x+c11*y+c12*z)/determinant
+        var nz=(c20*x+c21*y+c22*z)/determinant
+        val length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+        if (length.isFinite() && length>1e-8f) { nx/=length; ny/=length; nz/=length }
+        else { nx=0f; ny=1f; nz=0f }
+        return floatArrayOf(nx,ny,nz)
     }
 
     private fun transformPoint(matrix: FloatArray, point: Vector3): Vector3 {

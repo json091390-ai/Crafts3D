@@ -89,7 +89,8 @@ object SceneProjectCodec {
                 .put("importedGltfPrimitiveIndex", item.importedGltfPrimitiveIndex ?: JSONObject.NULL)
                 .put("importedGltfNodeIndices", JSONArray().apply { item.importedGltfNodeIndices.forEach(::put) })
                 .put("meshTexCoords", item.meshTexCoords?.let { values -> JSONArray().apply { values.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
-                .put("materialTextureBase64", item.materialTextureBase64 ?: JSONObject.NULL))
+                .put("materialTextureBase64", item.materialTextureBase64 ?: JSONObject.NULL)
+                .put("meshNormals", item.meshNormals?.let { values -> JSONArray().apply { values.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -208,12 +209,18 @@ object SceneProjectCodec {
                         if (encoded.isBlank() || encoded.length > 90 * 1024 * 1024) return null
                         encoded
                     }
+                },
+                meshNormals = item.optJSONArray("meshNormals")?.let { values ->
+                    if (values.length() < 9 || values.length() % 9 != 0 || values.length() > 900_000) return null
+                    List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
                 }
             )
         }
         if (restored.any { item ->
                 (item.meshTexCoords != null && (item.meshPositions == null ||
                     item.meshTexCoords.size != (item.meshPositions.size / 3) * 2)) ||
+                    (item.meshNormals != null && (item.meshPositions == null ||
+                    item.meshNormals.size != item.meshPositions.size)) ||
                     (item.materialTextureBase64 != null && item.meshTexCoords == null) ||
                     (item.importedRigDataJson != null && item.importedRigAssetId.isNullOrBlank()) ||
                     ((item.importedGltfMeshIndex != null || item.importedGltfPrimitiveIndex != null || item.importedGltfNodeIndices.isNotEmpty()) && item.importedRigAssetId.isNullOrBlank()) ||

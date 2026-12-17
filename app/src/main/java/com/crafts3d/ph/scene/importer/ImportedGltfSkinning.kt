@@ -17,7 +17,9 @@ data class ImportedGltfSkinningData(
     val inverseBindMatrices: List<FloatArray>,
     val jointCount: Int,
     /** Source-vertex indices in triangle draw order; defaults to non-indexed sequential triangles. */
-    val triangleIndices: IntArray = IntArray(positions.size / 3) { it }
+    val triangleIndices: IntArray = IntArray(positions.size / 3) { it },
+    /** Optional source vertex normals in the same source-vertex order as positions. */
+    val normals: FloatArray? = null
 ) {
     init {
         require(positions.size % 3 == 0)
@@ -26,6 +28,7 @@ data class ImportedGltfSkinningData(
         require(inverseBindMatrices.size == jointCount && inverseBindMatrices.all { it.size == 16 })
         require(triangleIndices.isNotEmpty() && triangleIndices.size % 3 == 0)
         require(triangleIndices.all { it in 0 until vertices })
+        require(normals == null || (normals.size == positions.size && normals.all(Float::isFinite)))
     }
 
     /**
@@ -59,6 +62,51 @@ data class ImportedGltfSkinningData(
             output[vertex * 3] = x
             output[vertex * 3 + 1] = y
             output[vertex * 3 + 2] = z
+        }
+        return output
+    }
+
+    /**
+     * Linear-blend skinning for normals. Each joint's inverse-transpose 3x3
+     * matrix is applied without translation; the weighted result is normalized.
+     */
+    fun deformNormals(meshLocalJointMatrices: List<FloatArray>): FloatArray? {
+        val source = normals ?: return null
+        require(meshLocalJointMatrices.size == jointCount && meshLocalJointMatrices.all {
+            it.size == 16 && it.all(Float::isFinite)
+        }) { "Skin palette contains an invalid normal matrix" }
+        val output = FloatArray(source.size)
+        for (vertex in 0 until source.size / 3) {
+            val offset = vertex * 3
+            val sx = source[offset]; val sy = source[offset + 1]; val sz = source[offset + 2]
+            var nx = 0f; var ny = 0f; var nz = 0f
+            for (influence in 0 until 4) {
+                val slot = vertex * 4 + influence
+                val weight = jointWeights[slot]
+                if (weight <= 0f) continue
+                val m = meshLocalJointMatrices[jointIndices[slot]]
+                val a=m[0]; val b=m[4]; val c=m[8]
+                val d=m[1]; val e=m[5]; val f=m[9]
+                val g=m[2]; val h=m[6]; val i=m[10]
+                val c00=e*i-f*h; val c01=f*g-d*i; val c02=d*h-e*g
+                val c10=c*h-b*i; val c11=a*i-c*g; val c12=b*g-a*h
+                val c20=b*f-c*e; val c21=c*d-a*f; val c22=a*e-b*d
+                val determinant=a*c00+b*c01+c*c02
+                if (!determinant.isFinite() || kotlin.math.abs(determinant) <= 1e-10f) continue
+                val invDet=1f/determinant
+                nx += (c00*sx+c01*sy+c02*sz)*invDet*weight
+                ny += (c10*sx+c11*sy+c12*sz)*invDet*weight
+                nz += (c20*sx+c21*sy+c22*sz)*invDet*weight
+            }
+            var length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+            if (!length.isFinite() || length <= 1e-8f) {
+                nx=sx; ny=sy; nz=sz
+                length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+            }
+            if (length.isFinite() && length > 1e-8f) {
+                nx/=length; ny/=length; nz/=length
+            } else { nx=0f; ny=1f; nz=0f }
+            output[offset]=nx; output[offset+1]=ny; output[offset+2]=nz
         }
         return output
     }
@@ -98,6 +146,8 @@ object ImportedGltfSkinningDecoder {
         require(jointCount > 0) { "glTF skin contains no joints" }
 
         val positions = readFloatAccessor(positionAccessor, 3, accessors, views, buffers)
+        val normals = attributes.optInt("NORMAL", -1).takeIf { it >= 0 }?.let { readNormalAccessor(it, accessors, views, buffers) }
+        require(normals == null || normals.size == positions.size) { "glTF NORMAL count does not match POSITION" }
         val joints = readJointAccessor(jointsAccessor, accessors, views, buffers)
         val weights = readWeightAccessor(weightsAccessor, accessors, views, buffers)
         val vertexCount = positions.size / 3
@@ -131,7 +181,7 @@ object ImportedGltfSkinningDecoder {
             abs(matrix[7]) < 1e-5f && abs(matrix[11]) < 1e-5f && abs(matrix[15]) > 1e-8f }) {
             "glTF inverse-bind matrix data is invalid"
         }
-        return ImportedGltfSkinningData(positions, joints, weights, inverseBind, jointCount, triangleIndices)
+        return ImportedGltfSkinningData(positions, joints, weights, inverseBind, jointCount, triangleIndices, normals)
     }
 
     private fun readTriangleIndices(
@@ -227,6 +277,26 @@ object ImportedGltfSkinningDecoder {
         require(end <= buffers[bufferIndex].size.toLong()) { "glTF skin accessor exceeds its buffer" }
         return AccessorLayout(buffers[bufferIndex], startLong.toInt(), stride, count,
             accessor.optInt("componentType"), accessor.optBoolean("normalized"))
+    }
+
+    private fun readNormalAccessor(index: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>): FloatArray {
+        val accessor = accessors.getJSONObject(index)
+        val component = accessor.optInt("componentType")
+        val bytes = when (component) { 5126 -> 4; 5120 -> 1; 5122 -> 2; else -> error("glTF NORMAL has an unsupported component type") }
+        val layout = layout(index, 3, bytes, accessors, views, buffers)
+        require(component == 5126 && !layout.normalized ||
+            (component == 5120 || component == 5122) && layout.normalized) {
+            "glTF NORMAL normalization is invalid"
+        }
+        val buffer = ByteBuffer.wrap(layout.source).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(layout.count * 3) { flat ->
+            val offset = layout.start + (flat / 3) * layout.stride + (flat % 3) * bytes
+            when (component) {
+                5126 -> buffer.getFloat(offset)
+                5120 -> (buffer.get(offset).toInt() / 127f).coerceAtLeast(-1f)
+                else -> (buffer.getShort(offset).toInt() / 32767f).coerceAtLeast(-1f)
+            }
+        }.also { require(it.all(Float::isFinite)) { "glTF NORMAL contains non-finite values" } }
     }
 
     private fun readFloatAccessor(index: Int, components: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>): FloatArray {

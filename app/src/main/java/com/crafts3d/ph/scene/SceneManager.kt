@@ -46,6 +46,7 @@ class SceneManager {
 
     private fun copyForHistory(item: SceneObject): SceneObject = item.copy(
         meshPositions = item.meshPositions?.toList(),
+        meshNormals = item.meshNormals?.toList(),
         meshTopology = item.meshTopology?.let { topology ->
             topology.copy(
                 vertices = topology.vertices.toList(),
@@ -333,7 +334,7 @@ class SceneManager {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions)) return@synchronized false
-        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = null)
+        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = null, meshNormals = null)
         true
     }
 
@@ -342,7 +343,7 @@ class SceneManager {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions) || !topology.isValid()) return@synchronized false
-        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = topology, smoothSurface = smoothSurface)
+        objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = topology, smoothSurface = smoothSurface, meshNormals = null)
         true
     }
 
