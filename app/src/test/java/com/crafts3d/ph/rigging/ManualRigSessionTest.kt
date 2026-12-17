@@ -800,7 +800,9 @@ class ManualRigSessionTest {
         assertTrue(handle.followsSource)
         assertEquals(Vector3(4f, 2f, 0f), movedSource.position)
         assertEquals(Vector3(4f, 2.3f, 0f), handle.position)
-        assertEquals(Vector3(0f, 0.3f, 0f), handle.sourceOffset)
+        assertEquals(0f, handle.sourceOffset.x, 0.0001f)
+        assertEquals(0.3f, handle.sourceOffset.y, 0.0001f)
+        assertEquals(0f, handle.sourceOffset.z, 0.0001f)
     }
 
 }
