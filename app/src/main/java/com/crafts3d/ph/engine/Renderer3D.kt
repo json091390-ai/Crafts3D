@@ -133,6 +133,7 @@ class Renderer3D(
     private lateinit var cubeColors: FloatBuffer
     private val primitiveMeshes = mutableMapOf<PrimitiveMesh, MeshData>()
     private val editedMeshes = mutableMapOf<String, Pair<List<Float>, MeshData>>()
+    private val importedSkinnedNormals = mutableMapOf<String, Pair<Int, FloatArray>>()
     private val smoothMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
     private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
@@ -1608,6 +1609,7 @@ class Renderer3D(
     /** Uses the exact same geometry sources and caches as the visible scene-object pass. */
     private fun shadowCasterMesh(item: SceneObject): MeshData {
         val skinnedPositions = importedSkinnedTrianglePositions(item)
+        val sourceNormals = importedSkinnedTriangleNormals(item) ?: item.meshNormals
         return if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
@@ -1617,14 +1619,15 @@ class Renderer3D(
             }
         } else {
             (skinnedPositions ?: item.meshPositions)?.let { positions ->
+                val cacheKey = positions + (sourceNormals ?: emptyList())
                 val cached = editedMeshes[item.id]
-                if (cached != null && cached.first == positions) cached.second
+                if (cached != null && cached.first == cacheKey) cached.second
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
                     PrimitiveMeshFactory.createFromSmoothPositions(positions)
                 } else {
-                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions, item.meshNormals)
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions, sourceNormals)
                 }).also {
-                    editedMeshes[item.id] = positions.toList() to it
+                    editedMeshes[item.id] = cacheKey to it
                 }
             } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
         }
@@ -1904,6 +1907,64 @@ class Renderer3D(
                 if (importedSkinningFailures.add(failureKey)) Log.w("Crafts3D-Skin", "Unable to evaluate imported skin pose", failure)
                 return null
             }
+        }
+        return deformed.asList()
+    }
+
+    /** Deform imported source normals with the same active skin palette as vertex positions. */
+    private fun importedSkinnedTriangleNormals(item: SceneObject): List<Float>? {
+        val rig = manualRigOverlay ?: return null
+        val assetId = item.importedRigAssetId?.takeIf { it.isNotBlank() } ?: return null
+        val meshIndex = item.importedGltfMeshIndex ?: return null
+        val primitiveIndex = item.importedGltfPrimitiveIndex ?: return null
+        val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return null
+        val metadata = scene.allObjects().firstOrNull {
+            it.importedRigAssetId == assetId && it.importedRigDataJson != null
+        }?.importedRigDataJson ?: return null
+        val structure = importedRigStructureOverrides[assetId] ?: try {
+            importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
+        } catch (failure: Exception) {
+            return null
+        }
+        val node = structure.node(nodeIndex) ?: return null
+        if (node.meshIndex != meshIndex) return null
+        val skinIndex = node.skinIndex ?: return null
+        if (!rig.isValid()) return null
+        val skin = structure.skins.getOrNull(skinIndex) ?: return null
+        if (skin.jointNodeIndices.any { jointNode ->
+                rig.joints.none { it.id == ImportedGltfSkinningPoseEvaluator.stableJointId(assetId, skinIndex, jointNode) }
+            }) return null
+        val decodeKey = "$assetId:$meshIndex:$primitiveIndex:$skinIndex"
+        val skinning = try {
+            importedSkinningData.getOrPut(decodeKey) {
+                ImportedGltfSkinningDecoder.decode(metadata, meshIndex, primitiveIndex, skinIndex)
+            }
+        } catch (failure: Exception) {
+            return null
+        }
+        if (skinning.normals == null) return null
+        val poseKey = "$decodeKey:$nodeIndex"
+        val rigRevision = 31 * rig.hashCode() + structure.hashCode()
+        val cached = importedSkinnedNormals[poseKey]
+        val deformed = if (cached != null && cached.first == rigRevision) cached.second else try {
+            val sceneNormals = ImportedGltfSkinningPoseEvaluator.deformToSceneNormals(
+                skinning, structure, skinIndex, nodeIndex, rig, assetId
+            ) ?: return null
+            val expanded = FloatArray(skinning.triangleIndices.size * 3)
+            skinning.triangleIndices.forEachIndexed { outputVertex, sourceVertex ->
+                val sourceOffset = sourceVertex * 3
+                val outputOffset = outputVertex * 3
+                expanded[outputOffset] = sceneNormals[sourceOffset]
+                expanded[outputOffset + 1] = sceneNormals[sourceOffset + 1]
+                expanded[outputOffset + 2] = sceneNormals[sourceOffset + 2]
+            }
+            importedSkinnedNormals[poseKey] = rigRevision to expanded
+            if (importedSkinnedNormals.size > 48) {
+                importedSkinnedNormals.keys.firstOrNull { it != poseKey }?.let(importedSkinnedNormals::remove)
+            }
+            expanded
+        } catch (failure: Exception) {
+            return null
         }
         return deformed.asList()
     }
@@ -2452,6 +2513,7 @@ class Renderer3D(
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
         val skinnedPositions = importedSkinnedTrianglePositions(item)
+        val sourceNormals = importedSkinnedTriangleNormals(item) ?: item.meshNormals
         val mesh = if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
@@ -2461,14 +2523,15 @@ class Renderer3D(
             }
         } else {
             (skinnedPositions ?: item.meshPositions)?.let { positions ->
+                val cacheKey = positions + (sourceNormals ?: emptyList())
                 val cached = editedMeshes[item.id]
-                if (cached != null && cached.first == positions) cached.second
+                if (cached != null && cached.first == cacheKey) cached.second
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
                     PrimitiveMeshFactory.createFromSmoothPositions(positions)
                 } else {
-                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions)
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions, sourceNormals)
                 }).also {
-                    editedMeshes[item.id] = positions.toList() to it
+                    editedMeshes[item.id] = cacheKey to it
                 }
             } ?: primitiveMeshes[item.primitive] ?: primitiveMeshes[PrimitiveMesh.CUBE]!!
         }
