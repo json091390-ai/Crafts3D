@@ -73,7 +73,8 @@ object ZipModelImporter {
                 zip.closeEntry()
             }
         }
-        return readAssets(entries)
+        // Entries are already normalized and bounded above; avoid copying the full map again.
+        return parseValidatedAssets(entries)
     }
 
     /**
@@ -97,6 +98,11 @@ object ZipModelImporter {
             require(totalBytes <= MAX_TOTAL_BYTES) { "Model folder is too large to import (limit 128 MB)" }
             require(entries.put(normalized, bytes) == null) { "Model folder contains duplicate paths" }
         }
+        return parseValidatedAssets(entries)
+    }
+
+    /** Parses a validated, normalized asset map without making another map copy. */
+    private fun parseValidatedAssets(entries: Map<String, ByteArray>): List<ImportedMesh> {
         val assets = entries.keys.filter {
             val ext = it.substringAfterLast('.', "").lowercase()
             ext == "obj" || ext == "gltf" || ext == "glb"
