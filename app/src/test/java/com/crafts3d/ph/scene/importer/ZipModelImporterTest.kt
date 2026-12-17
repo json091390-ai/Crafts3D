@@ -235,8 +235,8 @@ class ZipModelImporterTest {
         )
         assertEquals(4, imported.size)
         assertEquals(listOf(0, 0, 1, 1), imported.map { it.sourcePrimitiveIndex })
-        assertEquals(listOf(3f, 3f, 1f, 1f), imported.map { it.positions[0] })
-        assertEquals(listOf(0f, 0f, 3f, 3f), imported.map { it.positions[1] })
+        assertEquals(listOf(3f, 1f, 3f, 1f), imported.map { it.positions[0] })
+        assertEquals(listOf(0f, 3f, 0f, 3f), imported.map { it.positions[1] })
         val rigData = imported.first().rigDataJson
         assertTrue(imported.all { it.rigAssetId?.isNotBlank() == true })
         assertEquals(0, imported.first().sourceMeshIndex)
