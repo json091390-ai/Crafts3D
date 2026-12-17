@@ -314,6 +314,52 @@ class ManualRigSessionTest {
         assertTrue(updated.isValid())
     }
     @Test
+    fun lockedSiblingBranchStaysFixedDuringParentMoveRotationAndInspectorTransform() {
+        val root = ManualRig.create(Vector3())!!
+        val chestRig = root.appendJoint(Vector3(0f, 1f, 0f), "Chest")!!
+        val chest = chestRig.joints.single { it.name == "Chest" }
+        val leftRig = chestRig.appendJointTo(chest.id, Vector3(-1f, 1f, 0f), "Left Shoulder")!!
+        val left = leftRig.joints.single { it.name == "Left Shoulder" }
+        val leftEndRig = leftRig.appendJointTo(left.id, Vector3(-2f, 1f, 0f), "Left Elbow")!!
+        val rightRig = leftEndRig.appendJointTo(chest.id, Vector3(1f, 1f, 0f), "Right Shoulder")!!
+        val right = rightRig.joints.single { it.name == "Right Shoulder" }
+        val rightEndRig = rightRig.appendJointTo(right.id, Vector3(2f, 1f, 0f), "Right Wrist")!!
+        val wrist = rightEndRig.joints.single { it.name == "Right Wrist" }
+        val rig = rightEndRig.copy(joints = rightEndRig.joints.map {
+            if (it.id == right.id) it.copy(locked = true) else it
+        })
+        val fixedPositions = mapOf(right.id to right.position, wrist.id to wrist.position)
+
+        fun assertLockedBranchUnchanged(session: ManualRigSession) {
+            val updated = session.snapshot()!!
+            fixedPositions.forEach { (id, position) ->
+                assertEquals(position, updated.joints.single { it.id == id }.position)
+            }
+            assertTrue(updated.isValid())
+        }
+
+        val moveSession = ManualRigSession()
+        assertTrue(moveSession.setRig(rig))
+        assertTrue(moveSession.moveJoint(chest.id, Vector3(0f, 2f, 0f)))
+        assertLockedBranchUnchanged(moveSession)
+        assertTrue(moveSession.snapshot()!!.joints.single { it.id == left.id }.position != left.position)
+
+        val rotateSession = ManualRigSession()
+        assertTrue(rotateSession.setRig(rig))
+        assertTrue(rotateSession.rotateJoint(chest.id, 0f, 0f, 1f, 30f))
+        assertLockedBranchUnchanged(rotateSession)
+        assertTrue(rotateSession.snapshot()!!.joints.single { it.id == left.id }.position != left.position)
+
+        val inspectorSession = ManualRigSession()
+        assertTrue(inspectorSession.setRig(rig))
+        assertTrue(inspectorSession.setJointTransform(
+            chest.id, chest.position, Vector3(0f, 0f, 30f), chest.scale
+        ))
+        assertLockedBranchUnchanged(inspectorSession)
+        assertTrue(inspectorSession.snapshot()!!.joints.single { it.id == left.id }.position != left.position)
+    }
+
+    @Test
     fun lockedChildBoneRejectsDirectMoveRotateAndTransformEdits() {
         val base = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
