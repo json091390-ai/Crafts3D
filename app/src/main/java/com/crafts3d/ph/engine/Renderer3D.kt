@@ -1007,6 +1007,7 @@ class Renderer3D(
             val metadata = item.importedRigDataJson ?: return@forEach
             frameImportedRigMetadata.putIfAbsent(assetId, metadata)
         }
+        pruneInactiveImportedRigCaches(frameImportedRigMetadata.keys)
         GLES30.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val fpvId = fpvCameraId
@@ -1838,6 +1839,18 @@ class Renderer3D(
     fun setManualRigOverlay(rig: ManualRig?, selectedJointId: String? = null) {
         manualRigOverlay = rig
         selectedRigJointId = selectedJointId
+    }
+
+    /**
+     * Drop decoded rig data and pose arrays for assets no longer present in the scene.
+     * This runs on the GL thread after the frame's active metadata snapshot is built.
+     */
+    private fun pruneInactiveImportedRigCaches(activeAssetIds: Set<String>) {
+        importedRigStructures.keys.removeAll { it !in activeAssetIds }
+        importedSkinningData.keys.removeAll { key -> key.substringBefore(':') !in activeAssetIds }
+        importedSkinnedPositions.keys.removeAll { key -> key.substringBefore(':') !in activeAssetIds }
+        importedSkinnedNormals.keys.removeAll { key -> key.substringBefore(':') !in activeAssetIds }
+        importedSkinningFailures.removeAll { key -> key.substringBefore(':') !in activeAssetIds }
     }
 
     /** Publish an animated glTF node hierarchy for the imported skinning evaluator. */
