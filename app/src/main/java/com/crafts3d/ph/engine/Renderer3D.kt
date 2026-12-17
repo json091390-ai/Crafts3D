@@ -51,6 +51,10 @@ class Renderer3D(
     private val importedSkinningData = HashMap<String, ImportedGltfSkinningData>()
     private val importedSkinnedPositions = HashMap<String, Pair<Int, FloatArray>>()
     private val importedSkinningFailures = HashSet<String>()
+    // Built once from the frame's scene snapshot and shared by visible and shadow passes.
+    private var frameImportedRigMetadata: Map<String, String> = emptyMap()
+    private val frameValidatedImportedSkins = HashSet<String>()
+    private val frameRejectedImportedSkins = HashSet<String>()
     @Volatile private var transformMode = TransformMode.SELECT
     @Volatile private var globalAxis = true
     @Volatile private var editingMode = false
@@ -1066,6 +1070,15 @@ class Renderer3D(
         val sceneRevisionBefore = scene.shadowRevision()
         val lightRevisionBefore = lightManager.shadowRevision()
         val lightSelectionObjects = scene.allObjects()
+        frameImportedRigMetadata = lightSelectionObjects.asSequence()
+            .mapNotNull { item ->
+                val assetId = item.importedRigAssetId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val metadata = item.importedRigDataJson ?: return@mapNotNull null
+                assetId to metadata
+            }
+            .toMap()
+        frameValidatedImportedSkins.clear()
+        frameRejectedImportedSkins.clear()
         frameRenderableLights = lightManager.renderableLights(
             MAX_RENDER_LIGHTS,
             com.crafts3d.ph.scene.LightRenderView(
@@ -1839,6 +1852,32 @@ class Renderer3D(
     }
 
     /**
+     * Cache the expensive joint-ID membership check for the current immutable frame
+     * snapshot. The structure identity and rig revision prevent reuse across overrides
+     * or pose changes; the sets are cleared at the start of every frame.
+     */
+    private fun isImportedSkinRigValid(
+        assetId: String,
+        skinIndex: Int,
+        structure: ImportedGltfRigStructure,
+        rig: ManualRig
+    ): Boolean {
+        if (!rig.isValid()) return false
+        val key = assetId + ":" + skinIndex + ":" + System.identityHashCode(structure) + ":" + rig.hashCode()
+        if (key in frameValidatedImportedSkins) return true
+        if (key in frameRejectedImportedSkins) return false
+        val skin = structure.skins.getOrNull(skinIndex) ?: run {
+            frameRejectedImportedSkins.add(key)
+            return false
+        }
+        val valid = skin.jointNodeIndices.none { jointNode ->
+            rig.joints.none { it.id == ImportedGltfSkinningPoseEvaluator.stableJointId(assetId, skinIndex, jointNode) }
+        }
+        if (valid) frameValidatedImportedSkins.add(key) else frameRejectedImportedSkins.add(key)
+        return valid
+    }
+
+    /**
      * Resolve a rigged imported primitive into the expanded triangle-list positions
      * expected by PrimitiveMeshFactory. Original bind-pose data remains untouched;
      * a failed or unsupported skin safely falls back to the imported static mesh.
@@ -1849,9 +1888,7 @@ class Renderer3D(
         val meshIndex = item.importedGltfMeshIndex ?: return null
         val primitiveIndex = item.importedGltfPrimitiveIndex ?: return null
         val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return null
-        val metadata = scene.allObjects().firstOrNull {
-            it.importedRigAssetId == assetId && it.importedRigDataJson != null
-        }?.importedRigDataJson ?: return null
+        val metadata = frameImportedRigMetadata[assetId] ?: return null
         val structure = importedRigStructureOverrides[assetId] ?: try {
             importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         } catch (failure: Exception) {
@@ -1862,11 +1899,7 @@ class Renderer3D(
         val node = structure.node(nodeIndex) ?: return null
         if (node.meshIndex != meshIndex) return null
         val skinIndex = node.skinIndex ?: return null
-        if (!rig.isValid()) return null
-        val skin = structure.skins.getOrNull(skinIndex) ?: return null
-        if (skin.jointNodeIndices.any { jointNode ->
-                rig.joints.none { it.id == ImportedGltfSkinningPoseEvaluator.stableJointId(assetId, skinIndex, jointNode) }
-            }) return null
+        if (!isImportedSkinRigValid(assetId, skinIndex, structure, rig)) return null
 
         val decodeKey = "$assetId:$meshIndex:$primitiveIndex:$skinIndex"
         val skinning = try {
@@ -1918,9 +1951,7 @@ class Renderer3D(
         val meshIndex = item.importedGltfMeshIndex ?: return null
         val primitiveIndex = item.importedGltfPrimitiveIndex ?: return null
         val nodeIndex = item.importedGltfNodeIndices.singleOrNull() ?: return null
-        val metadata = scene.allObjects().firstOrNull {
-            it.importedRigAssetId == assetId && it.importedRigDataJson != null
-        }?.importedRigDataJson ?: return null
+        val metadata = frameImportedRigMetadata[assetId] ?: return null
         val structure = importedRigStructureOverrides[assetId] ?: try {
             importedRigStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         } catch (failure: Exception) {
@@ -1929,11 +1960,7 @@ class Renderer3D(
         val node = structure.node(nodeIndex) ?: return null
         if (node.meshIndex != meshIndex) return null
         val skinIndex = node.skinIndex ?: return null
-        if (!rig.isValid()) return null
-        val skin = structure.skins.getOrNull(skinIndex) ?: return null
-        if (skin.jointNodeIndices.any { jointNode ->
-                rig.joints.none { it.id == ImportedGltfSkinningPoseEvaluator.stableJointId(assetId, skinIndex, jointNode) }
-            }) return null
+        if (!isImportedSkinRigValid(assetId, skinIndex, structure, rig)) return null
         val decodeKey = "$assetId:$meshIndex:$primitiveIndex:$skinIndex"
         val skinning = try {
             importedSkinningData.getOrPut(decodeKey) {
