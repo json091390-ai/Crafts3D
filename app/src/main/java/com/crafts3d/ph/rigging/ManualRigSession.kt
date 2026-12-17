@@ -242,11 +242,34 @@ class ManualRigSession {
     ): Boolean {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
+            val transformedJointPositions = rig.joints.associate { it.id to transform(it.position) }
+            if (transformedJointPositions.values.any { !it.x.isFinite() || !it.y.isFinite() || !it.z.isFinite() }) {
+                return false
+            }
+            val jointsById = rig.joints.associateBy { it.id }
             val updated = rig.copy(
-                joints = rig.joints.map { it.copy(position = transform(it.position)) },
+                joints = rig.joints.map { joint ->
+                    joint.copy(position = transformedJointPositions.getValue(joint.id))
+                },
                 ikHandles = rig.ikHandles.map { it.copy(position = transform(it.position)) },
                 poleTargets = rig.poleTargets.map { it.copy(position = transform(it.position)) },
-                boneHandles = rig.boneHandles.map { it.copy(position = transform(it.position)) }
+                boneHandles = rig.boneHandles.map { handle ->
+                    val transformedPosition = transform(handle.position)
+                    val source = jointsById[handle.sourceJointId]
+                    val transformedSource = transformedJointPositions[handle.sourceJointId]
+                    if (handle.followsSource && source != null && transformedSource != null) {
+                        handle.copy(
+                            position = transformedPosition,
+                            sourceOffset = com.crafts3d.ph.scene.Vector3(
+                                transformedPosition.x - transformedSource.x,
+                                transformedPosition.y - transformedSource.y,
+                                transformedPosition.z - transformedSource.z
+                            )
+                        )
+                    } else {
+                        handle.copy(position = transformedPosition)
+                    }
+                }
             )
             if (!updated.isValid()) return false
             activeRig = updated
