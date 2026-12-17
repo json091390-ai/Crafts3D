@@ -1,0 +1,1 @@
+Temporary trigger for sparse glTF normal accessor source validation. No APK build requested.
