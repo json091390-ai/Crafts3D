@@ -344,10 +344,11 @@ class ZipModelImporterTest {
             "scaled-normal.gltf"
         ).single()
 
+        val importedNormals = imported.normals ?: error("Imported glTF normals are missing")
         val expectedLength = kotlin.math.sqrt(5f)
-        assertEquals(1f / expectedLength, imported.normals!![0], 0.0002f)
-        assertEquals(2f / expectedLength, imported.normals[1], 0.0002f)
-        assertEquals(0f, imported.normals[2], 0.0002f)
+        assertEquals(1f / expectedLength, importedNormals[0], 0.0002f)
+        assertEquals(2f / expectedLength, importedNormals[1], 0.0002f)
+        assertEquals(0f, importedNormals[2], 0.0002f)
     }
 
 }
