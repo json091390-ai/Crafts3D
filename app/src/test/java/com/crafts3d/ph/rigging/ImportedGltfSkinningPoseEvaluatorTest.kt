@@ -297,4 +297,81 @@ class ImportedGltfSkinningPoseEvaluatorTest {
         )
     }
 
+
+    @Test
+    fun movingOneImportedArmHandleKeepsTorsoAndOppositeArmSkinVerticesFixed() {
+        val jointPositions = listOf(
+            Vector3(0f, 0f, 0f),
+            Vector3(-1f, 0f, 0f),
+            Vector3(-2f, 0f, 0f),
+            Vector3(1f, 0f, 0f),
+            Vector3(2f, 0f, 0f)
+        )
+        val inverseBinds = jointPositions.map { p ->
+            FloatArray(16).also {
+                it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f
+                it[12] = -p.x; it[13] = -p.y; it[14] = -p.z
+            }
+        }
+        val positions = floatArrayOf(
+            0f, 0f, 0f,       // torso/root
+            -1f, 0f, 0f,      // left shoulder
+            -2f, 0f, 0f,      // left elbow/hand
+            1f, 0f, 0f,       // right shoulder
+            2f, 0f, 0f        // right elbow/hand
+        )
+        val vertexJointSlots = intArrayOf(0, 1, 2, 3, 4)
+        val skinning = ImportedGltfSkinningData(
+            positions = positions,
+            jointIndices = IntArray(20) { index ->
+                if (index % 4 == 0) vertexJointSlots[index / 4] else 0
+            },
+            jointWeights = FloatArray(20) { index -> if (index % 4 == 0) 1f else 0f },
+            inverseBindMatrices = inverseBinds,
+            jointCount = 5,
+            triangleIndices = intArrayOf(0, 1, 2, 0, 3, 4)
+        )
+        val identityRotation = listOf(0f, 0f, 0f, 1f)
+        val unitScale = Vector3(1f, 1f, 1f)
+        val structure = ImportedGltfRigStructure(
+            nodes = listOf(
+                ImportedGltfNode(0, "Mesh", null, Vector3(), identityRotation, unitScale, 0, 0),
+                ImportedGltfNode(1, "Torso", null, jointPositions[0], identityRotation, unitScale, null, null),
+                ImportedGltfNode(2, "Left Shoulder", 1, Vector3(-1f, 0f, 0f), identityRotation, unitScale, null, null),
+                ImportedGltfNode(3, "Left Elbow", 2, Vector3(-1f, 0f, 0f), identityRotation, unitScale, null, null),
+                ImportedGltfNode(4, "Right Shoulder", 1, Vector3(1f, 0f, 0f), identityRotation, unitScale, null, null),
+                ImportedGltfNode(5, "Right Elbow", 4, Vector3(1f, 0f, 0f), identityRotation, unitScale, null, null)
+            ),
+            skins = listOf(ImportedGltfSkin(0, "Two Arm Skin", listOf(1, 2, 3, 4, 5), 1, null)),
+            animationNames = emptyList()
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(structure, 0, assetId)
+        val leftElbow = rig.joints.single { it.name == "Left Elbow" }
+        val rightBranchIds = rig.joints.filter {
+            it.name.startsWith("Right ")
+        }.map { it.id }.toSet()
+        val before = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning, structure, 0, 0, rig, assetId
+        )
+
+        val solved = ManualRigSolver.solveToTarget(
+            rig, leftElbow.id, Vector3(-1.5f, 1f, 0f)
+        ) ?: throw AssertionError("Expected the selected left arm chain to solve")
+        val after = ImportedGltfSkinningPoseEvaluator.deformToScenePositions(
+            skinning, structure, 0, 0, solved.rig, assetId
+        )
+
+        assertArrayEquals(floatArrayOf(0f, 0f, 0f), after.copyOfRange(0, 3), 0.0002f)
+        assertArrayEquals(before.copyOfRange(9, 15), after.copyOfRange(9, 15), 0.0002f)
+        assertTrue(after.copyOfRange(3, 9).zip(before.copyOfRange(3, 9)).any { (a, b) ->
+            kotlin.math.abs(a - b) > 0.0002f
+        })
+        assertTrue(rightBranchIds.all { id ->
+            val beforeJoint = rig.joints.single { it.id == id }
+            val afterJoint = solved.rig.joints.single { it.id == id }
+            beforeJoint.position == afterJoint.position && beforeJoint.rotation == afterJoint.rotation
+        })
+        assertEquals(rig.joints.first().position, solved.rig.joints.first().position)
+    }
+
 }
