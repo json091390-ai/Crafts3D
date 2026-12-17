@@ -103,7 +103,7 @@ class ImportedGltfSkinningPoseEvaluatorTest {
         )
         assertArrayEquals(
             floatArrayOf(0f,1f,0f, 0f,1f,0f, 0f,1f,0f),
-            normals,
+            normals!!,
             0.0002f
         )
         assertTrue(normals!!.all { it.isFinite() })
