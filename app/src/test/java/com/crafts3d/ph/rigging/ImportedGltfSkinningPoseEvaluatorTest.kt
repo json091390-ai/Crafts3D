@@ -3,6 +3,8 @@ package com.crafts3d.ph.rigging
 import com.crafts3d.ph.scene.Vector3
 import com.crafts3d.ph.scene.importer.ImportedGltfSkinningData
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImportedGltfSkinningPoseEvaluatorTest {
