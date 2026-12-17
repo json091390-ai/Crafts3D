@@ -1,0 +1,1 @@
+Temporary CI trigger. Source matches PR #192 sparse glTF accessor implementation. Not intended for merge or APK packaging.
