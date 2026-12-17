@@ -65,16 +65,19 @@ object ManualRigSolver {
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
         val root = points.first()
         val totalLength = lengths.sum()
-        if (distance(root, target) >= totalLength) {
-            val direction = normalized(subtract(target, root)) ?: return null
-            for (i in 1 until points.size) points[i] = add(points[i - 1], scale(direction, lengths[i - 1]))
-            val updated = replaceChain(rig, chain, points) ?: return null
-            return Result(updated, distance(points.last(), target) <= tolerance, 1)
-        }
+        // Keep a tiny reserve at full extension. This avoids the singular,
+        // perfectly-straight pose where a small handle movement can flip the elbow.
+        val reachMargin = maxOf(1e-4f, totalLength * 0.0025f)
+        val maximumStableReach = (totalLength - reachMargin).coerceAtLeast(totalLength * 0.99f)
+        val requestedDistance = distance(root, target)
+        val directionToTarget = normalized(subtract(target, root)) ?: return null
+        val solveTarget = if (requestedDistance >= maximumStableReach) {
+            add(root, scale(directionToTarget, maximumStableReach))
+        } else target
 
         var iterations = 0
-        while (iterations < maxIterations && distance(points.last(), target) > tolerance) {
-            points[points.lastIndex] = target
+        while (iterations < maxIterations && distance(points.last(), solveTarget) > tolerance) {
+            points[points.lastIndex] = solveTarget
             for (i in points.lastIndex - 1 downTo 0) {
                 val direction = normalized(subtract(points[i], points[i + 1])) ?: return null
                 points[i] = add(points[i + 1], scale(direction, lengths[i]))
@@ -86,8 +89,47 @@ object ManualRigSolver {
             }
             iterations++
         }
+
+        // A pole target is matched to the chain endpoint. For the common
+        // two-bone limb (root -> elbow -> wrist), place the elbow on the pole
+        // side of the root/end axis using the law of cosines. This preserves
+        // both segment lengths exactly and avoids FABRIK's arbitrary bend plane.
+        if (chain.size == 3) {
+            val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
+            if (pole != null && pole.position.isFinite()) {
+                applyTwoBonePole(points, lengths[0], lengths[1], pole.position)
+            }
+        }
+
         val updated = replaceChain(rig, chain, points) ?: return null
-        return Result(updated, distance(points.last(), target) <= tolerance, iterations)
+        return Result(updated, requestedDistance < maximumStableReach &&
+            distance(points.last(), target) <= tolerance, iterations)
+    }
+
+    /**
+     * Selects the elbow bend plane for a two-segment limb. The pole controls
+     * direction only; the law-of-cosines construction keeps both bone lengths.
+     */
+    private fun applyTwoBonePole(
+        points: MutableList<Vector3>,
+        firstLength: Float,
+        secondLength: Float,
+        polePosition: Vector3
+    ) {
+        val root = points[0]
+        val end = points[2]
+        val axisVector = subtract(end, root)
+        val endDistance = distance(root, end)
+        val axis = normalized(axisVector) ?: return
+        if (endDistance <= 1e-6f) return
+        val along = ((firstLength * firstLength - secondLength * secondLength +
+            endDistance * endDistance) / (2f * endDistance)).coerceIn(0f, firstLength)
+        val radius = sqrt((firstLength * firstLength - along * along).coerceAtLeast(0f))
+        if (radius <= 1e-6f) return
+        val poleOffset = subtract(polePosition, root)
+        val poleProjection = subtract(poleOffset, scale(axis, dot(poleOffset, axis)))
+        val poleDirection = normalized(poleProjection) ?: return
+        points[1] = add(add(root, scale(axis, along)), scale(poleDirection, radius))
     }
 
     private fun replaceChain(rig: ManualRig, chain: List<RigJoint>, points: List<Vector3>): ManualRig? {
