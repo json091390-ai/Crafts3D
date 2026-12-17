@@ -204,8 +204,34 @@ class ManualRigSolverTest {
 
         assertNotNull(result)
         assertFalse(result!!.reachedTarget)
-        assertEquals(2f, distance(result.rig.rootJoint!!.position, result.rig.joints.last().position), 0.0001f)
+        val solvedReach = distance(result.rig.rootJoint!!.position, result.rig.joints.last().position)
+        assertTrue("full extension must retain a small stability margin", solvedReach < 2f)
+        assertTrue(solvedReach > 1.98f)
         assertTrue(result.rig.isValid())
+    }
+
+    @Test
+    fun poleTargetControlsElbowBendPlaneWithoutChangingArmSegmentLengths() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Elbow")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val elbow = base.joints.single { it.name == "Elbow" }
+        val wrist = base.joints.single { it.name == "Wrist" }
+        val rig = base.copy(poleTargets = listOf(
+            RigPoleTarget(targetJointId = wrist.id, position = Vector3(1f, 0f, 0f))
+        ))
+
+        val result = ManualRigSolver.solveToTarget(rig, wrist.id, Vector3(1f, 1f, 0f))
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val solvedRoot = solved.rootJoint!!.position
+        val solvedElbow = solved.joints.single { it.id == elbow.id }.position
+        val solvedWrist = solved.joints.single { it.id == wrist.id }.position
+        assertTrue("elbow should bend toward the pole side", solvedElbow.x > 0.5f)
+        assertEquals(1f, distance(solvedRoot, solvedElbow), 0.0001f)
+        assertEquals(1f, distance(solvedElbow, solvedWrist), 0.0001f)
+        assertTrue(solved.isValid())
     }
 
     @Test
