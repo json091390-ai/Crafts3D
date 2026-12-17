@@ -71,7 +71,7 @@ class ImportedGltfSkinningDecoderTest {
     @Test fun decodesBinarySkinAttributesAndInverseBindMatrices() {
         val decoded = ImportedGltfSkinningDecoder.decode(fixture(), 0, 0, 0)
         assertEquals(9, decoded.positions.size)
-        assertArrayEquals(floatArrayOf(1f,0f,0f, 1f,0f,0f, 1f,0f,0f), decoded.normals)
+        assertArrayEquals(floatArrayOf(1f,0f,0f, 1f,0f,0f, 1f,0f,0f), decoded.normals!!, 0f)
         assertEquals(12, decoded.jointIndices.size)
         assertEquals(12, decoded.jointWeights.size)
         assertEquals(1, decoded.jointCount)
