@@ -418,12 +418,12 @@ class ZipModelImporterTest {
                 putInt(json.size)
                 putInt(0x4E4F534A)
                 put(json)
-                putInt(unknown.size)
-                putInt(0x12345678)
-                put(unknown)
                 putInt(binary.size)
                 putInt(0x004E4942)
                 put(binary)
+                putInt(unknown.size)
+                putInt(0x12345678)
+                put(unknown)
             }.array()
 
         val imported = ZipModelImporter.readDocument(
