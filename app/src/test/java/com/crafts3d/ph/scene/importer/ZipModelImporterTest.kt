@@ -396,4 +396,41 @@ class ZipModelImporterTest {
         assertEquals(0f, importedNormals[2], 0.0002f)
     }
 
+
+    @Test
+    fun importsGlbWhileSkippingUnknownChunkPayload() {
+        val binary = java.nio.ByteBuffer.allocate(36)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f).forEach(::putFloat)
+            }.array()
+        val document = """{"asset":{"version":"2.0"},"buffers":[{"byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}"""
+        val json = document.toByteArray(Charsets.UTF_8).let { raw ->
+            val paddedLength = (raw.size + 3) and 3.inv()
+            ByteArray(paddedLength) { 0x20 }.also { raw.copyInto(it) }
+        }
+        val unknown = byteArrayOf(1, 2, 3, 4)
+        val totalLength = 12 + 8 + json.size + 8 + unknown.size + 8 + binary.size
+        val glb = java.nio.ByteBuffer.allocate(totalLength)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                putInt(0x46546C67)
+                putInt(2)
+                putInt(totalLength)
+                putInt(json.size)
+                putInt(0x4E4F534A)
+                put(json)
+                putInt(unknown.size)
+                putInt(0x12345678)
+                put(unknown)
+                putInt(binary.size)
+                putInt(0x004E4942)
+                put(binary)
+            }.array()
+
+        val imported = ZipModelImporter.readDocument(
+            ByteArrayInputStream(glb), "unknown-chunk.glb"
+        ).single()
+
+        assertEquals(listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f), imported.positions)
+    }
+
 }
