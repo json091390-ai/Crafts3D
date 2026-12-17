@@ -502,7 +502,7 @@ object ZipModelImporter {
                 } else null
                 val indices = if (primitive.has("indices")) {
                     readIndices(primitive.getInt("indices"), accessors, views, buffers)
-                } else (0 until positions.size / 3).toList()
+                } else IntArray(positions.size / 3) { it }
                 require(indices.size % 3 == 0) { "glTF triangle index count is invalid" }
                 // Reserve exact triangle-list capacity up front. Growing boxed Float
                 // lists repeatedly creates avoidable copies and GC pressure on large rigs.
@@ -655,7 +655,7 @@ object ZipModelImporter {
     private fun readTexCoords(
         index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
         buffers: List<ByteArray>
-    ): List<Float> {
+    ): FloatArray {
         require(index in 0 until accessors.length()) { "glTF TEXCOORD_0 accessor is invalid" }
         val accessor = accessors.getJSONObject(index)
         require(accessor.optString("type") == "VEC2" && !accessor.has("sparse")) {
@@ -677,7 +677,7 @@ object ZipModelImporter {
         require(count in 1..2_000_000 && start >= 0L && stride >= componentBytes * 2 &&
             stride % componentBytes == 0) { "glTF TEXCOORD_0 layout is invalid" }
         val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
-        return buildList(count * 2) {
+        return FloatArray(count * 2).also { output ->
             for (vertex in 0 until count) for (channel in 0..1) {
                 val offset = start + vertex.toLong() * stride + channel * componentBytes
                 require(offset >= 0L && offset + componentBytes <= source.size.toLong()) {
@@ -689,7 +689,7 @@ object ZipModelImporter {
                     else -> buffer.getFloat(offset.toInt())
                 }
                 require(value.isFinite()) { "glTF TEXCOORD_0 contains a non-finite value" }
-                add(value)
+                output[vertex * 2 + channel] = value
             }
         }
     }
@@ -901,7 +901,7 @@ object ZipModelImporter {
     private fun readNormals(
         index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
         buffers: List<ByteArray>
-    ): List<Float> {
+    ): FloatArray {
         require(index in 0 until accessors.length()) { "glTF NORMAL accessor is invalid" }
         val accessor = accessors.getJSONObject(index)
         require(accessor.optString("type") == "VEC3") { "glTF NORMAL must be a VEC3 accessor" }
@@ -996,7 +996,7 @@ object ZipModelImporter {
             }
         }
         val buffer = ByteBuffer.wrap(output).order(ByteOrder.LITTLE_ENDIAN)
-        return buildList(count * 3) {
+        return FloatArray(count * 3).also { values ->
             repeat(count) { vertex ->
                 repeat(3) { component ->
                     val offset = vertex * packed + component * componentBytes
@@ -1006,7 +1006,7 @@ object ZipModelImporter {
                         else -> (buffer.getShort(offset).toInt() / 32767f).coerceAtLeast(-1f)
                     }
                     require(value.isFinite()) { "glTF NORMAL contains a non-finite value" }
-                    add(value)
+                    values[vertex * 3 + component] = value
                 }
             }
         }
@@ -1015,7 +1015,7 @@ object ZipModelImporter {
     private fun readAccessor(
         index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
         buffers: List<ByteArray>, expectedComponents: Int, expectedType: Int
-    ): List<Float> {
+    ): FloatArray {
         val accessor = accessors.getJSONObject(index)
         require(accessor.optString("type") == "VEC3" && accessor.optInt("componentType") == expectedType)
         require(!accessor.optBoolean("normalized") && !accessor.has("sparse")) {
@@ -1033,13 +1033,13 @@ object ZipModelImporter {
         require(count in 1..2_000_000 && stride >= expectedComponents * 4 && stride % 4 == 0)
         require(start >= 0L)
         val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
-        val result = ArrayList<Float>(count * expectedComponents)
+        val result = FloatArray(count * expectedComponents)
         for (i in 0 until count) for (component in 0 until expectedComponents) {
             val offset = start + i.toLong() * stride + component * 4L
             require(offset >= 0L && offset + 4L <= source.size.toLong()) {
                 "glTF vertex accessor exceeds its buffer"
             }
-            result += buffer.getFloat(offset.toInt())
+            result[i * expectedComponents + component] = buffer.getFloat(offset.toInt())
         }
         return result
     }
@@ -1047,7 +1047,7 @@ object ZipModelImporter {
     private fun readIndices(
         index: Int, accessors: org.json.JSONArray, views: org.json.JSONArray,
         buffers: List<ByteArray>
-    ): List<Int> {
+    ): IntArray {
         val accessor = accessors.getJSONObject(index)
         require(accessor.optString("type") == "SCALAR" && !accessor.optBoolean("normalized") &&
             !accessor.has("sparse")) { "glTF uses an unsupported index accessor" }
@@ -1064,7 +1064,7 @@ object ZipModelImporter {
         val count = accessor.getInt("count")
         require(count in 1..6_000_000 && stride >= size && start >= 0L)
         val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
-        return (0 until count).map { i ->
+        return IntArray(count) { i ->
             val offset = start + i.toLong() * stride
             require(offset >= 0L && offset + size <= source.size.toLong()) {
                 "glTF index accessor exceeds its buffer"
