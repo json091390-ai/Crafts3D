@@ -62,11 +62,7 @@ data class RigBoneHandle(
     val name: String = "Bone Handle",
     val sourceJointId: String,
     /** World-space control position; it may be offset from the mesh and source bone. */
-    val position: Vector3,
-    /** Follows the source joint until the user starts dragging this control. */
-    val followsSource: Boolean = false,
-    /** World-space offset from the source joint, retained while following. */
-    val sourceOffset: Vector3 = Vector3(0f, 0f, 0f)
+    val position: Vector3
 )
 
 data class ManualRig(
@@ -210,18 +206,7 @@ data class ManualRig(
         if (boneHandles.any { it.sourceJointId == source.id }) return null
         if (joints.any { it.id == id } || ikHandles.any { it.id == id } ||
             poleTargets.any { it.id == id } || boneHandles.any { it.id == id }) return null
-        val handle = RigBoneHandle(
-            id = id,
-            name = name.trim(),
-            sourceJointId = source.id,
-            position = position,
-            followsSource = true,
-            sourceOffset = Vector3(
-                position.x - source.position.x,
-                position.y - source.position.y,
-                position.z - source.position.z
-            )
-        )
+        val handle = RigBoneHandle(id, name.trim(), source.id, position)
         return copy(boneHandles = boneHandles + handle).takeIf { it.isValid() }
     }
 
@@ -430,7 +415,7 @@ object ManualRigValidator {
         ) return false
         if (rig.boneHandles.map { it.sourceJointId }.distinct().size != rig.boneHandles.size) return false
         if (rig.boneHandles.any {
-                it.name.isBlank() || !it.position.isFinite() || !it.sourceOffset.isFinite() ||
+                it.name.isBlank() || !it.position.isFinite() ||
                     it.sourceJointId !in byId || byId[it.sourceJointId]?.role == RigJointRole.ROOT
             }
         ) return false
