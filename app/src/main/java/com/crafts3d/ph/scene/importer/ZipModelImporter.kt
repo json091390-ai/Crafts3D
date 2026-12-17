@@ -398,6 +398,15 @@ object ZipModelImporter {
                 }
             }
         }
+        // Node transforms are immutable during this import. Cache each world matrix
+        // so meshes with multiple primitives do not repeatedly walk the same hierarchy.
+        val nodeWorldMatrixCache = arrayOfNulls<FloatArray>(nodes?.length() ?: 0)
+        fun cachedNodeWorldMatrix(nodeIndex: Int): FloatArray {
+            require(nodeIndex in nodeWorldMatrixCache.indices) { "glTF node index is invalid" }
+            return nodeWorldMatrixCache[nodeIndex] ?: nodeWorldMatrix(
+                nodes ?: error("glTF node array is missing"), nodeParents, nodeIndex
+            ).also { nodeWorldMatrixCache[nodeIndex] = it }
+        }
         val hasSkinReferences = nodes?.let { array ->
             (0 until array.length()).any { array.getJSONObject(it).has("skin") }
         } == true
@@ -525,7 +534,7 @@ object ZipModelImporter {
                     instances.forEach { nodeIndex ->
                         val node = if (nodeIndex >= 0) nodes!!.getJSONObject(nodeIndex) else null
                         val worldMatrix = if (nodeIndex >= 0) {
-                            nodeWorldMatrix(nodes!!, nodeParents, nodeIndex)
+                            cachedNodeWorldMatrix(nodeIndex)
                         } else identityMatrix()
                         val worldPositions = if (nodeIndex >= 0) transformPositions(expanded, worldMatrix) else expanded
                         val instanceName = if (referencingNodes.size > 1 && node != null) {
