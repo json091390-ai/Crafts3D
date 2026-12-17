@@ -283,4 +283,30 @@ class ManualRigSolverTest {
         }
         assertTrue(solved.isValid())
     }
+
+    @Test
+    fun rootRemainsFixedIkAnchorEvenWhenEditorLockIsToggledOff() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val root = base.rootJoint!!
+        val wrist = base.joints.single { it.name == "Wrist" }
+        val unlockedRootRig = base.copy(joints = base.joints.map { joint ->
+            if (joint.id == root.id) joint.copy(locked = false) else joint
+        })
+
+        val result = ManualRigSolver.solveToTarget(
+            unlockedRootRig, wrist.id, Vector3(1.5f, 0.5f, 0f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        assertEquals(root.position, solved.rootJoint!!.position)
+        assertTrue(distance(
+            base.joints.single { it.name == "Shoulder" }.position,
+            solved.joints.single { it.name == "Shoulder" }.position
+        ) > 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
 }
