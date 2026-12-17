@@ -2551,7 +2551,7 @@ class Renderer3D(
             }
         } else {
             (skinnedPositions ?: item.meshPositions)?.let { positions ->
-                val cacheKey = positions + (sourceNormals ?: emptyList())
+                val cacheKey = MeshSourceKey(positions, sourceNormals)
                 val cached = editedMeshes[item.id]
                 if (cached != null && cached.first == cacheKey) cached.second
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
