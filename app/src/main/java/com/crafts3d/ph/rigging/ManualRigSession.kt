@@ -9,6 +9,28 @@ package com.crafts3d.ph.rigging
 class ManualRigSession {
     private val lock = Any()
     private var activeRig: ManualRig? = null
+        set(value) {
+            field = value?.let(::synchronizeFollowingBoneHandles)
+        }
+
+    /**
+     * Keep un-dragged Bone Handles at their source-joint position plus their
+     * captured offset. A dragged handle is independent and is never rewritten.
+     */
+    private fun synchronizeFollowingBoneHandles(rig: ManualRig): ManualRig {
+        if (rig.boneHandles.none { it.followsSource }) return rig
+        val jointsById = rig.joints.associateBy { it.id }
+        val updatedHandles = rig.boneHandles.map { handle ->
+            if (!handle.followsSource) return@map handle
+            val source = jointsById[handle.sourceJointId] ?: return@map handle
+            handle.copy(position = com.crafts3d.ph.scene.Vector3(
+                source.position.x + handle.sourceOffset.x,
+                source.position.y + handle.sourceOffset.y,
+                source.position.z + handle.sourceOffset.z
+            ))
+        }
+        return if (updatedHandles == rig.boneHandles) rig else rig.copy(boneHandles = updatedHandles)
+    }
     private var selectedControlId: String? = null
     private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
@@ -816,7 +838,7 @@ class ManualRigSession {
                 ?: return false
             val updated = solved.copy(
                 boneHandles = solved.boneHandles.map { current ->
-                    if (current.id == handleId) current.copy(position = position) else current
+                    if (current.id == handleId) current.copy(position = position, followsSource = false) else current
                 }
             )
             if (!updated.isValid()) return false

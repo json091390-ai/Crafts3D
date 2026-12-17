@@ -31,6 +31,25 @@ class SceneProjectCodecManualRigTest {
         assertEquals(SceneProjectCodec.CURRENT_SCHEMA_VERSION, JSONObject(encoded).getInt("schemaVersion"))
     }
 
+    @Test fun legacyBoneHandleWithoutFollowMetadataDerivesItsOriginalOffset() {
+        val identity = ProjectIdentity.create("Legacy Bone Handle")
+        val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)
+        val base = ManualRig.create(Vector3())!!.appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(source.id, Vector3(0.25f, 1f, 0f))!!
+        val root = JSONObject(SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig))
+        val handle = root.getJSONObject("manualRig").getJSONArray("boneHandles").getJSONObject(0)
+        handle.remove("followsSource")
+        handle.remove("sourceOffset")
+
+        val decoded = SceneProjectCodec.decode(root.toString())
+        assertNotNull(decoded)
+        val restored = decoded!!.manualRig!!.boneHandles.single()
+        assertTrue(restored.followsSource)
+        assertEquals(Vector3(0.25f, 0f, 0f), restored.sourceOffset)
+        assertEquals(Vector3(0.25f, 1f, 0f), restored.position)
+    }
+
     @Test fun roundTripsExactAffineBindMatricesOnImportedJoints() {
         val identity = ProjectIdentity.create("Affine Rig Persistence")
         val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)

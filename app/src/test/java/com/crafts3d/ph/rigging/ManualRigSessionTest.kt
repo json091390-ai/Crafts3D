@@ -742,4 +742,37 @@ class ManualRigSessionTest {
         assertTrue(updated.isValid())
     }
 
+    @Test
+    fun boneHandleFollowsSourceUntilFirstDragThenRemainsIndependent() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Forearm")!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(
+            source.id, Vector3(0.2f, 1f, 0f), "ForearmHandle"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.moveJoint(source.id, Vector3(0f, 2f, 0f)))
+        var updated = session.snapshot()!!
+        var handle = updated.boneHandles.single()
+        assertTrue(handle.followsSource)
+        assertEquals(Vector3(0.2f, 2f, 0f), handle.position)
+
+        val draggedPosition = Vector3(0.8f, 2f, 0f)
+        assertTrue(session.moveBoneHandle(handle.id, draggedPosition))
+        updated = session.snapshot()!!
+        handle = updated.boneHandles.single()
+        assertFalse(handle.followsSource)
+        assertEquals(draggedPosition, handle.position)
+
+        val currentSource = updated.joints.single { it.id == source.id }
+        assertTrue(session.moveJoint(
+            source.id,
+            Vector3(currentSource.position.x + 0.4f, currentSource.position.y, currentSource.position.z)
+        ))
+        updated = session.snapshot()!!
+        assertEquals(draggedPosition, updated.boneHandles.single().position)
+        assertTrue(updated.isValid())
+    }
 }

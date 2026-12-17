@@ -340,7 +340,9 @@ object SceneProjectCodec {
         val boneHandles = JSONArray().apply {
             rig.boneHandles.forEach { handle ->
                 put(JSONObject().put("id", handle.id).put("name", handle.name)
-                    .put("sourceJointId", handle.sourceJointId).put("position", vectorJson(handle.position)))
+                    .put("sourceJointId", handle.sourceJointId).put("position", vectorJson(handle.position))
+                    .put("followsSource", handle.followsSource)
+                    .put("sourceOffset", vectorJson(handle.sourceOffset)))
             }
         }
         return JSONObject().put("id", rig.id).put("name", rig.name)
@@ -403,7 +405,19 @@ object SceneProjectCodec {
                 id = item.optString("id"),
                 name = item.optString("name"),
                 sourceJointId = item.optString("sourceJointId"),
-                position = readVector(item.optJSONObject("position") ?: return null)
+                position = readVector(item.optJSONObject("position") ?: return null),
+                followsSource = item.optBoolean("followsSource", true),
+                sourceOffset = if (item.has("sourceOffset")) {
+                    readVector(item.optJSONObject("sourceOffset") ?: return null)
+                } else {
+                    val source = joints.firstOrNull { it.id == item.optString("sourceJointId") } ?: return null
+                    val position = readVector(item.optJSONObject("position") ?: return null)
+                    Vector3(
+                        position.x - source.position.x,
+                        position.y - source.position.y,
+                        position.z - source.position.z
+                    )
+                }
             )
         }
         val sceneParentValue = value.opt("sceneObjectParentId")
