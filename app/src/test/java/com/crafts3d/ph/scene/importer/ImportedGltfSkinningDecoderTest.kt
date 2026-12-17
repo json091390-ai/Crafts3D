@@ -12,9 +12,11 @@ import java.util.Base64
 
 class ImportedGltfSkinningDecoderTest {
     private fun fixture(): String {
-        val bytes = ByteBuffer.allocate(36 + 12 + 48 + 64).order(ByteOrder.LITTLE_ENDIAN)
+        val bytes = ByteBuffer.allocate(36 + 36 + 12 + 48 + 64).order(ByteOrder.LITTLE_ENDIAN)
         // Three source positions.
         listOf(0f,0f,0f, 1f,0f,0f, 0f,1f,0f).forEach(bytes::putFloat)
+        // NORMAL: source normals point along +X.
+        repeat(3) { bytes.putFloat(1f); bytes.putFloat(0f); bytes.putFloat(0f) }
         // JOINTS_0: each vertex uses joint 0 for all four slots.
         repeat(12) { bytes.put(0) }
         // WEIGHTS_0: each vertex uses full influence from slot 0.
@@ -29,18 +31,20 @@ class ImportedGltfSkinningDecoderTest {
             .put("buffers", JSONArray().put(JSONObject().put("uri", uri).put("byteLength", bytes.capacity())))
             .put("bufferViews", JSONArray()
                 .put(JSONObject().put("buffer",0).put("byteOffset",0).put("byteLength",36))
-                .put(JSONObject().put("buffer",0).put("byteOffset",36).put("byteLength",12))
-                .put(JSONObject().put("buffer",0).put("byteOffset",48).put("byteLength",48))
-                .put(JSONObject().put("buffer",0).put("byteOffset",96).put("byteLength",64)))
+                .put(JSONObject().put("buffer",0).put("byteOffset",36).put("byteLength",36))
+                .put(JSONObject().put("buffer",0).put("byteOffset",72).put("byteLength",12))
+                .put(JSONObject().put("buffer",0).put("byteOffset",84).put("byteLength",48))
+                .put(JSONObject().put("buffer",0).put("byteOffset",132).put("byteLength",64)))
             .put("accessors", JSONArray()
                 .put(JSONObject().put("bufferView",0).put("componentType",5126).put("count",3).put("type","VEC3"))
-                .put(JSONObject().put("bufferView",1).put("componentType",5121).put("count",3).put("type","VEC4"))
-                .put(JSONObject().put("bufferView",2).put("componentType",5126).put("count",3).put("type","VEC4"))
-                .put(JSONObject().put("bufferView",3).put("componentType",5126).put("count",1).put("type","MAT4")))
+                .put(JSONObject().put("bufferView",1).put("componentType",5126).put("count",3).put("type","VEC3"))
+                .put(JSONObject().put("bufferView",2).put("componentType",5121).put("count",3).put("type","VEC4"))
+                .put(JSONObject().put("bufferView",3).put("componentType",5126).put("count",3).put("type","VEC4"))
+                .put(JSONObject().put("bufferView",4).put("componentType",5126).put("count",1).put("type","MAT4")))
             .put("meshes", JSONArray().put(JSONObject().put("primitives", JSONArray().put(
-                JSONObject().put("attributes", JSONObject().put("POSITION",0).put("JOINTS_0",1).put("WEIGHTS_0",2))
+                JSONObject().put("attributes", JSONObject().put("POSITION",0).put("NORMAL",1).put("JOINTS_0",2).put("WEIGHTS_0",3))
             ))))
-            .put("skins", JSONArray().put(JSONObject().put("joints", JSONArray().put(0)).put("inverseBindMatrices",3)))
+            .put("skins", JSONArray().put(JSONObject().put("joints", JSONArray().put(0)).put("inverseBindMatrices",4)))
         return JSONObject().put("format","crafts3d-gltf-rig-v1").put("gltf",gltf).toString()
     }
 
@@ -67,6 +71,7 @@ class ImportedGltfSkinningDecoderTest {
     @Test fun decodesBinarySkinAttributesAndInverseBindMatrices() {
         val decoded = ImportedGltfSkinningDecoder.decode(fixture(), 0, 0, 0)
         assertEquals(9, decoded.positions.size)
+        assertArrayEquals(floatArrayOf(1f,0f,0f, 1f,0f,0f, 1f,0f,0f), decoded.normals)
         assertEquals(12, decoded.jointIndices.size)
         assertEquals(12, decoded.jointWeights.size)
         assertEquals(1, decoded.jointCount)
