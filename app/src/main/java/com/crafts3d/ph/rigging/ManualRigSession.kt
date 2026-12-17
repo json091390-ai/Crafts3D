@@ -13,7 +13,21 @@ class ManualRigSession {
     private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
 
-    fun snapshot(): ManualRig? = synchronized(lock) { activeRig }
+    fun snapshot(): ManualRig? = synchronized(lock) {
+        val rig = activeRig ?: return@synchronized null
+        val byId = rig.joints.associateBy { it.id }
+        val synchronizedHandles = rig.boneHandles.map { handle ->
+            val source = byId[handle.sourceJointId]
+            if (handle.followsSource && source != null) {
+                handle.copy(position = com.crafts3d.ph.scene.Vector3(
+                    source.position.x + handle.sourceOffset.x,
+                    source.position.y + handle.sourceOffset.y,
+                    source.position.z + handle.sourceOffset.z
+                ))
+            } else handle
+        }
+        rig.copy(boneHandles = synchronizedHandles).also { activeRig = it }
+    }
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
 
@@ -816,7 +830,7 @@ class ManualRigSession {
                 ?: return false
             val updated = solved.copy(
                 boneHandles = solved.boneHandles.map { current ->
-                    if (current.id == handleId) current.copy(position = position) else current
+                    if (current.id == handleId) current.copy(position = position, followsSource = false) else current
                 }
             )
             if (!updated.isValid()) return false
