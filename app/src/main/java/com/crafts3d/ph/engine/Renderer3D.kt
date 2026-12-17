@@ -53,6 +53,7 @@ class Renderer3D(
     private val importedSkinningFailures = HashSet<String>()
     // Built once from the frame's scene snapshot and shared by visible and shadow passes.
     private var frameImportedRigMetadata: Map<String, String> = emptyMap()
+    private val importedRigMetadataByAsset = HashMap<String, String>()
     private val frameValidatedImportedSkins = HashSet<String>()
     private val frameRejectedImportedSkins = HashSet<String>()
     @Volatile private var transformMode = TransformMode.SELECT
@@ -1077,6 +1078,17 @@ class Renderer3D(
                 assetId to metadata
             }
             .toMap()
+        frameImportedRigMetadata.forEach { (assetId, metadata) ->
+            val previousMetadata = importedRigMetadataByAsset.put(assetId, metadata)
+            if (previousMetadata != null && previousMetadata != metadata) {
+                importedRigStructures.remove(assetId)
+                val cachePrefix = "$assetId:"
+                importedSkinningData.keys.removeAll { it.startsWith(cachePrefix) }
+                importedSkinnedPositions.keys.removeAll { it.startsWith(cachePrefix) }
+                importedSkinnedNormals.keys.removeAll { it.startsWith(cachePrefix) }
+                importedSkinningFailures.removeAll { it.startsWith(cachePrefix) }
+            }
+        }
         frameValidatedImportedSkins.clear()
         frameRejectedImportedSkins.clear()
         frameRenderableLights = lightManager.renderableLights(
