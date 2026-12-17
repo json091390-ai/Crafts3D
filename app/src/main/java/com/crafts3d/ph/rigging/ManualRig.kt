@@ -64,7 +64,7 @@ data class RigBoneHandle(
     /** World-space control position; it may be offset from the mesh and source bone. */
     val position: Vector3,
     /** Follows the source joint until the user starts dragging this control. */
-    val followsSource: Boolean = true,
+    val followsSource: Boolean = false,
     /** World-space offset from the source joint, retained while following. */
     val sourceOffset: Vector3 = Vector3(0f, 0f, 0f)
 )
@@ -430,7 +430,7 @@ object ManualRigValidator {
         ) return false
         if (rig.boneHandles.map { it.sourceJointId }.distinct().size != rig.boneHandles.size) return false
         if (rig.boneHandles.any {
-                it.name.isBlank() || !it.position.isFinite() ||
+                it.name.isBlank() || !it.position.isFinite() || !it.sourceOffset.isFinite() ||
                     it.sourceJointId !in byId || byId[it.sourceJointId]?.role == RigJointRole.ROOT
             }
         ) return false
