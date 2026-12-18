@@ -110,11 +110,11 @@ class ManualIkRiggingPanel(
         }, weightParams())
         modes.addView(choice("FK") {
             activeMode = false
-            refreshMode(modes, "IK", "FK", activeMode)
+            refreshMode(modes, activeMode)
             onModeChanged(false)
         }, weightParams())
         body.addView(modes)
-        refreshMode(modes, "IK", "FK", activeMode)
+        refreshMode(modes, activeMode)
         info("IK solves connected chains. FK moves bones directly.")
         heading("RIG SAFETY")
         info("Hip and Pelvis locks are respected by the existing solver. Bone segment lengths remain solver-controlled.")
