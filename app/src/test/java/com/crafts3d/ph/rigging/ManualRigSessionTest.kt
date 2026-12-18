@@ -931,4 +931,24 @@ class ManualRigSessionTest {
         assertTrue(updated.isValid())
     }
 
+
+    @Test
+    fun resetPosePreservesBonesAddedAfterRestPoseWasCaptured() {
+        val initial = rigWithHandle()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(initial))
+        val extended = initial.appendJoint(Vector3(0f, 2f, 0f), "New Bone")!!
+        assertTrue(session.setRig(extended))
+        val newJointId = extended.joints.single { it.name == "New Bone" }.id
+        val moved = extended.joints.single { it.id == initial.endJoints.single().id }
+        assertTrue(session.moveJoint(moved.id, Vector3(1f, 1f, 0f)))
+
+        assertTrue(session.resetToRestPose())
+
+        val restored = session.snapshot()!!
+        assertTrue(restored.joints.any { it.id == newJointId })
+        assertEquals(extended.ikHandles.single().targetJointId, restored.ikHandles.single().targetJointId)
+        assertTrue(restored.isValid())
+    }
+
 }
