@@ -108,7 +108,15 @@ object ManualRigSolver {
             val bendIndex = findBendJointIndex(chain)
             val distalIndex = bendIndex + 1
             val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
-            val polePosition = pole?.position ?: chain[bendIndex].position
+            // Imported rigs carry an immutable bind-pose world matrix for each
+            // joint. Use those positions as the bend-plane reference on every drag
+            // frame; never derive the "rest" plane from the already-solved pose.
+            // For manually-authored rigs without bind matrices, retain the current
+            // authored pose as the best available reference.
+            val restRoot = bindWorldPosition(chain[bendIndex - 1]) ?: chain[bendIndex - 1].position
+            val restKnee = bindWorldPosition(chain[bendIndex]) ?: chain[bendIndex].position
+            val restEnd = bindWorldPosition(chain[distalIndex]) ?: chain[distalIndex].position
+            val polePosition = pole?.position ?: restKnee
             if (distalIndex <= points.lastIndex &&
                 polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
             ) {
@@ -120,8 +128,8 @@ object ManualRigSolver {
                     lengths[bendIndex - 1],
                     lengths[bendIndex],
                     polePosition,
-                    chain[bendIndex - 1].position,
-                    chain[distalIndex].position
+                    restRoot,
+                    restEnd
                 )
             }
         }
@@ -155,6 +163,14 @@ object ManualRigSolver {
             name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
         }
         return elbow ?: chain.lastIndex - 1
+    }
+
+    /** Extracts the translation of an imported bind-pose world matrix. */
+    private fun bindWorldPosition(joint: RigJoint): Vector3? {
+        val matrix = joint.bindWorldMatrix
+        if (matrix.size != 16 || matrix.any { !it.isFinite() }) return null
+        val position = Vector3(matrix[12], matrix[13], matrix[14])
+        return position.takeIf { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
     }
 
     /**
