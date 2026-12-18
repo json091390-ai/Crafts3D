@@ -137,6 +137,9 @@ class FullscreenEditor(
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
     private lateinit var manualRigControls: ScrollView
+    private lateinit var manualIkRiggingPanel: ManualIkRiggingPanel
+    private var manualRigIkMode = true
+    private var manualRigRealtimeUpdate = true
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
     private var rigTouchCaptured = false
     private data class RigHandleDrag(
@@ -592,7 +595,9 @@ class FullscreenEditor(
                                     } else {
                                         // Existing IK Handle continues to drive the IK solver.
                                         val liveHandle = liveRig?.ikHandles?.firstOrNull { it.id == drag.handleId }
-                                        val liveSolve = if (liveRig != null && liveHandle != null) {
+                                        val liveSolve = if (manualRigIkMode && manualRigRealtimeUpdate &&
+                                            liveRig != null && liveHandle != null
+                                        ) {
                                             ManualRigSolver.solve(liveRig, liveHandle.id)
                                         } else null
                                         if (liveSolve != null) {
@@ -659,6 +664,18 @@ class FullscreenEditor(
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
             })
+            // Manual IK Rigging opens the compact control surface for the existing rig session.
+            addView(GlossyIconView(
+                context, GlossyIcon.IK_RIGGING, "Manual IK Rigging", graphicSizeDp = 20f
+            ).apply {
+                setOnClickListener {
+                    manualIkRiggingPanel.visibility =
+                        if (manualIkRiggingPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    if (manualIkRiggingPanel.visibility == View.VISIBLE) {
+                        manualIkRiggingPanel.bringToFront()
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(4) })
             // Rigging System opens the manual-rig controls directly in the 3D viewport.
             addView(GlossyIconView(
                 context, GlossyIcon.GROUP, "Rigging System",
@@ -693,6 +710,31 @@ class FullscreenEditor(
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
+        manualIkRiggingPanel = ManualIkRiggingPanel(
+            context = context,
+            onClose = { manualIkRiggingPanel.visibility = View.GONE },
+            onModeChanged = { enabled ->
+                manualRigIkMode = enabled
+                Toast.makeText(
+                    context,
+                    if (enabled) "IK mode: handle movement solves the selected chain"
+                    else "FK mode: move Bones directly; IK handles will not solve",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onHandleSelected = ::selectManualRigPanelHandle,
+            onLocalAxisChanged = { local -> setAxisMode(!local) },
+            onRealtimeChanged = { manualRigRealtimeUpdate = it },
+            onTestIk = ::runManualIkTest,
+            onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
+            onResetRig = {
+                Toast.makeText(context, "Reset requires a saved rest-pose snapshot; no rig data was changed", Toast.LENGTH_SHORT).show()
+            }
+        ).apply { visibility = View.GONE }
+        addView(manualIkRiggingPanel, LayoutParams(dp(248), LayoutParams.MATCH_PARENT).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(60), dp(12), dp(8))
+        })
         manualRigControls = buildManualRigControls().apply { visibility = View.GONE }
         addView(manualRigControls, manualRigControlsParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
@@ -4247,6 +4289,61 @@ class FullscreenEditor(
     }
 
     /** Floating, functional Manual IK controls for the live 3D viewport. */
+    private fun selectManualRigPanelHandle(kind: String) {
+        val rig = manualRigSession.snapshot()
+        if (rig == null) {
+            Toast.makeText(context, "Create or import a rig first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selectedId = when (kind) {
+            "Foot" -> rig.ikHandles.lastOrNull { handle ->
+                val target = rig.joints.firstOrNull { it.id == handle.targetJointId }?.name.orEmpty().lowercase()
+                target.contains("foot") || target.contains("ankle") || target.contains("toe")
+            }?.id ?: rig.ikHandles.lastOrNull()?.id
+            "Knee" -> rig.boneHandles.firstOrNull { handle ->
+                val source = rig.joints.firstOrNull { it.id == handle.sourceJointId }?.name.orEmpty().lowercase()
+                source.contains("knee") || source.contains("calf") || source.contains("shin") || source.contains("lowerleg")
+            }?.id
+            else -> rig.poleTargets.lastOrNull()?.id
+        }
+        if (selectedId == null || !manualRigSession.select(selectedId)) {
+            Toast.makeText(context, "No $kind control exists yet. Select or create that control in Rigging System first.", Toast.LENGTH_SHORT).show()
+        } else {
+            renderer.setManualRigOverlay(manualRigSession.snapshot(), selectedId)
+            glView.requestRender()
+            Toast.makeText(context, "$kind control selected", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun runManualIkTest() {
+        val rig = manualRigSession.snapshot()
+        if (rig == null) {
+            Toast.makeText(context, "Create or import a rig first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selectedId = manualRigSession.selectedId()
+        val ikHandle = rig.ikHandles.firstOrNull { it.id == selectedId } ?: rig.ikHandles.lastOrNull()
+        val boneHandle = rig.boneHandles.firstOrNull { it.id == selectedId }
+        val solved = when {
+            ikHandle != null -> ManualRigSolver.solve(rig, ikHandle.id)
+            boneHandle != null -> ManualRigSolver.solveToTarget(rig, boneHandle.sourceJointId, boneHandle.position)
+            else -> null
+        }
+        if (solved == null) {
+            Toast.makeText(context, "Select an IK Handle or Bone Handle first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        manualRigSession.setRig(solved.rig)
+        applyManualRigSkinning(solved.rig)
+        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+        glView.requestRender()
+        Toast.makeText(
+            context,
+            if (solved.reachedTarget) "IK test complete" else "IK test complete — target is out of reach",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun buildManualRigControls(): ScrollView {
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
