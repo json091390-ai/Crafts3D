@@ -812,18 +812,32 @@ class FullscreenEditor(
                 val rig = manualRigSession.snapshot()
                 val selectedJointId = manualRigSession.selectedId()
                 val selectedJoint = rig?.joints?.firstOrNull { it.id == selectedJointId }
-                val applied = selectedJoint != null &&
-                    manualRigSession.setJointConstraints(selectedJoint.id, constraints)
+                val started = selectedJoint != null && manualRigSession.beginEditTransaction()
+                val applied = started && manualRigSession.setJointConstraints(selectedJoint!!.id, constraints)
                 if (applied) {
+                    manualRigSession.commitEditTransaction()
                     val updatedRig = manualRigSession.snapshot()
                     if (updatedRig != null) {
                         renderer.setManualRigOverlay(updatedRig, manualRigSession.selectedId())
                         refreshManualRigTransformInspector(updatedRig)
                         glView.requestRender()
                     }
-                    Toast.makeText(context, "Joint limits updated", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Joint limits updated — Undo available", Toast.LENGTH_SHORT).show()
+                } else if (started) {
+                    manualRigSession.cancelEditTransaction()
                 }
                 applied
+            },
+            onGetJointConstraints = {
+                val rig = manualRigSession.snapshot()
+                val selectedJointId = manualRigSession.selectedId()
+                rig?.joints?.firstOrNull { it.id == selectedJointId }?.constraints
+            },
+            onOpenTransformInspector = {
+                refreshManualRigTransformInspector()
+                transformInspector.visibility = View.VISIBLE
+                transformInspector.bringToFront()
+                transformInspector.refresh()
             },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
