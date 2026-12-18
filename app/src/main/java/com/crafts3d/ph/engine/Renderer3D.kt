@@ -44,6 +44,12 @@ class Renderer3D(
 ) : GLSurfaceView.Renderer {
     @Volatile private var manualRigOverlay: ManualRig? = null
     @Volatile private var selectedRigJointId: String? = null
+    @Volatile private var boneHandleControllerSizePx = ManualRigVisuals.BONE_HANDLE_VISIBLE_SIZE_DP
+
+    /** Sets the visible square controller size in physical viewport pixels. */
+    fun setBoneHandleControllerSizePx(sizePx: Float) {
+        if (sizePx.isFinite() && sizePx > 0f) boneHandleControllerSizePx = sizePx
+    }
     // Imported glTF skin payloads are decoded once; only the pose-dependent vertex
     // positions are refreshed when the immutable ManualRig snapshot changes.
     private val importedRigStructures = HashMap<String, ImportedGltfRigStructure>()
@@ -2095,9 +2101,26 @@ class Renderer3D(
             cameraState.distance * kotlin.math.tan(fovRadians) * ManualRigVisuals.JOINT_DIAMETER_PX /
                 frameHeight.coerceAtLeast(1)
             ).toFloat().coerceAtLeast(0.0001f)
+        val cameraYaw = Math.toRadians(cameraState.yaw.toDouble()).toFloat()
+        val cameraPitch = Math.toRadians(cameraState.pitch.toDouble()).toFloat()
+        val cameraRight = com.crafts3d.ph.scene.Vector3(
+            kotlin.math.cos(cameraYaw), 0f, -kotlin.math.sin(cameraYaw)
+        )
+        val cameraUp = com.crafts3d.ph.scene.Vector3(
+            -kotlin.math.sin(cameraPitch) * kotlin.math.sin(cameraYaw),
+            kotlin.math.cos(cameraPitch),
+            -kotlin.math.sin(cameraPitch) * kotlin.math.cos(cameraYaw)
+        )
+        val boneHandleHalfWidth = (
+            cameraState.distance * kotlin.math.tan(fovRadians) * boneHandleControllerSizePx /
+                frameHeight.coerceAtLeast(1) * 0.5f
+            ).toFloat().coerceAtLeast(0.0001f)
         val geometry = ManualRigOverlayGeometryBuilder.build(
             rig = rig,
-            jointRadius = radius
+            jointRadius = radius,
+            boneHandleHalfWidth = boneHandleHalfWidth,
+            cameraRight = cameraRight,
+            cameraUp = cameraUp
         )
         val lineColors = FloatArray(geometry.hierarchyLinePositions.size) { index ->
             when (index % 3) {
@@ -2165,11 +2188,12 @@ class Renderer3D(
                     else -> android.graphics.Color.blue(color) / 255f
                 }
             }
+            GLES30.glLineWidth(if (handle.jointId == selectedRigJointId) 4f else 3f)
             drawGeometry(
                 floatBuffer(handle.positions),
                 floatBuffer(colors),
                 handle.positions.size / 3,
-                GLES30.GL_TRIANGLES
+                GLES30.GL_LINES
             )
         }
         GLES30.glLineWidth(1f)
