@@ -4355,7 +4355,10 @@ class FullscreenEditor(
             return
         }
         val selectedId = manualRigSession.selectedId()
-        val ikHandle = rig.ikHandles.firstOrNull { it.id == selectedId } ?: rig.ikHandles.lastOrNull()
+        val selectedPole = rig.poleTargets.firstOrNull { it.id == selectedId }
+        val ikHandle = rig.ikHandles.firstOrNull { it.id == selectedId }
+            ?: selectedPole?.let { pole -> rig.ikHandles.lastOrNull { it.targetJointId == pole.targetJointId } }
+            ?: rig.ikHandles.lastOrNull()
         val boneHandle = rig.boneHandles.firstOrNull { it.id == selectedId }
         val solved = when {
             ikHandle != null -> ManualRigSolver.solve(rig, ikHandle.id)
