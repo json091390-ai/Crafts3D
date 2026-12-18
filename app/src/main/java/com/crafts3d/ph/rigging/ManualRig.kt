@@ -94,6 +94,26 @@ data class ManualRig(
         }
 
     /**
+     * Returns one complete connected chain from its Root through the requested End joint.
+     * Branches are resolved by stable joint IDs; unrelated sibling branches are excluded.
+     */
+    fun chainToEndpoint(endpointJointId: String): List<RigJoint>? {
+        if (endpointJointId.isBlank() || !isValid()) return null
+        val byId = joints.associateBy { it.id }
+        val endpoint = byId[endpointJointId]?.takeIf { it.role == RigJointRole.END } ?: return null
+        val chain = mutableListOf<RigJoint>()
+        val visited = mutableSetOf<String>()
+        var current: RigJoint? = endpoint
+        while (current != null) {
+            if (!visited.add(current.id)) return null
+            chain.add(current)
+            current = current.parentJointId?.let(byId::get)
+        }
+        chain.reverse()
+        return chain.takeIf { it.size >= 2 && it.first().role == RigJointRole.ROOT }
+    }
+
+    /**
      * Appends to the current chain tip. The former End becomes Middle and the new
      * joint becomes End, producing an implicit parent-child hierarchy line.
      */
