@@ -291,7 +291,7 @@ object ManualRigSolver {
     private fun replaceChain(
         rig: ManualRig,
         chain: List<RigJoint>,
-        points: List<Vector3>
+        points: MutableList<Vector3>
     ): ManualRig? {
         // Apply rotational constraints to the actual chain geometry, not just
         // the stored Euler values. Each interior joint owns its outgoing segment:
