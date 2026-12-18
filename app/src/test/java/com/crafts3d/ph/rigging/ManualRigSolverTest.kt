@@ -930,4 +930,57 @@ class ManualRigSolverTest {
         assertEquals(knee.position.y, pole.y, 0.0001f)
         assertEquals(knee.position.z, pole.z, 0.0001f)
     }
+
+    @Test
+    fun poleTargetRotatesEveryIntermediateJointInMultiJointChainWithoutChangingLengths() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f), rootName = "Segment Root")!!
+            .appendJoint(Vector3(0.2f, 1f, 0f), "Segment 1")!!
+            .appendJoint(Vector3(0.4f, 2f, 0f), "Segment 2")!!
+            .appendJoint(Vector3(0.2f, 3f, 0f), "Segment 3")!!
+            .appendJoint(Vector3(0f, 4f, 0f), "Segment End")!!
+        val end = base.endJoints.single()
+        val target = Vector3(0.4f, 3.5f, 0f)
+        val originalLengths = base.joints.zipWithNext().map { (a, b) ->
+            distance(a.position, b.position)
+        }
+
+        fun solveWithPole(z: Float): ManualRig {
+            val rig = base.copy(poleTargets = listOf(
+                RigPoleTarget(targetJointId = end.id, position = Vector3(0f, 2f, z))
+            ))
+            return ManualRigSolver.solveToTarget(rig, end.id, target)?.rig
+                ?: error("multi-joint pole solve should succeed")
+        }
+
+        val positivePole = solveWithPole(3f)
+        val negativePole = solveWithPole(-3f)
+        val positivePositions = positivePole.joints.associate { it.id to it.position }
+        val negativePositions = negativePole.joints.associate { it.id to it.position }
+
+        assertEquals(base.rootJoint!!.position, positivePole.rootJoint!!.position)
+        assertEquals(base.rootJoint!!.position, negativePole.rootJoint!!.position)
+        assertEquals(
+            positivePositions.getValue(end.id),
+            negativePositions.getValue(end.id)
+        )
+        base.joints.drop(1).dropLast(1).forEach { joint ->
+            assertTrue(
+                "every intermediate joint must respond to the positive pole: ${joint.name}",
+                positivePositions.getValue(joint.id).z > 0.05f
+            )
+            assertTrue(
+                "opposite pole must select the opposite bend plane: ${joint.name}",
+                negativePositions.getValue(joint.id).z < -0.05f
+            )
+        }
+        positivePole.joints.zipWithNext().forEachIndexed { index, (a, b) ->
+            assertEquals(originalLengths[index], distance(a.position, b.position), 0.0003f)
+        }
+        negativePole.joints.zipWithNext().forEachIndexed { index, (a, b) ->
+            assertEquals(originalLengths[index], distance(a.position, b.position), 0.0003f)
+        }
+        assertTrue(positivePole.isValid())
+        assertTrue(negativePole.isValid())
+    }
+
 }
