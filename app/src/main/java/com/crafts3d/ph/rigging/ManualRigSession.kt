@@ -21,6 +21,8 @@ class ManualRigSession {
     private val mirrorJointPairs = linkedMapOf<String, String>()
     private var liveMirrorEnabled = false
     private var liveMirrorCenterX = 0f
+    /** Pose editing is isolated from structural Bone Edit Mode. */
+    private var poseMode = false
 
     /**
      * Returns a coherent rig snapshot. Bone Handles marked as following are placed
@@ -44,6 +46,20 @@ class ManualRigSession {
     }
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
+
+    /** Switch between structural rig editing and non-destructive pose editing. */
+    fun setPoseMode(enabled: Boolean): Boolean {
+        val changed = synchronized(lock) {
+            if (activeRig == null) return false
+            if (poseMode == enabled) return@synchronized false
+            poseMode = enabled
+            true
+        }
+        if (changed) notifyListeners()
+        return synchronized(lock) { activeRig != null }
+    }
+
+    fun isPoseMode(): Boolean = synchronized(lock) { poseMode }
 
     /** Begin one user gesture so many pointer-move updates become a single Undo step. */
     fun beginEditTransaction(): Boolean = synchronized(lock) {
@@ -241,6 +257,27 @@ class ManualRigSession {
         return changed
     }
 
+    /**
+     * Restore one selected Bone to its captured rest transform as a single undoable
+     * pose operation. Descendants follow the restored parent transform; the rig's
+     * topology, constraints, controls, and immutable rest snapshot remain untouched.
+     */
+    fun resetSelectedJointToRestPose(jointId: String): Boolean {
+        val transforms = synchronized(lock) {
+            if (!poseMode) return false
+            val current = activeRig ?: return false
+            val rest = restPoseRig ?: return false
+            if (current.id != rest.id) return false
+            val currentJoint = current.joints.firstOrNull { it.id == jointId } ?: return false
+            val restJoint = rest.joints.firstOrNull { it.id == jointId } ?: return false
+            listOf(restJoint.position, restJoint.rotation, restJoint.scale)
+        }
+        if (!beginEditTransaction()) return false
+        val applied = setJointTransform(jointId, transforms[0], transforms[1], transforms[2])
+        if (applied) commitEditTransaction() else cancelEditTransaction()
+        return applied
+    }
+
     /** Current multi-selection of Bones, including independent Root Bones, in stable selection order. */
     fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
 
@@ -285,6 +322,7 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val previousRigId = activeRig?.id
             if (previousRigId != rig?.id) {
+                poseMode = false
                 editUndoHistory.clear()
                 editRedoHistory.clear()
                 pendingEditBefore = null
