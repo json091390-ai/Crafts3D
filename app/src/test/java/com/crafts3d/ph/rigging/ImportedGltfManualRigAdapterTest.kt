@@ -5,8 +5,17 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.json.JSONObject
+import com.crafts3d.ph.scene.Vector3
+import kotlin.math.sqrt
 
 class ImportedGltfManualRigAdapterTest {
+    private fun distance(a: Vector3, b: Vector3): Float {
+        val x = a.x - b.x
+        val y = a.y - b.y
+        val z = a.z - b.z
+        return sqrt(x * x + y * y + z * z)
+    }
+
     private fun structure(): ImportedGltfRigStructure {
         val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
             "gltf",
@@ -171,6 +180,137 @@ class ImportedGltfManualRigAdapterTest {
         assertEquals(0.7071068f, child.bindWorldMatrix[1], 0.0002f)
         assertEquals(-1.4142135f, child.bindWorldMatrix[4], 0.0002f)
         assertEquals(0.7071068f, child.bindWorldMatrix[5], 0.0002f)
+    }
+
+
+    @Test
+    fun importedStraightHumanoidLegsUseCharacterForwardAfterYawThroughBoneHandleDrag() {
+        val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
+            "gltf",
+            JSONObject(
+                """{
+                  "asset":{"version":"2.0"},
+                  "nodes":[
+                    {"name":"Bip001 Pelvis","rotation":[0,0.7071068,0,0.7071068],"children":[1,5]},
+                    {"name":"Bip001 L Hip","translation":[-0.2,1.8,0],"children":[2]},
+                    {"name":"Bip001 L UpLeg","translation":[0,-0.8,0],"children":[3]},
+                    {"name":"Bip001 L Knee","translation":[0,-1,0],"children":[4]},
+                    {"name":"Bip001 L Foot","translation":[0,-1,0]},
+                    {"name":"Bip001 R Hip","translation":[0.2,1.8,0],"children":[6]},
+                    {"name":"Bip001 R UpLeg","translation":[0,-0.8,0],"children":[7]},
+                    {"name":"Bip001 R Knee","translation":[0,-1,0],"children":[8]},
+                    {"name":"Bip001 R Foot","translation":[0,-1,0]}
+                  ],
+                  "skins":[{"name":"Humanoid","joints":[0,1,2,3,4,5,6,7,8],"skeleton":0}]
+                }"""
+            )
+        )
+        val rig = ImportedGltfManualRigAdapter.toManualRig(
+            ImportedGltfRigDecoder.decode(wrapper.toString()), 0, "yawed-humanoid"
+        )
+        assertTrue(rig.isValid())
+        val pelvis = rig.rootJoint!!
+        assertTrue("imported pelvis remains locked", pelvis.locked)
+        val forward = Vector3(1f, 0f, 0f) // glTF +Z after the pelvis' +90-degree Y rotation.
+        var withHandles = rig
+        listOf("L", "R").forEach { side ->
+            val foot = withHandles.joints.single { it.name == "Bip001 ${side} Foot" }
+            withHandles = withHandles.createBoneHandleForJoint(
+                foot.id, foot.position, "${side} Foot Handle"
+            )!!
+        }
+
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandles))
+        listOf("L", "R").forEachIndexed { index, side ->
+            val before = session.snapshot()!!
+            val foot = before.joints.single { it.name == "Bip001 ${side} Foot" }
+            val handle = before.boneHandles.single { it.sourceJointId == foot.id }
+            val hipBefore = before.joints.single { it.name == "Bip001 ${side} Hip" }.position
+            val otherSide = if (side == "L") "R" else "L"
+            val otherSideBefore = before.joints.filter { it.name.startsWith("Bip001 ${otherSide} ") }
+                .associate { it.id to it.position }
+            // Move the handle sideways in opposite directions for the two legs.
+            // The knee must retain the character-forward bend plane, not flip
+            // behind the character as the gizmo moves laterally.
+            val target = Vector3(
+                foot.position.x + if (index == 0) 0.24f else -0.24f,
+                foot.position.y + 0.28f,
+                foot.position.z + if (index == 0) 0.3f else -0.3f
+            )
+            assertTrue("${side} imported foot handle must move", session.moveBoneHandle(handle.id, target))
+            val solved = session.snapshot()!!
+            otherSideBefore.forEach { (jointId, position) ->
+                assertEquals("${side} drag must not move the opposite leg joint $jointId",
+                    position, solved.joints.single { it.id == jointId }.position)
+            }
+            assertEquals(
+                "${side} foot drag must keep its hip socket anchored to the locked pelvis",
+                hipBefore,
+                solved.joints.single { it.name == "Bip001 ${side} Hip" }.position
+            )
+            val thigh = solved.joints.single { it.name == "Bip001 ${side} UpLeg" }.position
+            val knee = solved.joints.single { it.name == "Bip001 ${side} Knee" }.position
+            val solvedFoot = solved.joints.single { it.name == "Bip001 ${side} Foot" }.position
+            val midpoint = Vector3(
+                (thigh.x + solvedFoot.x) * 0.5f,
+                (thigh.y + solvedFoot.y) * 0.5f,
+                (thigh.z + solvedFoot.z) * 0.5f
+            )
+            val forwardBend = (knee.x - midpoint.x) * forward.x +
+                (knee.y - midpoint.y) * forward.y + (knee.z - midpoint.z) * forward.z
+            assertTrue(
+                "${side} knee must bend toward the imported character forward axis: knee=$knee midpoint=$midpoint",
+                forwardBend > 0f
+            )
+            assertEquals("locked pelvis position must remain fixed", pelvis.position, solved.rootJoint!!.position)
+            assertEquals(
+                distance(before.joints.single { it.name == "Bip001 ${side} UpLeg" }.position,
+                    before.joints.single { it.name == "Bip001 ${side} Knee" }.position),
+                distance(thigh, knee), 0.0002f
+            )
+            assertEquals(
+                distance(before.joints.single { it.name == "Bip001 ${side} Knee" }.position, foot.position),
+                distance(knee, solvedFoot), 0.0002f
+            )
+            assertTrue(solved.isValid())
+
+            // A second drag in the opposite lateral direction must keep the
+            // original bind-pose bend plane; it must not accumulate a flipped
+            // pole direction from the first solved pose.
+            val secondTarget = Vector3(
+                solvedFoot.x + if (index == 0) -0.38f else 0.38f,
+                solvedFoot.y + 0.12f,
+                solvedFoot.z + if (index == 0) -0.28f else 0.28f
+            )
+            assertTrue(
+                "${side} repeated opposite-side handle drag must remain solvable",
+                session.moveBoneHandle(handle.id, secondTarget)
+            )
+            val repeated = session.snapshot()!!
+            val repeatedThigh = repeated.joints.single { it.name == "Bip001 ${side} UpLeg" }.position
+            val repeatedKnee = repeated.joints.single { it.name == "Bip001 ${side} Knee" }.position
+            val repeatedFoot = repeated.joints.single { it.name == "Bip001 ${side} Foot" }.position
+            val repeatedMidpoint = Vector3(
+                (repeatedThigh.x + repeatedFoot.x) * 0.5f,
+                (repeatedThigh.y + repeatedFoot.y) * 0.5f,
+                (repeatedThigh.z + repeatedFoot.z) * 0.5f
+            )
+            val repeatedForwardBend = (repeatedKnee.x - repeatedMidpoint.x) * forward.x +
+                (repeatedKnee.y - repeatedMidpoint.y) * forward.y +
+                (repeatedKnee.z - repeatedMidpoint.z) * forward.z
+            assertTrue(
+                "${side} knee must retain bind-forward bend after repeated lateral drag",
+                repeatedForwardBend > 0f
+            )
+            assertEquals(
+                "${side} repeated drag must keep hip socket anchored",
+                hipBefore,
+                repeated.joints.single { it.name == "Bip001 ${side} Hip" }.position
+            )
+            assertEquals(pelvis.position, repeated.rootJoint!!.position)
+            assertTrue(repeated.isValid())
+        }
     }
 
 }

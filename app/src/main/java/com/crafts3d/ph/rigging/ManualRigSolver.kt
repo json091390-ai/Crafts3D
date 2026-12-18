@@ -60,7 +60,22 @@ object ManualRigSolver {
         val lockedAnchorIndex = ancestryChain.indexOfLast { it.locked }
         val branchingAnchorIndex = ancestryChain.dropLast(1)
             .indexOfLast { (childCounts[it.id] ?: 0) > 1 }
-        val anchorIndex = maxOf(lockedAnchorIndex, branchingAnchorIndex)
+        // Manual rigs use their root as the movable-chain anchor even though
+        // roots are locked by default. Imported rigs carry immutable bind matrices:
+        // when an imported pelvis is also the branching anchor, pin the first
+        // child socket (hip/shoulder) so FABRIK cannot slide that socket.
+        // Explicit locks deeper in the selected chain always remain hard anchors.
+        val branchingJoint = ancestryChain.getOrNull(branchingAnchorIndex)
+        val importedLockedBranch = branchingAnchorIndex >= 0 &&
+            lockedAnchorIndex == branchingAnchorIndex &&
+            branchingJoint?.bindWorldMatrix?.size == 16
+        val anchorIndex = when {
+            importedLockedBranch -> branchingAnchorIndex + 1
+            lockedAnchorIndex > branchingAnchorIndex -> lockedAnchorIndex
+            branchingAnchorIndex >= 0 -> branchingAnchorIndex
+            lockedAnchorIndex >= 0 -> lockedAnchorIndex
+            else -> 0
+        }
         val chain = ancestryChain.drop(anchorIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
@@ -98,23 +113,39 @@ object ManualRigSolver {
         // side of the root/end axis using the law of cosines. This preserves
         // both segment lengths exactly and avoids FABRIK's arbitrary bend plane.
         if (chain.size >= 3) {
-            val elbowIndex = points.lastIndex - 1
-            // Use an authored pole target when present. Otherwise retain the
-            // imported/rest-pose bend side of the actual knee/elbow. Letting FABRIK
-            // choose an unconstrained plane can mirror left/right limbs unpredictably
-            // when the handle travels upward or crosses a near-straight pose.
+            // Imported humanoid rigs often continue past the ankle/hand into foot,
+            // toe, finger, twist, or helper joints. The previous lastIndex - 1
+            // assumption could therefore treat an ankle/toe helper as the knee,
+            // producing a spider-like leg when the Foot Bone Handle moved.
+            // Prefer an explicitly named anatomical bend joint and solve its
+            // immediate two-bone segment (thigh -> knee -> ankle). Keep the
+            // generic last-intermediate fallback for unnamed/non-humanoid chains.
+            val bendIndex = findBendJointIndex(chain)
+            val distalIndex = bendIndex + 1
             val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
-            val polePosition = pole?.position ?: chain[elbowIndex].position
-            if (polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()) {
-                val upperArmStartIndex = elbowIndex - 1
+            // Imported rigs carry an immutable bind-pose world matrix for each
+            // joint. Use those positions as the bend-plane reference on every drag
+            // frame; never derive the "rest" plane from the already-solved pose.
+            // For manually-authored rigs without bind matrices, retain the current
+            // authored pose as the best available reference.
+            val restRoot = bindWorldPosition(chain[bendIndex - 1]) ?: chain[bendIndex - 1].position
+            val restKnee = bindWorldPosition(chain[bendIndex]) ?: chain[bendIndex].position
+            val restEnd = bindWorldPosition(chain[distalIndex]) ?: chain[distalIndex].position
+            val polePosition = pole?.position ?: restKnee
+            if (distalIndex <= points.lastIndex &&
+                polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
+            ) {
                 applyTwoBonePole(
                     points,
-                    upperArmStartIndex,
-                    elbowIndex,
-                    points.lastIndex,
-                    lengths[elbowIndex - 1],
-                    lengths[elbowIndex],
-                    polePosition
+                    bendIndex - 1,
+                    bendIndex,
+                    distalIndex,
+                    lengths[bendIndex - 1],
+                    lengths[bendIndex],
+                    polePosition,
+                    restRoot,
+                    restEnd,
+                    chain[bendIndex].bindWorldMatrix
                 )
             }
         }
@@ -122,6 +153,80 @@ object ManualRigSolver {
         val updated = replaceChain(rig, chain, points) ?: return null
         return Result(updated, requestedDistance < maximumStableReach &&
             distance(points.last(), target) <= tolerance, iterations)
+    }
+
+    /**
+     * Finds the anatomical hinge in a humanoid ancestry chain. glTF assets use
+     * several naming conventions (Knee, LeftLeg, LowerLeg, Calf, Shin, Elbow,
+     * ForeArm); matching is deliberately conservative so UpperLeg/Thigh and
+     * Foot/Toe helpers are never mistaken for the knee.
+     */
+    private fun findBendJointIndex(chain: List<RigJoint>): Int {
+        fun normalizedName(joint: RigJoint): String =
+            joint.name.lowercase().filter { it.isLetterOrDigit() }
+
+        val interior = 1 until chain.lastIndex
+        val knee = interior.firstOrNull { index ->
+            val name = normalizedName(chain[index])
+            name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+                name.contains("lowerleg") || name == "leg" || name.endsWith("leg") &&
+                !name.contains("upperleg") && !name.contains("upleg")
+        }
+        if (knee != null) return knee
+
+        val elbow = interior.firstOrNull { index ->
+            val name = normalizedName(chain[index])
+            name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
+        }
+        if (elbow != null) return elbow
+
+        // Some imported humanoid assets (including Bip001-style rigs) use only
+        // numbered node names. In those chains, do not assume the last interior
+        // joint is the knee: the ancestry may continue through ankle, foot and toe
+        // helpers. The anatomical hinge is normally the joint bounded by the two
+        // longest adjacent limb segments. Maximize the shorter adjacent length so
+        // short ankle/foot/toe links cannot steal the knee slot.
+        return interior.maxByOrNull { index ->
+            minOf(
+                distance(chain[index - 1].position, chain[index].position),
+                distance(chain[index].position, chain[index + 1].position)
+            )
+        } ?: chain.lastIndex - 1
+    }
+
+    /** Extracts the translation of an imported bind-pose world matrix. */
+    private fun bindWorldPosition(joint: RigJoint): Vector3? {
+        val matrix = joint.bindWorldMatrix
+        if (matrix.size != 16 || matrix.any { !it.isFinite() }) return null
+        val position = Vector3(matrix[12], matrix[13], matrix[14])
+        return position.takeIf { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
+    }
+
+    /**
+     * Finds a stable forward direction when the bind-pose knee is exactly
+     * collinear with the thigh/ankle axis. glTF bind matrices are column-major;
+     * their +Z basis is preferred, followed by +X and +Y if an axis is parallel
+     * to the limb. The final world +Z fallback preserves the editor convention
+     * for manually-authored rigs that have no imported orientation matrix.
+     */
+    private fun preferredBindForward(restAxis: Vector3, bindWorldMatrix: List<Float>): Vector3? {
+        val basis = if (bindWorldMatrix.size == 16 && bindWorldMatrix.all { it.isFinite() }) {
+            listOf(
+                Vector3(bindWorldMatrix[8], bindWorldMatrix[9], bindWorldMatrix[10]),
+                Vector3(bindWorldMatrix[0], bindWorldMatrix[1], bindWorldMatrix[2]),
+                Vector3(bindWorldMatrix[4], bindWorldMatrix[5], bindWorldMatrix[6])
+            )
+        } else {
+            emptyList()
+        }
+        val candidates = basis + listOf(
+            Vector3(0f, 0f, 1f),
+            Vector3(1f, 0f, 0f),
+            Vector3(0f, 1f, 0f)
+        )
+        return candidates.firstNotNullOfOrNull { candidate ->
+            normalized(subtract(candidate, scale(restAxis, dot(candidate, restAxis))))
+        }
     }
 
     /**
@@ -135,7 +240,10 @@ object ManualRigSolver {
         endIndex: Int,
         firstLength: Float,
         secondLength: Float,
-        polePosition: Vector3
+        polePosition: Vector3,
+        restRoot: Vector3,
+        restEnd: Vector3,
+        bendBindWorldMatrix: List<Float>
     ) {
         val root = points[rootIndex]
         val end = points[endIndex]
@@ -147,9 +255,36 @@ object ManualRigSolver {
             endDistance * endDistance) / (2f * endDistance)).coerceIn(0f, firstLength)
         val radius = sqrt((firstLength * firstLength - along * along).coerceAtLeast(0f))
         if (radius <= 1e-6f) return
-        val poleOffset = subtract(polePosition, root)
-        val poleProjection = subtract(poleOffset, scale(axis, dot(poleOffset, axis)))
-        val poleDirection = normalized(poleProjection) ?: return
+
+        // Derive the preferred bend side from the authored rest pose, not from
+        // the FABRIK-updated root/end axis. The latter can rotate as the handle
+        // moves sideways and make the projected pole cross to the opposite side.
+        val restAxis = normalized(subtract(restEnd, restRoot)) ?: return
+        val restOffset = subtract(polePosition, restRoot)
+        val restProjection = subtract(restOffset, scale(restAxis, dot(restOffset, restAxis)))
+        // A perfectly straight imported leg has no positional knee offset from
+        // which to infer a bend side. In that singular bind pose, use the knee
+        // joint's imported local-forward basis (transformed into world space).
+        // This keeps the fallback aligned when the character itself is rotated,
+        // instead of silently accepting FABRIK's arbitrary bend plane.
+        val restDirection = normalized(restProjection)
+            ?: preferredBindForward(restAxis, bendBindWorldMatrix)
+            ?: return
+
+        // Preserve the authored bend plane as a plane, rather than repeatedly
+        // projecting a world-space knee vector onto a changing axis. A projection
+        // can become unstable when the handle swings the limb close to the authored
+        // bend vector. The rest-plane normal gives us a stable signed frame.
+        val restPlaneNormal = normalized(cross(restAxis, restDirection)) ?: return
+        var poleDirection = normalized(cross(restPlaneNormal, axis))
+            ?: normalized(subtract(restDirection, scale(axis, dot(restDirection, axis))))
+            ?: return
+        // Keep the same signed half-plane as the authored knee. This is important
+        // for mirrored left/right legs: both must bend toward their own rest-pose
+        // forward side, not choose a side from the current handle direction.
+        if (dot(poleDirection, restDirection) < 0f) {
+            poleDirection = scale(poleDirection, -1f)
+        }
         points[elbowIndex] = add(add(root, scale(axis, along)), scale(poleDirection, radius))
     }
 

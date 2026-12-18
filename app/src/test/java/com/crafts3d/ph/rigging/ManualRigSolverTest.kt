@@ -444,4 +444,349 @@ class ManualRigSolverTest {
         assertTrue(solved.isValid())
     }
 
+
+    @Test
+    fun namedHumanoidKneeKeepsForwardBendWhenFootHandleMovesSideways() {
+        fun makeLeg(side: String, hipX: Float): ManualRig {
+            val root = ManualRig.create(Vector3(hipX, 2f, 0f), "$side Hips")!!
+            val thighRig = root.appendJoint(Vector3(hipX, 1f, 0f), "$side UpLeg")!!
+            val thigh = thighRig.joints.single { it.name == "$side UpLeg" }
+            val kneeRig = thighRig.appendJointTo(
+                thigh.id, Vector3(hipX, 0.1f, 0.3f), "$side Leg"
+            )!!
+            val knee = kneeRig.joints.single { it.name == "$side Leg" }
+            return kneeRig.appendJointTo(
+                knee.id, Vector3(hipX, -1f, 0f), "$side Foot"
+            )!!
+        }
+
+        val left = makeLeg("Left", -0.2f)
+        val right = makeLeg("Right", 0.2f)
+        listOf(left, right).forEachIndexed { index, rig ->
+            val foot = rig.endJoints.single()
+            val targetX = foot.position.x + if (index == 0) 0.45f else -0.45f
+            val result = ManualRigSolver.solveToTarget(
+                rig, foot.id, Vector3(targetX, foot.position.y, foot.position.z)
+            )
+            assertNotNull("sideways foot-handle movement must solve", result)
+            val solved = result!!.rig
+            // Match the complete side-qualified joint names. "UpLeg" also
+            // ends with "Leg", so endsWith("Leg") is ambiguous and single()
+            // throws IllegalArgumentException before the IK assertions run.
+            val knee = solved.joints.single { it.name == if (index == 0) "Left Leg" else "Right Leg" }.position
+            val thigh = solved.joints.single { it.name == if (index == 0) "Left UpLeg" else "Right UpLeg" }.position
+            val solvedFoot = solved.joints.single { it.name == if (index == 0) "Left Foot" else "Right Foot" }.position
+            val restKnee = rig.joints.single { it.name == if (index == 0) "Left Leg" else "Right Leg" }.position
+            val restFoot = rig.joints.single { it.name == if (index == 0) "Left Foot" else "Right Foot" }.position
+
+            // Compare against the solved thigh-to-foot axis, not world Z alone:
+            // sideways handle motion can rotate that axis without reversing the bend.
+            val axisMidpoint = Vector3(
+                (thigh.x + solvedFoot.x) * 0.5f,
+                (thigh.y + solvedFoot.y) * 0.5f,
+                (thigh.z + solvedFoot.z) * 0.5f
+            )
+            assertTrue(
+                "knee must remain on the authored forward side; knee=$knee midpoint=$axisMidpoint",
+                knee.z - axisMidpoint.z > 0f
+            )
+            val restThigh = rig.joints.single {
+                it.name == if (index == 0) "Left UpLeg" else "Right UpLeg"
+            }.position
+            assertEquals(
+                distance(restThigh, restKnee),
+                distance(thigh, knee), 0.0002f
+            )
+            assertEquals(
+                distance(restKnee, restFoot),
+                distance(knee, solvedFoot), 0.0002f
+            )
+            assertTrue(solved.isValid())
+        }
+    }
+
+
+
+    @Test
+    fun humanoidKneeBendSideStaysStableForVerticalAndDiagonalFootHandleMotion() {
+        fun makeLeg(): ManualRig {
+            val root = ManualRig.create(Vector3(0f, 2f, 0f), "Hips")!!
+            val thighRig = root.appendJoint(Vector3(0f, 1f, 0f), "UpLeg")!!
+            val thigh = thighRig.joints.single { it.name == "UpLeg" }
+            val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0.1f, 0.3f), "Knee")!!
+            val knee = kneeRig.joints.single { it.name == "Knee" }
+            return kneeRig.appendJointTo(knee.id, Vector3(0f, -1f, 0f), "Foot")!!
+        }
+
+        val offsets = listOf(
+            Vector3(0f, 0.35f, 0f),
+            Vector3(0.3f, 0.2f, 0f),
+            Vector3(-0.3f, 0.2f, 0f),
+            Vector3(0.25f, -0.1f, 0f)
+        )
+        offsets.forEach { offset ->
+            val rig = makeLeg()
+            val foot = rig.endJoints.single()
+            val target = Vector3(
+                foot.position.x + offset.x,
+                foot.position.y + offset.y,
+                foot.position.z + offset.z
+            )
+            val result = ManualRigSolver.solveToTarget(rig, foot.id, target)
+            assertNotNull("IK must solve for handle offset $offset", result)
+            val solved = result!!.rig
+            val knee = solved.joints.single { it.name == "Knee" }.position
+            val thigh = solved.joints.single { it.name == "UpLeg" }.position
+            val solvedFoot = solved.joints.single { it.name == "Foot" }.position
+            val axisMidpoint = Vector3(
+                (thigh.x + solvedFoot.x) * 0.5f,
+                (thigh.y + solvedFoot.y) * 0.5f,
+                (thigh.z + solvedFoot.z) * 0.5f
+            )
+            assertTrue(
+                "knee must retain authored forward bend for offset $offset; knee=$knee midpoint=$axisMidpoint",
+                knee.z - axisMidpoint.z > 0f
+            )
+            assertEquals(distance(rig.joints.single { it.name == "UpLeg" }.position,
+                rig.joints.single { it.name == "Knee" }.position), distance(thigh, knee), 0.0002f)
+            assertEquals(distance(rig.joints.single { it.name == "Knee" }.position,
+                foot.position), distance(knee, solvedFoot), 0.0002f)
+            assertTrue(solved.isValid())
+        }
+    }
+
+
+    @Test
+    fun importedLegKeepsBindPoseKneePlaneAcrossSequentialBoneHandleDragsWithLockedPelvis() {
+        fun bindMatrix(position: Vector3): List<Float> = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            position.x, position.y, position.z, 1f
+        )
+
+        val base = ManualRig.create(Vector3(0f, 2f, 0f), "Bip001 Pelvis")!!
+        val thighRig = base.appendJoint(Vector3(0f, 1f, 0f), "Bip001 L UpLeg")!!
+        val thigh = thighRig.joints.single { it.name == "Bip001 L UpLeg" }
+        val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0.1f, 0.35f), "Bip001 L Leg")!!
+        val knee = kneeRig.joints.single { it.name == "Bip001 L Leg" }
+        val footRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -1f, 0f), "Bip001 L Foot")!!
+        val foot = footRig.joints.single { it.name == "Bip001 L Foot" }
+        val importedRig = footRig.copy(joints = footRig.joints.map { joint ->
+            joint.copy(
+                bindWorldMatrix = bindMatrix(joint.position),
+                bindPoseMatrix = bindMatrix(joint.position)
+            )
+        })
+        val originalPelvis = importedRig.rootJoint!!.position
+
+        // Mimic continuous handle movement: each drag starts from the previous
+        // solved pose while the imported bind matrices remain unchanged.
+        val first = ManualRigSolver.solveToTarget(
+            importedRig, foot.id, Vector3(0.35f, -0.55f, 0.05f)
+        )
+        assertNotNull(first)
+        val second = ManualRigSolver.solveToTarget(
+            first!!.rig, foot.id, Vector3(-0.3f, -0.25f, 0.1f)
+        )
+        assertNotNull(second)
+        val third = ManualRigSolver.solveToTarget(
+            second!!.rig, foot.id, Vector3(0.2f, -0.1f, -0.15f)
+        )
+        assertNotNull(third)
+
+        val solved = third!!.rig
+        val solvedThigh = solved.joints.single { it.id == thigh.id }.position
+        val solvedKnee = solved.joints.single { it.id == knee.id }.position
+        val solvedFoot = solved.joints.single { it.id == foot.id }.position
+        val axisMidpoint = Vector3(
+            (solvedThigh.x + solvedFoot.x) * 0.5f,
+            (solvedThigh.y + solvedFoot.y) * 0.5f,
+            (solvedThigh.z + solvedFoot.z) * 0.5f
+        )
+        assertTrue(
+            "knee must remain on the imported bind-pose forward side; knee=$solvedKnee midpoint=$axisMidpoint",
+            solvedKnee.z - axisMidpoint.z > 0f
+        )
+        assertEquals(originalPelvis, solved.rootJoint!!.position)
+        assertEquals(distance(thigh.position, knee.position), distance(solvedThigh, solvedKnee), 0.0002f)
+        assertEquals(distance(knee.position, foot.position), distance(solvedKnee, solvedFoot), 0.0002f)
+        assertTrue(solved.isValid())
+    }
+
+
+    @Test
+    fun bothImportedLegsKeepBindPoseForwardBendAfterCharacterYawRotationAndLockedPelvisDrags() {
+        fun rotateY(v: Vector3) = Vector3(v.z, v.y, -v.x)
+        val forward = Vector3(1f, 0f, 0f) // Character's +Z forward rotated +90 degrees around Y.
+        fun bindMatrix(p: Vector3): List<Float> = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            p.x, p.y, p.z, 1f
+        )
+        fun addLeg(rig: ManualRig, side: String, hipX: Float): ManualRig {
+            val hip = rig.appendJointTo(rig.rootJoint!!.id, rotateY(Vector3(hipX, 1.8f, 0f)), "$side Hip")!!
+            val hipJoint = hip.joints.single { it.name == "$side Hip" }
+            val thigh = hip.appendJointTo(hipJoint.id, rotateY(Vector3(hipX, 1f, 0f)), "$side UpLeg")!!
+            val thighJoint = thigh.joints.single { it.name == "$side UpLeg" }
+            val knee = thigh.appendJointTo(thighJoint.id, rotateY(Vector3(hipX, 0.1f, 0.35f)), "$side Knee")!!
+            val kneeJoint = knee.joints.single { it.name == "$side Knee" }
+            return knee.appendJointTo(kneeJoint.id, rotateY(Vector3(hipX, -1f, 0f)), "$side Foot")!!
+        }
+
+        var rig = ManualRig.create(rotateY(Vector3(0f, 2f, 0f)), "Bip001 Pelvis")!!
+        rig = addLeg(rig, "Left", -0.2f)
+        rig = addLeg(rig, "Right", 0.2f)
+        rig = rig.copy(joints = rig.joints.map { joint ->
+            joint.copy(bindWorldMatrix = bindMatrix(joint.position), bindPoseMatrix = bindMatrix(joint.position))
+        })
+        val pelvisBefore = rig.rootJoint!!.position
+
+        listOf("Left", "Right").forEachIndexed { index, side ->
+            val foot = rig.joints.single { it.name == "$side Foot" }
+            val originalFoot = foot.position
+            val target = Vector3(
+                originalFoot.x + if (index == 0) 0.32f else -0.32f,
+                originalFoot.y + 0.35f,
+                originalFoot.z - 0.08f
+            )
+            val result = ManualRigSolver.solveToTarget(rig, foot.id, target)
+            assertNotNull("$side leg must solve with the pelvis locked", result)
+            rig = result!!.rig
+            val thigh = rig.joints.single { it.name == "$side UpLeg" }.position
+            val knee = rig.joints.single { it.name == "$side Knee" }.position
+            val solvedFoot = rig.joints.single { it.name == "$side Foot" }.position
+            val midpoint = Vector3(
+                (thigh.x + solvedFoot.x) * 0.5f,
+                (thigh.y + solvedFoot.y) * 0.5f,
+                (thigh.z + solvedFoot.z) * 0.5f
+            )
+            val forwardBend = (knee.x - midpoint.x) * forward.x +
+                (knee.y - midpoint.y) * forward.y + (knee.z - midpoint.z) * forward.z
+            assertTrue("$side knee must bend toward the character's rotated forward axis: $knee", forwardBend > 0f)
+            assertEquals(pelvisBefore, rig.rootJoint!!.position)
+            assertTrue(rig.isValid())
+        }
+    }
+
+
+    @Test
+    fun straightImportedLegsUseRotatedBindForwardThroughSessionBoneHandleDrag() {
+        fun rotateY(v: Vector3) = Vector3(v.z, v.y, -v.x)
+        fun bindMatrix(p: Vector3): List<Float> = listOf(
+            0f, 0f, -1f, 0f,
+            0f, 1f, 0f, 0f,
+            1f, 0f, 0f, 0f,
+            p.x, p.y, p.z, 1f
+        )
+
+        var rig = ManualRig.create(rotateY(Vector3(0f, 2f, 0f)), rootName = "Bip001 Pelvis")!!
+        fun addStraightLeg(side: String, hipX: Float) {
+            val hipRig = rig.appendJointTo(
+                rig.rootJoint!!.id, rotateY(Vector3(hipX, 1.8f, 0f)), "$side Hip"
+            )!!
+            val hip = hipRig.joints.single { it.name == "$side Hip" }
+            val thighRig = hipRig.appendJointTo(
+                hip.id, rotateY(Vector3(hipX, 1f, 0f)), "$side UpLeg"
+            )!!
+            val thigh = thighRig.joints.single { it.name == "$side UpLeg" }
+            val kneeRig = thighRig.appendJointTo(
+                thigh.id, rotateY(Vector3(hipX, 0f, 0f)), "$side Knee"
+            )!!
+            val knee = kneeRig.joints.single { it.name == "$side Knee" }
+            rig = kneeRig.appendJointTo(
+                knee.id, rotateY(Vector3(hipX, -1f, 0f)), "$side Foot"
+            )!!
+        }
+
+        addStraightLeg("Left", -0.2f)
+        addStraightLeg("Right", 0.2f)
+        rig = rig.copy(joints = rig.joints.map { joint ->
+            joint.copy(
+                bindWorldMatrix = bindMatrix(joint.position),
+                bindPoseMatrix = bindMatrix(joint.position)
+            )
+        })
+        val pelvisBefore = rig.rootJoint!!.position
+        listOf("Left", "Right").forEach { side ->
+            val foot = rig.joints.single { it.name == "$side Foot" }
+            rig = rig.createBoneHandleForJoint(
+                foot.id, Vector3(foot.position.x + 0.1f, foot.position.y, foot.position.z), "$side Foot Handle"
+            )!!
+        }
+
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        listOf("Left", "Right").forEach { side ->
+            val before = session.snapshot()!!
+            val foot = before.joints.single { it.name == "$side Foot" }
+            val handle = before.boneHandles.single { it.sourceJointId == foot.id }
+            val target = Vector3(foot.position.x + 0.22f, foot.position.y + 0.28f, foot.position.z)
+
+            assertTrue(
+                "$side Bone Handle drag must solve a straight imported leg",
+                session.moveBoneHandle(handle.id, target)
+            )
+            val solved = session.snapshot()!!
+            val thigh = solved.joints.single { it.name == "$side UpLeg" }.position
+            val knee = solved.joints.single { it.name == "$side Knee" }.position
+            val solvedFoot = solved.joints.single { it.name == "$side Foot" }.position
+            val midpoint = Vector3(
+                (thigh.x + solvedFoot.x) * 0.5f,
+                (thigh.y + solvedFoot.y) * 0.5f,
+                (thigh.z + solvedFoot.z) * 0.5f
+            )
+            assertTrue(
+                "$side knee must use the rotated bind-local forward axis; knee=$knee midpoint=$midpoint",
+                knee.x - midpoint.x > 0f
+            )
+            assertEquals(pelvisBefore, solved.rootJoint!!.position)
+            assertTrue(solved.isValid())
+        }
+    }
+
+
+    @Test
+    fun numberedImportedLegUsesLongLimbHingeInsteadOfAnkleFootOrToeHelper() {
+        val root = ManualRig.create(Vector3(0f, 2f, 0f), rootName = "Bip001_33")!!
+        val hipRig = root.appendJoint(Vector3(0f, 1.8f, 0f), "Bip001_34")!!
+        val hip = hipRig.joints.single { it.name == "Bip001_34" }
+        val thighRig = hipRig.appendJointTo(hip.id, Vector3(0f, 1f, 0f), "Bip001_35")!!
+        val thigh = thighRig.joints.single { it.name == "Bip001_35" }
+        val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0.1f, 0.3f), "Bip001_36")!!
+        val knee = kneeRig.joints.single { it.name == "Bip001_36" }
+        val ankleRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -0.8f, 0f), "Bip001_37")!!
+        val ankle = ankleRig.joints.single { it.name == "Bip001_37" }
+        val footRig = ankleRig.appendJointTo(ankle.id, Vector3(0f, -1f, 0.15f), "Bip001_38")!!
+        val foot = footRig.joints.single { it.name == "Bip001_38" }
+        val toeRig = footRig.appendJointTo(foot.id, Vector3(0f, -1.1f, 0.4f), "Bip001_39")!!
+        val toe = toeRig.joints.single { it.name == "Bip001_39" }
+
+        val result = ManualRigSolver.solveToTarget(
+            toeRig, toe.id, Vector3(0.28f, -0.72f, 0.32f)
+        )
+
+        assertNotNull("numbered imported leg chain must solve", result)
+        val solved = result!!.rig
+        val solvedThigh = solved.joints.single { it.id == thigh.id }.position
+        val solvedKnee = solved.joints.single { it.id == knee.id }.position
+        val solvedAnkle = solved.joints.single { it.id == ankle.id }.position
+        val midpoint = Vector3(
+            (solvedThigh.x + solvedAnkle.x) * 0.5f,
+            (solvedThigh.y + solvedAnkle.y) * 0.5f,
+            (solvedThigh.z + solvedAnkle.z) * 0.5f
+        )
+        assertTrue(
+            "numbered knee must bend toward the authored forward side, not an ankle/toe helper: knee=$solvedKnee midpoint=$midpoint",
+            solvedKnee.z - midpoint.z > 0f
+        )
+        assertEquals(distance(thigh.position, knee.position),
+            distance(solvedThigh, solvedKnee), 0.0002f)
+        assertEquals(distance(knee.position, ankle.position),
+            distance(solvedKnee, solvedAnkle), 0.0002f)
+        assertTrue(solved.isValid())
+    }
+
+
 }
