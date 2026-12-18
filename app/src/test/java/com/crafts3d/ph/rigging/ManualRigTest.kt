@@ -32,6 +32,32 @@ class ManualRigTest {
     }
 
     @Test
+    fun resolvesOnlyTheSelectedRootToEndBranchForIkChainSelection() {
+        val rig = ManualRig.create(Vector3(), rootName = "Body Root")!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Torso")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Head")!!
+        val root = rig.rootJoint!!
+        val endpoint = rig.endJoints.single()
+
+        assertEquals(listOf("Body Root", "Torso", "Head"), rig.chainToEndpoint(endpoint.id)?.map { it.name })
+        assertNull(rig.chainToEndpoint(root.id))
+        assertNull(rig.chainToEndpoint("missing-endpoint"))
+    }
+
+    @Test
+    fun resolvesIndependentBranchWithoutIncludingSiblingBones() {
+        val rig = ManualRig.create(Vector3(), rootName = "Pelvis")!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Spine")!!
+        val spine = rig.joints.single { it.name == "Spine" }
+        val withArm = rig.appendJointTo(spine.id, Vector3(1f, 1f, 0f), "Arm End")!!
+        val withLeg = withArm.appendJointTo(spine.id, Vector3(-1f, 1f, 0f), "Leg End")!!
+
+        val armChain = withLeg.chainToEndpoint(withLeg.endJoints.single { it.name == "Arm End" }.id)
+        assertEquals(listOf("Pelvis", "Spine", "Arm End"), armChain?.map { it.name })
+        assertEquals(3, armChain?.size)
+    }
+
+    @Test
     fun createsExternalIkHandleLinkedToEndJoint() {
         val rig = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f))!!
