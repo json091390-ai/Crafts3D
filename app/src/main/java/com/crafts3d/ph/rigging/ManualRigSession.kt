@@ -530,7 +530,7 @@ class ManualRigSession {
             val selected = requestedIds.map { id ->
                 rig.joints.firstOrNull { it.id == id } ?: return false
             }
-            if (selected.any { it.role == RigJointRole.ROOT }) return false
+            // ROOT is a valid mirror starting point: selecting it mirrors the complete rig branch.
             val byId = rig.joints.associateBy { it.id }
             val selectedIds = selected.map { it.id }.toSet()
             val topLevelSelections = selected.filter { joint ->
