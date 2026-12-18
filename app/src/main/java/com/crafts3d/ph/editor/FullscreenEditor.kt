@@ -406,7 +406,8 @@ class FullscreenEditor(
                                 Toast.makeText(context, "Select a Bone before placing its child", Toast.LENGTH_SHORT).show()
                                 false
                             }
-                        } else                         rigHandleDrag = null
+                        } else {
+                        rigHandleDrag = null
                         rigJointAxisDrag = null
                         rigJointRotationDrag = null
                         if (jointAxisHit != null && (selectedRigJoint != null || selectedBoneHandle != null) &&
@@ -514,6 +515,7 @@ class FullscreenEditor(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                     MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
