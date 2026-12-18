@@ -73,6 +73,7 @@ import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.rigging.RigJointConstraints
 import com.crafts3d.ph.rigging.ManualRig
 import com.crafts3d.ph.rigging.ManualRigVisuals
 import com.crafts3d.ph.rigging.ManualRigSolver
