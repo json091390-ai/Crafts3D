@@ -1076,7 +1076,7 @@ class ManualRigSessionTest {
 
         assertTrue(session.redoEdit())
         assertEquals(1f, session.snapshot()!!.joints.single { it.id == arm.id }.position.x, 0.0001f)
-        assertFalse(session.undoEdit().not())
+        assertTrue(session.undoEdit())
     }
 
 }
