@@ -4971,9 +4971,11 @@ class FullscreenEditor(
             var cursor = selectedId?.let(byId::get)
             val chain = mutableListOf<String>()
             val visited = mutableSetOf<String>()
-            while (cursor != null && visited.add(cursor.id)) {
-                chain.add(cursor.id)
-                cursor = cursor.parentJointId?.let(byId::get)
+            while (true) {
+                val current = cursor ?: break
+                if (!visited.add(current.id)) break
+                chain.add(current.id)
+                cursor = current.parentJointId?.let(byId::get)
             }
             chain.reverse()
             if (chain.isEmpty() || !manualRigSession.selectJoints(chain)) {
