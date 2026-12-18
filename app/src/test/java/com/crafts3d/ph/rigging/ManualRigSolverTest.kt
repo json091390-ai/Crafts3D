@@ -879,4 +879,53 @@ class ManualRigSolverTest {
             constrained.rig.joints[2].position), 0.0002f)
         assertTrue(constrained.rig.isValid())
     }
+
+    @Test
+    fun suggestedPoleTargetUsesRotatedBindForwardForStraightLimb() {
+        fun bindMatrix(position: Vector3): List<Float> = listOf(
+            0f, 0f, -1f, 0f,
+            0f, 1f, 0f, 0f,
+            1f, 0f, 0f, 0f,
+            position.x, position.y, position.z, 1f
+        )
+        var rig = ManualRig.create(Vector3(0f, 2f, 0f), "Pelvis")!!
+        val thighRig = rig.appendJoint(Vector3(0f, 1f, 0f), "UpLeg")!!
+        val thigh = thighRig.joints.single { it.name == "UpLeg" }
+        val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0f, 0f), "Knee")!!
+        val knee = kneeRig.joints.single { it.name == "Knee" }
+        val footRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -1f, 0f), "Foot")!!
+        val foot = footRig.joints.single { it.name == "Foot" }
+        rig = footRig.copy(joints = footRig.joints.map { joint ->
+            joint.copy(
+                bindWorldMatrix = bindMatrix(joint.position),
+                bindPoseMatrix = bindMatrix(joint.position)
+            )
+        })
+
+        val pole = ManualRigSolver.suggestPoleTargetPosition(rig, foot.id)
+
+        assertNotNull("straight limbs need a pole target derived from the bind orientation", pole)
+        assertTrue("the rotated local forward (+Z) must map to world +X", pole!!.x > knee.position.x)
+        assertEquals(knee.position.y, pole.y, 0.0001f)
+        assertEquals(knee.position.z, pole.z, 0.0001f)
+        assertTrue(rig.createPoleTargetForJoint(foot.id, pole).isValid())
+    }
+
+    @Test
+    fun suggestedPoleTargetFollowsAuthoredBendPlaneInsteadOfWorldAxis() {
+        val root = ManualRig.create(Vector3(0f, 2f, 0f), "Pelvis")!!
+        val thighRig = root.appendJoint(Vector3(0f, 1f, 0f), "UpLeg")!!
+        val thigh = thighRig.joints.single { it.name == "UpLeg" }
+        val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0.35f, 0f, 0f), "Knee")!!
+        val knee = kneeRig.joints.single { it.name == "Knee" }
+        val footRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -1f, 0f), "Foot")!!
+        val foot = footRig.joints.single { it.name == "Foot" }
+
+        val pole = ManualRigSolver.suggestPoleTargetPosition(footRig, foot.id)
+
+        assertNotNull(pole)
+        assertTrue("pole should stay on the authored +X bend side", pole!!.x > knee.position.x)
+        assertEquals(knee.position.y, pole.y, 0.0001f)
+        assertEquals(knee.position.z, pole.z, 0.0001f)
+    }
 }
