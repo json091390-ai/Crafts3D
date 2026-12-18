@@ -193,6 +193,22 @@ data class ManualRig(
         return copy(ikHandles = ikHandles + handle).takeIf { it.isValid() }
     }
 
+    /** Creates a pole control for one IK chain endpoint. */
+    fun createPoleTargetForJoint(
+        targetJointId: String,
+        position: Vector3,
+        name: String = "Pole Target",
+        id: String = UUID.randomUUID().toString()
+    ): ManualRig? {
+        if (!position.isFinite() || !isValid() || name.isBlank() || id.isBlank()) return null
+        if (endJoints.none { it.id == targetJointId }) return null
+        if (joints.any { it.id == id } || ikHandles.any { it.id == id } ||
+            poleTargets.any { it.id == id } || boneHandles.any { it.id == id }) return null
+        val pole = RigPoleTarget(id = id, name = name.trim(), targetJointId = targetJointId, position = position)
+        return copy(poleTargets = poleTargets.filterNot { it.targetJointId == targetJointId } + pole)
+            .takeIf { it.isValid() }
+    }
+
     /**
      * Creates an independent Bone Handle for a selected non-root bone. The caller
      * supplies a nearby, clear world-space position; the binding itself is ID-based.

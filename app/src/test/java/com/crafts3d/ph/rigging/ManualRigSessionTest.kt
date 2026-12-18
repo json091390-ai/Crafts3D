@@ -872,4 +872,91 @@ class ManualRigSessionTest {
         assertTrue(updated.isValid())
     }
 
+
+    @Test
+    fun resetRestoresCapturedPoseAfterManualMovementAndSolverUpdates() {
+        val initial = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+            .appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(initial))
+        val middle = initial.joints.single { it.parentJointId == initial.rootJoint!!.id }
+
+        assertTrue(session.moveJoint(middle.id, Vector3(1f, 1f, 0f)))
+        val moved = session.snapshot()!!
+        assertTrue(session.setRig(moved))
+        assertEquals(Vector3(1f, 1f, 0f), session.snapshot()!!.joints.single { it.id == middle.id }.position)
+
+        assertTrue(session.resetToRestPose())
+        assertEquals(initial.joints, session.snapshot()!!.joints)
+        assertTrue(session.snapshot()!!.isValid())
+    }
+
+    @Test
+    fun resetRestoresIkControlPositionsAndRejectsMissingSnapshot() {
+        val initial = rigWithHandle()
+        val session = ManualRigSession()
+        assertFalse(session.resetToRestPose())
+        assertTrue(session.setRig(initial))
+        val handle = initial.ikHandles.single()
+        assertTrue(session.moveIkHandle(handle.id, Vector3(4f, 5f, 6f)))
+        assertEquals(Vector3(4f, 5f, 6f), session.snapshot()!!.ikHandles.single().position)
+
+        assertTrue(session.resetToRestPose())
+        assertEquals(initial.ikHandles, session.snapshot()!!.ikHandles)
+        assertEquals(initial.joints, session.snapshot()!!.joints)
+        assertTrue(session.snapshot()!!.isValid())
+    }
+
+
+    @Test
+    fun movingPoleTargetChangesOnlyPoleControlPosition() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+            .appendJoint(Vector3(0f, 2f, 0f))!!
+        val endpoint = base.endJoints.single()
+        val rig = base.createPoleTargetForJoint(endpoint.id, Vector3(0f, 1f, 0.5f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val pole = rig.poleTargets.single()
+        val target = Vector3(0.5f, 1.2f, 0.8f)
+
+        assertTrue(session.movePoleTarget(pole.id, target))
+
+        val updated = session.snapshot()!!
+        assertEquals(target, updated.poleTargets.single().position)
+        assertEquals(rig.joints, updated.joints)
+        assertFalse(session.movePoleTarget("missing-pole", target))
+        assertFalse(session.movePoleTarget(pole.id, Vector3(Float.NaN, 0f, 0f)))
+        assertTrue(updated.isValid())
+    }
+
+
+    @Test
+    fun resetPosePreservesBonesAddedAfterRestPoseWasCaptured() {
+        val initial = rigWithHandle()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(initial))
+        val extended = initial.appendJoint(Vector3(0f, 2f, 0f), "New Bone")!!
+        assertTrue(session.setRig(extended))
+        val newJointId = extended.joints.single { it.name == "New Bone" }.id
+        val moved = extended.joints.single { it.id == initial.endJoints.single().id }
+        assertTrue(session.moveJoint(moved.id, Vector3(1f, 1f, 0f)))
+
+        assertTrue(session.resetToRestPose())
+
+        val restored = session.snapshot()!!
+        assertTrue(restored.joints.any { it.id == newJointId })
+        assertEquals(extended.ikHandles.single().targetJointId, restored.ikHandles.single().targetJointId)
+        val restoredParent = restored.joints.single { it.id == moved.id }
+        val restoredNewBone = restored.joints.single { it.id == newJointId }
+        val segmentLength = kotlin.math.sqrt(
+            (restoredNewBone.position.x - restoredParent.position.x).let { it * it } +
+                (restoredNewBone.position.y - restoredParent.position.y).let { it * it } +
+                (restoredNewBone.position.z - restoredParent.position.z).let { it * it }
+        )
+        assertEquals(1f, segmentLength, 0.0001f)
+        assertTrue(restored.isValid())
+    }
+
 }

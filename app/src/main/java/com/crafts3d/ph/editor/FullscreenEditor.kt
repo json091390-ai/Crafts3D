@@ -145,6 +145,7 @@ class FullscreenEditor(
     private data class RigHandleDrag(
         val handleId: String,
         val isBoneHandle: Boolean = false,
+        val isPoleTarget: Boolean = false,
         val planePoint: com.crafts3d.ph.scene.Vector3,
         val planeNormal: com.crafts3d.ph.scene.Vector3,
         val grabOffset: com.crafts3d.ph.scene.Vector3
@@ -457,7 +458,8 @@ class FullscreenEditor(
                                     refreshManualRigTransformInspector(liveRigForHandle)
                                     val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
                                     val boneHandle = liveRigForHandle?.boneHandles?.firstOrNull { it.id == rigHitId }
-                                    val controlPosition = handle?.position ?: boneHandle?.position
+                                    val poleTarget = liveRigForHandle?.poleTargets?.firstOrNull { it.id == rigHitId }
+                                    val controlPosition = handle?.position ?: boneHandle?.position ?: poleTarget?.position
                                     if (controlPosition != null) {
                                         val state = camera.snapshot()
                                         val yaw = Math.toRadians(state.yaw.toDouble())
@@ -474,6 +476,7 @@ class FullscreenEditor(
                                         rigHandleDrag = RigHandleDrag(
                                             handleId = rigHitId,
                                             isBoneHandle = boneHandle != null,
+                                            isPoleTarget = poleTarget != null,
                                             planePoint = controlPosition,
                                             planeNormal = normal,
                                             grabOffset = com.crafts3d.ph.scene.Vector3(
@@ -582,17 +585,31 @@ class FullscreenEditor(
                                     hit.z + drag.grabOffset.z
                                 )
                                 val solveImmediately = manualRigIkMode && manualRigRealtimeUpdate
-                                val moved = if (drag.isBoneHandle) {
-                                    if (solveImmediately) moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
-                                    else manualRigSession.moveBoneHandleControl(drag.handleId, targetPosition)
-                                } else {
-                                    manualRigSession.moveIkHandle(drag.handleId, targetPosition)
+                                val moved = when {
+                                    drag.isPoleTarget -> manualRigSession.movePoleTarget(drag.handleId, targetPosition)
+                                    drag.isBoneHandle -> {
+                                        if (solveImmediately) moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                        else manualRigSession.moveBoneHandleControl(drag.handleId, targetPosition)
+                                    }
+                                    else -> manualRigSession.moveIkHandle(drag.handleId, targetPosition)
                                 }
                                 if (moved) {
                                     val liveRig = manualRigSession.snapshot()
-                                    if (drag.isBoneHandle && liveRig != null) {
-                                        if (solveImmediately) applyManualRigSkinning(liveRig)
-                                        renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
+                                    if ((drag.isBoneHandle || drag.isPoleTarget) && liveRig != null) {
+                                        val pole = if (drag.isPoleTarget) liveRig.poleTargets.firstOrNull { it.id == drag.handleId } else null
+                                        val targetHandle = if (pole != null) liveRig.ikHandles.lastOrNull {
+                                            it.targetJointId == pole.targetJointId
+                                        } else null
+                                        val liveSolve = if (solveImmediately && pole != null && targetHandle != null) {
+                                            ManualRigSolver.solve(liveRig, targetHandle.id)
+                                        } else null
+                                        if (liveSolve != null) {
+                                            manualRigSession.setRig(liveSolve.rig)
+                                            applyManualRigSkinning(liveSolve.rig)
+                                        } else if (drag.isBoneHandle && solveImmediately) {
+                                            applyManualRigSkinning(liveRig)
+                                        }
+                                        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
                                         glView.requestRender()
                                     } else {
                                         // Existing IK Handle continues to drive the IK solver.
@@ -730,12 +747,24 @@ class FullscreenEditor(
             onTestIk = ::runManualIkTest,
             onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
             onResetRig = {
-                Toast.makeText(context, "Reset requires a saved rest-pose snapshot; no rig data was changed", Toast.LENGTH_SHORT).show()
+                if (manualRigSession.resetToRestPose()) {
+                    val restRig = manualRigSession.snapshot()
+                    if (restRig != null) {
+                        syncManualRigBoneChildObjects(restRig)
+                        applyManualRigSkinning(restRig)
+                        renderer.setManualRigOverlay(restRig, manualRigSession.selectedId())
+                        refreshManualRigTransformInspector(restRig)
+                        glView.requestRender()
+                        Toast.makeText(context, "Rig restored to its captured rest pose", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    Toast.makeText(context, "No rest-pose snapshot is available for this rig", Toast.LENGTH_SHORT).show()
+                }
             }
         ).apply { visibility = View.GONE }
-        addView(manualIkRiggingPanel, LayoutParams(dp(248), LayoutParams.MATCH_PARENT).apply {
+        addView(manualIkRiggingPanel, LayoutParams(dp(220), dp(340)).apply {
             gravity = Gravity.TOP or Gravity.END
-            setMargins(0, dp(60), dp(12), dp(8))
+            setMargins(0, dp(60), dp(8), dp(8))
         })
         manualRigControls = buildManualRigControls().apply { visibility = View.GONE }
         addView(manualRigControls, manualRigControlsParams())
@@ -1385,6 +1414,7 @@ class FullscreenEditor(
                 require(manualRigSession.setRig(importedRig)) {
                     "Imported skeleton could not be registered in the Crafts3D Rigging System"
                 }
+                manualRigSession.captureRestPose()
                 importedRig.rootJoints.firstOrNull()?.let { manualRigSession.select(it.id) }
             }
             if (importedRig != null) {
@@ -2916,6 +2946,7 @@ class FullscreenEditor(
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
                 glView.requestRender()
                 if (restored) {
+                    manualRigSession.captureRestPose()
                     val loadedRig = document!!.manualRig
                     val rigParentId = loadedRig?.sceneObjectParentId
                     val loadedAssetId = document.objects.firstOrNull { it.id == rigParentId }?.importedRigAssetId
@@ -4324,7 +4355,12 @@ class FullscreenEditor(
             return
         }
         val selectedId = manualRigSession.selectedId()
-        val ikHandle = rig.ikHandles.firstOrNull { it.id == selectedId } ?: rig.ikHandles.lastOrNull()
+        val selectedPole = rig.poleTargets.firstOrNull { it.id == selectedId }
+        val ikHandle = if (selectedPole != null) {
+            rig.ikHandles.firstOrNull { it.targetJointId == selectedPole.targetJointId }
+        } else {
+            rig.ikHandles.firstOrNull { it.id == selectedId } ?: rig.ikHandles.lastOrNull()
+        }
         val boneHandle = rig.boneHandles.firstOrNull { it.id == selectedId }
         val solved = when {
             ikHandle != null -> ManualRigSolver.solve(rig, ikHandle.id)
@@ -4357,7 +4393,7 @@ class FullscreenEditor(
 
         val grid = GridLayout(context).apply {
             columnCount = 3
-            rowCount = 4
+            rowCount = 5
             alignmentMode = GridLayout.ALIGN_BOUNDS
             useDefaultMargins = false
         }
@@ -4397,10 +4433,12 @@ class FullscreenEditor(
         }
 
         fun activateRig(rig: ManualRig) {
+            val isNewRig = manualRigSession.snapshot()?.id != rig.id
             if (!manualRigSession.setRig(rig)) {
                 Toast.makeText(context, "Could not update Manual Rig", Toast.LENGTH_SHORT).show()
                 return
             }
+            if (isNewRig) manualRigSession.captureRestPose()
             manualRigViewportEnabled = true
             renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
             if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
@@ -4730,6 +4768,52 @@ class FullscreenEditor(
                 applyManualRigSkinning(solved.rig)
                 val message = if (solved.reachedTarget) "IK solved" else "IK solved — target is out of reach"
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("POLE", GlossyIcon.LOCAL_AXIS) {
+            val rig = manualRigSession.snapshot()
+            val selected = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+            val endpoint = selected?.takeIf { it.role == com.crafts3d.ph.rigging.RigJointRole.END }
+                ?: rig?.endJoints?.singleOrNull()
+            if (rig == null || endpoint == null) {
+                Toast.makeText(context, "Select a limb endpoint or create a complete IK chain first", Toast.LENGTH_SHORT).show()
+            } else {
+                val ancestry = mutableListOf<com.crafts3d.ph.rigging.RigJoint>()
+                var cursor: com.crafts3d.ph.rigging.RigJoint? = endpoint
+                val byId = rig.joints.associateBy { it.id }
+                while (cursor != null) {
+                    ancestry.add(cursor)
+                    cursor = cursor.parentJointId?.let(byId::get)
+                }
+                ancestry.reverse()
+                val bend = ancestry.firstOrNull { joint ->
+                    val name = joint.name.lowercase()
+                    name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+                        name.contains("lowerleg") || name.contains("elbow") || name.contains("forearm")
+                } ?: ancestry.getOrNull(ancestry.lastIndex - 1)
+                if (ancestry.size < 3 || bend == null) {
+                    Toast.makeText(context, "Pole Target needs a chain with a bend joint", Toast.LENGTH_SHORT).show()
+                } else {
+                    // +Z is the solver's documented fallback forward axis for straight bind poses.
+                    val polePosition = com.crafts3d.ph.scene.Vector3(
+                        bend.position.x, bend.position.y, bend.position.z + 0.5f
+                    )
+                    val rigWithIk = if (rig.ikHandles.any { it.targetJointId == endpoint.id }) {
+                        rig
+                    } else {
+                        rig.createIkHandleForJoint(endpoint.id, endpoint.position) ?: rig
+                    }
+                    val updated = rigWithIk.createPoleTargetForJoint(endpoint.id, polePosition)
+                    if (updated == null || updated.ikHandles.none { it.targetJointId == endpoint.id }) {
+                        Toast.makeText(context, "Could not create a Pole Target and IK control for this chain", Toast.LENGTH_SHORT).show()
+                    } else {
+                        activateRig(updated)
+                        updated.poleTargets.lastOrNull()?.let { manualRigSession.select(it.id) }
+                        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                        glView.requestRender()
+                        Toast.makeText(context, "Pole Target created — drag it to set the bend direction", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
         addAction("CLOSE", GlossyIcon.CLOSE, iconOnly = true) {

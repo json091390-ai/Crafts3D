@@ -78,6 +78,11 @@ object ManualRigOverlayGeometryBuilder {
         rig.ikHandles.forEach { handle ->
             appendWireBox(handleLines, handle.position, half)
         }
+        // Pole targets use a smaller wire marker so the bend control is visible
+        // and can be selected independently from the endpoint IK handle.
+        rig.poleTargets.forEach { pole ->
+            appendWireBox(handleLines, pole.position, half * 0.68f)
+        }
 
         return ManualRigOverlayGeometry(
             joints = jointGeometry,

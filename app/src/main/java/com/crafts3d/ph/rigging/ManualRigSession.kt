@@ -9,6 +9,8 @@ package com.crafts3d.ph.rigging
 class ManualRigSession {
     private val lock = Any()
     private var activeRig: ManualRig? = null
+    /** Immutable starting pose for the currently active rig identity. */
+    private var restPoseRig: ManualRig? = null
     private var selectedControlId: String? = null
     private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
@@ -36,6 +38,88 @@ class ManualRigSession {
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
 
+    /**
+     * Re-captures the current rig as its rest pose. Call after importing or loading
+     * a project; normal solver updates never overwrite this snapshot.
+     */
+    fun captureRestPose(): Boolean {
+        val captured = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (!rig.isValid()) return false
+            restPoseRig = rig
+            true
+        }
+        return captured
+    }
+
+    /** Restores the captured pose while retaining the rig identity and valid selection. */
+    fun resetToRestPose(): Boolean {
+        val changed = synchronized(lock) {
+            val rest = restPoseRig ?: return false
+            val current = activeRig ?: return false
+            if (current.id != rest.id || !rest.isValid()) return false
+            // Restore pose values by stable IDs, but preserve current topology,
+            // hierarchy, locks, newly added controls, and skin bindings.
+            val restJoints = rest.joints.associateBy { it.id }
+            val currentJoints = current.joints.associateBy { it.id }
+            val restoredPositions = mutableMapOf<String, com.crafts3d.ph.scene.Vector3>()
+            fun restoredPosition(jointId: String): com.crafts3d.ph.scene.Vector3 {
+                restoredPositions[jointId]?.let { return it }
+                val joint = currentJoints.getValue(jointId)
+                val pose = restJoints[jointId]
+                val position = if (pose != null) {
+                    pose.position
+                } else {
+                    val parent = joint.parentJointId?.let(currentJoints::get)
+                    if (parent == null) joint.position else {
+                        val restoredParent = restoredPosition(parent.id)
+                        com.crafts3d.ph.scene.Vector3(
+                            joint.position.x + restoredParent.x - parent.position.x,
+                            joint.position.y + restoredParent.y - parent.position.y,
+                            joint.position.z + restoredParent.z - parent.position.z
+                        )
+                    }
+                }
+                restoredPositions[jointId] = position
+                return position
+            }
+            val restIkHandles = rest.ikHandles.associateBy { it.id }
+            val restPoles = rest.poleTargets.associateBy { it.id }
+            val restBoneHandles = rest.boneHandles.associateBy { it.id }
+            val restored = current.copy(
+                joints = current.joints.map { joint ->
+                    val pose = restJoints[joint.id]
+                    joint.copy(
+                        position = restoredPosition(joint.id),
+                        rotation = pose?.rotation ?: joint.rotation,
+                        scale = pose?.scale ?: joint.scale
+                    )
+                },
+                ikHandles = current.ikHandles.map { handle ->
+                    restIkHandles[handle.id]?.let { handle.copy(position = it.position) } ?: handle
+                },
+                poleTargets = current.poleTargets.map { pole ->
+                    restPoles[pole.id]?.let { pole.copy(position = it.position) } ?: pole
+                },
+                boneHandles = current.boneHandles.map { handle ->
+                    restBoneHandles[handle.id]?.let {
+                        handle.copy(position = it.position, followsSource = it.followsSource, sourceOffset = it.sourceOffset)
+                    } ?: handle
+                }
+            )
+            if (!restored.isValid()) return@synchronized false
+            activeRig = restored
+            if (!containsControl(restored, selectedControlId)) selectedControlId = null
+            selectedJointIds.retainAll(restored.joints.map { it.id }.toSet())
+            if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
+                selectedControlId = selectedJointIds.last()
+            }
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Current multi-selection of Bones, including independent Root Bones, in stable selection order. */
     fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
 
@@ -61,9 +145,11 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             activeRig = rig
             if (rig == null) {
+                restPoseRig = null
                 selectedControlId = null
                 selectedJointIds.clear()
             } else {
+                if (restPoseRig?.id != rig.id) restPoseRig = rig
                 selectedJointIds.retainAll(rig.joints.map { it.id }.toSet())
                 if (!containsControl(rig, selectedControlId)) selectedControlId = null
                 if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
@@ -777,6 +863,23 @@ class ManualRigSession {
                     }
                     else -> joint
                 }
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /** Moves an independent Pole Target in world space without moving its chain. */
+    fun movePoleTarget(targetId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.poleTargets.none { it.id == targetId }) return false
+            val updated = rig.copy(poleTargets = rig.poleTargets.map { target ->
+                if (target.id == targetId) target.copy(position = position) else target
             })
             if (!updated.isValid()) return false
             activeRig = updated
