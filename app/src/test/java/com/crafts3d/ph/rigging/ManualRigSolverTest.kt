@@ -379,6 +379,76 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun ikSolverPreservesIntermediatePositionAxisLocks() {
+        val base = rigWithHandle(Vector3(1.4f, 0.5f, 0f))
+        val middle = base.joints[1]
+        val constrained = base.copy(joints = base.joints.map {
+            if (it.id == middle.id) it.copy(
+                positionConstraints = RigJointPositionConstraints(
+                    enabled = true,
+                    lockX = true
+                )
+            ) else it
+        })
+
+        val result = ManualRigSolver.solveToTarget(
+            constrained, constrained.joints.last().id, Vector3(1.4f, 0.5f, 0f)
+        )
+
+        assertNotNull(result)
+        assertEquals(middle.position.x, result!!.rig.joints.single { it.id == middle.id }.position.x, 0.0001f)
+        assertTrue(result.rig.isValid())
+    }
+
+    @Test
+    fun ikSolverClampsEndpointToWorldPositionRangeAndReportsTargetNotReached() {
+        val base = rigWithHandle(Vector3(0f, 2f, 0f))
+        val end = base.joints.last()
+        val constrained = base.copy(joints = base.joints.map {
+            if (it.id == end.id) it.copy(
+                positionConstraints = RigJointPositionConstraints(
+                    enabled = true,
+                    minimum = Vector3(-10f, -10f, -10f),
+                    maximum = Vector3(10f, 1.5f, 10f)
+                )
+            ) else it
+        })
+
+        val result = ManualRigSolver.solveToTarget(
+            constrained, end.id, Vector3(0f, 3f, 0f)
+        )
+
+        assertNotNull(result)
+        assertEquals(1.5f, result!!.rig.joints.single { it.id == end.id }.position.y, 0.0001f)
+        assertFalse(result.reachedTarget)
+        assertTrue(result.rig.isValid())
+    }
+
+    @Test
+    fun ikSolverClampsIntermediateJointToConfiguredPositionBounds() {
+        val base = rigWithHandle(Vector3(1.4f, 0.5f, 0f))
+        val middle = base.joints[1]
+        val constrained = base.copy(joints = base.joints.map {
+            if (it.id == middle.id) it.copy(
+                positionConstraints = RigJointPositionConstraints(
+                    enabled = true,
+                    minimum = Vector3(-0.25f, -10f, -10f),
+                    maximum = Vector3(0.25f, 10f, 10f)
+                )
+            ) else it
+        })
+
+        val result = ManualRigSolver.solveToTarget(
+            constrained, constrained.joints.last().id, Vector3(1.4f, 0.5f, 0f)
+        )
+
+        assertNotNull(result)
+        val solvedMiddle = result!!.rig.joints.single { it.id == middle.id }.position
+        assertTrue(solvedMiddle.x in -0.25f..0.25f)
+        assertTrue(result.rig.isValid())
+    }
+
+    @Test
     fun rejectsMissingHandleAndInvalidIterationSettings() {
         val rig = rigWithHandle(Vector3(1f, 1f, 0f))
         assertEquals(null, ManualRigSolver.solve(rig, "missing"))
