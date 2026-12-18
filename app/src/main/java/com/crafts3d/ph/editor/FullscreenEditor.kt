@@ -4944,7 +4944,7 @@ class FullscreenEditor(
                     .show()
             }
         }
-        addAction("SELECT BRANCH", GlossyIcon.GROUP) {
+        addAction("BRANCH", GlossyIcon.GROUP) {
             val rig = manualRigSession.snapshot()
             val selectedId = manualRigSession.selectedId()
             val selected = rig?.joints?.firstOrNull { it.id == selectedId }
@@ -4964,7 +4964,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("SELECT CHAIN", GlossyIcon.MOVE) {
+        addAction("CHAIN", GlossyIcon.MOVE) {
             val rig = manualRigSession.snapshot()
             val selectedId = manualRigSession.selectedId()
             val byId = rig?.joints?.associateBy { it.id }.orEmpty()
@@ -4983,7 +4983,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "Selected ${chain.size} Bone(s) from Root to active Bone", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("SELECT ALL", GlossyIcon.GROUP) {
+        addAction("ALL", GlossyIcon.GROUP) {
             val jointIds = manualRigSession.snapshot()?.joints?.map { it.id }.orEmpty()
             if (jointIds.isEmpty() || !manualRigSession.selectJoints(jointIds)) {
                 Toast.makeText(context, "No Bones available to select", Toast.LENGTH_SHORT).show()
