@@ -1207,7 +1207,7 @@ class ManualRigSessionTest {
         assertEquals(5, duplicated.joints.size)
         val copySpine = duplicated.joints.single { it.name == "Spine Copy" }
         val copyHead = duplicated.joints.single { it.name == "Head Copy" }
-        assertNotEquals(spine.id, copySpine.id)
+        assertTrue(spine.id != copySpine.id)
         assertEquals(copySpine.id, copyHead.parentJointId)
         assertEquals(spine.parentJointId, copySpine.parentJointId)
         assertTrue(duplicated.isValid())
