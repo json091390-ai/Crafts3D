@@ -293,26 +293,51 @@ object ManualRigSolver {
         chain: List<RigJoint>,
         points: List<Vector3>
     ): ManualRig? {
+        // Apply rotational constraints to the actual chain geometry, not just
+        // the stored Euler values. Each interior joint owns its outgoing segment:
+        // clamp its requested orientation, then rotate the remaining suffix around
+        // that joint by the difference. This preserves every segment length while
+        // allowing a constrained joint to prevent the handle reaching its target.
+        val rotationDeltaByChainIndex = mutableMapOf<Int, FloatArray>()
+        val constrainedRotationByChainIndex = mutableMapOf<Int, Vector3>()
+        for (index in 1..chain.lastIndex) {
+            val joint = chain[index]
+            if (joint.locked) continue
+            val segmentStart = if (index == chain.lastIndex) index - 1 else index
+            val segmentEnd = segmentStart + 1
+            val requestedDelta = shortestArcQuaternion(
+                subtract(chain[segmentEnd].position, chain[segmentStart].position),
+                subtract(points[segmentEnd], points[segmentStart])
+            ) ?: continue
+            val requestedRotation = applyWorldRotation(joint.rotation, requestedDelta)
+            val constrainedRotation = joint.constraints.clamp(requestedRotation, joint.rotation)
+
+            if (index < chain.lastIndex) {
+                val correction = rotationDifference(requestedRotation, constrainedRotation)
+                if (correction != null) {
+                    val pivot = points[index]
+                    for (downstream in index + 1..points.lastIndex) {
+                        points[downstream] = add(
+                            pivot,
+                            rotateVector(subtract(points[downstream], pivot), correction)
+                        )
+                    }
+                }
+                // Store the geometric delta after constraint correction so attached
+                // side branches inherit the same constrained motion as the chain.
+                val actualDelta = shortestArcQuaternion(
+                    subtract(chain[index + 1].position, chain[index].position),
+                    subtract(points[index + 1], points[index])
+                ) ?: requestedDelta
+                rotationDeltaByChainIndex[index] = actualDelta
+            } else {
+                rotationDeltaByChainIndex[index] = requestedDelta
+            }
+            constrainedRotationByChainIndex[index] = constrainedRotation
+        }
         val solvedPositions = chain.indices.associate { chain[it].id to points[it] }
         val originalById = rig.joints.associateBy { it.id }
         val chainIndexById = chain.indices.associateBy { chain[it].id }
-
-        // Each movable joint owns the orientation of its child branch. Interior
-        // joints follow their outgoing segment; the selected end joint follows its
-        // incoming segment so attached hands/fingers rotate with the forearm.
-        // The locked anchor at index 0 is never rotated.
-        val rotationDeltaByChainIndex = mutableMapOf<Int, FloatArray>()
-        for (index in 1..chain.lastIndex) {
-            val joint = chain[index]
-            if (!joint.locked) {
-                val segmentStart = if (index == chain.lastIndex) index - 1 else index
-                val segmentEnd = segmentStart + 1
-                rotationDeltaByChainIndex[index] = shortestArcQuaternion(
-                    subtract(chain[segmentEnd].position, chain[segmentStart].position),
-                    subtract(points[segmentEnd], points[segmentStart])
-                ) ?: continue
-            }
-        }
 
         // Propagate a chain joint's rigid rotation through its movable side branches.
         // A locked joint is a hard boundary: it and all descendants remain untouched.
@@ -321,13 +346,9 @@ object ManualRigSolver {
             if (solvedPosition != null) {
                 val index = chainIndexById[joint.id]
                 val delta = index?.let(rotationDeltaByChainIndex::get)
-                val unconstrainedRotation = if (delta != null && !joint.locked) {
-                    applyWorldRotation(joint.rotation, delta)
-                } else joint.rotation
-                // Apply the joint's configured limits to the pose produced by IK,
-                // not only to direct viewport edits. Locked axes retain the
-                // pre-solve value; enabled min/max bounds clamp the solved axes.
-                val rotation = joint.constraints.clamp(unconstrainedRotation, joint.rotation)
+                val rotation = index?.let(constrainedRotationByChainIndex::get)
+                    ?: if (delta != null && !joint.locked) applyWorldRotation(joint.rotation, delta)
+                    else joint.rotation
                 joint.copy(position = solvedPosition, rotation = rotation)
             } else if (joint.locked) {
                 joint
@@ -396,6 +417,13 @@ object ManualRigSolver {
             2f * uv * u.y + (w * w - uu) * vector.y + 2f * w * cross.y,
             2f * uv * u.z + (w * w - uu) * vector.z + 2f * w * cross.z
         )
+    }
+
+    /** Quaternion correction that carries an unconstrained orientation to its clamped orientation. */
+    private fun rotationDifference(from: Vector3, to: Vector3): FloatArray? {
+        val fromQ = eulerDegreesToQuaternion(from)
+        val inverseFrom = floatArrayOf(-fromQ[0], -fromQ[1], -fromQ[2], fromQ[3])
+        return normalizeQuaternion(multiplyQuaternion(eulerDegreesToQuaternion(to), inverseFrom))
     }
 
     private fun eulerDegreesToQuaternion(rotation: Vector3): FloatArray {
