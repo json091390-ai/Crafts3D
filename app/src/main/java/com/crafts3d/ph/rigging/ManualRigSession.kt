@@ -852,6 +852,23 @@ class ManualRigSession {
      * bound joint's root ancestry chain; the root stays anchored, segment lengths
      * remain fixed, and sibling branches are not translated with the target.
      */
+    /** Move the independent Bone Handle control without running IK; used when real-time solve is disabled. */
+    fun moveBoneHandleControl(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.boneHandles.none { it.id == handleId }) return false
+            val updated = rig.copy(boneHandles = rig.boneHandles.map { handle ->
+                if (handle.id == handleId) handle.copy(position = position, followsSource = false) else handle
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun moveBoneHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
         val changed = synchronized(lock) {
