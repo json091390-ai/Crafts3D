@@ -828,7 +828,7 @@ class ManualRigSession {
         val latestSource = latest.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
         val nextRotation = rotation ?: latestSource.rotation
         return if (nextRotation != latestSource.rotation || scale != latestSource.scale) {
-            setJointTransform(latestSource.id, latestSource.position, nextRotation, scale, allowLockedControl = true)
+            setJointTransform(latestSource.id, latestSource.position, nextRotation, scale)
         } else true
     }
 
@@ -845,7 +845,7 @@ class ManualRigSession {
             source.rotation.y + axisY / length * degrees,
             source.rotation.z + axisZ / length * degrees
         )
-        return setJointTransform(source.id, source.position, rotation, source.scale, allowLockedControl = true)
+        return setJointTransform(source.id, source.position, rotation, source.scale)
     }
 
     /**
@@ -859,7 +859,7 @@ class ManualRigSession {
             val rig = activeRig ?: return false
             val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
             val solved = ManualRigSolver.solveToTarget(
-                rig, handle.sourceJointId, position, ignoreLocksForControl = true
+                rig, handle.sourceJointId, position
             )?.rig
                 ?: return false
             val updated = solved.copy(
