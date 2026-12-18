@@ -55,7 +55,10 @@ object ManualRigSolver {
         // joints still take precedence when they occur farther down the chain.
         val childCounts = rig.joints.mapNotNull { it.parentJointId }
             .groupingBy { it }.eachCount()
-        val lockedAnchorIndex = if (ignoreLocksForControl) -1 else ancestryChain.indexOfLast { it.locked }
+        // The rig root remains the permanent IK anchor even when control-driven
+        // solving ignores per-bone locks. Starting at index 0 also avoids a negative
+        // drop index when the chain has no branching ancestor.
+        val lockedAnchorIndex = if (ignoreLocksForControl) 0 else ancestryChain.indexOfLast { it.locked }
         val branchingAnchorIndex = ancestryChain.dropLast(1)
             .indexOfLast { (childCounts[it.id] ?: 0) > 1 }
         val anchorIndex = maxOf(lockedAnchorIndex, branchingAnchorIndex)
