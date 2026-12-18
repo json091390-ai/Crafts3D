@@ -41,7 +41,10 @@ class ManualIkRiggingPanel(
     private val onPoseModeChanged: (Boolean) -> Boolean = { true },
     private val onResetSelectedPose: () -> Unit = {},
     private val onCreateIkTarget: () -> Unit = {},
-    private val onSelectIkChain: () -> Unit = {}
+    private val onSelectIkChain: () -> Unit = {},
+    private val onSetBoneTransformMode: (Boolean) -> Unit = {},
+    private val onUndoRigEdit: () -> Unit = {},
+    private val onRedoRigEdit: () -> Unit = {}
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -155,6 +158,25 @@ class ManualIkRiggingPanel(
         body.addView(modes)
         refreshMode(modes, activeMode)
         info("IK solves connected chains. FK moves bones directly.")
+        heading("BONE TRANSFORM")
+        val transformModes = row()
+        transformModes.addView(actionButton("↔  MOVE BONE", "Activate the Move Gizmo for the selected Bone") {
+            onSetBoneTransformMode(false)
+        }, weightParams())
+        transformModes.addView(actionButton("⟳  ROTATE BONE", "Activate the Rotate Gizmo for the selected Bone") {
+            onSetBoneTransformMode(true)
+        }, weightParams())
+        body.addView(transformModes)
+        info("Select a Bone in the viewport or hierarchy, then use its Move or Rotate Gizmo. Locked Bones remain protected.")
+        heading("EDIT HISTORY")
+        val historyActions = row()
+        historyActions.addView(actionButton("↶  UNDO", "Undo the last Manual IK rig edit") {
+            onUndoRigEdit()
+        }, weightParams())
+        historyActions.addView(actionButton("↷  REDO", "Redo the last undone Manual IK rig edit") {
+            onRedoRigEdit()
+        }, weightParams())
+        body.addView(historyActions)
         body.addView(actionButton("＋  ADD / PLACE BONE", "Create a Root Bone on a selected Shape/Object, or enter viewport placement for a child Bone") {
             onAddBones()
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
