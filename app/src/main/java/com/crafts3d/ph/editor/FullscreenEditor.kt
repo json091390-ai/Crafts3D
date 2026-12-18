@@ -4356,9 +4356,11 @@ class FullscreenEditor(
         }
         val selectedId = manualRigSession.selectedId()
         val selectedPole = rig.poleTargets.firstOrNull { it.id == selectedId }
-        val ikHandle = rig.ikHandles.firstOrNull { it.id == selectedId }
-            ?: selectedPole?.let { pole -> rig.ikHandles.lastOrNull { it.targetJointId == pole.targetJointId } }
-            ?: rig.ikHandles.lastOrNull()
+        val ikHandle = if (selectedPole != null) {
+            rig.ikHandles.firstOrNull { it.targetJointId == selectedPole.targetJointId }
+        } else {
+            rig.ikHandles.firstOrNull { it.id == selectedId } ?: rig.ikHandles.lastOrNull()
+        }
         val boneHandle = rig.boneHandles.firstOrNull { it.id == selectedId }
         val solved = when {
             ikHandle != null -> ManualRigSolver.solve(rig, ikHandle.id)
@@ -4796,9 +4798,14 @@ class FullscreenEditor(
                     val polePosition = com.crafts3d.ph.scene.Vector3(
                         bend.position.x, bend.position.y, bend.position.z + 0.5f
                     )
-                    val updated = rig.createPoleTargetForJoint(endpoint.id, polePosition)
-                    if (updated == null) {
-                        Toast.makeText(context, "Could not create Pole Target for this chain", Toast.LENGTH_SHORT).show()
+                    val rigWithIk = if (rig.ikHandles.any { it.targetJointId == endpoint.id }) {
+                        rig
+                    } else {
+                        rig.createIkHandleForJoint(endpoint.id, endpoint.position) ?: rig
+                    }
+                    val updated = rigWithIk.createPoleTargetForJoint(endpoint.id, polePosition)
+                    if (updated == null || updated.ikHandles.none { it.targetJointId == endpoint.id }) {
+                        Toast.makeText(context, "Could not create a Pole Target and IK control for this chain", Toast.LENGTH_SHORT).show()
                     } else {
                         activateRig(updated)
                         updated.poleTargets.lastOrNull()?.let { manualRigSession.select(it.id) }
