@@ -470,9 +470,12 @@ class ManualRigSolverTest {
             )
             assertNotNull("sideways foot-handle movement must solve", result)
             val solved = result!!.rig
-            val knee = solved.joints.single { it.name.endsWith("Leg") }.position
-            val thigh = solved.joints.single { it.name.endsWith("UpLeg") }.position
-            val solvedFoot = solved.joints.single { it.name.endsWith("Foot") }.position
+            // Match the complete side-qualified joint names. "UpLeg" also
+            // ends with "Leg", so endsWith("Leg") is ambiguous and single()
+            // throws IllegalArgumentException before the IK assertions run.
+            val knee = solved.joints.single { it.name == if (index == 0) "Left Leg" else "Right Leg" }.position
+            val thigh = solved.joints.single { it.name == if (index == 0) "Left UpLeg" else "Right UpLeg" }.position
+            val solvedFoot = solved.joints.single { it.name == if (index == 0) "Left Foot" else "Right Foot" }.position
 
             // The imported rest pose defines the forward bend side (+Z in this
             // fixture); moving the foot left/right must not flip the knee behind.
