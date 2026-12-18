@@ -4798,10 +4798,8 @@ class FullscreenEditor(
                 listOfNotNull(manualRigSession.selectedId())
             }
             val selectedJoints = rig?.joints?.filter { it.id in selectedIds }.orEmpty()
-            if (selectedJoints.isEmpty() || selectedJoints.any {
-                    it.role == com.crafts3d.ph.rigging.RigJointRole.ROOT
-                }) {
-                Toast.makeText(context, "Select one or more child Bones to mirror", Toast.LENGTH_SHORT).show()
+            if (selectedJoints.isEmpty()) {
+                Toast.makeText(context, "Select one or more Bones (including the Root) to mirror", Toast.LENGTH_SHORT).show()
             } else {
                 val centerX = rig?.sceneObjectParentId
                     ?.let { scene.worldTransform(it)?.position?.x } ?: 0f
