@@ -644,7 +644,9 @@ class FullscreenEditor(
                         rigJointRotationDrag = null
                     }
                     MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
-                        if (it) manualRigSession.cancelEditTransaction()
+                        if (it && manualRigSession.cancelEditTransaction()) {
+                            manualRigSession.snapshot()?.let(::applyManualRigSkinning)
+                        }
                         rigTouchCaptured = false
                         rigHandleDrag = null
                         rigJointAxisDrag = null
