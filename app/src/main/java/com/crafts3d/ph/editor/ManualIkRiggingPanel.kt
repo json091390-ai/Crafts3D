@@ -38,6 +38,8 @@ class ManualIkRiggingPanel(
     private val onLiveMirrorChanged: (Boolean) -> Boolean = { true },
     private val onJointConstraintsChanged: (RigJointConstraints) -> Boolean = { false },
     private val onGetJointConstraints: () -> RigJointConstraints? = { null },
+    private val onPositionConstraintsChanged: (RigJointPositionConstraints) -> Boolean = { false },
+    private val onGetPositionConstraints: () -> RigJointPositionConstraints? = { null },
     private val onOpenTransformInspector: () -> Unit = {},
     private val onPoseModeChanged: (Boolean) -> Boolean = { true },
     private val onResetSelectedPose: () -> Unit = {},
@@ -262,7 +264,25 @@ class ManualIkRiggingPanel(
         body.addView(actionButton("CUSTOM LIMITS + AXIS LOCKS", "Set custom per-axis rotation ranges and lock selected joint axes") {
             showCustomJointLimitsDialog()
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
-        info("Position, rotation, and scale are edited in BONE TRANSFORM. Custom limits and axis locks constrain the selected Bone's rotation.")
+        heading("POSITION AXIS LOCKS")
+val positionLocks = row()
+listOf("X", "Y", "Z").forEach { axis ->
+    val current = onGetPositionConstraints() ?: RigJointPositionConstraints()
+    val locked = when (axis) { "X" -> current.lockX; "Y" -> current.lockY; else -> current.lockZ }
+    positionLocks.addView(actionButton((if (locked) "LOCK " else "FREE ") + axis, "Toggle world-space position lock on " + axis + " axis") { view ->
+        val updated = when (axis) {
+            "X" -> current.copy(enabled = true, lockX = !current.lockX)
+            "Y" -> current.copy(enabled = true, lockY = !current.lockY)
+            else -> current.copy(enabled = true, lockZ = !current.lockZ)
+        }
+        if (onPositionConstraintsChanged(updated)) {
+            val nowLocked = when (axis) { "X" -> updated.lockX; "Y" -> updated.lockY; else -> updated.lockZ }
+            (view as TextView).text = (if (nowLocked) "LOCK " else "FREE ") + axis
+        }
+    }, weightParams())
+}
+body.addView(positionLocks)
+info("Position axis locks prevent direct Bone translation on the selected world axis.")
     }
 
     private fun showRigHealthCheck() {
