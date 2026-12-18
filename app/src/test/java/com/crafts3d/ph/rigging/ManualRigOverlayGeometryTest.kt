@@ -50,7 +50,7 @@ class ManualRigOverlayGeometryTest {
     }
 
     @Test
-    fun boneHandleUsesSeparateCameraFacingSquareWhileKeepingSourceJointAndParentLink() {
+    fun boneHandleUsesTrueThreeDimensionalWireframeCube() {
         val chain = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f))!!
         val source = chain.endJoints.single()
@@ -58,7 +58,9 @@ class ManualRigOverlayGeometryTest {
             source.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
         )!!
 
-        val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
+        val geometry = ManualRigOverlayGeometryBuilder.build(
+            rig, jointRadius = 0.05f, boneHandleHalfWidth = 0.1f
+        )
 
         assertEquals(2, geometry.joints.size)
         assertEquals(2, geometry.hierarchyLineVertexCount)
@@ -67,13 +69,11 @@ class ManualRigOverlayGeometryTest {
         assertTrue(geometry.hierarchyLinePositions.contentEquals(
             floatArrayOf(0f, 0f, 0f, 0f, 1f, 0f)
         ))
-        val squarePositions = geometry.boneHandleGeometry.single().positions
-        // Four independent edges = eight line vertices, not a filled sphere.
-        assertEquals(8 * 3, squarePositions.size)
-        val maxX = squarePositions.filterIndexed { index, _ -> index % 3 == 0 }.maxOrNull()!!
-        assertEquals(0.45f + 0.1f, maxX, 0.0001f)
-        val minX = squarePositions.filterIndexed { index, _ -> index % 3 == 0 }.minOrNull()!!
-        assertEquals(0.45f - 0.1f, minX, 0.0001f)
+        val cube = geometry.boneHandleGeometry.single().positions
+        // 12 cube edges × 2 endpoints × XYZ = 72 floats.
+        assertEquals(72, cube.size)
+        val zValues = cube.filterIndexed { index, _ -> index % 3 == 2 }
+        assertTrue(zValues.maxOrNull()!! > zValues.minOrNull()!!)
     }
 
 }

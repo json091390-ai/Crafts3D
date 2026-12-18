@@ -235,6 +235,37 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun mirroredLegChainsKeepTheSameRestPoseKneeBendSideWhenHandlesMoveUpward() {
+        fun makeLeg(side: String, x: Float): ManualRig {
+            return ManualRig.create(Vector3(x, 2f, 0f), "$side Root")
+                ?.appendJoint(Vector3(x, 1f, 0f), "$side Thigh")
+                ?.appendJoint(Vector3(x, 0.15f, 0.25f), "$side Knee")
+                ?.appendJoint(Vector3(x, 0f, 0f), "$side Foot")
+                ?: error("leg rig creation failed")
+        }
+        val left = makeLeg("Left", 0.2f)
+        val right = makeLeg("Right", -0.2f)
+        val results = listOf(left, right).map { rig ->
+            val foot = rig.endJoints.single()
+            ManualRigSolver.solveToTarget(rig, foot.id, Vector3(foot.position.x, 0.8f, 0f))
+        }
+        assertTrue(results.all { it != null })
+        results.filterNotNull().forEachIndexed { index, result ->
+            val original = if (index == 0) left else right
+            val originalThigh = original.joints.single { it.name.endsWith("Thigh") }.position
+            val originalKnee = original.joints.single { it.name.endsWith("Knee") }.position
+            val originalFoot = original.joints.single { it.name.endsWith("Foot") }.position
+            val knee = result.rig.joints.single { it.name.endsWith("Knee") }.position
+            assertTrue("both knees must retain the authored forward bend side", knee.z > 0f)
+            val thigh = result.rig.joints.single { it.name.endsWith("Thigh") }.position
+            val foot = result.rig.joints.single { it.name.endsWith("Foot") }.position
+            assertEquals(distance(originalThigh, originalKnee), distance(thigh, knee), 0.0002f)
+            assertEquals(distance(originalKnee, originalFoot), distance(knee, foot), 0.0002f)
+            assertTrue(result.rig.isValid())
+        }
+    }
+
+    @Test
     fun independentHandHandleSolvesUnlockedBip001StyleArmWithoutMovingTorsoOrOppositeBranch() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
         val spineRig = root.appendJoint(Vector3(0f, 1f, 0f), "Bip001 Spine")!!

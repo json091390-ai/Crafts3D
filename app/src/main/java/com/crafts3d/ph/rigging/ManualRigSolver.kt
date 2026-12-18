@@ -28,8 +28,7 @@ object ManualRigSolver {
         targetJointId: String,
         target: Vector3,
         maxIterations: Int = 24,
-        tolerance: Float = 0.001f,
-        ignoreLocksForControl: Boolean = false
+        tolerance: Float = 0.001f
     ): Result? {
         if (!rig.isValid() || !target.x.isFinite() || !target.y.isFinite() ||
             !target.z.isFinite() || maxIterations <= 0 || !tolerance.isFinite() || tolerance <= 0f
@@ -47,7 +46,7 @@ object ManualRigSolver {
         // A locked joint is an immovable anchor, not a reason to disable the
         // entire descendant chain. Solve only the movable suffix after the
         // last locked joint. A locked target itself remains non-editable.
-        if (ancestryChain.last().locked && !ignoreLocksForControl) return null
+        if (ancestryChain.last().locked) return null
         // A limb must not pull the torso or the opposite limbs when its handle
         // moves. The nearest branching ancestor is the limb's structural anchor:
         // sibling branches (neck, opposite arm, legs, etc.) remain fixed while
@@ -58,7 +57,7 @@ object ManualRigSolver {
         // The rig root remains the permanent IK anchor even when control-driven
         // solving ignores per-bone locks. Starting at index 0 also avoids a negative
         // drop index when the chain has no branching ancestor.
-        val lockedAnchorIndex = if (ignoreLocksForControl) 0 else ancestryChain.indexOfLast { it.locked }
+        val lockedAnchorIndex = ancestryChain.indexOfLast { it.locked }
         val branchingAnchorIndex = ancestryChain.dropLast(1)
             .indexOfLast { (childCounts[it.id] ?: 0) > 1 }
         val anchorIndex = maxOf(lockedAnchorIndex, branchingAnchorIndex)
@@ -99,12 +98,14 @@ object ManualRigSolver {
         // side of the root/end axis using the law of cosines. This preserves
         // both segment lengths exactly and avoids FABRIK's arbitrary bend plane.
         if (chain.size >= 3) {
+            val elbowIndex = points.lastIndex - 1
+            // Use an authored pole target when present. Otherwise retain the
+            // imported/rest-pose bend side of the actual knee/elbow. Letting FABRIK
+            // choose an unconstrained plane can mirror left/right limbs unpredictably
+            // when the handle travels upward or crosses a near-straight pose.
             val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
-            if (pole != null && pole.position.x.isFinite() && pole.position.y.isFinite() && pole.position.z.isFinite()) {
-                // Use the final two segments as the elbow/forearm pair. A branching
-                // torso or clavicle may add one or more upstream joints to the solved
-                // chain; those must not prevent the actual elbow from receiving pole control.
-                val elbowIndex = points.lastIndex - 1
+            val polePosition = pole?.position ?: chain[elbowIndex].position
+            if (polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()) {
                 val upperArmStartIndex = elbowIndex - 1
                 applyTwoBonePole(
                     points,
@@ -113,12 +114,12 @@ object ManualRigSolver {
                     points.lastIndex,
                     lengths[elbowIndex - 1],
                     lengths[elbowIndex],
-                    pole.position
+                    polePosition
                 )
             }
         }
 
-        val updated = replaceChain(rig, chain, points, ignoreLocksForControl) ?: return null
+        val updated = replaceChain(rig, chain, points) ?: return null
         return Result(updated, requestedDistance < maximumStableReach &&
             distance(points.last(), target) <= tolerance, iterations)
     }
@@ -155,8 +156,7 @@ object ManualRigSolver {
     private fun replaceChain(
         rig: ManualRig,
         chain: List<RigJoint>,
-        points: List<Vector3>,
-        ignoreLocksForControl: Boolean = false
+        points: List<Vector3>
     ): ManualRig? {
         val solvedPositions = chain.indices.associate { chain[it].id to points[it] }
         val originalById = rig.joints.associateBy { it.id }
@@ -169,7 +169,7 @@ object ManualRigSolver {
         val rotationDeltaByChainIndex = mutableMapOf<Int, FloatArray>()
         for (index in 1..chain.lastIndex) {
             val joint = chain[index]
-            if (ignoreLocksForControl || !joint.locked) {
+            if (!joint.locked) {
                 val segmentStart = if (index == chain.lastIndex) index - 1 else index
                 val segmentEnd = segmentStart + 1
                 rotationDeltaByChainIndex[index] = shortestArcQuaternion(
@@ -186,11 +186,11 @@ object ManualRigSolver {
             if (solvedPosition != null) {
                 val index = chainIndexById[joint.id]
                 val delta = index?.let(rotationDeltaByChainIndex::get)
-                val rotation = if (delta != null && (!joint.locked || ignoreLocksForControl)) {
+                val rotation = if (delta != null && !joint.locked) {
                     applyWorldRotation(joint.rotation, delta)
                 } else joint.rotation
                 joint.copy(position = solvedPosition, rotation = rotation)
-            } else if (joint.locked && !ignoreLocksForControl) {
+            } else if (joint.locked) {
                 joint
             } else {
                 var ancestor = joint.parentJointId?.let(originalById::get)
@@ -198,7 +198,7 @@ object ManualRigSolver {
                 var blockedByLockedAncestor = false
                 val visited = mutableSetOf<String>()
                 while (ancestor != null && visited.add(ancestor.id)) {
-                    if (ancestor.locked && !ignoreLocksForControl) {
+                    if (ancestor.locked) {
                         blockedByLockedAncestor = true
                         break
                     }

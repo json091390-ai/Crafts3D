@@ -599,8 +599,7 @@ class ManualRigSession {
         jointId: String,
         position: com.crafts3d.ph.scene.Vector3,
         rotation: com.crafts3d.ph.scene.Vector3,
-        scale: com.crafts3d.ph.scene.Vector3,
-        allowLockedControl: Boolean = false
+        scale: com.crafts3d.ph.scene.Vector3
     ): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite() ||
             !rotation.x.isFinite() || !rotation.y.isFinite() || !rotation.z.isFinite() ||
@@ -613,14 +612,14 @@ class ManualRigSession {
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
             // Root locking keeps its established anchored-root semantics; a locked
             // child Bone cannot be directly edited through the Transform Inspector.
-            if (selected.locked && selected.role != RigJointRole.ROOT && !allowLockedControl) return false
+            if (selected.locked && selected.role != RigJointRole.ROOT) return false
             val byParent = rig.joints.groupBy { it.parentJointId }
             val descendants = linkedSetOf<String>()
             fun collect(parentId: String) {
                 byParent[parentId].orEmpty().forEach { child ->
                     // A locked child is a hard branch boundary. Neither it nor
                     // anything below it may be carried by its parent's transform.
-                    if ((allowLockedControl || !child.locked) && descendants.add(child.id)) collect(child.id)
+                    if (!child.locked && descendants.add(child.id)) collect(child.id)
                 }
             }
             collect(jointId)
@@ -828,7 +827,7 @@ class ManualRigSession {
         val latestSource = latest.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
         val nextRotation = rotation ?: latestSource.rotation
         return if (nextRotation != latestSource.rotation || scale != latestSource.scale) {
-            setJointTransform(latestSource.id, latestSource.position, nextRotation, scale, allowLockedControl = true)
+            setJointTransform(latestSource.id, latestSource.position, nextRotation, scale)
         } else true
     }
 
@@ -845,7 +844,7 @@ class ManualRigSession {
             source.rotation.y + axisY / length * degrees,
             source.rotation.z + axisZ / length * degrees
         )
-        return setJointTransform(source.id, source.position, rotation, source.scale, allowLockedControl = true)
+        return setJointTransform(source.id, source.position, rotation, source.scale)
     }
 
     /**
@@ -859,7 +858,7 @@ class ManualRigSession {
             val rig = activeRig ?: return false
             val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
             val solved = ManualRigSolver.solveToTarget(
-                rig, handle.sourceJointId, position, ignoreLocksForControl = true
+                rig, handle.sourceJointId, position
             )?.rig
                 ?: return false
             val updated = solved.copy(
