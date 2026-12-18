@@ -174,6 +174,33 @@ object ManualRigSolver {
     }
 
     /**
+     * Finds a stable forward direction when the bind-pose knee is exactly
+     * collinear with the thigh/ankle axis. glTF bind matrices are column-major;
+     * their +Z basis is preferred, followed by +X and +Y if an axis is parallel
+     * to the limb. The final world +Z fallback preserves the editor convention
+     * for manually-authored rigs that have no imported orientation matrix.
+     */
+    private fun preferredBindForward(restAxis: Vector3, bindWorldMatrix: List<Float>): Vector3? {
+        val basis = if (bindWorldMatrix.size == 16 && bindWorldMatrix.all { it.isFinite() }) {
+            listOf(
+                Vector3(bindWorldMatrix[8], bindWorldMatrix[9], bindWorldMatrix[10]),
+                Vector3(bindWorldMatrix[0], bindWorldMatrix[1], bindWorldMatrix[2]),
+                Vector3(bindWorldMatrix[4], bindWorldMatrix[5], bindWorldMatrix[6])
+            )
+        } else {
+            emptyList()
+        }
+        val candidates = basis + listOf(
+            Vector3(0f, 0f, 1f),
+            Vector3(1f, 0f, 0f),
+            Vector3(0f, 1f, 0f)
+        )
+        return candidates.firstNotNullOfOrNull { candidate ->
+            normalized(subtract(candidate, scale(restAxis, dot(candidate, restAxis))))
+        }
+    }
+
+    /**
      * Selects the elbow bend plane for a two-segment limb. The pole controls
      * direction only; the law-of-cosines construction keeps both bone lengths.
      */
@@ -205,7 +232,14 @@ object ManualRigSolver {
         val restAxis = normalized(subtract(restEnd, restRoot)) ?: return
         val restOffset = subtract(polePosition, restRoot)
         val restProjection = subtract(restOffset, scale(restAxis, dot(restOffset, restAxis)))
-        val restDirection = normalized(restProjection) ?: return
+        // A perfectly straight imported leg has no positional knee offset from
+        // which to infer a bend side. In that singular bind pose, use the knee
+        // joint's imported local-forward basis (transformed into world space).
+        // This keeps the fallback aligned when the character itself is rotated,
+        // instead of silently accepting FABRIK's arbitrary bend plane.
+        val restDirection = normalized(restProjection)
+            ?: preferredBindForward(restAxis, chain[bendIndex].bindWorldMatrix)
+            ?: return
 
         // Preserve the authored bend plane as a plane, rather than repeatedly
         // projecting a world-space knee vector onto a changing axis. A projection
