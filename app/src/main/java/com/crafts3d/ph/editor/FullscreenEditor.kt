@@ -746,6 +746,7 @@ class FullscreenEditor(
             onRealtimeChanged = { manualRigRealtimeUpdate = it },
             onTestIk = ::runManualIkTest,
             onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
+            onAddBones = ::addManualRigBones,
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
                     val restRig = manualRigSession.snapshot()
@@ -4321,6 +4322,119 @@ class FullscreenEditor(
         }
     }
 
+    /** Activate a rig through the same path for panel and floating-toolbar actions. */
+    private fun activateManualRig(rig: ManualRig) {
+        val isNewRig = manualRigSession.snapshot()?.id != rig.id
+        if (!manualRigSession.setRig(rig)) {
+            Toast.makeText(context, "Could not update Manual Rig", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isNewRig) manualRigSession.captureRestPose()
+        manualRigViewportEnabled = true
+        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+        if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
+        glView.requestRender()
+    }
+
+    /**
+     * Add Bones works on ordinary Shapes and Objects as well as Characters.
+     * The first Bone is created at the selected object's world origin and linked
+     * automatically. Further Bones extend the selected branch using its incoming
+     * segment direction (or the object's local up axis for a root branch).
+     */
+    private fun addManualRigBones() {
+        val supportedObject = scene.selectedObject()?.takeIf {
+            it.type == SceneObjectType.SHAPE ||
+                it.type == SceneObjectType.OBJECT ||
+                it.type == SceneObjectType.CHARACTER
+        }
+        val rig = manualRigSession.snapshot()
+        val selectedJoint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+        val parent = selectedJoint ?: rig?.endJoints?.singleOrNull()
+
+        if (rig == null || (parent == null && supportedObject != null)) {
+            val target = supportedObject ?: run {
+                Toast.makeText(context, "Select a Shape or Object to create the first Root Bone", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val position = scene.worldTransform(target.id)?.position ?: run {
+                Toast.makeText(context, "Could not read the selected object's world position", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val updated = if (rig == null) {
+                ManualRig.create(position, rootName = "Root Bone 1")
+            } else {
+                rig.addRootJoint(position, "Root Bone " + (rig.rootJoints.size + 1))
+            }
+            if (updated == null) {
+                Toast.makeText(context, "Could not create a Root Bone for " + target.name, Toast.LENGTH_SHORT).show()
+                return
+            }
+            activateManualRig(updated)
+            if (updated.sceneObjectParentId == null && !manualRigSession.setSceneObjectParent(target.id)) {
+                Toast.makeText(context, "Root Bone created, but automatic object linking failed", Toast.LENGTH_LONG).show()
+            } else {
+                pendingRigSceneTargetId = updated.sceneObjectParentId ?: target.id
+            }
+            manualRigSession.snapshot()?.rootJoints?.lastOrNull()?.let { manualRigSession.select(it.id) }
+            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+            glView.requestRender()
+            val linkedName = updated.sceneObjectParentId?.let { id ->
+                scene.allObjects().firstOrNull { it.id == id }?.name
+            } ?: target.name
+            Toast.makeText(context, "Root Bone created for " + linkedName, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (rig == null || parent == null) {
+            Toast.makeText(context, "Select a Bone, or select a Shape/Object to create a Root Bone", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val ancestor = parent.parentJointId?.let { parentId -> rig.joints.firstOrNull { it.id == parentId } }
+        var dx = if (ancestor != null) parent.position.x - ancestor.position.x else 0f
+        var dy = if (ancestor != null) parent.position.y - ancestor.position.y else 0f
+        var dz = if (ancestor != null) parent.position.z - ancestor.position.z else 0f
+
+        if (ancestor == null) {
+            val objectId = rig.sceneObjectParentId ?: supportedObject?.id
+            val world = objectId?.let { scene.worldMatrix(it) }
+            if (world != null) {
+                val up = FloatArray(4)
+                Matrix.multiplyMV(up, 0, world, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
+                dx = up[0]; dy = up[1]; dz = up[2]
+            } else {
+                dx = 0f; dy = 1f; dz = 0f
+            }
+        }
+        val directionLength = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+        if (!directionLength.isFinite() || directionLength <= 0.000001f) {
+            dx = 0f; dy = 1f; dz = 0f
+        } else {
+            dx /= directionLength; dy /= directionLength; dz /= directionLength
+        }
+        val segmentLength = if (ancestor == null) 1f else kotlin.math.sqrt(
+            (parent.position.x - ancestor.position.x) * (parent.position.x - ancestor.position.x) +
+                (parent.position.y - ancestor.position.y) * (parent.position.y - ancestor.position.y) +
+                (parent.position.z - ancestor.position.z) * (parent.position.z - ancestor.position.z)
+        ).coerceAtLeast(0.1f)
+        val next = com.crafts3d.ph.scene.Vector3(
+            parent.position.x + dx * segmentLength,
+            parent.position.y + dy * segmentLength,
+            parent.position.z + dz * segmentLength
+        )
+        val updated = rig.appendJointTo(parent.id, next, "Bone " + (rig.joints.size + 1))
+        if (updated == null) {
+            Toast.makeText(context, "Could not extend the selected Bone branch", Toast.LENGTH_SHORT).show()
+            return
+        }
+        activateManualRig(updated)
+        updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
+        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+        glView.requestRender()
+        Toast.makeText(context, "Child Bone added to " + parent.name, Toast.LENGTH_SHORT).show()
+    }
+
     /** Floating, functional Manual IK controls for the live 3D viewport. */
     private fun selectManualRigPanelHandle(kind: String) {
         val rig = manualRigSession.snapshot()
@@ -4433,16 +4547,7 @@ class FullscreenEditor(
         }
 
         fun activateRig(rig: ManualRig) {
-            val isNewRig = manualRigSession.snapshot()?.id != rig.id
-            if (!manualRigSession.setRig(rig)) {
-                Toast.makeText(context, "Could not update Manual Rig", Toast.LENGTH_SHORT).show()
-                return
-            }
-            if (isNewRig) manualRigSession.captureRestPose()
-            manualRigViewportEnabled = true
-            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
-            if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
-            glView.requestRender()
+            activateManualRig(rig)
         }
 
         addAction("ROOT LINK", GlossyIcon.GROUP) {
@@ -4471,46 +4576,7 @@ class FullscreenEditor(
             }
         }
         addAction("ADD BONES", GlossyIcon.ADD) {
-            val selectedObject = scene.selectedObject()?.takeIf {
-                it.type == SceneObjectType.SHAPE ||
-                    it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
-            }
-            val rig = manualRigSession.snapshot()
-            val selectedJoint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
-            if (selectedJoint == null && selectedObject != null) {
-                val position = scene.worldTransform(selectedObject.id)?.position
-                val updated = if (position == null) null else if (rig == null) {
-                    ManualRig.create(position, rootName = "Root Bones 1")
-                } else {
-                    rig.addRootJoint(position, "Root Bones " + (rig.rootJoints.size + 1))
-                }
-                if (updated == null) {
-                    Toast.makeText(context, "Could not create an independent Root Bone", Toast.LENGTH_SHORT).show()
-                } else {
-                    pendingRigSceneTargetId = selectedObject.id
-                    activateRig(updated)
-                    updated.rootJoints.lastOrNull()?.let { manualRigSession.select(it.id) }
-                    Toast.makeText(context, "Independent Root Bone created. Tap ROOT LINK to connect it to " + selectedObject.name, Toast.LENGTH_LONG).show()
-                }
-            } else if (rig == null) {
-                Toast.makeText(context, "Select a Shape first to create an independent Root Bone", Toast.LENGTH_SHORT).show()
-            } else {
-                val parent = selectedJoint ?: rig.endJoints.singleOrNull()
-                val next = parent?.position?.let {
-                    com.crafts3d.ph.scene.Vector3(it.x, it.y + 1f, it.z)
-                }
-                val updated = if (parent != null && next != null) {
-                    rig.appendJointTo(parent.id, next, "Bone " + (rig.joints.size + 1))
-                } else null
-                if (updated == null) {
-                    Toast.makeText(context, "Select a Bone to add a Child Bone, or select a Shape to add a Root Bone", Toast.LENGTH_SHORT).show()
-                } else {
-                    activateRig(updated)
-                    updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
-                    Toast.makeText(context, "Child Bone added to " + (parent?.name ?: "Bone"), Toast.LENGTH_SHORT).show()
-                }
-            }
+            addManualRigBones()
         }
         addAction("ATTACH BONES", GlossyIcon.GROUP) {
             val rig = manualRigSession.snapshot()
