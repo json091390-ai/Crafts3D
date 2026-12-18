@@ -76,4 +76,22 @@ class ManualRigOverlayGeometryTest {
         assertTrue(zValues.maxOrNull()!! > zValues.minOrNull()!!)
     }
 
+
+    @Test
+    fun poleTargetHasItsOwnVisibleWireControl() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+            .appendJoint(Vector3(0f, 2f, 0f))!!
+        val endpoint = base.endJoints.single()
+        val polePosition = Vector3(1f, 1f, 0.5f)
+        val rig = base.createPoleTargetForJoint(endpoint.id, polePosition)!!
+
+        val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
+
+        assertEquals(24, geometry.handleLineVertexCount)
+        assertEquals(72, geometry.handleLinePositions.size)
+        val half = ManualRigVisuals.IK_HANDLE_WORLD_SIZE * 0.5f * 0.68f
+        assertEquals(polePosition.x - half, geometry.handleLinePositions[0], 0.0001f)
+    }
+
 }
