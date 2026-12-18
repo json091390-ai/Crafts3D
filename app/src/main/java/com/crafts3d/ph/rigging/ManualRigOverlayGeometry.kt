@@ -47,7 +47,8 @@ object ManualRigOverlayGeometryBuilder {
         require(handleSize.isFinite() && handleSize > 0f)
         require(boneHandleRadius.isFinite() && boneHandleRadius > 0f)
         require(boneHandleHalfWidth.isFinite() && boneHandleHalfWidth > 0f)
-        require(cameraRight.isFinite() && cameraUp.isFinite())
+        require(cameraRight.x.isFinite() && cameraRight.y.isFinite() && cameraRight.z.isFinite())
+        require(cameraUp.x.isFinite() && cameraUp.y.isFinite() && cameraUp.z.isFinite())
 
         val joints = rig.joints.associateBy { it.id }
         val sphereVertices = ArrayList<Float>()
