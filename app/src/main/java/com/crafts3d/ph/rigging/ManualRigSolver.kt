@@ -98,12 +98,14 @@ object ManualRigSolver {
         // side of the root/end axis using the law of cosines. This preserves
         // both segment lengths exactly and avoids FABRIK's arbitrary bend plane.
         if (chain.size >= 3) {
+            val elbowIndex = points.lastIndex - 1
+            // Use an authored pole target when present. Otherwise retain the
+            // imported/rest-pose bend side of the actual knee/elbow. Letting FABRIK
+            // choose an unconstrained plane can mirror left/right limbs unpredictably
+            // when the handle travels upward or crosses a near-straight pose.
             val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
-            if (pole != null && pole.position.x.isFinite() && pole.position.y.isFinite() && pole.position.z.isFinite()) {
-                // Use the final two segments as the elbow/forearm pair. A branching
-                // torso or clavicle may add one or more upstream joints to the solved
-                // chain; those must not prevent the actual elbow from receiving pole control.
-                val elbowIndex = points.lastIndex - 1
+            val polePosition = pole?.position ?: chain[elbowIndex].position
+            if (polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()) {
                 val upperArmStartIndex = elbowIndex - 1
                 applyTwoBonePole(
                     points,
@@ -112,7 +114,7 @@ object ManualRigSolver {
                     points.lastIndex,
                     lengths[elbowIndex - 1],
                     lengths[elbowIndex],
-                    pole.position
+                    polePosition
                 )
             }
         }
