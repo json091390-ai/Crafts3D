@@ -1085,7 +1085,7 @@ class ManualRigSession {
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 when {
                     joint.id == jointId -> joint.copy(
-                        position = position,
+                        position = selected.positionConstraints.clamp(position, selected.position),
                         rotation = joint.constraints.clamp(rotation, joint.rotation),
                         scale = scale
                     )
@@ -1122,9 +1122,10 @@ class ManualRigSession {
             // Preserve the legacy movable-root behavior, but honor individual
             // locks on child Bones for direct Move Gizmo edits.
             if (selected.locked && selected.role != RigJointRole.ROOT) return false
-            val dx = position.x - selected.position.x
-            val dy = position.y - selected.position.y
-            val dz = position.z - selected.position.z
+            val constrainedPosition = selected.positionConstraints.clamp(position, selected.position)
+            val dx = constrainedPosition.x - selected.position.x
+            val dy = constrainedPosition.y - selected.position.y
+            val dz = constrainedPosition.z - selected.position.z
             val byParent = rig.joints.groupBy { it.parentJointId }
             val affected = mutableSetOf<String>()
             fun collect(id: String) {
@@ -1136,8 +1137,10 @@ class ManualRigSession {
             collect(jointId)
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 if (joint.id !in affected) joint else joint.copy(
-                    position = com.crafts3d.ph.scene.Vector3(
-                        joint.position.x + dx, joint.position.y + dy, joint.position.z + dz
+                    position = joint.positionConstraints.clamp(
+                        com.crafts3d.ph.scene.Vector3(
+                            joint.position.x + dx, joint.position.y + dy, joint.position.z + dz
+                        ), joint.position
                     )
                 )
             })
