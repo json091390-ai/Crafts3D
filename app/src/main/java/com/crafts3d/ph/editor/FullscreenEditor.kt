@@ -1,5 +1,6 @@
 package com.crafts3d.ph.editor
 
+import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -4880,6 +4881,67 @@ class FullscreenEditor(
                         Toast.makeText(context, "Pole Target created — drag it to set the bend direction", Toast.LENGTH_SHORT).show()
                     }
                 }
+            }
+        }
+
+        addAction("PARENT", GlossyIcon.GROUP) {
+            val selectedIds = manualRigSession.selectedJointIds()
+            val parentId = manualRigSession.selectedId()
+            val childIds = selectedIds.filter { it != parentId }
+            if (parentId == null || childIds.isEmpty()) {
+                Toast.makeText(context, "Multi-select child Bone(s), then tap the intended parent Bone last", Toast.LENGTH_SHORT).show()
+            } else {
+                val validChildren = childIds.filter { manualRigSession.canSetJointParent(it, parentId) }
+                val changed = validChildren.count { manualRigSession.parentJoint(it, parentId) }
+                manualRigSession.snapshot()?.let { updated ->
+                    renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
+                    applyManualRigSkinning(updated)
+                }
+                glView.requestRender()
+                Toast.makeText(context, "Parented $changed of ${childIds.size} selected Bone(s)", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("UNPARENT", GlossyIcon.MOVE) {
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty { listOfNotNull(manualRigSession.selectedId()) }
+            val changed = selectedIds.count { manualRigSession.unparentJoint(it) }
+            manualRigSession.snapshot()?.let { updated ->
+                renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
+                applyManualRigSkinning(updated)
+            }
+            glView.requestRender()
+            Toast.makeText(context, if (changed > 0) "Unparented $changed Bone(s) to their Root Bone" else "Select child Bone(s) to unparent", Toast.LENGTH_SHORT).show()
+        }
+        addAction("RENAME", GlossyIcon.TRANSFORM) {
+            val rig = manualRigSession.snapshot()
+            val selectedId = manualRigSession.selectedId()
+            val selected = rig?.joints?.firstOrNull { it.id == selectedId }
+            if (selected == null) {
+                Toast.makeText(context, "Select a Bone to rename", Toast.LENGTH_SHORT).show()
+            } else {
+                val field = EditText(context).apply {
+                    setSingleLine(true)
+                    setText(selected.name)
+                    setSelection(text.length)
+                    hint = "Bone name"
+                }
+                AlertDialog.Builder(context)
+                    .setTitle("Rename Bone")
+                    .setView(field)
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("RENAME") { _, _ ->
+                        val name = field.text?.toString()?.trim().orEmpty()
+                        if (manualRigSession.renameJoint(selected.id, name)) {
+                            manualRigSession.snapshot()?.let { updated ->
+                                renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
+                                refreshManualRigTransformInspector(updated)
+                            }
+                            glView.requestRender()
+                            Toast.makeText(context, "Bone renamed", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Enter a valid Bone name", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .show()
             }
         }
         addAction("CLOSE", GlossyIcon.CLOSE, iconOnly = true) {
