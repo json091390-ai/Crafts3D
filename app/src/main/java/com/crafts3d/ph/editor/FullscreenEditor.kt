@@ -4350,7 +4350,7 @@ class FullscreenEditor(
         }
         val rig = manualRigSession.snapshot()
         val selectedJoint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
-        val parent = selectedJoint ?: rig?.endJoints?.singleOrNull()
+        val parent = selectedJoint ?: if (supportedObject == null) rig?.endJoints?.singleOrNull() else null
 
         if (rig == null || (parent == null && supportedObject != null)) {
             val target = supportedObject ?: run {
