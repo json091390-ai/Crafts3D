@@ -39,7 +39,8 @@ class ManualIkRiggingPanel(
     private val onGetJointConstraints: () -> RigJointConstraints? = { null },
     private val onOpenTransformInspector: () -> Unit = {},
     private val onPoseModeChanged: (Boolean) -> Boolean = { true },
-    private val onResetSelectedPose: () -> Unit = {}
+    private val onResetSelectedPose: () -> Unit = {},
+    private val onCreateIkTarget: () -> Unit = {}
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -169,6 +170,11 @@ class ManualIkRiggingPanel(
     }
 
     private fun buildControlPage() {
+        heading("IK TARGET")
+        body.addView(actionButton("＋  ADD IK TARGET", "Create an independent IK Target for the selected Bone endpoint") {
+            onCreateIkTarget()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { bottomMargin = dp(5) })
+        info("Select an End Bone first. The new target appears as a draggable viewport control linked to that Bone chain.")
         heading("ACTIVE TARGET")
         val handles = row()
         listOf("Foot", "Knee", "Pole").forEach { name ->
