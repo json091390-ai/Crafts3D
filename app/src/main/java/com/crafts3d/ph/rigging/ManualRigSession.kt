@@ -1008,6 +1008,27 @@ class ManualRigSession {
      * around the selected joint while the selected joint stores its own editable values.
      */
     /** Update one Bone's constraint profile and immediately normalize its current rotation. */
+    /** Update one Bone position-limit profile and normalize its current position. */
+    fun setJointPositionConstraints(jointId: String, constraints: RigJointPositionConstraints): Boolean {
+        if (!constraints.isValid()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            val normalizedPosition = constraints.clamp(joint.position, joint.position)
+            val updated = rig.copy(joints = rig.joints.map {
+                if (it.id == jointId) it.copy(
+                    positionConstraints = constraints,
+                    position = normalizedPosition
+                ) else it
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun setJointConstraints(jointId: String, constraints: RigJointConstraints): Boolean {
         if (!constraints.isValid()) return false
         val changed = synchronized(lock) {
@@ -1085,7 +1106,7 @@ class ManualRigSession {
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 when {
                     joint.id == jointId -> joint.copy(
-                        position = position,
+                        position = selected.positionConstraints.clamp(position, selected.position),
                         rotation = joint.constraints.clamp(rotation, joint.rotation),
                         scale = scale
                     )
@@ -1122,9 +1143,10 @@ class ManualRigSession {
             // Preserve the legacy movable-root behavior, but honor individual
             // locks on child Bones for direct Move Gizmo edits.
             if (selected.locked && selected.role != RigJointRole.ROOT) return false
-            val dx = position.x - selected.position.x
-            val dy = position.y - selected.position.y
-            val dz = position.z - selected.position.z
+            val constrainedPosition = selected.positionConstraints.clamp(position, selected.position)
+            val dx = constrainedPosition.x - selected.position.x
+            val dy = constrainedPosition.y - selected.position.y
+            val dz = constrainedPosition.z - selected.position.z
             val byParent = rig.joints.groupBy { it.parentJointId }
             val affected = mutableSetOf<String>()
             fun collect(id: String) {
@@ -1136,8 +1158,10 @@ class ManualRigSession {
             collect(jointId)
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 if (joint.id !in affected) joint else joint.copy(
-                    position = com.crafts3d.ph.scene.Vector3(
-                        joint.position.x + dx, joint.position.y + dy, joint.position.z + dz
+                    position = joint.positionConstraints.clamp(
+                        com.crafts3d.ph.scene.Vector3(
+                            joint.position.x + dx, joint.position.y + dy, joint.position.z + dz
+                        ), joint.position
                     )
                 )
             })

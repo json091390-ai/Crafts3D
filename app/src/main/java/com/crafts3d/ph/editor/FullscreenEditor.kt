@@ -841,6 +841,27 @@ class FullscreenEditor(
                 val selectedJointId = manualRigSession.selectedId()
                 rig?.joints?.firstOrNull { it.id == selectedJointId }?.constraints
             },
+            onPositionConstraintsChanged = { constraints ->
+                if (manualRigSession.isPoseMode()) return@ManualIkRiggingPanel false
+                val selectedJointId = manualRigSession.selectedId()
+                val started = selectedJointId != null && manualRigSession.beginEditTransaction()
+                val applied = started && manualRigSession.setJointPositionConstraints(selectedJointId!!, constraints)
+                if (applied) {
+                    manualRigSession.commitEditTransaction()
+                    val updatedRig = manualRigSession.snapshot()
+                    if (updatedRig != null) {
+                        renderer.setManualRigOverlay(updatedRig, manualRigSession.selectedId())
+                        refreshManualRigTransformInspector(updatedRig)
+                        glView.requestRender()
+                    }
+                } else if (started) manualRigSession.cancelEditTransaction()
+                applied
+            },
+            onGetPositionConstraints = {
+                val rig = manualRigSession.snapshot()
+                val selectedJointId = manualRigSession.selectedId()
+                rig?.joints?.firstOrNull { it.id == selectedJointId }?.positionConstraints
+            },
             onOpenTransformInspector = {
                 refreshManualRigTransformInspector()
                 transformInspector.visibility = View.VISIBLE
