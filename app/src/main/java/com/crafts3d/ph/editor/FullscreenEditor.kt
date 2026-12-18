@@ -909,20 +909,9 @@ class FullscreenEditor(
                 if (rig == null) {
                     Toast.makeText(context, "Create or select a rig first", Toast.LENGTH_SHORT).show()
                 } else {
-                    val byId = rig.joints.associateBy { it.id }
                     val candidates = rig.endJoints.mapNotNull { endpoint ->
-                        val chain = mutableListOf<com.crafts3d.ph.rigging.RigJoint>()
-                        var current: com.crafts3d.ph.rigging.RigJoint? = endpoint
-                        while (current != null) {
-                            chain.add(current)
-                            current = current.parentJointId?.let(byId::get)
-                        }
-                        chain.reverse()
-                        if (chain.size < 2 || chain.first().role != com.crafts3d.ph.rigging.RigJointRole.ROOT) {
-                            null
-                        } else {
-                            endpoint to chain
-                        }
+                        val chain = rig.chainToEndpoint(endpoint.id) ?: return@mapNotNull null
+                        endpoint to chain
                     }
                     if (candidates.isEmpty()) {
                         Toast.makeText(context, "No complete Root-to-End Bone chains are available", Toast.LENGTH_SHORT).show()
