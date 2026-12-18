@@ -75,6 +75,34 @@ data class ImportedGltfSkinningData(
         require(meshLocalJointMatrices.size == jointCount && meshLocalJointMatrices.all {
             it.size == 16 && it.all(Float::isFinite)
         }) { "Skin palette contains an invalid normal matrix" }
+
+        // The inverse-transpose 3x3 for a joint is constant for every vertex in
+        // this pose. Cache its cofactors and inverse determinant once per joint,
+        // rather than rebuilding the same matrix for every vertex influence.
+        val normalPalettes = Array(jointCount) { FloatArray(10) }
+        val validNormalPalettes = BooleanArray(jointCount)
+        for (jointIndex in 0 until jointCount) {
+            val m = meshLocalJointMatrices[jointIndex]
+            val a = m[0]; val b = m[4]; val c = m[8]
+            val d = m[1]; val e = m[5]; val f = m[9]
+            val g = m[2]; val h = m[6]; val i = m[10]
+            val normal = normalPalettes[jointIndex]
+            normal[0] = e * i - f * h
+            normal[1] = f * g - d * i
+            normal[2] = d * h - e * g
+            normal[3] = c * h - b * i
+            normal[4] = a * i - c * g
+            normal[5] = b * g - a * h
+            normal[6] = b * f - c * e
+            normal[7] = c * d - a * f
+            normal[8] = a * e - b * d
+            val determinant = a * normal[0] + b * normal[1] + c * normal[2]
+            if (determinant.isFinite() && kotlin.math.abs(determinant) > 1e-10f) {
+                normal[9] = 1f / determinant
+                validNormalPalettes[jointIndex] = true
+            }
+        }
+
         val output = FloatArray(source.size)
         for (vertex in 0 until source.size / 3) {
             val offset = vertex * 3
@@ -84,33 +112,28 @@ data class ImportedGltfSkinningData(
                 val slot = vertex * 4 + influence
                 val weight = jointWeights[slot]
                 if (weight <= 0f) continue
-                val m = meshLocalJointMatrices[jointIndices[slot]]
-                val a=m[0]; val b=m[4]; val c=m[8]
-                val d=m[1]; val e=m[5]; val f=m[9]
-                val g=m[2]; val h=m[6]; val i=m[10]
-                val c00=e*i-f*h; val c01=f*g-d*i; val c02=d*h-e*g
-                val c10=c*h-b*i; val c11=a*i-c*g; val c12=b*g-a*h
-                val c20=b*f-c*e; val c21=c*d-a*f; val c22=a*e-b*d
-                val determinant=a*c00+b*c01+c*c02
-                if (!determinant.isFinite() || kotlin.math.abs(determinant) <= 1e-10f) continue
-                val invDet=1f/determinant
-                nx += (c00*sx+c01*sy+c02*sz)*invDet*weight
-                ny += (c10*sx+c11*sy+c12*sz)*invDet*weight
-                nz += (c20*sx+c21*sy+c22*sz)*invDet*weight
+                val jointIndex = jointIndices[slot]
+                if (!validNormalPalettes[jointIndex]) continue
+                val normal = normalPalettes[jointIndex]
+                val invDet = normal[9]
+                nx += (normal[0] * sx + normal[1] * sy + normal[2] * sz) * invDet * weight
+                ny += (normal[3] * sx + normal[4] * sy + normal[5] * sz) * invDet * weight
+                nz += (normal[6] * sx + normal[7] * sy + normal[8] * sz) * invDet * weight
             }
-            var length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+            var length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
             if (!length.isFinite() || length <= 1e-8f) {
-                nx=sx; ny=sy; nz=sz
-                length=kotlin.math.sqrt(nx*nx+ny*ny+nz*nz)
+                nx = sx; ny = sy; nz = sz
+                length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
             }
             if (length.isFinite() && length > 1e-8f) {
-                nx/=length; ny/=length; nz/=length
-            } else { nx=0f; ny=1f; nz=0f }
-            output[offset]=nx; output[offset+1]=ny; output[offset+2]=nz
+                nx /= length; ny /= length; nz /= length
+            } else {
+                nx = 0f; ny = 1f; nz = 0f
+            }
+            output[offset] = nx; output[offset + 1] = ny; output[offset + 2] = nz
         }
         return output
-    }
-}
+    }}
 
 /**
  * Decodes actual binary JOINTS_0 / WEIGHTS_0 and inverse-bind accessor contents
