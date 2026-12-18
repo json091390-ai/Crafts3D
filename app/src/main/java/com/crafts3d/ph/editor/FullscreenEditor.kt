@@ -361,7 +361,12 @@ class FullscreenEditor(
                 ) renderer.pickManualRigJointGizmoAxis(event.x, event.y) else null
                 val rigHitId = if (!pathHandled && jointAxisHit == null &&
                     event.actionMasked == MotionEvent.ACTION_DOWN
-                ) renderer.pickManualRigControlAtScreen(event.x, event.y, dp(ManualRigVisuals.BONE_HANDLE_HIT_SIZE_DP.toInt() / 2).toFloat()) else null
+                ) renderer.pickManualRigControlAtScreen(
+                    event.x,
+                    event.y,
+                    dp(ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP.toInt() / 2).toFloat(),
+                    dp(ManualRigVisuals.BONE_HANDLE_HIT_SIZE_DP.toInt() / 2).toFloat()
+                ) else null
                 val rigHandled = when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         rigTouchCaptured = false
