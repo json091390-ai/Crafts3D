@@ -2053,11 +2053,17 @@ class Renderer3D(
             }
         }
 
-        // IK handles and pole targets have larger, controller-like hit areas.
+        // Test independent Bone Handle controllers first. When a controller overlaps
+        // its source joint on screen (especially at zoomed-out distances), the visible
+        // controller must win so dragging never selects the underlying bone by accident.
+        rig.boneHandles.forEach { consider(it.id, it.position, boneHandleHitRadiusPx) }
+        if (bestId != null) return bestId
+
+        // Other independent controls retain their own hit priority over joint spheres.
         rig.ikHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
         rig.poleTargets.forEach { consider(it.id, it.position, hitRadiusPx) }
-        rig.boneHandles.forEach { consider(it.id, it.position, boneHandleHitRadiusPx) }
-        // Joint hit targets are slightly smaller than the independent controls.
+        if (bestId != null) return bestId
+
         val jointRadius = hitRadiusPx * (ManualRigVisuals.JOINT_HIT_DIAMETER_DP /
             ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP)
         rig.joints.forEach { consider(it.id, it.position, jointRadius) }
