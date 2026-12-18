@@ -319,6 +319,8 @@ object ManualRigVisuals {
     const val JOINT_HIT_DIAMETER_DP = 36f
     const val HIERARCHY_LINE_WIDTH_PX = 6f
     const val IK_HANDLE_HIT_SIZE_DP = 44f
+    const val BONE_HANDLE_VISIBLE_SIZE_DP = 44f
+    const val BONE_HANDLE_HIT_SIZE_DP = 56f
     const val IK_HANDLE_WORLD_SIZE = 0.16f
     const val BONE_HANDLE_WORLD_RADIUS = 0.13f
 

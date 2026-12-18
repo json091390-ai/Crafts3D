@@ -369,4 +369,48 @@ class ManualRigSolverTest {
         }
         assertTrue(solved.isValid())
     }
+    @Test
+    fun movingOneLegHandleKeepsPelvisSpineAndOppositeLegStableAndPreservesSegmentLengths() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f), rootName = "Hips")!!
+        val spineRig = base.appendJointTo(base.rootJoint!!.id, Vector3(0f, 1f, 0f), "Spine")!!
+        val spine = spineRig.joints.single { it.name == "Spine" }
+        val leftThighRig = spineRig.appendJointTo(base.rootJoint!!.id, Vector3(-0.5f, -1f, 0f), "Left Thigh")!!
+        val leftThigh = leftThighRig.joints.single { it.name == "Left Thigh" }
+        val leftKneeRig = leftThighRig.appendJointTo(leftThigh.id, Vector3(-0.5f, -2f, 0f), "Left Knee")!!
+        val leftKnee = leftKneeRig.joints.single { it.name == "Left Knee" }
+        val leftAnkleRig = leftKneeRig.appendJointTo(leftKnee.id, Vector3(-0.5f, -3f, 0f), "Left Ankle")!!
+        val leftAnkle = leftAnkleRig.joints.single { it.name == "Left Ankle" }
+        val rightThighRig = leftAnkleRig.appendJointTo(base.rootJoint!!.id, Vector3(0.5f, -1f, 0f), "Right Thigh")!!
+        val rightThigh = rightThighRig.joints.single { it.name == "Right Thigh" }
+        val rightKneeRig = rightThighRig.appendJointTo(rightThigh.id, Vector3(0.5f, -2f, 0f), "Right Knee")!!
+        val rightKnee = rightKneeRig.joints.single { it.name == "Right Knee" }
+        val rightAnkleRig = rightKneeRig.appendJointTo(rightKnee.id, Vector3(0.5f, -3f, 0f), "Right Ankle")!!
+        val rightAnkle = rightAnkleRig.joints.single { it.name == "Right Ankle" }
+        val before = rightAnkleRig.joints.associate { it.id to it.position }
+        val lengths = listOf(
+            distance(base.rootJoint!!.position, leftThigh.position),
+            distance(leftThigh.position, leftKnee.position),
+            distance(leftKnee.position, leftAnkle.position)
+        )
+        val rig = rightAnkleRig.copy(poleTargets = listOf(
+            RigPoleTarget(targetJointId = leftAnkle.id, position = Vector3(-1.5f, -1.5f, 0f))
+        ))
+
+        val result = ManualRigSolver.solveToTarget(rig, leftAnkle.id, Vector3(-1.2f, -2.2f, 0f))
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        for (fixed in listOf(base.rootJoint!!, spine, rightThigh, rightKnee, rightAnkle)) {
+            assertEquals(before.getValue(fixed.id), solved.joints.single { it.id == fixed.id }.position)
+        }
+        val solvedThigh = solved.joints.single { it.id == leftThigh.id }.position
+        val solvedKnee = solved.joints.single { it.id == leftKnee.id }.position
+        val solvedAnkle = solved.joints.single { it.id == leftAnkle.id }.position
+        assertTrue(distance(before.getValue(leftThigh.id), solvedThigh) > 0.0001f)
+        assertEquals(lengths[0], distance(base.rootJoint!!.position, solvedThigh), 0.0001f)
+        assertEquals(lengths[1], distance(solvedThigh, solvedKnee), 0.0001f)
+        assertEquals(lengths[2], distance(solvedKnee, solvedAnkle), 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
 }
