@@ -1155,4 +1155,40 @@ class ManualRigSessionTest {
     }
 
 
+
+
+    @Test
+    fun viewportPlacementCanCreateAnArbitraryChildAndBranchFromAnExistingBone() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val spine = root.appendJointTo(root.rootJoint!!.id, Vector3(0f, 1f, 0f), "Spine")!!
+        val chest = spine.joints.single { it.name == "Spine" }
+        val leftArm = spine.appendJointTo(chest.id, Vector3(-1f, 1.5f, 0f), "Left Arm")!!
+        val rightArm = leftArm.appendJointTo(chest.id, Vector3(1f, 1.5f, 0f), "Right Arm")!!
+
+        assertTrue(rightArm.isValid())
+        assertEquals(RigJointRole.MIDDLE, rightArm.joints.single { it.id == chest.id }.role)
+        assertEquals(chest.id, rightArm.joints.single { it.name == "Left Arm" }.parentJointId)
+        assertEquals(chest.id, rightArm.joints.single { it.name == "Right Arm" }.parentJointId)
+        assertEquals(setOf("Left Arm", "Right Arm"), rightArm.endJoints.map { it.name }.toSet())
+    }
+
+    @Test
+    fun addingViewportPlacedBoneIsOneUndoableAndRedoableEdit() {
+        val initial = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Root Child")!!
+        val parent = initial.endJoints.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(initial))
+
+        assertTrue(session.beginEditTransaction())
+        val placed = initial.appendJointTo(parent.id, Vector3(0.75f, 1.6f, 0.25f), "Placed Bone")!!
+        assertTrue(session.setRig(placed))
+        assertTrue(session.commitEditTransaction())
+
+        assertTrue(session.undoEdit())
+        assertEquals(initial, session.snapshot())
+        assertTrue(session.redoEdit())
+        assertEquals(placed, session.snapshot())
+    }
+
 }
