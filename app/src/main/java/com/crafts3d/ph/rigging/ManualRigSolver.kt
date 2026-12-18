@@ -119,7 +119,9 @@ object ManualRigSolver {
                     distalIndex,
                     lengths[bendIndex - 1],
                     lengths[bendIndex],
-                    polePosition
+                    polePosition,
+                    chain[bendIndex - 1].position,
+                    chain[distalIndex].position
                 )
             }
         }
@@ -166,7 +168,9 @@ object ManualRigSolver {
         endIndex: Int,
         firstLength: Float,
         secondLength: Float,
-        polePosition: Vector3
+        polePosition: Vector3,
+        restRoot: Vector3,
+        restEnd: Vector3
     ) {
         val root = points[rootIndex]
         val end = points[endIndex]
@@ -178,9 +182,21 @@ object ManualRigSolver {
             endDistance * endDistance) / (2f * endDistance)).coerceIn(0f, firstLength)
         val radius = sqrt((firstLength * firstLength - along * along).coerceAtLeast(0f))
         if (radius <= 1e-6f) return
-        val poleOffset = subtract(polePosition, root)
-        val poleProjection = subtract(poleOffset, scale(axis, dot(poleOffset, axis)))
-        val poleDirection = normalized(poleProjection) ?: return
+
+        // Derive the preferred bend side from the authored rest pose, not from
+        // the FABRIK-updated root/end axis. The latter can rotate as the handle
+        // moves sideways and make the projected pole cross to the opposite side.
+        val restAxis = normalized(subtract(restEnd, restRoot)) ?: return
+        val restOffset = subtract(polePosition, restRoot)
+        val restProjection = subtract(restOffset, scale(restAxis, dot(restOffset, restAxis)))
+        val restDirection = normalized(restProjection) ?: return
+        val currentProjection = subtract(
+            restDirection, scale(axis, dot(restDirection, axis))
+        )
+        var poleDirection = normalized(currentProjection) ?: restDirection
+        if (dot(poleDirection, restDirection) < 0f) {
+            poleDirection = scale(poleDirection, -1f)
+        }
         points[elbowIndex] = add(add(root, scale(axis, along)), scale(poleDirection, radius))
     }
 
