@@ -934,26 +934,26 @@ class ManualRigSolverTest {
     @Test
     fun poleTargetRotatesEveryIntermediateJointInMultiJointChainWithoutChangingLengths() {
         val base = ManualRig.create(Vector3(0f, 0f, 0f), rootName = "Segment Root")!!
-            .appendJoint(Vector3(0.2f, 1f, 0f), "Segment 1")!!
-            .appendJoint(Vector3(0.4f, 2f, 0f), "Segment 2")!!
-            .appendJoint(Vector3(0.2f, 3f, 0f), "Segment 3")!!
-            .appendJoint(Vector3(0f, 4f, 0f), "Segment End")!!
+            .appendJoint(Vector3(0.4f, 2f, 0f), "Segment 1")!!
+            .appendJoint(Vector3(0.8f, 4f, 0f), "Segment 2")!!
+            .appendJoint(Vector3(0.4f, 6f, 0f), "Segment 3")!!
+            .appendJoint(Vector3(0f, 8f, 0f), "Segment End")!!
         val end = base.endJoints.single()
-        val target = Vector3(0f, 3.5f, 0f)
+        val target = Vector3(0f, 7f, 0f)
         val originalLengths = base.joints.zipWithNext().map { (a, b) ->
             distance(a.position, b.position)
         }
 
         fun solveWithPole(z: Float): ManualRig {
             val rig = base.copy(poleTargets = listOf(
-                RigPoleTarget(targetJointId = end.id, position = Vector3(0f, 2f, z))
+                RigPoleTarget(targetJointId = end.id, position = Vector3(0f, 4f, z * 2f))
             ))
             return ManualRigSolver.solveToTarget(rig, end.id, target)?.rig
                 ?: error("multi-joint pole solve should succeed")
         }
 
-        val positivePole = solveWithPole(3f)
-        val negativePole = solveWithPole(-3f)
+        val positivePole = solveWithPole(6f)
+        val negativePole = solveWithPole(-6f)
         val positivePositions = positivePole.joints.associate { it.id to it.position }
         val negativePositions = negativePole.joints.associate { it.id to it.position }
 
