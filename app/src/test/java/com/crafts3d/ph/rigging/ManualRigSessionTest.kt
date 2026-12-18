@@ -908,4 +908,27 @@ class ManualRigSessionTest {
         assertTrue(session.snapshot()!!.isValid())
     }
 
+
+    @Test
+    fun movingPoleTargetChangesOnlyPoleControlPosition() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+            .appendJoint(Vector3(0f, 2f, 0f))!!
+        val endpoint = base.endJoints.single()
+        val rig = base.createPoleTargetForJoint(endpoint.id, Vector3(0f, 1f, 0.5f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val pole = rig.poleTargets.single()
+        val target = Vector3(0.5f, 1.2f, 0.8f)
+
+        assertTrue(session.movePoleTarget(pole.id, target))
+
+        val updated = session.snapshot()!!
+        assertEquals(target, updated.poleTargets.single().position)
+        assertEquals(rig.joints, updated.joints)
+        assertFalse(session.movePoleTarget("missing-pole", target))
+        assertFalse(session.movePoleTarget(pole.id, Vector3(Float.NaN, 0f, 0f)))
+        assertTrue(updated.isValid())
+    }
+
 }
