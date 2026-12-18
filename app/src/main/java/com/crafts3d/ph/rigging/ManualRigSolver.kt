@@ -140,16 +140,21 @@ object ManualRigSolver {
         } else target
 
         var iterations = 0
+        // Project every movable joint into its world-space position constraints
+        // during FABRIK, not only after solving. The original pose supplies the
+        // fixed coordinate for locked axes, so repeated iterations cannot drift.
         while (iterations < maxIterations && distance(points.last(), solveTarget) > tolerance) {
-            points[points.lastIndex] = solveTarget
-            for (i in points.lastIndex - 1 downTo 0) {
+            points[points.lastIndex] = clampChainPoint(chain, points.lastIndex, solveTarget)
+            for (i in points.lastIndex - 1 downTo 1) {
                 val direction = normalized(subtract(points[i], points[i + 1])) ?: return null
-                points[i] = add(points[i + 1], scale(direction, lengths[i]))
+                val requested = add(points[i + 1], scale(direction, lengths[i]))
+                points[i] = clampChainPoint(chain, i, requested)
             }
             points[0] = root
             for (i in 0 until points.lastIndex) {
                 val direction = normalized(subtract(points[i + 1], points[i])) ?: return null
-                points[i + 1] = add(points[i], scale(direction, lengths[i]))
+                val requested = add(points[i], scale(direction, lengths[i]))
+                points[i + 1] = clampChainPoint(chain, i + 1, requested)
             }
             iterations++
         }
@@ -214,6 +219,12 @@ object ManualRigSolver {
             }
         }
 
+        // Pole placement is a secondary bend-plane operation; project it through
+        // the same constraints before committing so it cannot bypass axis locks
+        // or world-space bounds.
+        for (index in 1..points.lastIndex) {
+            points[index] = clampChainPoint(chain, index, points[index])
+        }
         val updated = replaceChain(rig, chain, points) ?: return null
         return Result(updated, requestedDistance < maximumStableReach &&
             distance(points.last(), target) <= tolerance, iterations)
@@ -413,6 +424,11 @@ object ManualRigSolver {
         points[elbowIndex] = add(add(root, scale(axis, along)), scale(poleDirection, radius))
     }
 
+    private fun clampChainPoint(chain: List<RigJoint>, index: Int, requested: Vector3): Vector3 {
+        val joint = chain[index]
+        return joint.positionConstraints.clamp(requested, joint.position)
+    }
+
     private fun replaceChain(
         rig: ManualRig,
         chain: List<RigJoint>,
@@ -469,12 +485,13 @@ object ManualRigSolver {
         val updatedJoints = rig.joints.map { joint ->
             val solvedPosition = solvedPositions[joint.id]
             if (solvedPosition != null) {
+                val constrainedPosition = joint.positionConstraints.clamp(solvedPosition, joint.position)
                 val index = chainIndexById[joint.id]
                 val delta = index?.let(rotationDeltaByChainIndex::get)
                 val rotation = index?.let(constrainedRotationByChainIndex::get)
                     ?: if (delta != null && !joint.locked) applyWorldRotation(joint.rotation, delta)
                     else joint.rotation
-                joint.copy(position = solvedPosition, rotation = rotation)
+                joint.copy(position = constrainedPosition, rotation = rotation)
             } else if (joint.locked) {
                 joint
             } else {
@@ -498,13 +515,15 @@ object ManualRigSolver {
                     val delta = rotationDeltaByChainIndex[index]
                     if (delta != null) {
                         val offset = subtract(joint.position, restPivot)
+                        val requestedPosition = add(solvedPivot, rotateVector(offset, delta))
                         joint.copy(
-                            position = add(solvedPivot, rotateVector(offset, delta)),
+                            position = joint.positionConstraints.clamp(requestedPosition, joint.position),
                             rotation = applyWorldRotation(joint.rotation, delta)
                         )
                     } else {
                         val translation = subtract(solvedPivot, restPivot)
-                        joint.copy(position = add(joint.position, translation))
+                        val requestedPosition = add(joint.position, translation)
+                        joint.copy(position = joint.positionConstraints.clamp(requestedPosition, joint.position))
                     }
                 }
             }
