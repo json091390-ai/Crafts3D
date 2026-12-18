@@ -26,8 +26,8 @@ class ManualRigSolverTest {
     fun ikSolverAppliesHingeLimitsAndPreservesLockedAxes() {
         val initialRotation = Vector3(7f, 8f, 0f)
         val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
-            .appendJoint(Vector3(0f, 1f, 0f), "Hinge")
-        val hinge = base!!.joints.single { it.name == "Hinge" }
+            .appendJoint(Vector3(0f, 1f, 0f), "Hinge")!!
+        val hinge = base.joints.single { it.name == "Hinge" }
         val withEnd = base.appendJoint(Vector3(0f, 2f, 0f), "End")!!
         val constrained = withEnd.copy(joints = withEnd.joints.map {
             when (it.id) {
@@ -54,8 +54,8 @@ class ManualRigSolverTest {
     @Test
     fun ikSolverClampsBallJointRotationOnEveryConfiguredAxis() {
         val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
-            .appendJoint(Vector3(0f, 1f, 0f), "Ball")
-        val ball = base!!.joints.single { it.name == "Ball" }
+            .appendJoint(Vector3(0f, 1f, 0f), "Ball")!!
+        val ball = base.joints.single { it.name == "Ball" }
         val withEnd = base.appendJoint(Vector3(0f, 2f, 0f), "End")!!
         val constrained = withEnd.copy(joints = withEnd.joints.map {
             if (it.id == ball.id) it.copy(
