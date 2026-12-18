@@ -930,4 +930,65 @@ class ManualRigSolverTest {
         assertEquals(knee.position.y, pole.y, 0.0001f)
         assertEquals(knee.position.z, pole.z, 0.0001f)
     }
+
+    @Test
+    fun poleTargetRotatesEveryIntermediateJointInMultiJointChainWithoutChangingLengths() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f), rootName = "Segment Root")!!
+            .appendJoint(Vector3(0.4f, 2f, 0f), "Segment 1")!!
+            .appendJoint(Vector3(0.8f, 4f, 0f), "Segment 2")!!
+            .appendJoint(Vector3(0.4f, 6f, 0f), "Segment 3")!!
+            .appendJoint(Vector3(0f, 8f, 0f), "Segment End")!!
+        val end = base.endJoints.single()
+        val target = Vector3(0f, 7f, 0f)
+        val originalLengths = base.joints.zipWithNext().map { (a, b) ->
+            distance(a.position, b.position)
+        }
+
+        fun solveWithPole(z: Float): ManualRig {
+            val rig = base.copy(poleTargets = listOf(
+                RigPoleTarget(targetJointId = end.id, position = Vector3(0f, 4f, z * 2f))
+            ))
+            return ManualRigSolver.solveToTarget(rig, end.id, target)?.rig
+                ?: error("multi-joint pole solve should succeed")
+        }
+
+        val positivePole = solveWithPole(6f)
+        val negativePole = solveWithPole(-6f)
+        val positivePositions = positivePole.joints.associate { it.id to it.position }
+        val negativePositions = negativePole.joints.associate { it.id to it.position }
+
+        assertEquals(base.rootJoint!!.position, positivePole.rootJoint!!.position)
+        assertEquals(base.rootJoint!!.position, negativePole.rootJoint!!.position)
+        assertEquals(
+            positivePositions.getValue(end.id),
+            negativePositions.getValue(end.id)
+        )
+        val intermediateJoints = base.joints.drop(1).dropLast(1)
+        intermediateJoints.forEach { joint ->
+            val positive = positivePositions.getValue(joint.id)
+            val negative = negativePositions.getValue(joint.id)
+            // A joint's individual world-Z coordinate is not a reliable bend
+            // side indicator for arbitrary 3D chains. Compare its full position
+            // instead: opposite poles must move every off-axis joint differently.
+            assertTrue(
+                "every off-axis intermediate joint must respond to opposite poles: ${joint.name}",
+                distance(positive, negative) > 0.1f
+            )
+        }
+        // The aggregate bend direction, rather than every joint's individual
+        // coordinate, must follow the requested pole side.
+        val positiveBendZ = intermediateJoints.sumOf { positivePositions.getValue(it.id).z.toDouble() }
+        val negativeBendZ = intermediateJoints.sumOf { negativePositions.getValue(it.id).z.toDouble() }
+        assertTrue("positive pole must orient the chain's aggregate bend toward +Z", positiveBendZ > 0.05)
+        assertTrue("negative pole must orient the chain's aggregate bend toward -Z", negativeBendZ < -0.05)
+        positivePole.joints.zipWithNext().forEachIndexed { index, (a, b) ->
+            assertEquals(originalLengths[index], distance(a.position, b.position), 0.0003f)
+        }
+        negativePole.joints.zipWithNext().forEachIndexed { index, (a, b) ->
+            assertEquals(originalLengths[index], distance(a.position, b.position), 0.0003f)
+        }
+        assertTrue(positivePole.isValid())
+        assertTrue(negativePole.isValid())
+    }
+
 }

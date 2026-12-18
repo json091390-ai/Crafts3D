@@ -181,24 +181,103 @@ object ManualRigSolver {
             if (distalIndex <= points.lastIndex &&
                 polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
             ) {
-                applyTwoBonePole(
-                    points,
-                    bendIndex - 1,
-                    bendIndex,
-                    distalIndex,
-                    lengths[bendIndex - 1],
-                    lengths[bendIndex],
-                    polePosition,
-                    restRoot,
-                    restEnd,
-                    chain[bendIndex].bindWorldMatrix
-                )
+                val hasAnatomicalHinge = chain.drop(1).dropLast(1).any { joint ->
+                    val name = joint.name.lowercase().filter { it.isLetterOrDigit() }
+                    name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+                        name.contains("lowerleg") || name == "leg" ||
+                        (name.endsWith("leg") && !name.contains("upperleg") && !name.contains("upleg")) ||
+                        name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
+                }
+                if (chain.size == 3 || hasAnatomicalHinge) {
+                    // Keep the established anatomical two-bone solve for humanoid
+                    // limbs, including chains extended by ankle, foot, toe, wrist,
+                    // finger and helper joints. Those downstream joints must not
+                    // replace or distort the knee/elbow bend solution.
+                    applyTwoBonePole(
+                        points,
+                        bendIndex - 1,
+                        bendIndex,
+                        distalIndex,
+                        lengths[bendIndex - 1],
+                        lengths[bendIndex],
+                        polePosition,
+                        restRoot,
+                        restEnd,
+                        chain[bendIndex].bindWorldMatrix
+                    )
+                } else {
+                    // Generic chains (fingers, toes and segmented props) use a
+                    // pure twist around the root-to-end axis. This preserves both
+                    // endpoints and every segment length exactly.
+                    applyMultiJointPole(points, polePosition, chain)
+                }
             }
         }
 
         val updated = replaceChain(rig, chain, points) ?: return null
         return Result(updated, requestedDistance < maximumStableReach &&
             distance(points.last(), target) <= tolerance, iterations)
+    }
+
+    /**
+     * Aligns a multi-joint chain's bend plane to its Pole Target.
+     *
+     * FABRIK can produce a valid chain in an arbitrary plane. A single rigid
+     * rotation about the root/end axis preserves every segment length and both
+     * endpoints while moving all intermediate joints toward the pole direction.
+     * Bind-pose geometry supplies a stable reference when the current pose is
+     * perfectly straight or its intermediate offsets cancel one another.
+     */
+    private fun applyMultiJointPole(
+        points: MutableList<Vector3>,
+        polePosition: Vector3,
+        chain: List<RigJoint>
+    ) {
+        if (points.size < 4 || chain.size != points.size) return
+        val root = points.first()
+        val end = points.last()
+        val axis = normalized(subtract(end, root)) ?: return
+
+        fun bendDirection(positions: List<Vector3>): Vector3? {
+            var aggregate = Vector3(0f, 0f, 0f)
+            positions.drop(1).dropLast(1).forEachIndexed { index, position ->
+                val offset = subtract(position, root)
+                val perpendicular = subtract(offset, scale(axis, dot(offset, axis)))
+                // Give the middle of the chain slightly more influence while
+                // retaining contributions from every intermediate joint.
+                val weight = (index + 1).toFloat().coerceAtMost(positions.size / 2f)
+                aggregate = add(aggregate, scale(perpendicular, weight))
+            }
+            return normalized(aggregate)
+        }
+
+        val currentDirection = bendDirection(points)
+            ?: bendDirection(chain.map { bindWorldPosition(it) ?: it.position })
+            ?: preferredBindForward(axis, chain[1].bindWorldMatrix)
+            ?: return
+        val poleOffset = subtract(polePosition, root)
+        val poleProjection = subtract(poleOffset, scale(axis, dot(poleOffset, axis)))
+        val desiredDirection = normalized(poleProjection) ?: return
+        // Rotate only around the root-to-end axis. A general shortest-arc
+        // quaternion can tilt that axis; rotating intermediate points around the
+        // root with such a quaternion changes the final segment length because the
+        // endpoint is intentionally held fixed.
+        val sine = dot(axis, cross(currentDirection, desiredDirection))
+        val cosine = dot(currentDirection, desiredDirection).coerceIn(-1f, 1f)
+        val angle = kotlin.math.atan2(sine, cosine)
+        if (!angle.isFinite() || kotlin.math.abs(angle) <= 1e-7f) return
+        val halfAngle = angle * 0.5f
+        val halfSine = kotlin.math.sin(halfAngle)
+        val rotation = floatArrayOf(
+            axis.x * halfSine,
+            axis.y * halfSine,
+            axis.z * halfSine,
+            kotlin.math.cos(halfAngle)
+        )
+
+        for (index in 1 until points.lastIndex) {
+            points[index] = add(root, rotateVector(subtract(points[index], root), rotation))
+        }
     }
 
     /**
