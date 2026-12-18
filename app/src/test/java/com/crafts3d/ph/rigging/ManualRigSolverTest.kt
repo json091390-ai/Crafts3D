@@ -746,4 +746,47 @@ class ManualRigSolverTest {
         }
     }
 
+
+    @Test
+    fun numberedImportedLegUsesLongLimbHingeInsteadOfAnkleFootOrToeHelper() {
+        val root = ManualRig.create(Vector3(0f, 2f, 0f), rootName = "Bip001_33")!!
+        val hipRig = root.appendJoint(Vector3(0f, 1.8f, 0f), "Bip001_34")!!
+        val hip = hipRig.joints.single { it.name == "Bip001_34" }
+        val thighRig = hipRig.appendJointTo(hip.id, Vector3(0f, 1f, 0f), "Bip001_35")!!
+        val thigh = thighRig.joints.single { it.name == "Bip001_35" }
+        val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0.1f, 0.3f), "Bip001_36")!!
+        val knee = kneeRig.joints.single { it.name == "Bip001_36" }
+        val ankleRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -0.8f, 0f), "Bip001_37")!!
+        val ankle = ankleRig.joints.single { it.name == "Bip001_37" }
+        val footRig = ankleRig.appendJointTo(ankle.id, Vector3(0f, -1f, 0.15f), "Bip001_38")!!
+        val foot = footRig.joints.single { it.name == "Bip001_38" }
+        val toeRig = footRig.appendJointTo(foot.id, Vector3(0f, -1.1f, 0.4f), "Bip001_39")!!
+        val toe = toeRig.joints.single { it.name == "Bip001_39" }
+
+        val result = ManualRigSolver.solveToTarget(
+            toeRig, toe.id, Vector3(0.28f, -0.72f, 0.32f)
+        )
+
+        assertNotNull("numbered imported leg chain must solve", result)
+        val solved = result!!.rig
+        val solvedThigh = solved.joints.single { it.id == thigh.id }.position
+        val solvedKnee = solved.joints.single { it.id == knee.id }.position
+        val solvedAnkle = solved.joints.single { it.id == ankle.id }.position
+        val midpoint = Vector3(
+            (solvedThigh.x + solvedAnkle.x) * 0.5f,
+            (solvedThigh.y + solvedAnkle.y) * 0.5f,
+            (solvedThigh.z + solvedAnkle.z) * 0.5f
+        )
+        assertTrue(
+            "numbered knee must bend toward the authored forward side, not an ankle/toe helper: knee=$solvedKnee midpoint=$midpoint",
+            solvedKnee.z - midpoint.z > 0f
+        )
+        assertEquals(distance(thigh.position, knee.position),
+            distance(solvedThigh, solvedKnee), 0.0002f)
+        assertEquals(distance(knee.position, ankle.position),
+            distance(solvedKnee, solvedAnkle), 0.0002f)
+        assertTrue(solved.isValid())
+    }
+
+
 }
