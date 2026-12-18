@@ -17,7 +17,7 @@ enum class GlossyIcon {
     MENU, SCENE_TREE, SHAPE_LIBRARY, CAMERA_RESET, CAMERA, SELECT, GLOBAL_AXIS, LOCAL_AXIS,
     MOVE, ROTATE, SCALE, TRANSFORM, CLOSE, COLLAPSE, EDIT, CHEVRON_UP, CHEVRON_DOWN,
     VERTEX_SELECT, EDGE_SELECT, FACE_SELECT, FACE_CUT, SUBDIVIDE, SMOOTH, LOOP_CUT, EXTRUDE,
-    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO
+    SETTINGS, SUN, ANIMATION_PANEL, PAN_HAND, UNDO, REDO, IK_RIGGING
 }
 
 /** Minimal monochrome, Lucide-style line icons for the editor UI. */
@@ -266,6 +266,16 @@ class GlossyIconView(
                         paint
                     )
                 }
+            }
+            GlossyIcon.IK_RIGGING -> {
+                // Three connected joints with a small offset control handle.
+                canvas.drawLine(x-u*.62f, y-u*.48f, x-u*.08f, y, paint)
+                canvas.drawLine(x-u*.08f, y, x+u*.48f, y-u*.42f, paint)
+                canvas.drawCircle(x-u*.62f, y-u*.48f, u*.18f, paint)
+                canvas.drawCircle(x-u*.08f, y, u*.18f, paint)
+                canvas.drawCircle(x+u*.48f, y-u*.42f, u*.18f, paint)
+                canvas.drawLine(x+u*.48f, y-u*.42f, x+u*.78f, y+u*.35f, paint)
+                canvas.drawRect(x+u*.62f, y+u*.2f, x+u*.9f, y+u*.48f, paint)
             }
             GlossyIcon.ANIMATION_PANEL -> {
                 // Timeline lanes with keyframe markers.
