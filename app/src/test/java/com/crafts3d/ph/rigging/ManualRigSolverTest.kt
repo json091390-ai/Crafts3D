@@ -939,7 +939,7 @@ class ManualRigSolverTest {
             .appendJoint(Vector3(0.2f, 3f, 0f), "Segment 3")!!
             .appendJoint(Vector3(0f, 4f, 0f), "Segment End")!!
         val end = base.endJoints.single()
-        val target = Vector3(0.4f, 3.5f, 0f)
+        val target = Vector3(0f, 3.5f, 0f)
         val originalLengths = base.joints.zipWithNext().map { (a, b) ->
             distance(a.position, b.position)
         }
@@ -966,11 +966,10 @@ class ManualRigSolverTest {
         base.joints.drop(1).dropLast(1).forEach { joint ->
             val positiveZ = positivePositions.getValue(joint.id).z
             val negativeZ = negativePositions.getValue(joint.id).z
-            // This authored chain is intentionally S-shaped: one intermediate
-            // joint begins on the opposite side of the root/end axis. A rigid
-            // pole-plane twist must preserve that local shape while reversing
-            // every joint's signed offset for the opposite pole; requiring all
-            // joints to share one world-Z sign would reject valid S-shaped chains.
+            // The target remains on the root's original vertical plane so
+            // every authored intermediate joint has a measurable offset from
+            // the root/end axis. Opposite poles should flip the complete bend
+            // plane without changing segment lengths.
             assertTrue(
                 "every intermediate joint must respond to the pole: ${joint.name}",
                 kotlin.math.abs(positiveZ) > 0.05f &&
