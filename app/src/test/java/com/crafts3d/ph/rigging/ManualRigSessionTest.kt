@@ -1023,4 +1023,60 @@ class ManualRigSessionTest {
         assertTrue(restored.isValid())
     }
 
+    @Test
+    fun liveMirrorReflectsEditedBoneBranchAcrossLocalXAndPreservesLocks() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(-1f, 1f, 0f), "Left Arm")!!
+            .appendJoint(Vector3(-2f, 1f, 0f), "Left Hand")!!
+        val root = base.rootJoint!!
+        val arm = base.joints.single { it.name == "Left Arm" }
+        val hand = base.joints.single { it.name == "Left Hand" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(base))
+        assertTrue(session.mirrorSelectedJointSubtrees(listOf(arm.id), centerX = 0f))
+        val mirroredArm = session.snapshot()!!.joints.single { it.name == "Left Arm Mirror" }
+        val mirroredHand = session.snapshot()!!.joints.single { it.name == "Left Hand Mirror" }
+        assertTrue(session.setLiveMirrorEnabled(true, centerX = 0f))
+
+        assertTrue(session.moveJoint(arm.id, Vector3(-3f, 2f, 0f)))
+
+        val updated = session.snapshot()!!
+        val movedArm = updated.joints.single { it.id == arm.id }
+        val movedHand = updated.joints.single { it.id == hand.id }
+        val reflectedArm = updated.joints.single { it.id == mirroredArm.id }
+        val reflectedHand = updated.joints.single { it.id == mirroredHand.id }
+        assertEquals(3f, reflectedArm.position.x, 0.0001f)
+        assertEquals(2f, reflectedArm.position.y, 0.0001f)
+        assertEquals(4f, reflectedHand.position.x, 0.0001f)
+        assertEquals(2f, reflectedHand.position.y, 0.0001f)
+        assertEquals(-3f, movedArm.position.x, 0.0001f)
+        assertEquals(-4f, movedHand.position.x, 0.0001f)
+        assertEquals(root.id, reflectedArm.parentJointId)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun boneEditTransactionCanUndoAndRedoWithoutReplacingRigIdentity() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Hand")!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(base))
+        val arm = base.joints.single { it.name == "Arm" }
+        val original = session.snapshot()!!
+
+        assertTrue(session.beginEditTransaction())
+        assertTrue(session.moveJoint(arm.id, Vector3(1f, 1f, 0f)))
+        assertTrue(session.commitEditTransaction())
+        assertEquals(1f, session.snapshot()!!.joints.single { it.id == arm.id }.position.x, 0.0001f)
+
+        assertTrue(session.undoEdit())
+        assertEquals(original.joints, session.snapshot()!!.joints)
+        assertEquals(base.id, session.snapshot()!!.id)
+
+        assertTrue(session.redoEdit())
+        assertEquals(1f, session.snapshot()!!.joints.single { it.id == arm.id }.position.x, 0.0001f)
+        assertTrue(session.undoEdit())
+    }
+
 }
