@@ -21,7 +21,7 @@ data class ManualRigOverlayGeometry(
     val hierarchyLinePositions: FloatArray,
     /** Line-list XYZ endpoints for the transparent IK handle wire box. */
     val handleLinePositions: FloatArray,
-    /** Sphere geometry for independent Bone Handle controls. */
+    /** Camera-facing square wireframe geometry for independent Bone Handle controls. */
     val boneHandleGeometry: List<ManualRigJointGeometry>
 ) {
     val jointVertexCount: Int get() = jointPositions.size / 3
@@ -37,12 +37,17 @@ object ManualRigOverlayGeometryBuilder {
         rig: ManualRig,
         jointRadius: Float,
         handleSize: Float = ManualRigVisuals.IK_HANDLE_WORLD_SIZE,
-        boneHandleRadius: Float = jointRadius * 2f
+        boneHandleRadius: Float = jointRadius * 2f,
+        boneHandleHalfWidth: Float = boneHandleRadius,
+        cameraRight: Vector3 = Vector3(1f, 0f, 0f),
+        cameraUp: Vector3 = Vector3(0f, 1f, 0f)
     ): ManualRigOverlayGeometry {
         require(rig.isValid()) { "Cannot build overlay geometry for an invalid rig." }
         require(jointRadius.isFinite() && jointRadius > 0f)
         require(handleSize.isFinite() && handleSize > 0f)
         require(boneHandleRadius.isFinite() && boneHandleRadius > 0f)
+        require(boneHandleHalfWidth.isFinite() && boneHandleHalfWidth > 0f)
+        require(cameraRight.isFinite() && cameraUp.isFinite())
 
         val joints = rig.joints.associateBy { it.id }
         val sphereVertices = ArrayList<Float>()
@@ -63,7 +68,7 @@ object ManualRigOverlayGeometryBuilder {
 
         val boneHandleGeometry = rig.boneHandles.map { handle ->
             val vertices = ArrayList<Float>()
-            appendSphere(vertices, handle.position, boneHandleRadius)
+            appendBillboardSquare(vertices, handle.position, boneHandleHalfWidth, cameraRight, cameraUp)
             ManualRigJointGeometry(handle.id, RigJointRole.END, vertices.toFloatArray())
         }
 
@@ -115,6 +120,25 @@ object ManualRigOverlayGeometryBuilder {
     private fun appendLine(out: MutableList<Float>, start: Vector3, end: Vector3) {
         appendPoint(out, start)
         appendPoint(out, end)
+    }
+
+    private fun appendBillboardSquare(
+        out: MutableList<Float>,
+        center: Vector3,
+        half: Float,
+        right: Vector3,
+        up: Vector3
+    ) {
+        fun corner(horizontal: Float, vertical: Float) = Vector3(
+            center.x + right.x * horizontal * half + up.x * vertical * half,
+            center.y + right.y * horizontal * half + up.y * vertical * half,
+            center.z + right.z * horizontal * half + up.z * vertical * half
+        )
+        val corners = listOf(
+            corner(-1f, -1f), corner(1f, -1f),
+            corner(1f, 1f), corner(-1f, 1f)
+        )
+        for (index in corners.indices) appendLine(out, corners[index], corners[(index + 1) % corners.size])
     }
 
     private fun appendWireBox(out: MutableList<Float>, center: Vector3, half: Float) {
