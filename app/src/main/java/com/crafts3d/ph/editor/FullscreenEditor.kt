@@ -463,7 +463,7 @@ class FullscreenEditor(
                                     val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
                                     val boneHandle = liveRigForHandle?.boneHandles?.firstOrNull { it.id == rigHitId }
                                     val poleTarget = liveRigForHandle?.poleTargets?.firstOrNull { it.id == rigHitId }
-                                    if (boneHandle != null) manualRigSession.beginEditTransaction()
+                                    if (boneHandle != null || poleTarget != null) manualRigSession.beginEditTransaction()
                                     val controlPosition = handle?.position ?: boneHandle?.position ?: poleTarget?.position
                                     if (controlPosition != null) {
                                         val state = camera.snapshot()
@@ -477,19 +477,23 @@ class FullscreenEditor(
                                         )
                                         val hit = renderer.screenToPlane(
                                             event.x, event.y, controlPosition, normal
-                                        ) ?: controlPosition
-                                        rigHandleDrag = RigHandleDrag(
-                                            handleId = rigHitId,
-                                            isBoneHandle = boneHandle != null,
-                                            isPoleTarget = poleTarget != null,
-                                            planePoint = controlPosition,
-                                            planeNormal = normal,
-                                            grabOffset = com.crafts3d.ph.scene.Vector3(
-                                                controlPosition.x - hit.x,
-                                                controlPosition.y - hit.y,
-                                                controlPosition.z - hit.z
-                                            )
                                         )
+                                        // Do not start a drag with a fabricated plane hit: that
+                                        // can introduce a visible jump on the first move event.
+                                        if (hit != null) {
+                                            rigHandleDrag = RigHandleDrag(
+                                                handleId = rigHitId,
+                                                isBoneHandle = boneHandle != null,
+                                                isPoleTarget = poleTarget != null,
+                                                planePoint = controlPosition,
+                                                planeNormal = normal,
+                                                grabOffset = com.crafts3d.ph.scene.Vector3(
+                                                    controlPosition.x - hit.x,
+                                                    controlPosition.y - hit.y,
+                                                    controlPosition.z - hit.z
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             }
