@@ -2067,9 +2067,13 @@ class Renderer3D(
         rig.boneHandles.forEach { consider(it.id, it.position, boneHandleHitRadiusPx) }
         if (bestId != null) return bestId
 
-        // Other independent controls retain their own hit priority over joint spheres.
+        // Pole Targets get a slightly larger touch target and win overlap against
+        // the endpoint IK handle, matching their smaller visible marker.
+        rig.poleTargets.forEach { consider(it.id, it.position, hitRadiusPx * 1.35f) }
+        if (bestId != null) return bestId
+
+        // IK handles remain independent controls ahead of joint spheres.
         rig.ikHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
-        rig.poleTargets.forEach { consider(it.id, it.position, hitRadiusPx) }
         if (bestId != null) return bestId
 
         val jointRadius = hitRadiusPx * (ManualRigVisuals.JOINT_HIT_DIAMETER_DP /
@@ -2219,6 +2223,32 @@ class Renderer3D(
                 floatBuffer(handle.positions),
                 floatBuffer(colors),
                 handle.positions.size / 3,
+                GLES30.GL_LINES
+            )
+        }
+        geometry.poleTargetGeometry.forEach { pole ->
+            val selected = pole.targetId == selectedRigJointId
+            val markerColor = if (selected) Color.rgb(255, 190, 70) else Color.rgb(55, 190, 235)
+            val guideColor = if (selected) Color.rgb(255, 190, 70) else Color.rgb(48, 112, 145)
+            fun colorBuffer(positions: FloatArray, color: Int) = floatBuffer(FloatArray(positions.size) { index ->
+                when (index % 3) {
+                    0 -> Color.red(color) / 255f
+                    1 -> Color.green(color) / 255f
+                    else -> Color.blue(color) / 255f
+                }
+            })
+            GLES30.glLineWidth(if (selected) 4f else 1.8f)
+            drawGeometry(
+                floatBuffer(pole.bendGuideLinePositions),
+                colorBuffer(pole.bendGuideLinePositions, guideColor),
+                pole.bendGuideLinePositions.size / 3,
+                GLES30.GL_LINES
+            )
+            GLES30.glLineWidth(if (selected) 4.5f else 2.5f)
+            drawGeometry(
+                floatBuffer(pole.markerLinePositions),
+                colorBuffer(pole.markerLinePositions, markerColor),
+                pole.markerLinePositions.size / 3,
                 GLES30.GL_LINES
             )
         }
