@@ -904,6 +904,43 @@ class FullscreenEditor(
                     }
                 }
             },
+            onSelectIkChain = {
+                val rig = manualRigSession.snapshot()
+                if (rig == null) {
+                    Toast.makeText(context, "Create or select a rig first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val candidates = rig.endJoints.mapNotNull { endpoint ->
+                        val chain = rig.chainToEndpoint(endpoint.id) ?: return@mapNotNull null
+                        endpoint to chain
+                    }
+                    if (candidates.isEmpty()) {
+                        Toast.makeText(context, "No complete Root-to-End Bone chains are available", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val labels = candidates.map { (endpoint, chain) ->
+                            val targetState = if (rig.ikHandles.any { it.targetJointId == endpoint.id }) " • IK Target ready" else " • Target needed"
+                            "${chain.first().name} → ${endpoint.name} (${chain.size} Bones)$targetState"
+                        }
+                        AlertDialog.Builder(context)
+                            .setTitle("SELECT IK CHAIN")
+                            .setItems(labels.toTypedArray()) { _, index ->
+                                val (endpoint, chain) = candidates[index]
+                                val handle = rig.ikHandles.firstOrNull { it.targetJointId == endpoint.id }
+                                if (handle != null) {
+                                    manualRigSession.select(handle.id)
+                                    renderer.setManualRigOverlay(manualRigSession.snapshot(), handle.id)
+                                    Toast.makeText(context, "Selected ${chain.first().name} → ${endpoint.name} chain", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    manualRigSession.select(endpoint.id)
+                                    renderer.setManualRigOverlay(manualRigSession.snapshot(), endpoint.id)
+                                    Toast.makeText(context, "Chain selected. Create an IK Target for ${endpoint.name} to control it.", Toast.LENGTH_SHORT).show()
+                                }
+                                glView.requestRender()
+                            }
+                            .setNegativeButton("CANCEL", null)
+                            .show()
+                    }
+                }
+            },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
                     val restRig = manualRigSession.snapshot()
