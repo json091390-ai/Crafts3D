@@ -61,16 +61,38 @@ class ManualRigSession {
             // Restore pose values by stable IDs, but preserve current topology,
             // hierarchy, locks, newly added controls, and skin bindings.
             val restJoints = rest.joints.associateBy { it.id }
+            val currentJoints = current.joints.associateBy { it.id }
+            val restoredPositions = mutableMapOf<String, com.crafts3d.ph.scene.Vector3>()
+            fun restoredPosition(jointId: String): com.crafts3d.ph.scene.Vector3 {
+                restoredPositions[jointId]?.let { return it }
+                val joint = currentJoints.getValue(jointId)
+                val pose = restJoints[jointId]
+                val position = if (pose != null) {
+                    pose.position
+                } else {
+                    val parent = joint.parentJointId?.let(currentJoints::get)
+                    if (parent == null) joint.position else {
+                        val restoredParent = restoredPosition(parent.id)
+                        com.crafts3d.ph.scene.Vector3(
+                            joint.position.x + restoredParent.x - parent.position.x,
+                            joint.position.y + restoredParent.y - parent.position.y,
+                            joint.position.z + restoredParent.z - parent.position.z
+                        )
+                    }
+                }
+                restoredPositions[jointId] = position
+                return position
+            }
             val restIkHandles = rest.ikHandles.associateBy { it.id }
             val restPoles = rest.poleTargets.associateBy { it.id }
             val restBoneHandles = rest.boneHandles.associateBy { it.id }
             val restored = current.copy(
                 joints = current.joints.map { joint ->
                     val pose = restJoints[joint.id]
-                    if (pose == null) joint else joint.copy(
-                        position = pose.position,
-                        rotation = pose.rotation,
-                        scale = pose.scale
+                    joint.copy(
+                        position = restoredPosition(joint.id),
+                        rotation = pose?.rotation ?: joint.rotation,
+                        scale = pose?.scale ?: joint.scale
                     )
                 },
                 ikHandles = current.ikHandles.map { handle ->
