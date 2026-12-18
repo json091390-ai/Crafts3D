@@ -479,9 +479,17 @@ class ManualRigSolverTest {
             val restKnee = rig.joints.single { it.name == if (index == 0) "Left Leg" else "Right Leg" }.position
             val restFoot = rig.joints.single { it.name == if (index == 0) "Left Foot" else "Right Foot" }.position
 
-            // The imported rest pose defines the forward bend side (+Z in this
-            // fixture); moving the foot left/right must not flip the knee behind.
-            assertTrue("knee must remain on the authored forward side", knee.z > 0f)
+            // Compare against the solved thigh-to-foot axis, not world Z alone:
+            // sideways handle motion can rotate that axis without reversing the bend.
+            val axisMidpoint = Vector3(
+                (thigh.x + solvedFoot.x) * 0.5f,
+                (thigh.y + solvedFoot.y) * 0.5f,
+                (thigh.z + solvedFoot.z) * 0.5f
+            )
+            assertTrue(
+                "knee must remain on the authored forward side; knee=$knee midpoint=$axisMidpoint",
+                knee.z - axisMidpoint.z > 0f
+            )
             assertEquals(
                 distance(thigh, restKnee),
                 distance(thigh, knee), 0.0002f
@@ -527,7 +535,15 @@ class ManualRigSolverTest {
             val knee = solved.joints.single { it.name == "Knee" }.position
             val thigh = solved.joints.single { it.name == "UpLeg" }.position
             val solvedFoot = solved.joints.single { it.name == "Foot" }.position
-            assertTrue("knee must retain authored forward bend for offset $offset", knee.z > 0f)
+            val axisMidpoint = Vector3(
+                (thigh.x + solvedFoot.x) * 0.5f,
+                (thigh.y + solvedFoot.y) * 0.5f,
+                (thigh.z + solvedFoot.z) * 0.5f
+            )
+            assertTrue(
+                "knee must retain authored forward bend for offset $offset; knee=$knee midpoint=$axisMidpoint",
+                knee.z - axisMidpoint.z > 0f
+            )
             assertEquals(distance(rig.joints.single { it.name == "UpLeg" }.position,
                 rig.joints.single { it.name == "Knee" }.position), distance(thigh, knee), 0.0002f)
             assertEquals(distance(rig.joints.single { it.name == "Knee" }.position,
