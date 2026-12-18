@@ -730,7 +730,19 @@ class FullscreenEditor(
             onTestIk = ::runManualIkTest,
             onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
             onResetRig = {
-                Toast.makeText(context, "Reset requires a saved rest-pose snapshot; no rig data was changed", Toast.LENGTH_SHORT).show()
+                if (manualRigSession.resetToRestPose()) {
+                    val restRig = manualRigSession.snapshot()
+                    if (restRig != null) {
+                        syncManualRigBoneChildObjects(restRig)
+                        applyManualRigSkinning(restRig)
+                        renderer.setManualRigOverlay(restRig, manualRigSession.selectedId())
+                        refreshManualRigTransformInspector(restRig)
+                        glView.requestRender()
+                        Toast.makeText(context, "Rig restored to its captured rest pose", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    Toast.makeText(context, "No rest-pose snapshot is available for this rig", Toast.LENGTH_SHORT).show()
+                }
             }
         ).apply { visibility = View.GONE }
         addView(manualIkRiggingPanel, LayoutParams(dp(220), dp(340)).apply {
@@ -1385,6 +1397,7 @@ class FullscreenEditor(
                 require(manualRigSession.setRig(importedRig)) {
                     "Imported skeleton could not be registered in the Crafts3D Rigging System"
                 }
+                manualRigSession.captureRestPose()
                 importedRig.rootJoints.firstOrNull()?.let { manualRigSession.select(it.id) }
             }
             if (importedRig != null) {
@@ -4397,10 +4410,12 @@ class FullscreenEditor(
         }
 
         fun activateRig(rig: ManualRig) {
+            val isNewRig = manualRigSession.snapshot()?.id != rig.id
             if (!manualRigSession.setRig(rig)) {
                 Toast.makeText(context, "Could not update Manual Rig", Toast.LENGTH_SHORT).show()
                 return
             }
+            if (isNewRig) manualRigSession.captureRestPose()
             manualRigViewportEnabled = true
             renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
             if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
