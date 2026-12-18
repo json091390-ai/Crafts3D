@@ -226,13 +226,23 @@ class ImportedGltfManualRigAdapterTest {
             val before = session.snapshot()!!
             val foot = before.joints.single { it.name == "Bip001 ${side} Foot" }
             val handle = before.boneHandles.single { it.sourceJointId == foot.id }
+            val otherSide = if (side == "L") "R" else "L"
+            val otherSideBefore = before.joints.filter { it.name.startsWith("Bip001 ${otherSide} ") }
+                .associate { it.id to it.position }
+            // Move the handle sideways in opposite directions for the two legs.
+            // The knee must retain the character-forward bend plane, not flip
+            // behind the character as the gizmo moves laterally.
             val target = Vector3(
                 foot.position.x + if (index == 0) 0.24f else -0.24f,
                 foot.position.y + 0.28f,
-                foot.position.z
+                foot.position.z + if (index == 0) 0.3f else -0.3f
             )
             assertTrue("${side} imported foot handle must move", session.moveBoneHandle(handle.id, target))
             val solved = session.snapshot()!!
+            otherSideBefore.forEach { (jointId, position) ->
+                assertEquals("${side} drag must not move the opposite leg joint $jointId",
+                    position, solved.joints.single { it.id == jointId }.position)
+            }
             val thigh = solved.joints.single { it.name == "Bip001 ${side} UpLeg" }.position
             val knee = solved.joints.single { it.name == "Bip001 ${side} Knee" }.position
             val solvedFoot = solved.joints.single { it.name == "Bip001 ${side} Foot" }.position
