@@ -143,7 +143,6 @@ object ManualRigSolver {
         // Project every movable joint into its world-space position constraints
         // during FABRIK, not only after solving. The original pose supplies the
         // fixed coordinate for locked axes, so repeated iterations cannot drift.
-        points[points.lastIndex] = clampChainPoint(chain, points.lastIndex, solveTarget)
         while (iterations < maxIterations && distance(points.last(), solveTarget) > tolerance) {
             points[points.lastIndex] = clampChainPoint(chain, points.lastIndex, solveTarget)
             for (i in points.lastIndex - 1 downTo 1) {
