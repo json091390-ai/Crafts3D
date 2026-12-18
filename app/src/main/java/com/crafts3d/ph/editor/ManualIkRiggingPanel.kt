@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.rigging.RigJointConstraints
+import com.crafts3d.ph.rigging.RigJointPositionConstraints
 import com.crafts3d.ph.rigging.RigDiagnosticReport
 import com.crafts3d.ph.scene.Vector3
 
