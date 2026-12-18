@@ -60,7 +60,17 @@ object ManualRigSolver {
         val lockedAnchorIndex = ancestryChain.indexOfLast { it.locked }
         val branchingAnchorIndex = ancestryChain.dropLast(1)
             .indexOfLast { (childCounts[it.id] ?: 0) > 1 }
-        val anchorIndex = maxOf(lockedAnchorIndex, branchingAnchorIndex)
+        // When the locked joint is itself the branch point (for example the
+        // pelvis), the first joint on the selected limb is the actual movable
+        // chain root. Keep that hip/shoulder socket fixed as the limb anchor;
+        // otherwise FABRIK includes it in the solved points and slides the
+        // socket around the locked pelvis during a foot/hand drag.
+        val anchorIndex = when {
+            branchingAnchorIndex >= lockedAnchorIndex && branchingAnchorIndex >= 0 ->
+                branchingAnchorIndex + 1
+            lockedAnchorIndex >= 0 -> lockedAnchorIndex
+            else -> 0
+        }
         val chain = ancestryChain.drop(anchorIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
