@@ -40,8 +40,8 @@ class ManualIkRiggingPanel(
     private val onOpenTransformInspector: () -> Unit = {},
     private val onPoseModeChanged: (Boolean) -> Boolean = { true },
     private val onResetSelectedPose: () -> Unit = {},
-    private val onCreateIkTarget: () -> Unit = {}
-    ,private val onSelectIkChain: () -> Unit = {}
+    private val onCreateIkTarget: () -> Unit = {},
+    private val onSelectIkChain: () -> Unit = {}
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
