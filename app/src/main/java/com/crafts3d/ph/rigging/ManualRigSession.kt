@@ -58,9 +58,37 @@ class ManualRigSession {
             val rest = restPoseRig ?: return false
             val current = activeRig ?: return false
             if (current.id != rest.id || !rest.isValid()) return false
-            activeRig = rest
-            if (!containsControl(rest, selectedControlId)) selectedControlId = null
-            selectedJointIds.retainAll(rest.joints.map { it.id }.toSet())
+            // Restore pose values by stable IDs, but preserve current topology,
+            // hierarchy, locks, newly added controls, and skin bindings.
+            val restJoints = rest.joints.associateBy { it.id }
+            val restIkHandles = rest.ikHandles.associateBy { it.id }
+            val restPoles = rest.poleTargets.associateBy { it.id }
+            val restBoneHandles = rest.boneHandles.associateBy { it.id }
+            val restored = current.copy(
+                joints = current.joints.map { joint ->
+                    val pose = restJoints[joint.id]
+                    if (pose == null) joint else joint.copy(
+                        position = pose.position,
+                        rotation = pose.rotation,
+                        scale = pose.scale
+                    )
+                },
+                ikHandles = current.ikHandles.map { handle ->
+                    restIkHandles[handle.id]?.let { handle.copy(position = it.position) } ?: handle
+                },
+                poleTargets = current.poleTargets.map { pole ->
+                    restPoles[pole.id]?.let { pole.copy(position = it.position) } ?: pole
+                },
+                boneHandles = current.boneHandles.map { handle ->
+                    restBoneHandles[handle.id]?.let {
+                        handle.copy(position = it.position, followsSource = it.followsSource, sourceOffset = it.sourceOffset)
+                    } ?: handle
+                }
+            )
+            if (!restored.isValid()) return@synchronized false
+            activeRig = restored
+            if (!containsControl(restored, selectedControlId)) selectedControlId = null
+            selectedJointIds.retainAll(restored.joints.map { it.id }.toSet())
             if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
                 selectedControlId = selectedJointIds.last()
             }
