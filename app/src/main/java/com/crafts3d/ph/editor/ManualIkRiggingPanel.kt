@@ -121,12 +121,12 @@ class ManualIkRiggingPanel(
         body.addView(modes)
         refreshMode(modes, activeMode)
         info("IK solves connected chains. FK moves bones directly.")
-        body.addView(actionButton("＋  ADD BONES", "Create a Root Bone on the selected Shape/Object or extend the selected Bone") {
+        body.addView(actionButton("＋  ADD / PLACE BONE", "Create a Root Bone on a selected Shape/Object, or enter viewport placement for a child Bone") {
             onAddBones()
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
             topMargin = dp(7)
         })
-        info("With a Shape/Object selected, this creates and links a Root Bone. With a Bone selected, it extends that branch.")
+        info("Select a Shape/Object and tap to create its Root Bone. Select any Bone, tap ADD / PLACE BONE, then tap the 3D viewport to position its child. Select a different Bone to create branches.")
         heading("RIG SAFETY")
         info("Hip and Pelvis locks are respected by the existing solver. Bone segment lengths remain solver-controlled.")
     }

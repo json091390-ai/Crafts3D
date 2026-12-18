@@ -138,6 +138,9 @@ class FullscreenEditor(
     private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
     private var manualRigViewportEnabled = false
+    /** When active, the next viewport tap places a child Bone at its projected world position. */
+    private var manualRigBonePlacementMode = false
+    private var pendingBonePlacementParentId: String? = null
     private lateinit var manualRigControls: ScrollView
     private lateinit var manualIkRiggingPanel: ManualIkRiggingPanel
     private var manualRigIkMode = true
@@ -389,6 +392,21 @@ class FullscreenEditor(
                 val rigHandled = when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         rigTouchCaptured = false
+                        pendingBonePlacementParentId = null
+                        if (manualRigBonePlacementMode) {
+                            val placementRig = manualRigSession.snapshot()
+                            val parentId = manualRigSession.selectedId()
+                            val parent = placementRig?.joints?.firstOrNull { it.id == parentId }
+                            if (parent != null) {
+                                pendingBonePlacementParentId = parent.id
+                                rigTouchCaptured = true
+                                true
+                            } else {
+                                manualRigBonePlacementMode = false
+                                Toast.makeText(context, "Select a Bone before placing its child", Toast.LENGTH_SHORT).show()
+                                false
+                            }
+                        } else {
                         rigHandleDrag = null
                         rigJointAxisDrag = null
                         rigJointRotationDrag = null
@@ -497,6 +515,7 @@ class FullscreenEditor(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                     MotionEvent.ACTION_MOVE -> capturedRigGesture.also { captured ->
@@ -642,13 +661,18 @@ class FullscreenEditor(
                         }
                     }
                     MotionEvent.ACTION_UP -> capturedRigGesture.also {
-                        if (it) manualRigSession.commitEditTransaction()
+                        val placementParentId = pendingBonePlacementParentId
+                        if (manualRigBonePlacementMode && placementParentId != null) {
+                            placeManualRigBoneAtScreen(event.x, event.y, placementParentId)
+                        } else if (it) manualRigSession.commitEditTransaction()
+                        pendingBonePlacementParentId = null
                         rigTouchCaptured = false
                         rigHandleDrag = null
                         rigJointAxisDrag = null
                         rigJointRotationDrag = null
                     }
                     MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
+                        pendingBonePlacementParentId = null
                         if (it && manualRigSession.cancelEditTransaction()) {
                             manualRigSession.snapshot()?.let(::applyManualRigSkinning)
                         }
@@ -4456,48 +4480,55 @@ class FullscreenEditor(
             return
         }
 
-        val ancestor = parent.parentJointId?.let { parentId -> rig.joints.firstOrNull { it.id == parentId } }
-        var dx = if (ancestor != null) parent.position.x - ancestor.position.x else 0f
-        var dy = if (ancestor != null) parent.position.y - ancestor.position.y else 0f
-        var dz = if (ancestor != null) parent.position.z - ancestor.position.z else 0f
+        manualRigBonePlacementMode = true
+        pendingBonePlacementParentId = null
+        Toast.makeText(
+            context,
+            "Bone placement enabled — tap the 3D viewport to place a child of " + parent.name,
+            Toast.LENGTH_LONG
+        ).show()
+    }
 
-        if (ancestor == null) {
-            val objectId = rig.sceneObjectParentId ?: supportedObject?.id
-            val world = objectId?.let { scene.worldMatrix(it) }
-            if (world != null) {
-                val up = FloatArray(4)
-                Matrix.multiplyMV(up, 0, world, 0, floatArrayOf(0f, 1f, 0f, 0f), 0)
-                dx = up[0]; dy = up[1]; dz = up[2]
-            } else {
-                dx = 0f; dy = 1f; dz = 0f
-            }
-        }
-        val directionLength = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
-        if (!directionLength.isFinite() || directionLength <= 0.000001f) {
-            dx = 0f; dy = 1f; dz = 0f
-        } else {
-            dx /= directionLength; dy /= directionLength; dz /= directionLength
-        }
-        val segmentLength = if (ancestor == null) 1f else kotlin.math.sqrt(
-            (parent.position.x - ancestor.position.x) * (parent.position.x - ancestor.position.x) +
-                (parent.position.y - ancestor.position.y) * (parent.position.y - ancestor.position.y) +
-                (parent.position.z - ancestor.position.z) * (parent.position.z - ancestor.position.z)
-        ).coerceAtLeast(0.1f)
-        val next = com.crafts3d.ph.scene.Vector3(
-            parent.position.x + dx * segmentLength,
-            parent.position.y + dy * segmentLength,
-            parent.position.z + dz * segmentLength
+    /** Place a new child Bone at the world position projected from a viewport tap. */
+    private fun placeManualRigBoneAtScreen(screenX: Float, screenY: Float, parentJointId: String) {
+        val rig = manualRigSession.snapshot() ?: return
+        val parent = rig.joints.firstOrNull { it.id == parentJointId } ?: return
+        val state = camera.snapshot()
+        val yaw = Math.toRadians(state.yaw.toDouble())
+        val pitch = Math.toRadians(state.pitch.toDouble())
+        val horizontal = kotlin.math.cos(pitch).toFloat()
+        val planeNormal = com.crafts3d.ph.scene.Vector3(
+            kotlin.math.sin(yaw).toFloat() * horizontal,
+            kotlin.math.sin(pitch).toFloat(),
+            kotlin.math.cos(yaw).toFloat() * horizontal
         )
-        val updated = rig.appendJointTo(parent.id, next, "Bone " + (rig.joints.size + 1))
-        if (updated == null) {
-            Toast.makeText(context, "Could not extend the selected Bone branch", Toast.LENGTH_SHORT).show()
+        val position = renderer.screenToPlane(screenX, screenY, parent.position, planeNormal)
+        if (position == null) {
+            Toast.makeText(context, "Could not place Bone on the current view plane", Toast.LENGTH_SHORT).show()
             return
         }
+        val dx = position.x - parent.position.x
+        val dy = position.y - parent.position.y
+        val dz = position.z - parent.position.z
+        val lengthSquared = dx * dx + dy * dy + dz * dz
+        if (!lengthSquared.isFinite() || lengthSquared < 0.0025f) {
+            Toast.makeText(context, "Place the new Bone farther from its parent", Toast.LENGTH_SHORT).show()
+            return
+        }
+        manualRigSession.beginEditTransaction()
+        val updated = rig.appendJointTo(parent.id, position, "Bone " + (rig.joints.size + 1))
+        if (updated == null) {
+            manualRigSession.cancelEditTransaction()
+            Toast.makeText(context, "Could not add Bone to this hierarchy", Toast.LENGTH_SHORT).show()
+            return
+        }
+        manualRigBonePlacementMode = false
         activateManualRig(updated)
         updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
+        manualRigSession.commitEditTransaction()
         renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
         glView.requestRender()
-        Toast.makeText(context, "Child Bone added to " + parent.name, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Child Bone placed — select any Bone to branch from it", Toast.LENGTH_SHORT).show()
     }
 
     /** Floating, functional Manual IK controls for the live 3D viewport. */
