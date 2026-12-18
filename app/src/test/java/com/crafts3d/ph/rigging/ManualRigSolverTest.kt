@@ -552,4 +552,60 @@ class ManualRigSolverTest {
         }
     }
 
+
+    @Test
+    fun importedLegKeepsBindPoseKneePlaneAcrossSequentialBoneHandleDragsWithLockedPelvis() {
+        fun bindMatrix(position: Vector3): List<Float> = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            position.x, position.y, position.z, 1f
+        )
+
+        val base = ManualRig.create(Vector3(0f, 2f, 0f), "Bip001 Pelvis")!!
+        val thighRig = base.appendJoint(Vector3(0f, 1f, 0f), "Bip001 L UpLeg")!!
+        val thigh = thighRig.joints.single { it.name == "Bip001 L UpLeg" }
+        val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0.1f, 0.35f), "Bip001 L Leg")!!
+        val knee = kneeRig.joints.single { it.name == "Bip001 L Leg" }
+        val footRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -1f, 0f), "Bip001 L Foot")!!
+        val foot = footRig.joints.single { it.name == "Bip001 L Foot" }
+        val importedRig = footRig.copy(joints = footRig.joints.map { joint ->
+            joint.copy(bindWorldMatrix = bindMatrix(joint.position))
+        })
+        val originalPelvis = importedRig.rootJoint!!.position
+
+        // Mimic continuous handle movement: each drag starts from the previous
+        // solved pose while the imported bind matrices remain unchanged.
+        val first = ManualRigSolver.solveToTarget(
+            importedRig, foot.id, Vector3(0.35f, -0.55f, 0.05f)
+        )
+        assertNotNull(first)
+        val second = ManualRigSolver.solveToTarget(
+            first!!.rig, foot.id, Vector3(-0.3f, -0.25f, 0.1f)
+        )
+        assertNotNull(second)
+        val third = ManualRigSolver.solveToTarget(
+            second!!.rig, foot.id, Vector3(0.2f, -0.1f, -0.15f)
+        )
+        assertNotNull(third)
+
+        val solved = third!!.rig
+        val solvedThigh = solved.joints.single { it.id == thigh.id }.position
+        val solvedKnee = solved.joints.single { it.id == knee.id }.position
+        val solvedFoot = solved.joints.single { it.id == foot.id }.position
+        val axisMidpoint = Vector3(
+            (solvedThigh.x + solvedFoot.x) * 0.5f,
+            (solvedThigh.y + solvedFoot.y) * 0.5f,
+            (solvedThigh.z + solvedFoot.z) * 0.5f
+        )
+        assertTrue(
+            "knee must remain on the imported bind-pose forward side; knee=$solvedKnee midpoint=$axisMidpoint",
+            solvedKnee.z - axisMidpoint.z > 0f
+        )
+        assertEquals(originalPelvis, solved.rootJoint!!.position)
+        assertEquals(distance(thigh.position, knee.position), distance(solvedThigh, solvedKnee), 0.0002f)
+        assertEquals(distance(knee.position, foot.position), distance(solvedKnee, solvedFoot), 0.0002f)
+        assertTrue(solved.isValid())
+    }
+
 }
