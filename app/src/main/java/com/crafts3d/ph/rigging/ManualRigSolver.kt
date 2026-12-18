@@ -163,7 +163,20 @@ object ManualRigSolver {
             val name = normalizedName(chain[index])
             name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
         }
-        return elbow ?: chain.lastIndex - 1
+        if (elbow != null) return elbow
+
+        // Some imported humanoid assets (including Bip001-style rigs) use only
+        // numbered node names. In those chains, do not assume the last interior
+        // joint is the knee: the ancestry may continue through ankle, foot and toe
+        // helpers. The anatomical hinge is normally the joint bounded by the two
+        // longest adjacent limb segments. Maximize the shorter adjacent length so
+        // short ankle/foot/toe links cannot steal the knee slot.
+        return interior.maxByOrNull { index ->
+            minOf(
+                distance(chain[index - 1].position, chain[index].position),
+                distance(chain[index].position, chain[index + 1].position)
+            )
+        } ?: chain.lastIndex - 1
     }
 
     /** Extracts the translation of an imported bind-pose world matrix. */
