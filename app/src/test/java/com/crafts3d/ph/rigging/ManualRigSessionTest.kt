@@ -948,6 +948,14 @@ class ManualRigSessionTest {
         val restored = session.snapshot()!!
         assertTrue(restored.joints.any { it.id == newJointId })
         assertEquals(extended.ikHandles.single().targetJointId, restored.ikHandles.single().targetJointId)
+        val restoredParent = restored.joints.single { it.id == moved.id }
+        val restoredNewBone = restored.joints.single { it.id == newJointId }
+        val segmentLength = kotlin.math.sqrt(
+            (restoredNewBone.position.x - restoredParent.position.x).let { it * it } +
+                (restoredNewBone.position.y - restoredParent.position.y).let { it * it } +
+                (restoredNewBone.position.z - restoredParent.position.z).let { it * it }
+        )
+        assertEquals(1f, segmentLength, 0.0001f)
         assertTrue(restored.isValid())
     }
 
