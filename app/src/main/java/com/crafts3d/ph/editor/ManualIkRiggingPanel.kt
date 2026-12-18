@@ -78,9 +78,11 @@ class ManualIkRiggingPanel(
         refreshMode(handleRow)
 
         section("3  Rig Protection")
-        content.addView(toggleRow("Preserve existing Hip & Pelvis locks", preserveLocks) {
-            preserveLocks = it
-            notifyPending("Lock preference changed; existing skeleton locks are not modified")
+        content.addView(actionButton("✓  Preserve existing Hip & Pelvis locks", "Preserve existing Hip & Pelvis locks") {
+            notifyPending("Hip and Pelvis locks remain protected by the IK solver")
+        }.apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(dp(9), 0, dp(7), 0)
         })
         content.addView(toggleRow("Keep Bone Length", keepLength) {
             keepLength = true
@@ -187,6 +189,7 @@ class ManualIkRiggingPanel(
         wrapper.addView(SeekBar(context).apply {
             max = 100
             progress = initial
+            isEnabled = false
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     value.text = progress.toString() + suffix
