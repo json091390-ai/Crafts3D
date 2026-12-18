@@ -99,6 +99,19 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Immutable rest-pose binding for the currently attached mesh. */
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
+    /** Original imported normals retained across rig deformation and skeleton removal. */
+    private val rigRestMeshNormals = mutableMapOf<String, List<Float>?>()
+
+    private fun updateRiggedMeshPositions(objectId: String, positions: List<Float>): Boolean {
+        if (!rigRestMeshNormals.containsKey(objectId)) {
+            rigRestMeshNormals[objectId] = scene.getObject(objectId)?.meshNormals?.toList()
+        }
+        return scene.updateMeshPositionsWithNormals(
+            objectId,
+            positions,
+            rigRestMeshNormals[objectId]
+        )
+    }
     /** Native source-weight skinning bindings for every skinned GLB primitive instance. */
     private var importedGltfSkinBindings: List<ImportedGltfSkinBinding> = emptyList()
     /** Last parent world matrix used to carry linked rig controls with their Shape. */
@@ -4412,7 +4425,7 @@ class FullscreenEditor(
             val attachedSelection = selectedIds.filter { it in binding?.attachedPointControlIds.orEmpty() }
             if (binding != null && attachedSelection.isNotEmpty()) {
                 val updatedBinding = binding.withoutPointControls(attachedSelection)
-                if (scene.updateMeshPositions(binding.objectId, binding.originalMesh())) {
+                if (updateRiggedMeshPositions(binding.objectId, binding.originalMesh())) {
                     manualRigSkinBinding = updatedBinding
                     if (updatedBinding != null) manualRigSession.snapshot()?.let(::applyManualRigSkinning)
                     Toast.makeText(context, "Detached " + attachedSelection.size + " Independent Bone(s) from the Shape", Toast.LENGTH_SHORT).show()
@@ -4512,7 +4525,7 @@ class FullscreenEditor(
                     }
                     if (removesAttachedPoint && attachedBinding != null) {
                         val updatedBinding = attachedBinding.withoutPointControls(listOf(selectedJoint.id))
-                        scene.updateMeshPositions(attachedBinding.objectId, attachedBinding.originalMesh())
+                        updateRiggedMeshPositions(attachedBinding.objectId, attachedBinding.originalMesh())
                         manualRigSkinBinding = updatedBinding
                         if (updatedBinding != null) {
                             manualRigSession.snapshot()?.let(::applyManualRigSkinning)
@@ -4583,7 +4596,7 @@ class FullscreenEditor(
                     Toast.makeText(context, "Could not bind this mesh to the rig", Toast.LENGTH_SHORT).show()
                 } else {
                     manualRigSkinBinding = binding
-                    if (scene.updateMeshPositions(item.id, binding.originalMesh())) {
+                    if (updateRiggedMeshPositions(item.id, binding.originalMesh())) {
                         Toast.makeText(context, "Mesh bound to Manual Rig", Toast.LENGTH_SHORT).show()
                         glView.requestRender()
                     } else {
@@ -4597,7 +4610,7 @@ class FullscreenEditor(
             val binding = manualRigSkinBinding
             if (binding == null) {
                 Toast.makeText(context, "No mesh is bound", Toast.LENGTH_SHORT).show()
-            } else if (scene.updateMeshPositions(binding.objectId, binding.originalMesh())) {
+            } else if (updateRiggedMeshPositions(binding.objectId, binding.originalMesh())) {
                 manualRigSkinBinding = null
                 glView.requestRender()
                 Toast.makeText(context, "Original mesh restored", Toast.LENGTH_SHORT).show()
@@ -4868,7 +4881,7 @@ class FullscreenEditor(
             importedGltfSkinBindings.forEach { binding ->
                 val objectWorld = scene.worldMatrix(binding.objectId) ?: return@forEach
                 val deformed = binding.deformToObjectLocalPositions(rig, objectWorld) ?: return@forEach
-                scene.updateMeshPositions(binding.objectId, deformed)
+                updateRiggedMeshPositions(binding.objectId, deformed)
             }
             glView.requestRender()
             return
@@ -4876,7 +4889,7 @@ class FullscreenEditor(
         val binding = manualRigSkinBinding ?: return
         val currentJoints = manualRigJointPositionsInObjectSpace(binding.objectId, rig) ?: return
         val deformed = binding.deform(currentJoints) ?: return
-        if (!scene.updateMeshPositions(binding.objectId, deformed)) {
+        if (!updateRiggedMeshPositions(binding.objectId, deformed)) {
             Toast.makeText(context, "IK solved, but mesh deformation could not be applied", Toast.LENGTH_SHORT).show()
         }
         glView.requestRender()
