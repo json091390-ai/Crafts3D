@@ -1097,7 +1097,7 @@ class ManualRigSessionTest {
         assertEquals(0f, updated.rotation.x, 0.0001f)
         assertEquals(0f, updated.rotation.y, 0.0001f)
         assertEquals(110f, updated.rotation.z, 0.0001f)
-        assertTrue(updated.isValid())
+        assertTrue(session.snapshot()!!.isValid())
     }
 
     @Test
