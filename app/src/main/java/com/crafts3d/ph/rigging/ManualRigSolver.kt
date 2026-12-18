@@ -181,7 +181,18 @@ object ManualRigSolver {
             if (distalIndex <= points.lastIndex &&
                 polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
             ) {
-                if (chain.size == 3) {
+                val hasAnatomicalHinge = chain.drop(1).dropLast(1).any { joint ->
+                    val name = joint.name.lowercase().filter { it.isLetterOrDigit() }
+                    name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+                        name.contains("lowerleg") || name == "leg" ||
+                        (name.endsWith("leg") && !name.contains("upperleg") && !name.contains("upleg")) ||
+                        name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
+                }
+                if (chain.size == 3 || hasAnatomicalHinge) {
+                    // Keep the established anatomical two-bone solve for humanoid
+                    // limbs, including chains extended by ankle, foot, toe, wrist,
+                    // finger and helper joints. Those downstream joints must not
+                    // replace or distort the knee/elbow bend solution.
                     applyTwoBonePole(
                         points,
                         bendIndex - 1,
@@ -195,11 +206,9 @@ object ManualRigSolver {
                         chain[bendIndex].bindWorldMatrix
                     )
                 } else {
-                    // Longer chains (fingers, toes, segmented props and imported
-                    // helper-bone chains) need one coherent bend plane. Rotate the
-                    // complete FABRIK result around its root-to-end axis so every
-                    // intermediate joint follows the same Pole Target without
-                    // changing any segment length or moving either endpoint.
+                    // Generic chains (fingers, toes and segmented props) use a
+                    // pure twist around the root-to-end axis. This preserves both
+                    // endpoints and every segment length exactly.
                     applyMultiJointPole(points, polePosition, chain)
                 }
             }
@@ -249,7 +258,22 @@ object ManualRigSolver {
         val poleOffset = subtract(polePosition, root)
         val poleProjection = subtract(poleOffset, scale(axis, dot(poleOffset, axis)))
         val desiredDirection = normalized(poleProjection) ?: return
-        val rotation = shortestArcQuaternion(currentDirection, desiredDirection) ?: return
+        // Rotate only around the root-to-end axis. A general shortest-arc
+        // quaternion can tilt that axis; rotating intermediate points around the
+        // root with such a quaternion changes the final segment length because the
+        // endpoint is intentionally held fixed.
+        val sine = dot(axis, cross(currentDirection, desiredDirection))
+        val cosine = dot(currentDirection, desiredDirection).coerceIn(-1f, 1f)
+        val angle = kotlin.math.atan2(sine, cosine)
+        if (!angle.isFinite() || kotlin.math.abs(angle) <= 1e-7f) return
+        val halfAngle = angle * 0.5f
+        val halfSine = kotlin.math.sin(halfAngle)
+        val rotation = floatArrayOf(
+            axis.x * halfSine,
+            axis.y * halfSine,
+            axis.z * halfSine,
+            kotlin.math.cos(halfAngle)
+        )
 
         for (index in 1 until points.lastIndex) {
             points[index] = add(root, rotateVector(subtract(points[index], root), rotation))
