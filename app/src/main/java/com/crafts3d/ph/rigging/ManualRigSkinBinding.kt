@@ -14,6 +14,7 @@ class ManualRigSkinBinding private constructor(
     private val restPositions: List<Float>,
     private val restJointPositions: Map<String, Vector3>,
     private val boneIds: List<Pair<String, String>>,
+    private val precomputedBoneInfluences: List<List<Pair<Int, Float>>>,
     private val pointControlIds: List<String>,
     private val pointVertexWeights: Map<String, Map<Int, Float>>
 ) {
@@ -28,6 +29,7 @@ class ManualRigSkinBinding private constructor(
             restPositions,
             restJointPositions,
             boneIds,
+            precomputedBoneInfluences,
             remainingIds,
             pointVertexWeights.filterKeys { it in remainingIds }
         )
@@ -55,19 +57,14 @@ class ManualRigSkinBinding private constructor(
         while (vertexIndex < restPositions.size / 3) {
             val offset = vertexIndex * 3
             val point = Vector3(restPositions[offset], restPositions[offset + 1], restPositions[offset + 2])
-            val segmentInfluences = transforms.mapIndexed { boneIndex, bone ->
-                boneIndex to pointSegmentDistanceSquared(point, bone.restStart, bone.restEnd)
-            }.sortedBy { it.second }.take(2)
             var x = point.x
             var y = point.y
             var z = point.z
-            if (segmentInfluences.isNotEmpty()) {
-                val rawWeights = segmentInfluences.map { 1f / max(it.second, 1e-6f) }
-                val sum = rawWeights.sum().takeIf { it.isFinite() && it > 0f } ?: return null
+            val influences = precomputedBoneInfluences.getOrNull(vertexIndex).orEmpty()
+            if (influences.isNotEmpty()) {
                 x = 0f; y = 0f; z = 0f
-                segmentInfluences.forEachIndexed { influenceIndex, influence ->
-                    val transformed = transforms[influence.first].apply(point)
-                    val weight = rawWeights[influenceIndex] / sum
+                influences.forEach { (boneIndex, weight) ->
+                    val transformed = transforms.getOrNull(boneIndex)?.apply(point) ?: return null
                     x += transformed.x * weight; y += transformed.y * weight; z += transformed.z * weight
                 }
             }
@@ -135,6 +132,23 @@ class ManualRigSkinBinding private constructor(
                 val point = Vector3(key.first, key.second, key.third)
                 key to point
             }
+            // Compute nearest bone-segment influences once at bind time. The previous
+            // implementation sorted every bone segment for every vertex on every
+            // drag frame, making camera/IK interaction scale as O(vertices*bones*log bones).
+            val restBoneSegments = bones.map { (parentId, childId) ->
+                rest[parentId]!! to rest[childId]!!
+            }
+            val boneInfluences = positions.indices.step(3).map { offset ->
+                val point = Vector3(positions[offset], positions[offset + 1], positions[offset + 2])
+                restBoneSegments.mapIndexed { boneIndex, segment ->
+                    boneIndex to pointSegmentDistanceSquared(point, segment.first, segment.second)
+                }.sortedBy { it.second }.take(2).let { nearest ->
+                    val raw = nearest.map { 1f / max(it.second, 1e-6f) }
+                    val total = raw.sum()
+                    if (!total.isFinite() || total <= 0f) emptyList()
+                    else nearest.mapIndexed { index, pair -> pair.first to (raw[index] / total) }
+                }
+            }
             val pointWeights = pointIds.associateWith { id ->
                 val control = rest[id]!!
                 val sorted = uniqueVertices.map { (key, point) ->
@@ -168,7 +182,7 @@ class ManualRigSkinBinding private constructor(
                     }
                 }
             }
-            return ManualRigSkinBinding(objectId, positions.toList(), rest, bones, pointIds, pointWeights)
+            return ManualRigSkinBinding(objectId, positions.toList(), rest, bones, boneInfluences, pointIds, pointWeights)
         }
     }
 }
