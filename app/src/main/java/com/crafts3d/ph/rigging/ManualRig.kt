@@ -37,7 +37,9 @@ data class RigJoint(
     /** Exact imported bind-pose joint world matrix (column-major affine 4x4). */
     val bindWorldMatrix: List<Float> = emptyList(),
     /** TRS approximation used only as the editable pose reference for bindWorldMatrix. */
-    val bindPoseMatrix: List<Float> = emptyList()
+    val bindPoseMatrix: List<Float> = emptyList(),
+    /** Optional per-joint rotation limits and axis locks. */
+    val constraints: RigJointConstraints = RigJointConstraints()
 )
 
 data class RigIkHandle(
@@ -371,7 +373,7 @@ object ManualRigValidator {
             rig.joints.map { it.id }.distinct().size != rig.joints.size
         ) return false
         if (rig.joints.any {
-                it.name.isBlank() || !it.position.isFinite() || !it.rotation.isFinite() ||
+                it.name.isBlank() || !it.position.isFinite() || !it.rotation.isFinite() || !it.constraints.isValid() ||
                     !it.scale.isFinite() || kotlin.math.abs(it.scale.x) < 0.000001f ||
                     kotlin.math.abs(it.scale.y) < 0.000001f || kotlin.math.abs(it.scale.z) < 0.000001f ||
                     it.sceneTreeParentId?.isBlank() == true ||
