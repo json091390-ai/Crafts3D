@@ -321,9 +321,13 @@ object ManualRigSolver {
             if (solvedPosition != null) {
                 val index = chainIndexById[joint.id]
                 val delta = index?.let(rotationDeltaByChainIndex::get)
-                val rotation = if (delta != null && !joint.locked) {
+                val unconstrainedRotation = if (delta != null && !joint.locked) {
                     applyWorldRotation(joint.rotation, delta)
                 } else joint.rotation
+                // Apply the joint's configured limits to the pose produced by IK,
+                // not only to direct viewport edits. Locked axes retain the
+                // pre-solve value; enabled min/max bounds clamp the solved axes.
+                val rotation = joint.constraints.clamp(unconstrainedRotation, joint.rotation)
                 joint.copy(position = solvedPosition, rotation = rotation)
             } else if (joint.locked) {
                 joint
