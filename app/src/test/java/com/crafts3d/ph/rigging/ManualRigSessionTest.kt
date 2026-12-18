@@ -1136,4 +1136,23 @@ class ManualRigSessionTest {
     }
 
 
+
+    @Test
+    fun directBoneRotationGestureAlsoHonorsJointLimits() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "UpperArm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Forearm")!!
+        val upperArm = rig.joints.single { it.name == "UpperArm" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.setJointConstraints(upperArm.id, RigJointConstraints.hingeZ(-45f, 70f)))
+
+        assertTrue(session.rotateJoint(upperArm.id, 0f, 0f, 1f, 120f))
+
+        val updated = session.snapshot()!!
+        assertEquals(70f, updated.joints.single { it.id == upperArm.id }.rotation.z, 0.0001f)
+        assertTrue(updated.isValid())
+    }
+
+
 }
