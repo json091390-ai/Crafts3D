@@ -13,6 +13,13 @@ import kotlin.math.sin
  */
 data class ManualRigJointGeometry(val jointId: String, val role: RigJointRole, val positions: FloatArray, val locked: Boolean = false)
 
+/** Separate marker and bend-guide geometry for an independently selectable Pole Target. */
+data class ManualRigPoleTargetGeometry(
+    val targetId: String,
+    val markerLinePositions: FloatArray,
+    val bendGuideLinePositions: FloatArray
+)
+
 data class ManualRigOverlayGeometry(
     val joints: List<ManualRigJointGeometry>,
     /** Triangle-list XYZ positions for the visible joint spheres. */
@@ -22,7 +29,9 @@ data class ManualRigOverlayGeometry(
     /** Line-list XYZ endpoints for the transparent IK handle wire box. */
     val handleLinePositions: FloatArray,
     /** Camera-oriented 3D cube wireframe geometry for independent Bone Handle controls. */
-    val boneHandleGeometry: List<ManualRigJointGeometry>
+    val boneHandleGeometry: List<ManualRigJointGeometry>,
+    /** Pole controls are kept separate so selection and bend-direction feedback can be styled. */
+    val poleTargetGeometry: List<ManualRigPoleTargetGeometry>
 ) {
     val jointVertexCount: Int get() = jointPositions.size / 3
     val hierarchyLineVertexCount: Int get() = hierarchyLinePositions.size / 3
@@ -78,10 +87,16 @@ object ManualRigOverlayGeometryBuilder {
         rig.ikHandles.forEach { handle ->
             appendWireBox(handleLines, handle.position, half)
         }
-        // Pole targets use a smaller wire marker so the bend control is visible
-        // and can be selected independently from the endpoint IK handle.
-        rig.poleTargets.forEach { pole ->
-            appendWireBox(handleLines, pole.position, half * 0.68f)
+        // Pole targets have a distinct marker and a guide to their chain's bend joint.
+        // Keeping them separate from IK handle lines allows selected-state feedback.
+        val poleTargetGeometry = rig.poleTargets.mapNotNull { pole ->
+            val endpoint = joints[pole.targetJointId] ?: return@mapNotNull null
+            val bendJoint = endpoint.parentJointId?.let(joints::get) ?: return@mapNotNull null
+            val marker = ArrayList<Float>()
+            appendWireBox(marker, pole.position, half * 0.68f)
+            val guide = ArrayList<Float>()
+            appendLine(guide, bendJoint.position, pole.position)
+            ManualRigPoleTargetGeometry(pole.id, marker.toFloatArray(), guide.toFloatArray())
         }
 
         return ManualRigOverlayGeometry(
@@ -89,7 +104,8 @@ object ManualRigOverlayGeometryBuilder {
             jointPositions = sphereVertices.toFloatArray(),
             hierarchyLinePositions = links.toFloatArray(),
             handleLinePositions = handleLines.toFloatArray(),
-            boneHandleGeometry = boneHandleGeometry
+            boneHandleGeometry = boneHandleGeometry,
+            poleTargetGeometry = poleTargetGeometry
         )
     }
 
