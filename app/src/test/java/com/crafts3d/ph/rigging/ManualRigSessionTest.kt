@@ -1239,4 +1239,33 @@ class ManualRigSessionTest {
         assertEquals(withHandle, session.snapshot())
     }
 
+    @Test
+    fun customJointLimitsClampEachAxisAndRespectIndividualAxisLocks() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Custom Joint")!!
+        val joint = rig.endJoints.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val constraints = RigJointConstraints(
+            enabled = true,
+            minimumDegrees = Vector3(-15f, -10f, -30f),
+            maximumDegrees = Vector3(20f, 10f, 45f),
+            lockX = true,
+            lockY = false,
+            lockZ = false
+        )
+
+        assertTrue(session.setJointConstraints(joint.id, constraints))
+        assertTrue(session.setJointTransform(
+            joint.id, joint.position, Vector3(50f, 25f, -90f), joint.scale
+        ))
+
+        val updated = session.snapshot()!!.joints.single { it.id == joint.id }
+        assertEquals(0f, updated.rotation.x, 0.0001f)
+        assertEquals(10f, updated.rotation.y, 0.0001f)
+        assertEquals(-30f, updated.rotation.z, 0.0001f)
+        assertTrue(updated.constraints.lockX)
+        assertTrue(updated.constraints.isValid())
+    }
+
 }
