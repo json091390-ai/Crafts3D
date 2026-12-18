@@ -162,4 +162,61 @@ class ManualRigTest {
         assertTrue(withShoulder.isValid())
     }
 
+    @Test
+    fun rigHealthCheckReportsCountsAndUnconfiguredIkTargetsWithoutFailingStructure() {
+        val rig = ManualRig.create(Vector3(), rootName = "Object Root")!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Object End")!!
+        val report = ManualRigDiagnostics.inspect(rig)
+
+        assertTrue(report.isHealthy)
+        assertEquals(1, report.rootCount)
+        assertEquals(1, report.childBoneCount)
+        assertEquals(1, report.endBoneCount)
+        assertEquals(0, report.ikTargetCount)
+        assertTrue(report.findings.any {
+            it.severity == RigDiagnosticSeverity.INFO && it.message.contains("no IK Target")
+        })
+    }
+
+    @Test
+    fun rigHealthCheckFindsDisconnectedBonesAndParentCycles() {
+        val root = RigJoint(id = "root", name = "Root", position = Vector3(), role = RigJointRole.ROOT)
+        val disconnected = RigJoint(
+            id = "orphan", name = "Orphan", position = Vector3(0f, 1f, 0f),
+            parentJointId = "missing-parent", role = RigJointRole.END
+        )
+        val report = ManualRigDiagnostics.inspect(ManualRig(joints = listOf(root, disconnected)))
+
+        assertFalse(report.isHealthy)
+        assertTrue(report.findings.any { it.severity == RigDiagnosticSeverity.ERROR && it.message.contains("disconnected") })
+
+        val first = RigJoint(
+            id = "first", name = "First", position = Vector3(0f, 1f, 0f),
+            parentJointId = "second", role = RigJointRole.MIDDLE
+        )
+        val second = RigJoint(
+            id = "second", name = "Second", position = Vector3(0f, 2f, 0f),
+            parentJointId = "first", role = RigJointRole.END
+        )
+        val cyclic = ManualRigDiagnostics.inspect(ManualRig(joints = listOf(root, first, second)))
+        assertTrue(cyclic.findings.any { it.severity == RigDiagnosticSeverity.ERROR && it.message.contains("cycle") })
+    }
+
+    @Test
+    fun rigHealthCheckCountsIkPoleAndBoneHandleControls() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "End")!!
+        val endpoint = rig.endJoints.single()
+        val withIk = rig.createIkHandleForJoint(endpoint.id, Vector3(0.2f, 1f, 0f))!!
+        val withPole = withIk.createPoleTargetForJoint(endpoint.id, Vector3(0f, 1f, 1f))!!
+        val withBoneHandle = withPole.createBoneHandleForJoint(endpoint.id, Vector3(0.1f, 1f, 0f))!!
+        val report = ManualRigDiagnostics.inspect(withBoneHandle)
+
+        assertTrue(report.isHealthy)
+        assertEquals(1, report.ikTargetCount)
+        assertEquals(1, report.poleTargetCount)
+        assertEquals(1, report.boneHandleCount)
+        assertFalse(report.findings.any { it.message.contains("no IK Target") })
+    }
+
 }
