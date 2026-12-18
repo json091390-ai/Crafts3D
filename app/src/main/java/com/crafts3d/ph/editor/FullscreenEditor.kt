@@ -4513,14 +4513,17 @@ class FullscreenEditor(
             Toast.makeText(context, "Place the new Bone farther from its parent", Toast.LENGTH_SHORT).show()
             return
         }
+        manualRigSession.beginEditTransaction()
         val updated = rig.appendJointTo(parent.id, position, "Bone " + (rig.joints.size + 1))
         if (updated == null) {
+            manualRigSession.cancelEditTransaction()
             Toast.makeText(context, "Could not add Bone to this hierarchy", Toast.LENGTH_SHORT).show()
             return
         }
         manualRigBonePlacementMode = false
         activateManualRig(updated)
         updated.joints.lastOrNull()?.let { manualRigSession.select(it.id) }
+        manualRigSession.commitEditTransaction()
         renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
         glView.requestRender()
         Toast.makeText(context, "Child Bone placed — select any Bone to branch from it", Toast.LENGTH_SHORT).show()
