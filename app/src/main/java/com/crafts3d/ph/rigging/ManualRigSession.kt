@@ -123,6 +123,25 @@ class ManualRigSession {
     /** Current multi-selection of Bones, including independent Root Bones, in stable selection order. */
     fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
 
+    /** Replace the current Bone selection atomically, preserving the supplied order. */
+    fun selectJoints(jointIds: Collection<String>): Boolean {
+        val requested = jointIds.filter { it.isNotBlank() }.distinct()
+        if (requested.isEmpty()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (requested.any { id -> rig.joints.none { it.id == id } }) return false
+            if (selectedJointIds.toList() == requested && selectedControlId == requested.last()) {
+                return@synchronized true
+            }
+            selectedJointIds.clear()
+            selectedJointIds.addAll(requested)
+            selectedControlId = requested.last()
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Toggle a Bone in the multi-selection while keeping the latest selected Bone active. */
     fun toggleJointSelection(jointId: String): Boolean {
         val changed = synchronized(lock) {

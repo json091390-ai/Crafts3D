@@ -4944,6 +4944,56 @@ class FullscreenEditor(
                     .show()
             }
         }
+        addAction("BRANCH", GlossyIcon.GROUP) {
+            val rig = manualRigSession.snapshot()
+            val selectedId = manualRigSession.selectedId()
+            val selected = rig?.joints?.firstOrNull { it.id == selectedId }
+            if (rig == null || selected == null) {
+                Toast.makeText(context, "Select a Bone to select its branch", Toast.LENGTH_SHORT).show()
+            } else {
+                val byParent = rig.joints.groupBy { it.parentJointId }
+                val branchIds = linkedSetOf<String>()
+                fun collectBranch(id: String) {
+                    if (!branchIds.add(id)) return
+                    byParent[id].orEmpty().forEach { child -> collectBranch(child.id) }
+                }
+                collectBranch(selected.id)
+                if (manualRigSession.selectJoints(branchIds.toList())) {
+                    glView.requestRender()
+                    Toast.makeText(context, "Selected ${branchIds.size} Bone(s) in branch", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("CHAIN", GlossyIcon.MOVE) {
+            val rig = manualRigSession.snapshot()
+            val selectedId = manualRigSession.selectedId()
+            val byId = rig?.joints?.associateBy { it.id }.orEmpty()
+            var cursor = selectedId?.let(byId::get)
+            val chain = mutableListOf<String>()
+            val visited = mutableSetOf<String>()
+            while (true) {
+                val current = cursor ?: break
+                if (!visited.add(current.id)) break
+                chain.add(current.id)
+                cursor = current.parentJointId?.let(byId::get)
+            }
+            chain.reverse()
+            if (chain.isEmpty() || !manualRigSession.selectJoints(chain)) {
+                Toast.makeText(context, "Select a Bone in a valid hierarchy first", Toast.LENGTH_SHORT).show()
+            } else {
+                glView.requestRender()
+                Toast.makeText(context, "Selected ${chain.size} Bone(s) from Root to active Bone", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("ALL", GlossyIcon.GROUP) {
+            val jointIds = manualRigSession.snapshot()?.joints?.map { it.id }.orEmpty()
+            if (jointIds.isEmpty() || !manualRigSession.selectJoints(jointIds)) {
+                Toast.makeText(context, "No Bones available to select", Toast.LENGTH_SHORT).show()
+            } else {
+                glView.requestRender()
+                Toast.makeText(context, "Selected all ${jointIds.size} Bones", Toast.LENGTH_SHORT).show()
+            }
+        }
         addAction("CLOSE", GlossyIcon.CLOSE, iconOnly = true) {
             if (::manualRigControls.isInitialized) manualRigControls.visibility = View.GONE
         }
