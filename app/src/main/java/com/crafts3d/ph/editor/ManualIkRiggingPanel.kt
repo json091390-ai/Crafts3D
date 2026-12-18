@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.rigging.RigJointConstraints
+import com.crafts3d.ph.rigging.RigDiagnosticReport
 import com.crafts3d.ph.scene.Vector3
 
 /**
@@ -44,7 +45,8 @@ class ManualIkRiggingPanel(
     private val onSelectIkChain: () -> Unit = {},
     private val onSetBoneTransformMode: (Boolean) -> Unit = {},
     private val onUndoRigEdit: () -> Unit = {},
-    private val onRedoRigEdit: () -> Unit = {}
+    private val onRedoRigEdit: () -> Unit = {},
+    private val onGetRigDiagnostics: () -> RigDiagnosticReport? = { null }
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -188,6 +190,11 @@ class ManualIkRiggingPanel(
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
         body.addView(actionButton("☷  BONE HIERARCHY", "Open the Bone Hierarchy Manager") { onOpenHierarchy() },
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
+        heading("RIG HEALTH")
+        body.addView(actionButton("✓  RUN RIG HEALTH CHECK", "Validate Bone hierarchy and inspect rig control coverage") {
+            showRigHealthCheck()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { bottomMargin = dp(5) })
+        info("Checks Root-to-End connectivity, hierarchy roles, control links, and missing IK Targets without changing the rig.")
         heading("RIG SAFETY")
         info("Hip and Pelvis locks are respected by the existing solver. Bone segment lengths remain solver-controlled.")
     }
@@ -256,6 +263,44 @@ class ManualIkRiggingPanel(
             showCustomJointLimitsDialog()
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
         info("Position, rotation, and scale are edited in BONE TRANSFORM. Custom limits and axis locks constrain the selected Bone's rotation.")
+    }
+
+    private fun showRigHealthCheck() {
+        val report = onGetRigDiagnostics()
+        if (report == null) {
+            AlertDialog.Builder(context)
+                .setTitle("RIG HEALTH CHECK")
+                .setMessage("No Manual IK rig is active. Create or select a rig first.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val status = if (report.isHealthy) "VALID" else "NEEDS ATTENTION"
+        val details = buildString {
+            appendLine(status)
+            appendLine()
+            appendLine("ROOT BONES: ${report.rootCount}")
+            appendLine("CHILD BONES: ${report.childBoneCount}")
+            appendLine("END BONES: ${report.endBoneCount}")
+            appendLine("IK TARGETS: ${report.ikTargetCount}")
+            appendLine("POLE TARGETS: ${report.poleTargetCount}")
+            appendLine("BONE HANDLES: ${report.boneHandleCount}")
+            appendLine()
+            appendLine("FINDINGS")
+            report.findings.forEach { finding ->
+                val label = when (finding.severity) {
+                    com.crafts3d.ph.rigging.RigDiagnosticSeverity.ERROR -> "ERROR"
+                    com.crafts3d.ph.rigging.RigDiagnosticSeverity.WARNING -> "WARNING"
+                    com.crafts3d.ph.rigging.RigDiagnosticSeverity.INFO -> "INFO"
+                }
+                appendLine("[$label] ${finding.message}")
+            }
+        }
+        AlertDialog.Builder(context)
+            .setTitle("RIG HEALTH CHECK")
+            .setMessage(details.trim())
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun showCustomJointLimitsDialog() {

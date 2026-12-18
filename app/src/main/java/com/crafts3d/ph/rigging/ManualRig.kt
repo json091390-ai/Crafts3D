@@ -478,4 +478,138 @@ object ManualRigValidator {
     }
 }
 
+enum class RigDiagnosticSeverity { ERROR, WARNING, INFO }
+
+data class RigDiagnosticFinding(
+    val severity: RigDiagnosticSeverity,
+    val message: String
+)
+
+data class RigDiagnosticReport(
+    val rootCount: Int,
+    val childBoneCount: Int,
+    val endBoneCount: Int,
+    val ikTargetCount: Int,
+    val poleTargetCount: Int,
+    val boneHandleCount: Int,
+    val findings: List<RigDiagnosticFinding>
+) {
+    val errorCount: Int get() = findings.count { it.severity == RigDiagnosticSeverity.ERROR }
+    val warningCount: Int get() = findings.count { it.severity == RigDiagnosticSeverity.WARNING }
+    val isHealthy: Boolean get() = errorCount == 0
+}
+
+/**
+ * Read-only diagnostics for a Manual IK rig. It never repairs or mutates rig data.
+ * Structural checks mirror the validator's graph rules and add actionable control
+ * coverage findings for endpoints that do not yet have an IK Target.
+ */
+object ManualRigDiagnostics {
+    fun inspect(rig: ManualRig): RigDiagnosticReport {
+        val findings = mutableListOf<RigDiagnosticFinding>()
+        fun error(message: String) {
+            if (findings.none { it.severity == RigDiagnosticSeverity.ERROR && it.message == message }) {
+                findings += RigDiagnosticFinding(RigDiagnosticSeverity.ERROR, message)
+            }
+        }
+        fun info(message: String) {
+            if (findings.none { it.message == message }) {
+                findings += RigDiagnosticFinding(RigDiagnosticSeverity.INFO, message)
+            }
+        }
+
+        val byId = rig.joints.associateBy { it.id }
+        val roots = rig.joints.filter { it.role == RigJointRole.ROOT }
+        val ends = rig.joints.filter { it.role == RigJointRole.END }
+        val childrenByParent = rig.joints.filter { it.parentJointId != null }.groupBy { it.parentJointId }
+
+        if (rig.joints.isEmpty()) error("Rig has no Bones. Add a Root Bone to begin.")
+        if (roots.isEmpty()) error("No Root Bone found.")
+        if (rig.joints.any { it.id.isBlank() } || rig.joints.map { it.id }.distinct().size != rig.joints.size) {
+            error("Bone IDs are blank or duplicated; hierarchy links may be ambiguous.")
+        }
+
+        rig.joints.forEach { joint ->
+            if (joint.name.isBlank()) error("A Bone has an empty name.")
+            if (!joint.position.isFinite() || !joint.rotation.isFinite() || !joint.scale.isFinite()) {
+                error("Bone '${joint.name.ifBlank { joint.id }}' has a non-finite transform.")
+            }
+            if (joint.role == RigJointRole.ROOT) {
+                if (joint.parentJointId != null) error("Root '${joint.name}' must not have a parent Bone.")
+            } else {
+                val parentId = joint.parentJointId
+                if (parentId.isNullOrBlank() || parentId !in byId) {
+                    error("Bone '${joint.name}' is disconnected: its parent Bone is missing.")
+                }
+            }
+
+            val hasChildren = childrenByParent[joint.id].orEmpty().isNotEmpty()
+            if (joint.role == RigJointRole.END && hasChildren) {
+                error("End Bone '${joint.name}' has child Bones; its role should be Middle.")
+            } else if (joint.role == RigJointRole.MIDDLE && !hasChildren) {
+                error("Middle Bone '${joint.name}' has no child; check whether it should be an End Bone.")
+            }
+        }
+
+        // Walk each parent chain independently to catch cycles and branches that never reach a Root.
+        rig.joints.forEach { start ->
+            val visited = mutableSetOf<String>()
+            var current: RigJoint? = start
+            var reachedRoot = false
+            while (current != null) {
+                if (!visited.add(current.id)) {
+                    error("Hierarchy cycle detected near Bone '${current.name}'.")
+                    break
+                }
+                if (current.role == RigJointRole.ROOT) {
+                    reachedRoot = true
+                    break
+                }
+                current = current.parentJointId?.let(byId::get)
+            }
+            if (!reachedRoot && visited.size == rig.joints.size.coerceAtLeast(1)) {
+                error("A Bone branch does not terminate at a Root Bone.")
+            }
+        }
+
+        rig.ikHandles.forEach { handle ->
+            if (byId[handle.targetJointId]?.role != RigJointRole.END) {
+                error("IK Target '${handle.name}' is not linked to a valid End Bone.")
+            }
+        }
+        rig.poleTargets.forEach { pole ->
+            if (pole.targetJointId !in byId) {
+                error("Pole Target '${pole.name}' references a missing Bone.")
+            }
+        }
+        rig.boneHandles.forEach { handle ->
+            if (handle.sourceJointId !in byId) {
+                error("Bone Handle '${handle.name}' references a missing source Bone.")
+            }
+        }
+
+        if (ends.isNotEmpty()) {
+            val targetedEndIds = rig.ikHandles.map { it.targetJointId }.toSet()
+            val withoutTargets = ends.count { it.id !in targetedEndIds }
+            if (withoutTargets > 0) {
+                info("$withoutTargets End Bone(s) have no IK Target yet. Add a target only to chains you want to solve with IK.")
+            }
+        }
+        if (rig.joints.isNotEmpty() && !rig.isValid() && findings.none { it.severity == RigDiagnosticSeverity.ERROR }) {
+            error("Rig failed structural validation. Check joint constraints, Scene Tree links, control IDs, and bind-pose data.")
+        }
+        if (findings.isEmpty()) info("No structural issues found. Rig hierarchy and controls passed validation.")
+
+        return RigDiagnosticReport(
+            rootCount = roots.size,
+            childBoneCount = rig.joints.count { it.role != RigJointRole.ROOT },
+            endBoneCount = ends.size,
+            ikTargetCount = rig.ikHandles.size,
+            poleTargetCount = rig.poleTargets.size,
+            boneHandleCount = rig.boneHandles.size,
+            findings = findings
+        )
+    }
+}
+
 private fun Vector3.isFinite(): Boolean = x.isFinite() && y.isFinite() && z.isFinite()

@@ -973,6 +973,9 @@ class FullscreenEditor(
                     Toast.makeText(context, "No Manual IK edit to redo", Toast.LENGTH_SHORT).show()
                 }
             },
+            onGetRigDiagnostics = {
+                manualRigSession.snapshot()?.let(com.crafts3d.ph.rigging.ManualRigDiagnostics::inspect)
+            },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
                     val restRig = manualRigSession.snapshot()
