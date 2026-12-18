@@ -647,6 +647,100 @@ class ManualRigSession {
         return changed
     }
 
+    /** Duplicate the selected Bone subtree with fresh stable IDs and a small world-space offset. */
+    fun duplicateJointSubtree(jointId: String, offset: Float = 0.15f): Boolean {
+        if (!offset.isFinite() || offset <= 0f) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val source = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            val descendants = mutableSetOf<String>()
+            fun collect(id: String) {
+                if (!descendants.add(id)) return
+                rig.joints.filter { it.parentJointId == id }.forEach { collect(it.id) }
+            }
+            collect(jointId)
+            val idMap = descendants.associateWith { java.util.UUID.randomUUID().toString() }
+            val copies = rig.joints.filter { it.id in descendants }.map { joint ->
+                val newId = idMap.getValue(joint.id)
+                joint.copy(
+                    id = newId,
+                    name = joint.name + " Copy",
+                    position = com.crafts3d.ph.scene.Vector3(
+                        joint.position.x + offset,
+                        joint.position.y,
+                        joint.position.z
+                    ),
+                    parentJointId = if (joint.id == source.id) joint.parentJointId
+                        else joint.parentJointId?.let { idMap[it] ?: it },
+                    sceneTreeParentId = joint.sceneTreeParentId?.let { idMap[it] ?: it }
+                )
+            }
+            val combined = rig.joints + copies
+            val parentIds = combined.mapNotNull { it.parentJointId }.toSet()
+            val normalized = combined.map { joint ->
+                when {
+                    joint.role == RigJointRole.ROOT -> joint.copy(locked = true)
+                    joint.id in parentIds -> joint.copy(role = RigJointRole.MIDDLE)
+                    else -> joint.copy(role = RigJointRole.END)
+                }
+            }
+            val updated = rig.copy(joints = normalized)
+            if (!updated.isValid()) return false
+            activeRig = updated
+            selectedControlId = idMap.getValue(jointId)
+            selectedJointIds.clear()
+            selectedJointIds.add(selectedControlId!!)
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /** Delete a Bone and every descendant in one atomic hierarchy operation. */
+    fun deleteJointSubtree(jointId: String): Boolean {
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.joints.none { it.id == jointId }) return false
+            val removed = mutableSetOf<String>()
+            fun collect(id: String) {
+                if (!removed.add(id)) return
+                rig.joints.filter { it.parentJointId == id }.forEach { collect(it.id) }
+            }
+            collect(jointId)
+            val remaining = rig.joints.filterNot { it.id in removed }
+            if (remaining.isEmpty()) {
+                activeRig = null
+                selectedControlId = null
+                selectedJointIds.clear()
+                return@synchronized true
+            }
+            val parentIds = remaining.mapNotNull { it.parentJointId }.toSet()
+            val normalized = remaining.map { joint ->
+                when {
+                    joint.parentJointId == null -> joint.copy(role = RigJointRole.ROOT, locked = true)
+                    joint.id in parentIds -> joint.copy(role = RigJointRole.MIDDLE)
+                    else -> joint.copy(role = RigJointRole.END)
+                }
+            }
+            val updated = rig.copy(
+                joints = normalized,
+                ikHandles = rig.ikHandles.filterNot { it.targetJointId in removed },
+                poleTargets = rig.poleTargets.filterNot { it.targetJointId in removed },
+                boneHandles = rig.boneHandles.filterNot { it.sourceJointId in removed }
+            )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            if (selectedControlId in removed) selectedControlId = null
+            selectedJointIds.removeAll(removed)
+            if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
+                selectedControlId = selectedJointIds.last()
+            }
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /**
      * Mirror every selected Bone branch in one atomic operation. Overlapping selections
      * are collapsed to their highest selected ancestor so no descendant is duplicated twice.
