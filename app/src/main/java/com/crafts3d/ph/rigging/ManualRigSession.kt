@@ -851,6 +851,27 @@ class ManualRigSession {
      * Translation carries the selected branch; rotation and scale transform descendants
      * around the selected joint while the selected joint stores its own editable values.
      */
+    /** Update one Bone's constraint profile and immediately normalize its current rotation. */
+    fun setJointConstraints(jointId: String, constraints: RigJointConstraints): Boolean {
+        if (!constraints.isValid()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            val normalizedRotation = constraints.clamp(joint.rotation, joint.rotation)
+            val updated = rig.copy(joints = rig.joints.map {
+                if (it.id == jointId) it.copy(
+                    constraints = constraints,
+                    rotation = normalizedRotation
+                ) else it
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun setJointTransform(
         jointId: String,
         position: com.crafts3d.ph.scene.Vector3,
@@ -908,7 +929,9 @@ class ManualRigSession {
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 when {
                     joint.id == jointId -> joint.copy(
-                        position = position, rotation = rotation, scale = scale
+                        position = position,
+                        rotation = joint.constraints.clamp(rotation, joint.rotation),
+                        scale = scale
                     )
                     joint.id in descendants -> {
                         val offset = com.crafts3d.ph.scene.Vector3(
