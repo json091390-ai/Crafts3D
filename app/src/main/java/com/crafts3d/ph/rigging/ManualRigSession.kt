@@ -14,6 +14,13 @@ class ManualRigSession {
     private var selectedControlId: String? = null
     private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
+    private val editUndoHistory = mutableListOf<ManualRig>()
+    private val editRedoHistory = mutableListOf<ManualRig>()
+    private var pendingEditBefore: ManualRig? = null
+    /** Original-to-mirrored joint identity pairs created by MIRROR BONES. */
+    private val mirrorJointPairs = linkedMapOf<String, String>()
+    private var liveMirrorEnabled = false
+    private var liveMirrorCenterX = 0f
 
     /**
      * Returns a coherent rig snapshot. Bone Handles marked as following are placed
@@ -37,6 +44,120 @@ class ManualRigSession {
     }
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
+
+    /** Begin one user gesture so many pointer-move updates become a single Undo step. */
+    fun beginEditTransaction(): Boolean = synchronized(lock) {
+        if (pendingEditBefore != null) return@synchronized true
+        val rig = activeRig ?: return@synchronized false
+        pendingEditBefore = rig
+        true
+    }
+
+    /** Commit the current gesture to the rig-only Undo history. */
+    fun commitEditTransaction(): Boolean {
+        val changed = synchronized(lock) {
+            val before = pendingEditBefore ?: return false
+            pendingEditBefore = null
+            val after = activeRig ?: return false
+            if (before == after) return false
+            editUndoHistory += before
+            if (editUndoHistory.size > 100) editUndoHistory.removeAt(0)
+            editRedoHistory.clear()
+            true
+        }
+        return changed
+    }
+
+    /** Cancel a gesture and restore its exact pre-drag rig snapshot. */
+    fun cancelEditTransaction(): Boolean {
+        val changed = synchronized(lock) {
+            val before = pendingEditBefore ?: return false
+            pendingEditBefore = null
+            if (activeRig == before) return false
+            activeRig = before
+            if (!containsControl(before, selectedControlId)) selectedControlId = null
+            selectedJointIds.retainAll(before.joints.map { it.id }.toSet())
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    fun undoEdit(): Boolean {
+        val changed = synchronized(lock) {
+            if (pendingEditBefore != null || editUndoHistory.isEmpty()) return false
+            val current = activeRig ?: return false
+            val previous = editUndoHistory.removeAt(editUndoHistory.lastIndex)
+            editRedoHistory += current
+            activeRig = previous
+            if (!containsControl(previous, selectedControlId)) selectedControlId = null
+            selectedJointIds.retainAll(previous.joints.map { it.id }.toSet())
+            if (selectedControlId == null && selectedJointIds.isNotEmpty()) selectedControlId = selectedJointIds.last()
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    fun redoEdit(): Boolean {
+        val changed = synchronized(lock) {
+            if (pendingEditBefore != null || editRedoHistory.isEmpty()) return false
+            val current = activeRig ?: return false
+            val next = editRedoHistory.removeAt(editRedoHistory.lastIndex)
+            editUndoHistory += current
+            activeRig = next
+            if (!containsControl(next, selectedControlId)) selectedControlId = null
+            selectedJointIds.retainAll(next.joints.map { it.id }.toSet())
+            if (selectedControlId == null && selectedJointIds.isNotEmpty()) selectedControlId = selectedJointIds.last()
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /** Enable symmetry for the joint pairs created by MIRROR BONES. */
+    fun setLiveMirrorEnabled(enabled: Boolean, centerX: Float = liveMirrorCenterX): Boolean {
+        if (!centerX.isFinite()) return false
+        return synchronized(lock) {
+            if (enabled && mirrorJointPairs.isEmpty()) return@synchronized false
+            liveMirrorCenterX = centerX
+            liveMirrorEnabled = enabled
+            true
+        }
+    }
+
+    fun isLiveMirrorEnabled(): Boolean = synchronized(lock) { liveMirrorEnabled }
+
+    /** Reflect every paired joint from the side being edited to its opposite side. */
+    private fun applyLiveMirrorLocked(rig: ManualRig, editedJointId: String): ManualRig {
+        if (!liveMirrorEnabled || mirrorJointPairs.isEmpty()) return rig
+        val reversePairs = mirrorJointPairs.entries.associate { it.value to it.key }
+        val editingOriginalSide = editedJointId in mirrorJointPairs || editedJointId !in reversePairs
+        val jointsById = rig.joints.associateBy { it.id }
+        val updatedById = jointsById.toMutableMap()
+        mirrorJointPairs.forEach { (originalId, mirrorId) ->
+            val sourceId = if (editingOriginalSide) originalId else mirrorId
+            val targetId = if (editingOriginalSide) mirrorId else originalId
+            val source = jointsById[sourceId] ?: return@forEach
+            val target = jointsById[targetId] ?: return@forEach
+            // A locked counterpart is an intentional hard stop, not a mirror target.
+            if (target.locked) return@forEach
+            updatedById[targetId] = target.copy(
+                position = com.crafts3d.ph.scene.Vector3(
+                    liveMirrorCenterX * 2f - source.position.x,
+                    source.position.y,
+                    source.position.z
+                ),
+                // Reflection across YZ preserves the X axial rotation and reverses Y/Z.
+                rotation = com.crafts3d.ph.scene.Vector3(
+                    source.rotation.x, -source.rotation.y, -source.rotation.z
+                ),
+                scale = source.scale
+            )
+        }
+        val updated = rig.copy(joints = rig.joints.map { updatedById[it.id] ?: it })
+        return if (updated.isValid()) updated else rig
+    }
 
     /**
      * Re-captures the current rig as its rest pose. Call after importing or loading
@@ -162,6 +283,15 @@ class ManualRigSession {
     fun setRig(rig: ManualRig?): Boolean {
         if (rig != null && !rig.isValid()) return false
         val changed = synchronized(lock) {
+            val previousRigId = activeRig?.id
+            if (previousRigId != rig?.id) {
+                editUndoHistory.clear()
+                editRedoHistory.clear()
+                pendingEditBefore = null
+                mirrorJointPairs.clear()
+                liveMirrorEnabled = false
+                liveMirrorCenterX = 0f
+            }
             activeRig = rig
             if (rig == null) {
                 restPoseRig = null
@@ -609,6 +739,8 @@ class ManualRigSession {
             )
             if (!updated.isValid()) return false
             activeRig = updated
+            idMap.forEach { (sourceId, mirrorId) -> mirrorJointPairs[sourceId] = mirrorId }
+            liveMirrorCenterX = centerX
             val mirroredSelection = requestedIds.mapNotNull { idMap[it] }
             selectedControlId = mirroredSelection.lastOrNull()
             selectedJointIds.clear()
@@ -796,7 +928,7 @@ class ManualRigSession {
                 }
             })
             if (!updated.isValid()) return false
-            activeRig = updated
+            activeRig = applyLiveMirrorLocked(updated, jointId)
             true
         }
         if (changed) notifyListeners()
@@ -831,7 +963,7 @@ class ManualRigSession {
                 )
             })
             if (!updated.isValid()) return false
-            activeRig = updated
+            activeRig = applyLiveMirrorLocked(updated, jointId)
             true
         }
         if (changed) notifyListeners()
@@ -903,7 +1035,7 @@ class ManualRigSession {
                 }
             })
             if (!updated.isValid()) return false
-            activeRig = updated
+            activeRig = applyLiveMirrorLocked(updated, jointId)
             true
         }
         if (changed) notifyListeners()
@@ -1025,7 +1157,7 @@ class ManualRigSession {
                 }
             )
             if (!updated.isValid()) return false
-            activeRig = updated
+            activeRig = applyLiveMirrorLocked(updated, handle.sourceJointId)
             true
         }
         if (changed) notifyListeners()
