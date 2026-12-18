@@ -226,6 +226,7 @@ class ImportedGltfManualRigAdapterTest {
             val before = session.snapshot()!!
             val foot = before.joints.single { it.name == "Bip001 ${side} Foot" }
             val handle = before.boneHandles.single { it.sourceJointId == foot.id }
+            val hipBefore = before.joints.single { it.name == "Bip001 ${side} Hip" }.position
             val otherSide = if (side == "L") "R" else "L"
             val otherSideBefore = before.joints.filter { it.name.startsWith("Bip001 ${otherSide} ") }
                 .associate { it.id to it.position }
@@ -243,6 +244,11 @@ class ImportedGltfManualRigAdapterTest {
                 assertEquals("${side} drag must not move the opposite leg joint $jointId",
                     position, solved.joints.single { it.id == jointId }.position)
             }
+            assertEquals(
+                "${side} foot drag must keep its hip socket anchored to the locked pelvis",
+                hipBefore,
+                solved.joints.single { it.name == "Bip001 ${side} Hip" }.position
+            )
             val thigh = solved.joints.single { it.name == "Bip001 ${side} UpLeg" }.position
             val knee = solved.joints.single { it.name == "Bip001 ${side} Knee" }.position
             val solvedFoot = solved.joints.single { it.name == "Bip001 ${side} Foot" }.position
