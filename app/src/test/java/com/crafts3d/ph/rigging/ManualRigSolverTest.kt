@@ -250,13 +250,17 @@ class ManualRigSolverTest {
             ManualRigSolver.solveToTarget(rig, foot.id, Vector3(foot.position.x, 0.8f, 0f))
         }
         assertTrue(results.all { it != null })
-        results.filterNotNull().forEach { result ->
+        results.filterNotNull().forEachIndexed { index, result ->
+            val original = if (index == 0) left else right
+            val originalThigh = original.joints.single { it.name.endsWith("Thigh") }.position
+            val originalKnee = original.joints.single { it.name.endsWith("Knee") }.position
+            val originalFoot = original.joints.single { it.name.endsWith("Foot") }.position
             val knee = result.rig.joints.single { it.name.endsWith("Knee") }.position
             assertTrue("both knees must retain the authored forward bend side", knee.z > 0f)
             val thigh = result.rig.joints.single { it.name.endsWith("Thigh") }.position
             val foot = result.rig.joints.single { it.name.endsWith("Foot") }.position
-            assertEquals(1f, distance(thigh, knee), 0.0002f)
-            assertTrue(distance(knee, foot) > 0f)
+            assertEquals(distance(originalThigh, originalKnee), distance(thigh, knee), 0.0002f)
+            assertEquals(distance(originalKnee, originalFoot), distance(knee, foot), 0.0002f)
             assertTrue(result.rig.isValid())
         }
     }
