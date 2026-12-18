@@ -4946,27 +4946,10 @@ class FullscreenEditor(
             if (rig == null || endpoint == null) {
                 Toast.makeText(context, "Select a limb endpoint or create a complete IK chain first", Toast.LENGTH_SHORT).show()
             } else {
-                val ancestry = mutableListOf<com.crafts3d.ph.rigging.RigJoint>()
-                var cursor: com.crafts3d.ph.rigging.RigJoint? = endpoint
-                val byId = rig.joints.associateBy { it.id }
-                while (true) {
-                    val current = cursor ?: break
-                    ancestry.add(current)
-                    cursor = current.parentJointId?.let(byId::get)
-                }
-                ancestry.reverse()
-                val bend = ancestry.firstOrNull { joint ->
-                    val name = joint.name.lowercase()
-                    name.contains("knee") || name.contains("calf") || name.contains("shin") ||
-                        name.contains("lowerleg") || name.contains("elbow") || name.contains("forearm")
-                } ?: ancestry.getOrNull(ancestry.lastIndex - 1)
-                if (ancestry.size < 3 || bend == null) {
-                    Toast.makeText(context, "Pole Target needs a chain with a bend joint", Toast.LENGTH_SHORT).show()
+                val polePosition = ManualRigSolver.suggestPoleTargetPosition(rig, endpoint.id)
+                if (polePosition == null) {
+                    Toast.makeText(context, "Pole Target needs a valid bend chain and a usable rest-pose direction", Toast.LENGTH_SHORT).show()
                 } else {
-                    // +Z is the solver's documented fallback forward axis for straight bind poses.
-                    val polePosition = com.crafts3d.ph.scene.Vector3(
-                        bend.position.x, bend.position.y, bend.position.z + 0.5f
-                    )
                     val rigWithIk = if (rig.ikHandles.any { it.targetJointId == endpoint.id }) {
                         rig
                     } else {
@@ -4977,10 +4960,12 @@ class FullscreenEditor(
                         Toast.makeText(context, "Could not create a Pole Target and IK control for this chain", Toast.LENGTH_SHORT).show()
                     } else {
                         activateRig(updated)
-                        updated.poleTargets.lastOrNull()?.let { manualRigSession.select(it.id) }
+                        updated.poleTargets.lastOrNull { it.targetJointId == endpoint.id }?.let {
+                            manualRigSession.select(it.id)
+                        }
                         renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
                         glView.requestRender()
-                        Toast.makeText(context, "Pole Target created — drag it to set the bend direction", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Pole Target created on the limb's bend side — drag it to adjust the bend", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
