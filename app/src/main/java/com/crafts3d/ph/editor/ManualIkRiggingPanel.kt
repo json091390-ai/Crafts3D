@@ -25,7 +25,8 @@ class ManualIkRiggingPanel(
     private val onRealtimeChanged: (Boolean) -> Unit = {},
     private val onTestIk: () -> Unit = {},
     private val onSaveRig: () -> Unit = {},
-    private val onResetRig: () -> Unit = {}
+    private val onResetRig: () -> Unit = {},
+    private val onAddBones: () -> Unit = {}
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -116,6 +117,12 @@ class ManualIkRiggingPanel(
         body.addView(modes)
         refreshMode(modes, activeMode)
         info("IK solves connected chains. FK moves bones directly.")
+        body.addView(actionButton("＋  ADD BONES", "Create a Root Bone on the selected Shape/Object or extend the selected Bone") {
+            onAddBones()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
+            topMargin = dp(7)
+        })
+        info("With a Shape/Object selected, this creates and links a Root Bone. With a Bone selected, it extends that branch.")
         heading("RIG SAFETY")
         info("Hip and Pelvis locks are respected by the existing solver. Bone segment lengths remain solver-controlled.")
     }
