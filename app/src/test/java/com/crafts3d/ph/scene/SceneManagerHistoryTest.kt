@@ -254,6 +254,44 @@ class SceneManagerHistoryTest {
 
 
     @Test
+    fun riggedMeshPositionUpdatesCanRestoreImportedSmoothNormals() {
+        val scene = SceneManager()
+        val originalPositions = listOf(
+            0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f
+        )
+        val deformedPositions = listOf(
+            0f, 0f, 0f, 1f, 0.25f, 0f, 0f, 1f, 0.25f
+        )
+        val originalNormals = listOf(
+            0f, 0f, 1f, 0f, 0.2f, 0.98f, 0.2f, 0f, 0.98f
+        )
+        val imported = SceneObject(
+            name = "Imported Character Mesh",
+            type = SceneObjectType.CHARACTER,
+            meshPositions = originalPositions,
+            meshNormals = originalNormals
+        )
+        assertTrue(scene.addObject(imported))
+
+        assertTrue(scene.updateMeshPositionsWithNormals(
+            imported.id, deformedPositions, originalNormals
+        ))
+        assertEquals(originalNormals, scene.getObject(imported.id)?.meshNormals)
+
+        // Deleting the rig restores the rest mesh and its original smooth normals.
+        assertTrue(scene.updateMeshPositionsWithNormals(
+            imported.id, originalPositions, originalNormals
+        ))
+        assertEquals(originalPositions, scene.getObject(imported.id)?.meshPositions)
+        assertEquals(originalNormals, scene.getObject(imported.id)?.meshNormals)
+
+        assertFalse(scene.updateMeshPositionsWithNormals(
+            imported.id, originalPositions, listOf(0f, 1f, 0f)
+        ))
+        assertEquals(originalNormals, scene.getObject(imported.id)?.meshNormals)
+    }
+
+    @Test
     fun addObjectSnapshotsMutableMeshPositionAndNormalLists() {
         val scene = SceneManager()
         val positions = mutableListOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
