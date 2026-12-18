@@ -98,22 +98,27 @@ object ManualRigSolver {
         // side of the root/end axis using the law of cosines. This preserves
         // both segment lengths exactly and avoids FABRIK's arbitrary bend plane.
         if (chain.size >= 3) {
-            val elbowIndex = points.lastIndex - 1
-            // Use an authored pole target when present. Otherwise retain the
-            // imported/rest-pose bend side of the actual knee/elbow. Letting FABRIK
-            // choose an unconstrained plane can mirror left/right limbs unpredictably
-            // when the handle travels upward or crosses a near-straight pose.
+            // Imported humanoid rigs often continue past the ankle/hand into foot,
+            // toe, finger, twist, or helper joints. The previous lastIndex - 1
+            // assumption could therefore treat an ankle/toe helper as the knee,
+            // producing a spider-like leg when the Foot Bone Handle moved.
+            // Prefer an explicitly named anatomical bend joint and solve its
+            // immediate two-bone segment (thigh -> knee -> ankle). Keep the
+            // generic last-intermediate fallback for unnamed/non-humanoid chains.
+            val bendIndex = findBendJointIndex(chain)
+            val distalIndex = bendIndex + 1
             val pole = rig.poleTargets.lastOrNull { it.targetJointId == targetJointId }
-            val polePosition = pole?.position ?: chain[elbowIndex].position
-            if (polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()) {
-                val upperArmStartIndex = elbowIndex - 1
+            val polePosition = pole?.position ?: chain[bendIndex].position
+            if (distalIndex <= points.lastIndex &&
+                polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
+            ) {
                 applyTwoBonePole(
                     points,
-                    upperArmStartIndex,
-                    elbowIndex,
-                    points.lastIndex,
-                    lengths[elbowIndex - 1],
-                    lengths[elbowIndex],
+                    bendIndex - 1,
+                    bendIndex,
+                    distalIndex,
+                    lengths[bendIndex - 1],
+                    lengths[bendIndex],
                     polePosition
                 )
             }
@@ -122,6 +127,32 @@ object ManualRigSolver {
         val updated = replaceChain(rig, chain, points) ?: return null
         return Result(updated, requestedDistance < maximumStableReach &&
             distance(points.last(), target) <= tolerance, iterations)
+    }
+
+    /**
+     * Finds the anatomical hinge in a humanoid ancestry chain. glTF assets use
+     * several naming conventions (Knee, LeftLeg, LowerLeg, Calf, Shin, Elbow,
+     * ForeArm); matching is deliberately conservative so UpperLeg/Thigh and
+     * Foot/Toe helpers are never mistaken for the knee.
+     */
+    private fun findBendJointIndex(chain: List<RigJoint>): Int {
+        fun normalizedName(joint: RigJoint): String =
+            joint.name.lowercase().filter { it.isLetterOrDigit() }
+
+        val interior = 1 until chain.lastIndex
+        val knee = interior.firstOrNull { index ->
+            val name = normalizedName(chain[index])
+            name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+                name.contains("lowerleg") || name == "leg" || name.endsWith("leg") &&
+                !name.contains("upperleg") && !name.contains("upleg")
+        }
+        if (knee != null) return knee
+
+        val elbow = interior.firstOrNull { index ->
+            val name = normalizedName(chain[index])
+            name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
+        }
+        return elbow ?: chain.lastIndex - 1
     }
 
     /**
