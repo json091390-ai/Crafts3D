@@ -908,7 +908,9 @@ class ManualRigSolverTest {
         assertTrue("the rotated local forward (+Z) must map to world +X", pole!!.x > knee.position.x)
         assertEquals(knee.position.y, pole.y, 0.0001f)
         assertEquals(knee.position.z, pole.z, 0.0001f)
-        assertTrue(rig.createPoleTargetForJoint(foot.id, pole).isValid())
+        val rigWithPole = rig.createPoleTargetForJoint(foot.id, pole)
+        assertNotNull(rigWithPole)
+        assertTrue(rigWithPole!!.isValid())
     }
 
     @Test
