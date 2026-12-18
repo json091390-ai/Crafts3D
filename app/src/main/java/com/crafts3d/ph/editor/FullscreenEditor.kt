@@ -381,7 +381,7 @@ class FullscreenEditor(
                                 jointAxisHit.worldAxisX, jointAxisHit.worldAxisY, jointAxisHit.worldAxisZ
                             )
                             val pivot = selectedBoneHandle?.position ?: selectedRigJoint!!.position
-                            val targetJointId = selectedBoneHandle?.sourceJointId ?: selectedRigJoint!!.id
+                            val targetJointId = selectedBoneHandle?.id ?: selectedRigJoint!!.id
                             val hit = renderer.screenToPlane(event.x, event.y, pivot, axisVector)
                             val initialVector = hit?.let {
                                 com.crafts3d.ph.scene.Vector3(
