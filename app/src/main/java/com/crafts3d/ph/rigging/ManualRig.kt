@@ -396,6 +396,7 @@ object ManualRigValidator {
         ) return false
         if (rig.joints.any {
                 it.name.isBlank() || !it.position.isFinite() || !it.rotation.isFinite() || !it.constraints.isValid() ||
+                    !it.positionConstraints.isValid() ||
                     !it.scale.isFinite() || kotlin.math.abs(it.scale.x) < 0.000001f ||
                     kotlin.math.abs(it.scale.y) < 0.000001f || kotlin.math.abs(it.scale.z) < 0.000001f ||
                     it.sceneTreeParentId?.isBlank() == true ||
