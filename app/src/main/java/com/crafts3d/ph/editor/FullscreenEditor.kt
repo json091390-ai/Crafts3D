@@ -408,6 +408,7 @@ class FullscreenEditor(
                             }
                             if (initialVector != null) {
                                 rigTouchCaptured = true
+                                manualRigSession.beginEditTransaction()
                                 rigJointRotationDrag = RigJointRotationDrag(
                                     targetJointId, selectedBoneHandle != null, jointAxisHit, pivot, initialVector
                                 )
@@ -427,6 +428,7 @@ class FullscreenEditor(
                                 if (it == TransformMode.SELECT || it == TransformMode.SCALE) TransformMode.MOVE else it
                             }
                             rigTouchCaptured = true
+                            manualRigSession.beginEditTransaction()
                             rigJointAxisDrag = RigJointAxisDrag(
                                 jointId = selectedId,
                                 isBoneHandle = selectedBoneHandle != null,
@@ -460,6 +462,7 @@ class FullscreenEditor(
                                     val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
                                     val boneHandle = liveRigForHandle?.boneHandles?.firstOrNull { it.id == rigHitId }
                                     val poleTarget = liveRigForHandle?.poleTargets?.firstOrNull { it.id == rigHitId }
+                                    if (boneHandle != null) manualRigSession.beginEditTransaction()
                                     val controlPosition = handle?.position ?: boneHandle?.position ?: poleTarget?.position
                                     if (controlPosition != null) {
                                         val state = camera.snapshot()
@@ -633,7 +636,15 @@ class FullscreenEditor(
                         }
                         }
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
+                    MotionEvent.ACTION_UP -> capturedRigGesture.also {
+                        if (it) manualRigSession.commitEditTransaction()
+                        rigTouchCaptured = false
+                        rigHandleDrag = null
+                        rigJointAxisDrag = null
+                        rigJointRotationDrag = null
+                    }
+                    MotionEvent.ACTION_CANCEL -> capturedRigGesture.also {
+                        if (it) manualRigSession.cancelEditTransaction()
                         rigTouchCaptured = false
                         rigHandleDrag = null
                         rigJointAxisDrag = null
@@ -748,6 +759,18 @@ class FullscreenEditor(
             onTestIk = ::runManualIkTest,
             onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
             onAddBones = ::addManualRigBones,
+            onLiveMirrorChanged = { enabled ->
+                val rig = manualRigSession.snapshot()
+                val centerX = rig?.sceneObjectParentId
+                    ?.let { scene.worldTransform(it)?.position?.x } ?: 0f
+                val accepted = manualRigSession.setLiveMirrorEnabled(enabled, centerX)
+                if (!accepted) {
+                    Toast.makeText(context, "Run MIRROR BONES first to create a mirrored Bone branch", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, if (enabled) "Live Mirror enabled" else "Live Mirror disabled", Toast.LENGTH_SHORT).show()
+                }
+                accepted
+            },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
                     val restRig = manualRigSession.snapshot()
@@ -3171,7 +3194,20 @@ class FullscreenEditor(
         return wrapper
     }
 
+    private fun refreshManualRigAfterHistory() {
+        val rig = manualRigSession.snapshot() ?: return
+        syncManualRigBoneChildObjects(rig)
+        applyManualRigSkinning(rig)
+        renderer.setManualRigOverlay(rig, manualRigSession.selectedId())
+        if (::transformInspector.isInitialized) refreshManualRigTransformInspector(rig)
+        glView.requestRender()
+    }
+
     private fun performSceneUndo() {
+        if (manualRigViewportEnabled && manualRigSession.undoEdit()) {
+            refreshManualRigAfterHistory()
+            return
+        }
         if (!scene.undo()) return
         pruneDeletedObjectEditingState()
         if (::sceneTree.isInitialized) sceneTree.refresh()
@@ -3183,6 +3219,10 @@ class FullscreenEditor(
     }
 
     private fun performSceneRedo() {
+        if (manualRigViewportEnabled && manualRigSession.redoEdit()) {
+            refreshManualRigAfterHistory()
+            return
+        }
         if (!scene.redo()) return
         pruneDeletedObjectEditingState()
         if (::sceneTree.isInitialized) sceneTree.refresh()
