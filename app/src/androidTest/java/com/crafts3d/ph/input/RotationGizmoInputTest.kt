@@ -30,6 +30,33 @@ class RotationGizmoInputTest {
     }
 
     @Test
+    fun localMoveGizmoUsesSelectedBoneRotationForAxisDirection() {
+        val activeProjection = FloatArray(16).also {
+            android.opengl.Matrix.setIdentityM(it, 0)
+        }
+        val hit = GizmoAxisPicker.hitTest(
+            camera = Camera3D(),
+            centerX = 0f,
+            centerY = 0f,
+            centerZ = 0f,
+            x = 900f,
+            y = 400f,
+            width = 800,
+            height = 800,
+            rotationMode = false,
+            gizmoScaleOverride = 1f,
+            objectRotation = com.crafts3d.ph.scene.Vector3(0f, 90f, 0f),
+            globalAxis = false,
+            viewProjectionOverride = activeProjection
+        )
+        org.junit.Assert.assertNotNull(hit)
+        assertEquals(GizmoAxis.Z, hit?.axis)
+        // The selected Bone's local +Z axis is world +X after a +90 degree Y turn.
+        assertEquals(1f, hit?.worldAxisX ?: 0f, 0.0001f)
+        assertEquals(0f, hit?.worldAxisZ ?: 0f, 0.0001f)
+    }
+
+    @Test
     fun rotationModeDoesNotTreatCenterHubAsAHandle() {
         val hit = GizmoAxisPicker.hitTest(
             camera = Camera3D(),
