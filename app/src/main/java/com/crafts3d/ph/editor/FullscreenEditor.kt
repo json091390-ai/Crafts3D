@@ -733,9 +733,9 @@ class FullscreenEditor(
                 Toast.makeText(context, "Reset requires a saved rest-pose snapshot; no rig data was changed", Toast.LENGTH_SHORT).show()
             }
         ).apply { visibility = View.GONE }
-        addView(manualIkRiggingPanel, LayoutParams(dp(248), LayoutParams.MATCH_PARENT).apply {
+        addView(manualIkRiggingPanel, LayoutParams(dp(220), dp(340)).apply {
             gravity = Gravity.TOP or Gravity.END
-            setMargins(0, dp(60), dp(12), dp(8))
+            setMargins(0, dp(60), dp(8), dp(8))
         })
         manualRigControls = buildManualRigControls().apply { visibility = View.GONE }
         addView(manualRigControls, manualRigControlsParams())
