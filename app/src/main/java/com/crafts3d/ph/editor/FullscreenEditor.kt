@@ -941,6 +941,38 @@ class FullscreenEditor(
                     }
                 }
             },
+            onSetBoneTransformMode = { rotate ->
+                val rig = manualRigSession.snapshot()
+                val selectedId = manualRigSession.selectedId()
+                val hasBoneSelection = rig?.joints?.any { it.id == selectedId } == true ||
+                    rig?.boneHandles?.any { it.id == selectedId } == true
+                if (!hasBoneSelection) {
+                    Toast.makeText(context, "Select a Bone or Bone Handle first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val mode = if (rotate) TransformMode.ROTATE else TransformMode.MOVE
+                    renderer.setTransformMode(mode)
+                    cameraInput.setTransformMode(mode)
+                    lightInput.setTransformMode(mode)
+                    Toast.makeText(context, if (rotate) "Rotate Gizmo active for selected Bone" else "Move Gizmo active for selected Bone", Toast.LENGTH_SHORT).show()
+                    glView.requestRender()
+                }
+            },
+            onUndoRigEdit = {
+                if (manualRigSession.undoEdit()) {
+                    refreshManualRigAfterHistory()
+                    Toast.makeText(context, "Manual IK edit undone", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "No Manual IK edit to undo", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onRedoRigEdit = {
+                if (manualRigSession.redoEdit()) {
+                    refreshManualRigAfterHistory()
+                    Toast.makeText(context, "Manual IK edit restored", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "No Manual IK edit to redo", Toast.LENGTH_SHORT).show()
+                }
+            },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
                     val restRig = manualRigSession.snapshot()
