@@ -28,6 +28,7 @@ class ManualIkRiggingPanel(
     private val onSaveRig: () -> Unit = {},
     private val onResetRig: () -> Unit = {},
     private val onAddBones: () -> Unit = {},
+    private val onOpenHierarchy: () -> Unit = {},
     private val onLiveMirrorChanged: (Boolean) -> Boolean = { true },
     private val onJointConstraintsChanged: (RigJointConstraints) -> Boolean = { false }
 ) : ScrollView(context) {
@@ -127,7 +128,7 @@ class ManualIkRiggingPanel(
             topMargin = dp(7)
         })
         info("Select a Shape/Object and tap to create its Root Bone. Select any Bone, tap ADD / PLACE BONE, then tap the 3D viewport to position its child. Select a different Bone to create branches.")
-        heading("RIG SAFETY")
+        body.addView(actionButton("☷  BONE HIERARCHY", "Open the Bone Hierarchy Manager") { onOpenHierarchy() },\n            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })\n        heading("RIG SAFETY")
         info("Hip and Pelvis locks are respected by the existing solver. Bone segment lengths remain solver-controlled.")
     }
 
