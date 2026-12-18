@@ -1191,4 +1191,52 @@ class ManualRigSessionTest {
         assertEquals(placed, session.snapshot())
     }
 
+    @Test
+    fun hierarchyDuplicateCopiesOnlySelectedSubtreeWithFreshIdsAndUndo() {
+        val original = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Spine")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Head")!!
+        val spine = original.joints.single { it.name == "Spine" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(original))
+        assertTrue(session.beginEditTransaction())
+        assertTrue(session.duplicateJointSubtree(spine.id))
+        assertTrue(session.commitEditTransaction())
+
+        val duplicated = session.snapshot()!!
+        assertEquals(5, duplicated.joints.size)
+        val copySpine = duplicated.joints.single { it.name == "Spine Copy" }
+        val copyHead = duplicated.joints.single { it.name == "Head Copy" }
+        assertTrue(spine.id != copySpine.id)
+        assertEquals(copySpine.id, copyHead.parentJointId)
+        assertEquals(spine.parentJointId, copySpine.parentJointId)
+        assertTrue(duplicated.isValid())
+        assertTrue(session.undoEdit())
+        assertEquals(original, session.snapshot())
+    }
+
+    @Test
+    fun hierarchyDeleteBranchRemovesDescendantsAndTheirControlsAtomically() {
+        val original = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Torso")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Head")!!
+        val torso = original.joints.single { it.name == "Torso" }
+        val withBranch = original.appendJointTo(original.rootJoint!!.id, Vector3(1f, 0f, 0f), "Arm")!!
+        val arm = withBranch.joints.single { it.name == "Arm" }
+        val withHandle = withBranch.createBoneHandleForJoint(torso.id, Vector3(0.2f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandle))
+        assertTrue(session.beginEditTransaction())
+        assertTrue(session.deleteJointSubtree(torso.id))
+        assertTrue(session.commitEditTransaction())
+
+        val remaining = session.snapshot()!!
+        assertFalse(remaining.joints.any { it.name == "Torso" || it.name == "Head" })
+        assertTrue(remaining.joints.any { it.id == arm.id })
+        assertTrue(remaining.boneHandles.isEmpty())
+        assertTrue(remaining.isValid())
+        assertTrue(session.undoEdit())
+        assertEquals(withHandle, session.snapshot())
+    }
+
 }

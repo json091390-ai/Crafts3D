@@ -143,6 +143,7 @@ class FullscreenEditor(
     private var pendingBonePlacementParentId: String? = null
     private lateinit var manualRigControls: ScrollView
     private lateinit var manualIkRiggingPanel: ManualIkRiggingPanel
+    private lateinit var boneHierarchyPanel: BoneHierarchyPanel
     private var manualRigIkMode = true
     private var manualRigRealtimeUpdate = true
     /** Keeps the whole touch sequence captured after a rig control is tapped. */
@@ -790,6 +791,11 @@ class FullscreenEditor(
             onTestIk = ::runManualIkTest,
             onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
             onAddBones = ::addManualRigBones,
+            onOpenHierarchy = {
+                refreshManualRigHierarchyPanel()
+                boneHierarchyPanel.visibility = View.VISIBLE
+                boneHierarchyPanel.bringToFront()
+            },
             onLiveMirrorChanged = { enabled ->
                 val rig = manualRigSession.snapshot()
                 val centerX = rig?.sceneObjectParentId
@@ -836,6 +842,27 @@ class FullscreenEditor(
             }
         ).apply { visibility = View.GONE }
         addView(manualIkRiggingPanel, LayoutParams(dp(220), dp(340)).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(60), dp(8), dp(8))
+        })
+        boneHierarchyPanel = BoneHierarchyPanel(
+            context = context,
+            onClose = { boneHierarchyPanel.visibility = View.GONE },
+            onSelect = { id, multi ->
+                if (multi) manualRigSession.toggleJointSelection(id) else manualRigSession.select(id)
+                val active = manualRigSession.snapshot()
+                renderer.setManualRigOverlay(active, manualRigSession.selectedId())
+                refreshManualRigHierarchyPanel()
+                glView.requestRender()
+            },
+            onRename = { id, name -> performManualRigHierarchyEdit { manualRigSession.renameJoint(id, name) } },
+            onReparent = { id, parentId -> performManualRigHierarchyEdit { manualRigSession.parentJoint(id, parentId) } },
+            onCanReparent = { id, parentId -> manualRigSession.canSetJointParent(id, parentId) },
+            onDuplicate = { id -> performManualRigHierarchyEdit { manualRigSession.duplicateJointSubtree(id) } },
+            onDeleteBone = { id -> performManualRigHierarchyEdit { manualRigSession.deleteJoint(id) } },
+            onDeleteBranch = { id -> performManualRigHierarchyEdit { manualRigSession.deleteJointSubtree(id) } }
+        ).apply { visibility = View.GONE }
+        addView(boneHierarchyPanel, LayoutParams(dp(280), dp(430)).apply {
             gravity = Gravity.TOP or Gravity.END
             setMargins(0, dp(60), dp(8), dp(8))
         })
@@ -4409,6 +4436,39 @@ class FullscreenEditor(
                 }
             }
         }
+    }
+
+    /** Refresh the floating hierarchy browser from the authoritative rig session. */
+    private fun refreshManualRigHierarchyPanel() {
+        if (!::boneHierarchyPanel.isInitialized) return
+        boneHierarchyPanel.update(manualRigSession.snapshot(), manualRigSession.selectedJointIds())
+    }
+
+    /** Group hierarchy mutations into one rig Undo step and refresh every dependent view. */
+    private fun performManualRigHierarchyEdit(edit: () -> Boolean): Boolean {
+        if (!manualRigSession.beginEditTransaction()) {
+            Toast.makeText(context, "Create or load a rig first", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val changed = edit()
+        if (changed) {
+            manualRigSession.commitEditTransaction()
+            manualRigSession.snapshot()?.let { updated ->
+                syncManualRigBoneChildObjects(updated)
+                applyManualRigSkinning(updated)
+                renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
+                refreshManualRigTransformInspector(updated)
+            } ?: renderer.setManualRigOverlay(null, null)
+            if (::sceneTree.isInitialized) sceneTree.refresh()
+            glView.requestRender()
+            refreshManualRigHierarchyPanel()
+            Toast.makeText(context, "Bone hierarchy updated", Toast.LENGTH_SHORT).show()
+        } else {
+            manualRigSession.cancelEditTransaction()
+            Toast.makeText(context, "That hierarchy change is not valid", Toast.LENGTH_SHORT).show()
+            refreshManualRigHierarchyPanel()
+        }
+        return changed
     }
 
     /** Activate a rig through the same path for panel and floating-toolbar actions. */
