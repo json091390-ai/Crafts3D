@@ -365,6 +365,25 @@ class ManualRigSession {
         return changed
     }
 
+
+    /** Rename a joint without changing its identity, hierarchy, pose, or bindings. */
+    fun renameJoint(jointId: String, name: String): Boolean {
+        val normalized = name.trim()
+        if (normalized.isBlank() || normalized.length > 64) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.joints.none { it.id == jointId }) return false
+            val updated = rig.copy(joints = rig.joints.map { joint ->
+                if (joint.id == jointId) joint.copy(name = normalized) else joint
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Toggle the lock on one specific Bone without changing any other Bone's state. */
     fun toggleJointLock(jointId: String): Boolean {
         val changed = synchronized(lock) {
