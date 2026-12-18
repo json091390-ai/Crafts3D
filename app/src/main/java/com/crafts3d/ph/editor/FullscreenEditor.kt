@@ -792,9 +792,13 @@ class FullscreenEditor(
             onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
             onAddBones = ::addManualRigBones,
             onOpenHierarchy = {
-                refreshManualRigHierarchyPanel()
-                boneHierarchyPanel.visibility = View.VISIBLE
-                boneHierarchyPanel.bringToFront()
+                if (manualRigSession.isPoseMode()) {
+                    Toast.makeText(context, "Exit Pose Mode before editing the Bone hierarchy", Toast.LENGTH_SHORT).show()
+                } else {
+                    refreshManualRigHierarchyPanel()
+                    boneHierarchyPanel.visibility = View.VISIBLE
+                    boneHierarchyPanel.bringToFront()
+                }
             },
             onLiveMirrorChanged = { enabled ->
                 val rig = manualRigSession.snapshot()
@@ -809,6 +813,10 @@ class FullscreenEditor(
                 accepted
             },
             onJointConstraintsChanged = { constraints ->
+                if (manualRigSession.isPoseMode()) {
+                    Toast.makeText(context, "Exit Pose Mode before changing joint constraints", Toast.LENGTH_SHORT).show()
+                    return@ManualIkRiggingPanel false
+                }
                 val rig = manualRigSession.snapshot()
                 val selectedJointId = manualRigSession.selectedId()
                 val selectedJoint = rig?.joints?.firstOrNull { it.id == selectedJointId }
@@ -838,6 +846,35 @@ class FullscreenEditor(
                 transformInspector.visibility = View.VISIBLE
                 transformInspector.bringToFront()
                 transformInspector.refresh()
+            },
+            onPoseModeChanged = { enabled ->
+                val accepted = manualRigSession.setPoseMode(enabled)
+                if (accepted) {
+                    Toast.makeText(
+                        context,
+                        if (enabled) "Pose Mode enabled — Rest Pose and hierarchy are preserved"
+                        else "Bone Edit Mode enabled",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(context, "Create or select a rig before entering Pose Mode", Toast.LENGTH_SHORT).show()
+                }
+                accepted
+            },
+            onResetSelectedPose = {
+                val selectedId = manualRigSession.selectedId()
+                val applied = selectedId != null && manualRigSession.resetSelectedJointToRestPose(selectedId)
+                val updatedRig = if (applied) manualRigSession.snapshot() else null
+                if (updatedRig != null) {
+                    syncManualRigBoneChildObjects(updatedRig)
+                    applyManualRigSkinning(updatedRig)
+                    renderer.setManualRigOverlay(updatedRig, manualRigSession.selectedId())
+                    refreshManualRigTransformInspector(updatedRig)
+                    glView.requestRender()
+                    Toast.makeText(context, "Selected Bone restored to Rest Pose — Undo available", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Select a Bone and enable Pose Mode first", Toast.LENGTH_SHORT).show()
+                }
             },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
@@ -4506,6 +4543,10 @@ class FullscreenEditor(
      * segment direction (or the object's local up axis for a root branch).
      */
     private fun addManualRigBones() {
+        if (manualRigSession.isPoseMode()) {
+            Toast.makeText(context, "Exit Pose Mode before adding or changing Bone structure", Toast.LENGTH_SHORT).show()
+            return
+        }
         val supportedObject = scene.selectedObject()?.takeIf {
             it.type == SceneObjectType.SHAPE ||
                 it.type == SceneObjectType.OBJECT ||

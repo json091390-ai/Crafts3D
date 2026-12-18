@@ -21,6 +21,8 @@ class ManualRigSession {
     private val mirrorJointPairs = linkedMapOf<String, String>()
     private var liveMirrorEnabled = false
     private var liveMirrorCenterX = 0f
+    /** Pose editing is isolated from structural Bone Edit Mode. */
+    private var poseMode = false
 
     /**
      * Returns a coherent rig snapshot. Bone Handles marked as following are placed
@@ -44,6 +46,20 @@ class ManualRigSession {
     }
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
+
+    /** Switch between structural rig editing and non-destructive pose editing. */
+    fun setPoseMode(enabled: Boolean): Boolean {
+        val changed = synchronized(lock) {
+            if (activeRig == null) return false
+            if (poseMode == enabled) return@synchronized false
+            poseMode = enabled
+            true
+        }
+        if (changed) notifyListeners()
+        return synchronized(lock) { activeRig != null }
+    }
+
+    fun isPoseMode(): Boolean = synchronized(lock) { poseMode }
 
     /** Begin one user gesture so many pointer-move updates become a single Undo step. */
     fun beginEditTransaction(): Boolean = synchronized(lock) {
@@ -241,6 +257,60 @@ class ManualRigSession {
         return changed
     }
 
+    /**
+     * Restore one selected Bone to its captured rest transform as a single undoable
+     * pose operation. Descendants follow the restored parent transform; the rig's
+     * topology, constraints, controls, and immutable rest snapshot remain untouched.
+     */
+    fun resetSelectedJointToRestPose(jointId: String): Boolean {
+        val targetRig = synchronized(lock) {
+            if (!poseMode) return false
+            val current = activeRig ?: return false
+            val rest = restPoseRig ?: return false
+            if (current.id != rest.id) return false
+            if (current.joints.none { it.id == jointId } || rest.joints.none { it.id == jointId }) return false
+
+            // Joint positions are stored in rig/world space. Restore the selected
+            // Bone and its unlocked descendant branch from the exact Rest Pose
+            // snapshot instead of applying inverse floating-point rotations.
+            val byParent = current.joints.groupBy { it.parentJointId }
+            val subtree = linkedSetOf(jointId)
+            fun collect(parentId: String) {
+                byParent[parentId].orEmpty().forEach { child ->
+                    if (!child.locked && subtree.add(child.id)) collect(child.id)
+                }
+            }
+            collect(jointId)
+            val restById = rest.joints.associateBy { it.id }
+            if (subtree.any { restById[it] == null }) return false
+            current.copy(joints = current.joints.map { joint ->
+                if (joint.id !in subtree) joint else {
+                    val restJoint = restById[joint.id] ?: return@synchronized null
+                    joint.copy(
+                        position = restJoint.position,
+                        rotation = restJoint.rotation,
+                        scale = restJoint.scale
+                    )
+                }
+            })
+        } ?: return false
+
+        if (!beginEditTransaction()) return false
+        val applied = synchronized(lock) {
+            val current = activeRig ?: return@synchronized false
+            if (current.id != targetRig.id) return@synchronized false
+            activeRig = applyLiveMirrorLocked(targetRig, jointId)
+            true
+        }
+        if (applied) {
+            notifyListeners()
+            commitEditTransaction()
+        } else {
+            cancelEditTransaction()
+        }
+        return applied
+    }
+
     /** Current multi-selection of Bones, including independent Root Bones, in stable selection order. */
     fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
 
@@ -285,6 +355,7 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val previousRigId = activeRig?.id
             if (previousRigId != rig?.id) {
+                poseMode = false
                 editUndoHistory.clear()
                 editRedoHistory.clear()
                 pendingEditBefore = null

@@ -37,7 +37,9 @@ class ManualIkRiggingPanel(
     private val onLiveMirrorChanged: (Boolean) -> Boolean = { true },
     private val onJointConstraintsChanged: (RigJointConstraints) -> Boolean = { false },
     private val onGetJointConstraints: () -> RigJointConstraints? = { null },
-    private val onOpenTransformInspector: () -> Unit = {}
+    private val onOpenTransformInspector: () -> Unit = {},
+    private val onPoseModeChanged: (Boolean) -> Boolean = { true },
+    private val onResetSelectedPose: () -> Unit = {}
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -53,6 +55,7 @@ class ManualIkRiggingPanel(
     private var localAxis = true
     private var realtime = true
     private var liveMirror = false
+    private var poseMode = false
 
     private enum class Page(val glyph: String, val title: String) {
         RIG("◇", "Rig"),
@@ -114,6 +117,27 @@ class ManualIkRiggingPanel(
     }
 
     private fun buildRigPage() {
+        heading("POSE WORKSPACE")
+        body.addView(actionButton(
+            (if (poseMode) "✓  " else "○  ") + if (poseMode) "POSE MODE ON" else "ENTER POSE MODE",
+            "Switch between structural Bone editing and non-destructive posing"
+        ) { view ->
+            val enabled = !poseMode
+            if (onPoseModeChanged(enabled)) {
+                poseMode = enabled
+                (view as TextView).text = (if (enabled) "✓  " else "○  ") +
+                    if (enabled) "POSE MODE ON" else "ENTER POSE MODE"
+                showPage(Page.RIG)
+            }
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(5) })
+        if (poseMode) {
+            body.addView(actionButton("↺  RESET SELECTED BONE POSE", "Restore the selected Bone to its captured rest transform") {
+                onResetSelectedPose()
+            }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(5) })
+            info("Pose edits preserve the captured Rest Pose and Bone hierarchy. Use Undo / Redo to step through pose changes.")
+        } else {
+            info("Edit Mode changes the rig structure. Enter Pose Mode to animate Bone transforms without changing the captured Rest Pose.")
+        }
         heading("MODE")
         val modes = row()
         modes.addView(choice("IK") {
