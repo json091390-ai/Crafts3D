@@ -63,7 +63,7 @@ class BoneHierarchyPanel(
         content.addView(label("${rig.joints.size} Bones · tap a row to select", 9f, false, 0xFF91A6C4.toInt()))
         val toolbar = row()
         toolbar.addView(button("ALL", "Select all Bones") {
-            rig.joints.forEach { onSelect(it.id, true) }
+            rig.joints.filter { it.id !in selectedIds }.forEach { onSelect(it.id, true) }
         }, weight())
         toolbar.addView(button("CLEAR", "Clear Bone selection") {
             selectedIds.toList().forEach { onSelect(it, true) }
@@ -77,6 +77,8 @@ class BoneHierarchyPanel(
                 row.addView(button((if (selected) "● " else "○ ") + joint.name,
                     "Select ${joint.name}") { onSelect(joint.id, false) },
                     LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(3) })
+                row.addView(button("＋", "Add ${joint.name} to multi-selection") { onSelect(joint.id, true) },
+                    LinearLayout.LayoutParams(dp(32), dp(34)).apply { marginEnd = dp(2) })
                 row.addView(button("✎", "Rename ${joint.name}") { renameDialog(joint) },
                     LinearLayout.LayoutParams(dp(32), dp(34)).apply { marginEnd = dp(2) })
                 row.addView(button("↳", "Reparent ${joint.name}") { parentDialog(joint, rig) },
