@@ -131,7 +131,7 @@ class ManualRigSession {
             val rig = activeRig ?: return false
             if (requested.any { id -> rig.joints.none { it.id == id } }) return false
             if (selectedJointIds.toList() == requested && selectedControlId == requested.last()) {
-                return@synchronized false
+                return@synchronized true
             }
             selectedJointIds.clear()
             selectedJointIds.addAll(requested)
