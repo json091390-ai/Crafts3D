@@ -639,6 +639,54 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun mirroringAllSelectionCopiesRootAndCompleteSkeletonWithControls() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Torso")!!
+            .appendJoint(Vector3(1f, 2f, 0f), "Left Arm")!!
+            .appendJoint(Vector3(2f, 2f, 0f), "Left Hand")!!
+        val root = rig.rootJoint!!
+        val torso = rig.joints.single { it.name == "Torso" }
+        val arm = rig.joints.single { it.name == "Left Arm" }
+        val hand = rig.joints.single { it.name == "Left Hand" }
+        val withControls = rig
+            .createIkHandleForJoint(hand.id, Vector3(2.5f, 2f, 0f))!!
+            .createPoleTargetForJoint(hand.id, Vector3(2f, 3f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withControls))
+
+        // This is the same complete selection produced by the panel's ALL action.
+        listOf(root.id, torso.id, arm.id, hand.id).forEach {
+            assertTrue(session.toggleJointSelection(it))
+        }
+        assertEquals(4, session.selectedJointIds().size)
+        assertTrue(session.mirrorSelectedJointSubtrees(session.selectedJointIds(), centerX = 0f))
+
+        val updated = session.snapshot()!!
+        assertEquals(8, updated.joints.size)
+        val mirroredRoot = updated.joints.single { it.name == "Root Joint Mirror" }
+        val mirroredTorso = updated.joints.single { it.name == "Torso Mirror" }
+        val mirroredArm = updated.joints.single { it.name == "Left Arm Mirror" }
+        val mirroredHand = updated.joints.single { it.name == "Left Hand Mirror" }
+        assertEquals(RigJointRole.ROOT, mirroredRoot.role)
+        assertNull(mirroredRoot.parentJointId)
+        assertEquals(mirroredRoot.id, mirroredTorso.parentJointId)
+        assertEquals(mirroredTorso.id, mirroredArm.parentJointId)
+        assertEquals(mirroredArm.id, mirroredHand.parentJointId)
+        assertEquals(Vector3(-root.position.x, root.position.y, root.position.z), mirroredRoot.position)
+        assertEquals(Vector3(-torso.position.x, torso.position.y, torso.position.z), mirroredTorso.position)
+        assertEquals(Vector3(-arm.position.x, arm.position.y, arm.position.z), mirroredArm.position)
+        assertEquals(Vector3(-hand.position.x, hand.position.y, hand.position.z), mirroredHand.position)
+        assertEquals(root.position, updated.joints.single { it.id == root.id }.position)
+        assertEquals(hand.position, updated.joints.single { it.id == hand.id }.position)
+        assertEquals(mirroredHand.id, updated.ikHandles.single { it.name.endsWith("Mirror") }.targetJointId)
+        assertEquals(Vector3(-2.5f, 2f, 0f), updated.ikHandles.single { it.name.endsWith("Mirror") }.position)
+        assertEquals(mirroredHand.id, updated.poleTargets.single { it.name.endsWith("Mirror") }.targetJointId)
+        assertEquals(Vector3(-2f, 3f, 0f), updated.poleTargets.single { it.name.endsWith("Mirror") }.position)
+        assertEquals(4, session.selectedJointIds().size)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
     fun linkedRigWorldTransformMovesBonesAndIndependentControlsTogether() {
         val rig = rigWithHandle().copy(sceneObjectParentId = "shape-parent")
         val session = ManualRigSession()
