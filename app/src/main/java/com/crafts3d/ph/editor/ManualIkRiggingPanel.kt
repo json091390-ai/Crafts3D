@@ -157,9 +157,14 @@ class ManualIkRiggingPanel(
         refreshAxes(axes)
         info("Drag the selected handle in the viewport. Local axes follow the selected bone.")
         heading("SYMMETRY")
-        body.addView(toggle("Live Mirror", liveMirror) { enabled ->
+        body.addView(actionButton(
+            (if (liveMirror) "✓  " else "○  ") + "Live Mirror",
+            "Toggle live X-axis symmetry for mirrored Bone branches"
+        ) { view ->
+            val enabled = !liveMirror
             if (onLiveMirrorChanged(enabled)) {
                 liveMirror = enabled
+                (view as TextView).text = (if (enabled) "✓  " else "○  ") + "Live Mirror"
             }
         })
         info("Mirror a Bone branch first. Edits reflect across the local X centerline; locked counterparts stay fixed.")
