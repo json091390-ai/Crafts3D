@@ -40,7 +40,6 @@ class ManualIkRiggingPanel(
     private var activeHandle = "Foot"
     private var localAxis = true
     private var realtime = true
-    private var activePage = Page.RIG
 
     private enum class Page(val glyph: String, val title: String) {
         RIG("◇", "Rig"),
@@ -82,7 +81,6 @@ class ManualIkRiggingPanel(
     }
 
     private fun showPage(page: Page) {
-        activePage = page
         val tabs = content.getChildAt(1) as? LinearLayout
         tabs?.let {
             for (index in 0 until it.childCount) {
@@ -105,12 +103,12 @@ class ManualIkRiggingPanel(
     private fun buildRigPage() {
         heading("MODE")
         val modes = row()
-        modes.addView(choice("IK", activeMode) {
+        modes.addView(choice("IK") {
             activeMode = true
-            refreshMode(modes, "IK", "FK", activeMode)
+            refreshMode(modes, activeMode)
             onModeChanged(true)
         }, weightParams())
-        modes.addView(choice("FK", activeMode) {
+        modes.addView(choice("FK") {
             activeMode = false
             refreshMode(modes, "IK", "FK", activeMode)
             onModeChanged(false)
@@ -176,7 +174,7 @@ class ManualIkRiggingPanel(
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply {
             topMargin = dp(6)
         })
-        info("Reset is guarded by the editor until a reliable rest-pose snapshot is available.")
+        info("Reset restores the captured pose while preserving the current bone hierarchy, locks, and controls.")
     }
 
     private fun heading(value: String) {
@@ -200,7 +198,7 @@ class ManualIkRiggingPanel(
         marginEnd = dp(3)
     }
 
-    private fun choice(title: String, selected: Boolean, onClick: () -> Unit): View =
+    private fun choice(title: String, onClick: () -> Unit): View =
         actionButton(title, title) { onClick() }
 
     private fun toggle(title: String, initial: Boolean, onChanged: (Boolean) -> Unit): View {
@@ -215,7 +213,7 @@ class ManualIkRiggingPanel(
         }
     }
 
-    private fun refreshMode(container: LinearLayout, ik: String, fk: String, isIk: Boolean) {
+    private fun refreshMode(container: LinearLayout, isIk: Boolean) {
         for (index in 0 until container.childCount) {
             val child = container.getChildAt(index) as? TextView ?: continue
             val selected = if (index == 0) isIk else !isIk
