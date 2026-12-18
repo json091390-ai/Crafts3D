@@ -822,6 +822,23 @@ class ManualRigSession {
         return changed
     }
 
+    /** Moves an independent Pole Target in world space without moving its chain. */
+    fun movePoleTarget(targetId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.poleTargets.none { it.id == targetId }) return false
+            val updated = rig.copy(poleTargets = rig.poleTargets.map { target ->
+                if (target.id == targetId) target.copy(position = position) else target
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Moves an independent IK Handle in world space; joints remain untouched. */
     fun moveIkHandle(handleId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
