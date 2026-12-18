@@ -599,8 +599,7 @@ class ManualRigSession {
         jointId: String,
         position: com.crafts3d.ph.scene.Vector3,
         rotation: com.crafts3d.ph.scene.Vector3,
-        scale: com.crafts3d.ph.scene.Vector3,
-        allowLockedControl: Boolean = false
+        scale: com.crafts3d.ph.scene.Vector3
     ): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite() ||
             !rotation.x.isFinite() || !rotation.y.isFinite() || !rotation.z.isFinite() ||
@@ -613,14 +612,14 @@ class ManualRigSession {
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
             // Root locking keeps its established anchored-root semantics; a locked
             // child Bone cannot be directly edited through the Transform Inspector.
-            if (selected.locked && selected.role != RigJointRole.ROOT && !allowLockedControl) return false
+            if (selected.locked && selected.role != RigJointRole.ROOT) return false
             val byParent = rig.joints.groupBy { it.parentJointId }
             val descendants = linkedSetOf<String>()
             fun collect(parentId: String) {
                 byParent[parentId].orEmpty().forEach { child ->
                     // A locked child is a hard branch boundary. Neither it nor
                     // anything below it may be carried by its parent's transform.
-                    if ((allowLockedControl || !child.locked) && descendants.add(child.id)) collect(child.id)
+                    if (!child.locked && descendants.add(child.id)) collect(child.id)
                 }
             }
             collect(jointId)
