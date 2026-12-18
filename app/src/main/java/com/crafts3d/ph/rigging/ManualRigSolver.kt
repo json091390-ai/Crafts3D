@@ -129,7 +129,8 @@ object ManualRigSolver {
                     lengths[bendIndex],
                     polePosition,
                     restRoot,
-                    restEnd
+                    restEnd,
+                    chain[bendIndex].bindWorldMatrix
                 )
             }
         }
@@ -213,7 +214,8 @@ object ManualRigSolver {
         secondLength: Float,
         polePosition: Vector3,
         restRoot: Vector3,
-        restEnd: Vector3
+        restEnd: Vector3,
+        bendBindWorldMatrix: List<Float>
     ) {
         val root = points[rootIndex]
         val end = points[endIndex]
@@ -238,7 +240,7 @@ object ManualRigSolver {
         // This keeps the fallback aligned when the character itself is rotated,
         // instead of silently accepting FABRIK's arbitrary bend plane.
         val restDirection = normalized(restProjection)
-            ?: preferredBindForward(restAxis, chain[bendIndex].bindWorldMatrix)
+            ?: preferredBindForward(restAxis, bendBindWorldMatrix)
             ?: return
 
         // Preserve the authored bend plane as a plane, rather than repeatedly
