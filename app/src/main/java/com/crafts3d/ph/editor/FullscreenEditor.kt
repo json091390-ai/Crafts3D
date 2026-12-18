@@ -4699,53 +4699,96 @@ class FullscreenEditor(
             }
         }
         addAction("DELETE BONES", GlossyIcon.DELETE) {
-            val selectedId = manualRigSession.selectedId()
             val rigSnapshot = manualRigSession.snapshot()
-            // HANDLE creation selects the independent control automatically. If the
-            // user invokes DELETE BONES immediately, resolve that control back to its
-            // source Bone so only the intended Bone (and its own Handle) is removed.
+            val selectedId = manualRigSession.selectedId()
+            // A selected Bone Handle resolves to its source Bone. Otherwise honor the
+            // complete BRANCH / CHAIN / ALL multi-selection in its stable selection order.
             val selectedBoneHandle = rigSnapshot?.boneHandles?.firstOrNull { it.id == selectedId }
-            val selectedJoint = rigSnapshot?.joints?.firstOrNull { it.id == selectedId }
-                ?: selectedBoneHandle?.sourceJointId?.let { sourceId ->
-                    rigSnapshot.joints.firstOrNull { it.id == sourceId }
-                }
-            if (selectedJoint == null) {
-                Toast.makeText(context, "Select a Bone or its Bone Handle to delete", Toast.LENGTH_SHORT).show()
+            val selectedIds = manualRigSession.selectedJointIds().ifEmpty {
+                listOfNotNull(
+                    rigSnapshot?.joints?.firstOrNull { it.id == selectedId }?.id
+                        ?: selectedBoneHandle?.sourceJointId
+                )
+            }
+            val selectedJoints = selectedIds.mapNotNull { id ->
+                rigSnapshot?.joints?.firstOrNull { it.id == id }
+            }.distinctBy { it.id }
+            if (selectedJoints.isEmpty()) {
+                Toast.makeText(context, "Select one or more Bones or a Bone Handle to delete", Toast.LENGTH_SHORT).show()
             } else {
-                val attachedBinding = manualRigSkinBinding
-                val removesAttachedPoint = selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT &&
-                    selectedJoint.id in attachedBinding?.attachedPointControlIds.orEmpty()
-                val directlyAttachedShapeIds = scene.allObjects()
-                    .filter {
-                        it.type == com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
-                            it.sceneTreeParentOverride &&
-                            it.sceneTreeParentId == selectedJoint.id
-                    }
-                    .map { it.id }
-                    .toSet()
-                if (manualRigSession.deleteJoint(selectedJoint.id)) {
-                    if (directlyAttachedShapeIds.isNotEmpty()) {
-                        scene.performHistoryAction { scene.removeObjectsOnly(directlyAttachedShapeIds) }
-                    }
-                    if (removesAttachedPoint && attachedBinding != null) {
-                        val updatedBinding = attachedBinding.withoutPointControls(listOf(selectedJoint.id))
-                        updateRiggedMeshPositions(attachedBinding.objectId, attachedBinding.originalMesh())
-                        manualRigSkinBinding = updatedBinding
-                        if (updatedBinding != null) {
-                            manualRigSession.snapshot()?.let(::applyManualRigSkinning)
+                val deleteAction = {
+                    val attachedBinding = manualRigSkinBinding
+                    val selectedJointIds = selectedJoints.map { it.id }.toSet()
+                    val attachedRootIds = selectedJoints
+                        .filter { it.role == com.crafts3d.ph.rigging.RigJointRole.ROOT }
+                        .map { it.id }
+                        .filter { it in attachedBinding?.attachedPointControlIds.orEmpty() }
+                    val directlyAttachedShapeIds = scene.allObjects()
+                        .filter { item ->
+                            item.type == com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
+                                item.sceneTreeParentOverride &&
+                                item.sceneTreeParentId in selectedJointIds
                         }
+                        .map { it.id }
+                        .toSet()
+                    // Delete deepest selected Bones first. If both an ancestor and its
+                    // descendant are selected, the descendant is removed before its
+                    // parent is promoted/relinked; unselected descendants remain intact.
+                    val byId = rigSnapshot!!.joints.associateBy { it.id }
+                    fun depth(id: String): Int {
+                        var cursor = byId[id]
+                        var result = 0
+                        val visited = mutableSetOf<String>()
+                        while (cursor != null && visited.add(cursor.id)) {
+                            result++
+                            cursor = cursor.parentJointId?.let(byId::get)
+                        }
+                        return result
                     }
-                    if (::sceneTree.isInitialized) sceneTree.refresh()
-                    if (::transformInspector.isInitialized) transformInspector.refresh()
-                    val message = if (selectedJoint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
-                        "Root Bone deleted; Child Bones preserved as independent Root Bones"
+                    val orderedIds = selectedJoints.map { it.id }.sortedByDescending(::depth)
+                    var deletedCount = 0
+                    orderedIds.forEach { id ->
+                        if (manualRigSession.deleteJoint(id)) deletedCount++
+                    }
+                    if (deletedCount > 0) {
+                        if (directlyAttachedShapeIds.isNotEmpty()) {
+                            scene.performHistoryAction { scene.removeObjectsOnly(directlyAttachedShapeIds) }
+                        }
+                        if (attachedRootIds.isNotEmpty() && attachedBinding != null) {
+                            val updatedBinding = attachedBinding.withoutPointControls(attachedRootIds)
+                            updateRiggedMeshPositions(attachedBinding.objectId, attachedBinding.originalMesh())
+                            manualRigSkinBinding = updatedBinding
+                            if (updatedBinding != null) {
+                                manualRigSession.snapshot()?.let(::applyManualRigSkinning)
+                            }
+                        }
+                        if (::sceneTree.isInitialized) sceneTree.refresh()
+                        if (::transformInspector.isInitialized) transformInspector.refresh()
+                        val message = if (deletedCount == 1) {
+                            val deleted = selectedJoints.first()
+                            if (deleted.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) {
+                                "Root Bone deleted; Child Bones preserved as independent Root Bones"
+                            } else {
+                                "Selected Bone deleted; Child Bones preserved"
+                            }
+                        } else {
+                            "Deleted $deletedCount selected Bones; unselected descendants preserved"
+                        }
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        glView.requestRender()
                     } else {
-                        "Selected Bone deleted; Child Bones preserved"
+                        Toast.makeText(context, "Could not delete the selected Bones", Toast.LENGTH_SHORT).show()
                     }
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                    glView.requestRender()
+                }
+                if (selectedJoints.size > 1) {
+                    AlertDialog.Builder(context)
+                        .setTitle("Delete ${selectedJoints.size} Bones?")
+                        .setMessage("Only the selected Bones will be deleted. Unselected child Bones will be preserved and safely re-parented.")
+                        .setNegativeButton("CANCEL", null)
+                        .setPositiveButton("DELETE") { _, _ -> deleteAction() }
+                        .show()
                 } else {
-                    Toast.makeText(context, "Could not delete selected Bone", Toast.LENGTH_SHORT).show()
+                    deleteAction()
                 }
             }
         }
