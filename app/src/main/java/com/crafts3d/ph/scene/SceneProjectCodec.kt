@@ -340,7 +340,9 @@ object SceneProjectCodec {
         val boneHandles = JSONArray().apply {
             rig.boneHandles.forEach { handle ->
                 put(JSONObject().put("id", handle.id).put("name", handle.name)
-                    .put("sourceJointId", handle.sourceJointId).put("position", vectorJson(handle.position)))
+                    .put("sourceJointId", handle.sourceJointId).put("position", vectorJson(handle.position))
+                    .put("followsSource", handle.followsSource)
+                    .put("sourceOffset", vectorJson(handle.sourceOffset)))
             }
         }
         return JSONObject().put("id", rig.id).put("name", rig.name)
@@ -399,11 +401,25 @@ object SceneProjectCodec {
         val boneHandles = ArrayList<RigBoneHandle>(boneHandlesJson.length())
         for (i in 0 until boneHandlesJson.length()) {
             val item = boneHandlesJson.optJSONObject(i) ?: return null
+            val sourceJointId = item.optString("sourceJointId")
+            val position = readVector(item.optJSONObject("position") ?: return null)
+            val sourceJoint = joints.firstOrNull { it.id == sourceJointId } ?: return null
+            val sourceOffset = if (item.has("sourceOffset")) {
+                readVector(item.optJSONObject("sourceOffset") ?: return null)
+            } else {
+                Vector3(
+                    position.x - sourceJoint.position.x,
+                    position.y - sourceJoint.position.y,
+                    position.z - sourceJoint.position.z
+                )
+            }
             boneHandles += RigBoneHandle(
                 id = item.optString("id"),
                 name = item.optString("name"),
-                sourceJointId = item.optString("sourceJointId"),
-                position = readVector(item.optJSONObject("position") ?: return null)
+                sourceJointId = sourceJointId,
+                position = position,
+                followsSource = item.optBoolean("followsSource", true),
+                sourceOffset = sourceOffset
             )
         }
         val sceneParentValue = value.opt("sceneObjectParentId")

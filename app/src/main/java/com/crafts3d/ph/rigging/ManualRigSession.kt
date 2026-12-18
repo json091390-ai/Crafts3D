@@ -13,7 +13,26 @@ class ManualRigSession {
     private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
 
-    fun snapshot(): ManualRig? = synchronized(lock) { activeRig }
+    /**
+     * Returns a coherent rig snapshot. Bone Handles marked as following are placed
+     * at their source joint plus the persisted world-space offset; the first drag
+     * clears that mode so later source-pose changes cannot pull the control away.
+     */
+    fun snapshot(): ManualRig? = synchronized(lock) {
+        val rig = activeRig ?: return@synchronized null
+        val byId = rig.joints.associateBy { it.id }
+        val synchronizedHandles = rig.boneHandles.map { handle ->
+            val source = byId[handle.sourceJointId]
+            if (handle.followsSource && source != null) {
+                handle.copy(position = com.crafts3d.ph.scene.Vector3(
+                    source.position.x + handle.sourceOffset.x,
+                    source.position.y + handle.sourceOffset.y,
+                    source.position.z + handle.sourceOffset.z
+                ))
+            } else handle
+        }
+        rig.copy(boneHandles = synchronizedHandles).also { activeRig = it }
+    }
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
 
@@ -223,11 +242,34 @@ class ManualRigSession {
     ): Boolean {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
+            val transformedJointPositions = rig.joints.associate { it.id to transform(it.position) }
+            if (transformedJointPositions.values.any { !it.x.isFinite() || !it.y.isFinite() || !it.z.isFinite() }) {
+                return false
+            }
+            val jointsById = rig.joints.associateBy { it.id }
             val updated = rig.copy(
-                joints = rig.joints.map { it.copy(position = transform(it.position)) },
+                joints = rig.joints.map { joint ->
+                    joint.copy(position = transformedJointPositions.getValue(joint.id))
+                },
                 ikHandles = rig.ikHandles.map { it.copy(position = transform(it.position)) },
                 poleTargets = rig.poleTargets.map { it.copy(position = transform(it.position)) },
-                boneHandles = rig.boneHandles.map { it.copy(position = transform(it.position)) }
+                boneHandles = rig.boneHandles.map { handle ->
+                    val transformedPosition = transform(handle.position)
+                    val source = jointsById[handle.sourceJointId]
+                    val transformedSource = transformedJointPositions[handle.sourceJointId]
+                    if (handle.followsSource && source != null && transformedSource != null) {
+                        handle.copy(
+                            position = transformedPosition,
+                            sourceOffset = com.crafts3d.ph.scene.Vector3(
+                                transformedPosition.x - transformedSource.x,
+                                transformedPosition.y - transformedSource.y,
+                                transformedPosition.z - transformedSource.z
+                            )
+                        )
+                    } else {
+                        handle.copy(position = transformedPosition)
+                    }
+                }
             )
             if (!updated.isValid()) return false
             activeRig = updated
@@ -414,7 +456,9 @@ class ManualRigSession {
                     id = java.util.UUID.randomUUID().toString(),
                     name = handle.name + " Mirror",
                     sourceJointId = idMap.getValue(handle.sourceJointId),
-                    position = mirrored(handle.position)
+                    position = mirrored(handle.position),
+                    // Reflect the world-space offset vector across the same X centerline.
+                    sourceOffset = handle.sourceOffset.copy(x = -handle.sourceOffset.x)
                 )
             }
             val mirroredIkHandles = rig.ikHandles.filter { it.targetJointId in idMap }.map { handle ->
@@ -500,7 +544,9 @@ class ManualRigSession {
                     sourceJointId = idMap.getValue(handle.sourceJointId),
                     position = com.crafts3d.ph.scene.Vector3(
                         centerX * 2f - handle.position.x, handle.position.y, handle.position.z
-                    )
+                    ),
+                    // Reflect the offset vector, not its point; centerX does not affect vectors.
+                    sourceOffset = handle.sourceOffset.copy(x = -handle.sourceOffset.x)
                 )
             }
             val mirroredIkHandles = rig.ikHandles.filter { it.targetJointId in idMap }.map { handle ->
@@ -816,7 +862,7 @@ class ManualRigSession {
                 ?: return false
             val updated = solved.copy(
                 boneHandles = solved.boneHandles.map { current ->
-                    if (current.id == handleId) current.copy(position = position) else current
+                    if (current.id == handleId) current.copy(position = position, followsSource = false) else current
                 }
             )
             if (!updated.isValid()) return false

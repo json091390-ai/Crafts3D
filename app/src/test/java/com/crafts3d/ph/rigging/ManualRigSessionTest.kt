@@ -592,7 +592,14 @@ class ManualRigSessionTest {
         assertEquals(-arm.position.x, mirroredArm.position.x)
         assertEquals(-hand.position.x, mirroredHand.position.x)
         assertEquals(2, updated.boneHandles.size)
-        assertEquals(mirroredHand.id, updated.boneHandles.last().sourceJointId)
+        val mirroredHandle = updated.boneHandles.last()
+        assertEquals(mirroredHand.id, mirroredHandle.sourceJointId)
+        assertEquals(-0.4f, mirroredHandle.sourceOffset.x, 0.0001f)
+        assertEquals(0f, mirroredHandle.sourceOffset.y, 0.0001f)
+        assertEquals(0f, mirroredHandle.sourceOffset.z, 0.0001f)
+        assertEquals(-2.4f, mirroredHandle.position.x, 0.0001f)
+        assertEquals(2f, mirroredHandle.position.y, 0.0001f)
+        assertEquals(0f, mirroredHandle.position.z, 0.0001f)
         assertEquals(arm.position, updated.joints.single { it.id == arm.id }.position)
         assertEquals(hand.position, updated.joints.single { it.id == hand.id }.position)
     }
@@ -740,6 +747,69 @@ class ManualRigSessionTest {
         assertTrue(promoted.locked)
         assertEquals(childId, updated.joints.last().parentJointId)
         assertTrue(updated.isValid())
+    }
+
+
+    @Test
+    fun boneHandleFollowsSourceJointUntilFirstDrag() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(source.id, Vector3(0.4f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.moveJoint(source.id, Vector3(0f, 2f, 0f)))
+
+        val followed = session.snapshot()!!.boneHandles.single()
+        assertTrue(followed.followsSource)
+        assertEquals(Vector3(0.4f, 2f, 0f), followed.position)
+    }
+
+    @Test
+    fun firstBoneHandleDragDetachesItFromSourceJoint() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(source.id, Vector3(0.4f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val handle = rig.boneHandles.single()
+        val draggedPosition = Vector3(0.8f, 0.8f, 0f)
+
+        assertTrue(session.moveBoneHandle(handle.id, draggedPosition))
+        val detached = session.snapshot()!!.boneHandles.single()
+        assertFalse(detached.followsSource)
+        assertEquals(draggedPosition, detached.position)
+
+        assertTrue(session.moveJoint(rig.rootJoint!!.id, Vector3(2f, 0f, 0f)))
+        val afterSourceMove = session.snapshot()!!.boneHandles.single()
+        assertFalse(afterSourceMove.followsSource)
+        assertEquals(draggedPosition, afterSourceMove.position)
+    }
+
+    @Test
+    fun followingBoneHandleKeepsItsOffsetWhenTheWholeRigIsRotatedAndTranslated() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "UpperArm")!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(source.id, Vector3(0.3f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.transformWorldPositions { position ->
+            Vector3(-position.y + 5f, position.x + 2f, position.z)
+        })
+
+        val updated = session.snapshot()!!
+        val movedSource = updated.joints.single { it.id == source.id }
+        val handle = updated.boneHandles.single()
+        assertTrue(handle.followsSource)
+        assertEquals(Vector3(4f, 2f, 0f), movedSource.position)
+        assertEquals(Vector3(4f, 2.3f, 0f), handle.position)
+        assertEquals(0f, handle.sourceOffset.x, 0.0001f)
+        assertEquals(0.3f, handle.sourceOffset.y, 0.0001f)
+        assertEquals(0f, handle.sourceOffset.z, 0.0001f)
     }
 
 }

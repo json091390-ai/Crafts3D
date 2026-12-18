@@ -240,4 +240,24 @@ class SceneProjectCodecManualRigTest {
         joints.getJSONObject(1).put("parentJointId", "missing-parent")
         assertNull(SceneProjectCodec.decode(root.toString()))
     }
+
+    @Test fun legacyBoneHandleDefaultsToFollowingWithDerivedOffset() {
+        val identity = ProjectIdentity.create("Legacy Bone Handle")
+        val mesh = SceneObject(name = "Character Mesh", type = SceneObjectType.CHARACTER, projectId = identity.id)
+        val base = ManualRig.create(Vector3())!!.appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(source.id, Vector3(0.4f, 1f, 0f))!!
+        val encoded = JSONObject(SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig))
+        val handles = encoded.getJSONObject("manualRig").getJSONArray("boneHandles")
+        handles.getJSONObject(0).remove("followsSource")
+        handles.getJSONObject(0).remove("sourceOffset")
+
+        val decoded = SceneProjectCodec.decode(encoded.toString())
+
+        assertNotNull(decoded)
+        val handle = decoded!!.manualRig!!.boneHandles.single()
+        assertTrue(handle.followsSource)
+        assertEquals(Vector3(0.4f, 0f, 0f), handle.sourceOffset)
+    }
+
 }

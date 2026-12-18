@@ -62,7 +62,11 @@ data class RigBoneHandle(
     val name: String = "Bone Handle",
     val sourceJointId: String,
     /** World-space control position; it may be offset from the mesh and source bone. */
-    val position: Vector3
+    val position: Vector3,
+    /** Follows the source joint until the user starts dragging this control. */
+    val followsSource: Boolean = false,
+    /** World-space offset from the source joint, retained while following. */
+    val sourceOffset: Vector3 = Vector3(0f, 0f, 0f)
 )
 
 data class ManualRig(
@@ -206,7 +210,18 @@ data class ManualRig(
         if (boneHandles.any { it.sourceJointId == source.id }) return null
         if (joints.any { it.id == id } || ikHandles.any { it.id == id } ||
             poleTargets.any { it.id == id } || boneHandles.any { it.id == id }) return null
-        val handle = RigBoneHandle(id, name.trim(), source.id, position)
+        val handle = RigBoneHandle(
+            id = id,
+            name = name.trim(),
+            sourceJointId = source.id,
+            position = position,
+            followsSource = true,
+            sourceOffset = Vector3(
+                position.x - source.position.x,
+                position.y - source.position.y,
+                position.z - source.position.z
+            )
+        )
         return copy(boneHandles = boneHandles + handle).takeIf { it.isValid() }
     }
 
@@ -216,7 +231,7 @@ data class ManualRig(
      */
     fun createBoneHandlesForJoints(
         sourceJointIds: Collection<String>,
-        offset: Float = 0.45f
+        offset: Float = 0.08f
     ): ManualRig? {
         val selectedIds = sourceJointIds.toList()
         if (selectedIds.isEmpty() || selectedIds.any { it.isBlank() } ||
@@ -234,15 +249,37 @@ data class ManualRig(
         var updated = this
         for (joint in selected) {
             val parent = joints.firstOrNull { it.id == joint.parentJointId } ?: return null
-            val dx = joint.position.x - parent.position.x
-            val dy = joint.position.y - parent.position.y
-            val dz = joint.position.z - parent.position.z
-            val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            val direction = Vector3(
+                joint.position.x - parent.position.x,
+                joint.position.y - parent.position.y,
+                joint.position.z - parent.position.z
+            )
+            val length = kotlin.math.sqrt(
+                direction.x * direction.x + direction.y * direction.y + direction.z * direction.z
+            )
             if (!length.isFinite() || length <= 0.000001f) return null
+            val axis = Vector3(direction.x / length, direction.y / length, direction.z / length)
+            // Place the handle beside the source bone, not beyond its endpoint.
+            // The offset scales with bone length and is capped for large world units.
+            val reference = if (kotlin.math.abs(axis.y) < 0.85f) {
+                Vector3(0f, 1f, 0f)
+            } else Vector3(1f, 0f, 0f)
+            val perpendicular = Vector3(
+                axis.y * reference.z - axis.z * reference.y,
+                axis.z * reference.x - axis.x * reference.z,
+                axis.x * reference.y - axis.y * reference.x
+            )
+            val perpendicularLength = kotlin.math.sqrt(
+                perpendicular.x * perpendicular.x +
+                    perpendicular.y * perpendicular.y +
+                    perpendicular.z * perpendicular.z
+            )
+            if (!perpendicularLength.isFinite() || perpendicularLength <= 1e-6f) return null
+            val distance = minOf(length * 0.12f, offset)
             val handlePosition = Vector3(
-                joint.position.x + dx / length * offset,
-                joint.position.y + dy / length * offset,
-                joint.position.z + dz / length * offset
+                joint.position.x + perpendicular.x / perpendicularLength * distance,
+                joint.position.y + perpendicular.y / perpendicularLength * distance,
+                joint.position.z + perpendicular.z / perpendicularLength * distance
             )
             updated = updated.createBoneHandleForJoint(
                 sourceJointId = joint.id,
@@ -393,7 +430,7 @@ object ManualRigValidator {
         ) return false
         if (rig.boneHandles.map { it.sourceJointId }.distinct().size != rig.boneHandles.size) return false
         if (rig.boneHandles.any {
-                it.name.isBlank() || !it.position.isFinite() ||
+                it.name.isBlank() || !it.position.isFinite() || !it.sourceOffset.isFinite() ||
                     it.sourceJointId !in byId || byId[it.sourceJointId]?.role == RigJointRole.ROOT
             }
         ) return false

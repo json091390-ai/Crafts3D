@@ -204,8 +204,94 @@ class ManualRigSolverTest {
 
         assertNotNull(result)
         assertFalse(result!!.reachedTarget)
-        assertEquals(2f, distance(result.rig.rootJoint!!.position, result.rig.joints.last().position), 0.0001f)
+        val solvedReach = distance(result.rig.rootJoint!!.position, result.rig.joints.last().position)
+        assertTrue("full extension must retain a small stability margin", solvedReach < 2f)
+        assertTrue(solvedReach > 1.98f)
         assertTrue(result.rig.isValid())
+    }
+
+    @Test
+    fun poleTargetControlsElbowBendPlaneWithoutChangingArmSegmentLengths() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Elbow")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Wrist")!!
+        val elbow = base.joints.single { it.name == "Elbow" }
+        val wrist = base.joints.single { it.name == "Wrist" }
+        val rig = base.copy(poleTargets = listOf(
+            RigPoleTarget(targetJointId = wrist.id, position = Vector3(1f, 0f, 0f))
+        ))
+
+        val result = ManualRigSolver.solveToTarget(rig, wrist.id, Vector3(1f, 1f, 0f))
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        val solvedRoot = solved.rootJoint!!.position
+        val solvedElbow = solved.joints.single { it.id == elbow.id }.position
+        val solvedWrist = solved.joints.single { it.id == wrist.id }.position
+        assertTrue("elbow should bend toward the pole side", solvedElbow.x > 0.5f)
+        assertEquals(1f, distance(solvedRoot, solvedElbow), 0.0001f)
+        assertEquals(1f, distance(solvedElbow, solvedWrist), 0.0001f)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
+    fun independentHandHandleSolvesUnlockedBip001StyleArmWithoutMovingTorsoOrOppositeBranch() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val spineRig = root.appendJoint(Vector3(0f, 1f, 0f), "Bip001 Spine")!!
+        val spine = spineRig.joints.single { it.name == "Bip001 Spine" }
+        val chestRig = spineRig.appendJoint(Vector3(0f, 2f, 0f), "Bip001 Spine2")!!
+        val chest = chestRig.joints.single { it.name == "Bip001 Spine2" }
+        val neckRig = chestRig.appendJointTo(chest.id, Vector3(0f, 3f, 0f), "Bip001 Neck")!!
+        val neck = neckRig.joints.single { it.name == "Bip001 Neck" }
+        val oppositeArmRig = neckRig.appendJointTo(chest.id, Vector3(1f, 2f, 0f), "Bip001 R UpperArm")!!
+        val oppositeArm = oppositeArmRig.joints.single { it.name == "Bip001 R UpperArm" }
+        val clavicleRig = oppositeArmRig.appendJointTo(chest.id, Vector3(-1f, 2f, 0f), "Bip001 L Clavicle")!!
+        val clavicle = clavicleRig.joints.single { it.name == "Bip001 L Clavicle" }
+        val upperArmRig = clavicleRig.appendJointTo(clavicle.id, Vector3(-2f, 2f, 0f), "Bip001 L UpperArm")!!
+        val upperArm = upperArmRig.joints.single { it.name == "Bip001 L UpperArm" }
+        val forearmRig = upperArmRig.appendJointTo(upperArm.id, Vector3(-3f, 2f, 0f), "Bip001 L Forearm")!!
+        val forearm = forearmRig.joints.single { it.name == "Bip001 L Forearm" }
+        val handRig = forearmRig.appendJointTo(forearm.id, Vector3(-4f, 2f, 0f), "Bip001 L Hand")!!
+        val hand = handRig.joints.single { it.name == "Bip001 L Hand" }
+        val original = handRig.joints.associate { it.id to it.position }
+        val lengths = listOf(
+            distance(chest.position, clavicle.position),
+            distance(clavicle.position, upperArm.position),
+            distance(upperArm.position, forearm.position),
+            distance(forearm.position, hand.position)
+        )
+        val withHandle = handRig.createBoneHandleForJoint(
+            hand.id, hand.position, "Bip001LHand_12HandleBone"
+        )!!
+        val withPole = withHandle.copy(poleTargets = listOf(
+            RigPoleTarget(targetJointId = hand.id, position = Vector3(-3f, 3f, 0f))
+        ))
+
+        // Only the root is locked by default. The clavicle, upper arm, forearm,
+        // and hand remain unlocked, matching the user's no-lock reproduction.
+        assertTrue(withPole.joints.single { it.id == upperArm.id }.locked.not())
+        assertTrue(withPole.joints.single { it.id == forearm.id }.locked.not())
+        val result = ManualRigSolver.solveToTarget(
+            withPole, hand.id, Vector3(-3.4f, 2.8f, 0f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        for (fixed in listOf(spine, chest, neck, oppositeArm)) {
+            assertEquals(original.getValue(fixed.id), solved.joints.single { it.id == fixed.id }.position)
+        }
+        assertTrue(distance(original.getValue(upperArm.id), solved.joints.single { it.id == upperArm.id }.position) > 0.0001f)
+        assertTrue(distance(original.getValue(forearm.id), solved.joints.single { it.id == forearm.id }.position) > 0.0001f)
+        val solvedClavicle = solved.joints.single { it.id == clavicle.id }.position
+        val solvedUpperArm = solved.joints.single { it.id == upperArm.id }.position
+        val solvedForearm = solved.joints.single { it.id == forearm.id }.position
+        val solvedHand = solved.joints.single { it.id == hand.id }.position
+        assertEquals(lengths[0], distance(chest.position, solvedClavicle), 0.0001f)
+        assertEquals(lengths[1], distance(solvedClavicle, solvedUpperArm), 0.0001f)
+        assertEquals(lengths[2], distance(solvedUpperArm, solvedForearm), 0.0001f)
+        assertEquals(lengths[3], distance(solvedForearm, solvedHand), 0.0001f)
+        assertTrue("hand should approach the requested target", distance(solvedHand, Vector3(-3.4f, 2.8f, 0f)) < 0.01f)
+        assertTrue(solved.isValid())
     }
 
     @Test
