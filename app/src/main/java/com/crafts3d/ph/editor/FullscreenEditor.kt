@@ -581,15 +581,17 @@ class FullscreenEditor(
                                     hit.y + drag.grabOffset.y,
                                     hit.z + drag.grabOffset.z
                                 )
+                                val solveImmediately = manualRigIkMode && manualRigRealtimeUpdate
                                 val moved = if (drag.isBoneHandle) {
-                                    moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                    if (solveImmediately) moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                    else manualRigSession.moveBoneHandleControl(drag.handleId, targetPosition)
                                 } else {
                                     manualRigSession.moveIkHandle(drag.handleId, targetPosition)
                                 }
                                 if (moved) {
                                     val liveRig = manualRigSession.snapshot()
                                     if (drag.isBoneHandle && liveRig != null) {
-                                        applyManualRigSkinning(liveRig)
+                                        if (solveImmediately) applyManualRigSkinning(liveRig)
                                         renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
                                         glView.requestRender()
                                     } else {
