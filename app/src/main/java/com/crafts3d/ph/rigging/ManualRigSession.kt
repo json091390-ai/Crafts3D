@@ -599,7 +599,8 @@ class ManualRigSession {
         jointId: String,
         position: com.crafts3d.ph.scene.Vector3,
         rotation: com.crafts3d.ph.scene.Vector3,
-        scale: com.crafts3d.ph.scene.Vector3
+        scale: com.crafts3d.ph.scene.Vector3,
+        allowLockedControl: Boolean = false
     ): Boolean {
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite() ||
             !rotation.x.isFinite() || !rotation.y.isFinite() || !rotation.z.isFinite() ||
@@ -612,14 +613,14 @@ class ManualRigSession {
             val selected = rig.joints.firstOrNull { it.id == jointId } ?: return false
             // Root locking keeps its established anchored-root semantics; a locked
             // child Bone cannot be directly edited through the Transform Inspector.
-            if (selected.locked && selected.role != RigJointRole.ROOT) return false
+            if (selected.locked && selected.role != RigJointRole.ROOT && !allowLockedControl) return false
             val byParent = rig.joints.groupBy { it.parentJointId }
             val descendants = linkedSetOf<String>()
             fun collect(parentId: String) {
                 byParent[parentId].orEmpty().forEach { child ->
                     // A locked child is a hard branch boundary. Neither it nor
                     // anything below it may be carried by its parent's transform.
-                    if (!child.locked && descendants.add(child.id)) collect(child.id)
+                    if ((allowLockedControl || !child.locked) && descendants.add(child.id)) collect(child.id)
                 }
             }
             collect(jointId)
@@ -818,7 +819,6 @@ class ManualRigSession {
         val rig = snapshot() ?: return false
         val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
         val source = rig.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
-        if (source.locked && source.role != RigJointRole.ROOT) return false
         if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite() ||
             !scale.x.isFinite() || !scale.y.isFinite() || !scale.z.isFinite() ||
             kotlin.math.abs(scale.x) < 0.000001f || kotlin.math.abs(scale.y) < 0.000001f ||
@@ -828,7 +828,7 @@ class ManualRigSession {
         val latestSource = latest.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
         val nextRotation = rotation ?: latestSource.rotation
         return if (nextRotation != latestSource.rotation || scale != latestSource.scale) {
-            setJointTransform(latestSource.id, latestSource.position, nextRotation, scale)
+            setJointTransform(latestSource.id, latestSource.position, nextRotation, scale, allowLockedControl = true)
         } else true
     }
 
@@ -839,13 +839,13 @@ class ManualRigSession {
         val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
         val source = rig.joints.firstOrNull { it.id == handle.sourceJointId } ?: return false
         val length = kotlin.math.sqrt(axisX * axisX + axisY * axisY + axisZ * axisZ)
-        if (length <= 0.000001f || (source.locked && source.role != RigJointRole.ROOT)) return false
+        if (length <= 0.000001f) return false
         val rotation = com.crafts3d.ph.scene.Vector3(
             source.rotation.x + axisX / length * degrees,
             source.rotation.y + axisY / length * degrees,
             source.rotation.z + axisZ / length * degrees
         )
-        return setJointTransform(source.id, source.position, rotation, source.scale)
+        return setJointTransform(source.id, source.position, rotation, source.scale, allowLockedControl = true)
     }
 
     /**
@@ -858,7 +858,9 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val handle = rig.boneHandles.firstOrNull { it.id == handleId } ?: return false
-            val solved = ManualRigSolver.solveToTarget(rig, handle.sourceJointId, position)?.rig
+            val solved = ManualRigSolver.solveToTarget(
+                rig, handle.sourceJointId, position, ignoreLocksForControl = true
+            )?.rig
                 ?: return false
             val updated = solved.copy(
                 boneHandles = solved.boneHandles.map { current ->
