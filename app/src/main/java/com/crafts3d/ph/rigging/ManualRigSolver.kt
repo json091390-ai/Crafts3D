@@ -17,6 +17,52 @@ object ManualRigSolver {
     }
 
     /**
+     * Places a new pole control on the limb's authored bend side. The bend plane
+     * comes from the actual rest-pose joint positions; a straight bind pose falls
+     * back to the bend joint's transformed local basis. This avoids assuming that
+     * every character faces world +Z.
+     */
+    fun suggestPoleTargetPosition(
+        rig: ManualRig,
+        targetJointId: String,
+        distanceScale: Float = 0.65f
+    ): Vector3? {
+        if (!rig.isValid() || !distanceScale.isFinite() || distanceScale <= 0f) return null
+        val byId = rig.joints.associateBy { it.id }
+        val endpoint = byId[targetJointId]?.takeIf { it.role == RigJointRole.END } ?: return null
+        val chain = mutableListOf<RigJoint>()
+        var current: RigJoint? = endpoint
+        while (current != null) {
+            chain.add(current)
+            current = current.parentJointId?.let(byId::get)
+        }
+        chain.reverse()
+        if (chain.size < 3 || chain.first().role != RigJointRole.ROOT) return null
+
+        val bendIndex = findBendJointIndex(chain)
+        val proximal = chain[bendIndex - 1]
+        val bend = chain[bendIndex]
+        val distal = chain[bendIndex + 1]
+        val restRoot = bindWorldPosition(proximal) ?: proximal.position
+        val restBend = bindWorldPosition(bend) ?: bend.position
+        val restEnd = bindWorldPosition(distal) ?: distal.position
+        val restAxis = normalized(subtract(restEnd, restRoot)) ?: return null
+        val bendOffset = subtract(restBend, restRoot)
+        val bendProjection = subtract(bendOffset, scale(restAxis, dot(bendOffset, restAxis)))
+        val bendDirection = normalized(bendProjection)
+            ?: preferredBindForward(restAxis, bend.bindWorldMatrix)
+            ?: return null
+        val firstLength = distance(restRoot, restBend)
+        val secondLength = distance(restBend, restEnd)
+        if (!firstLength.isFinite() || !secondLength.isFinite() ||
+            firstLength <= 1e-6f || secondLength <= 1e-6f
+        ) return null
+        val offset = maxOf(0.2f, (firstLength + secondLength) * 0.5f * distanceScale)
+        return add(restBend, scale(bendDirection, offset))
+            .takeIf { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }
+    }
+
+    /**
      * Solves the root-to-joint chain toward an arbitrary world-space target.
      * Used by independent Bone Handles without creating or conflating an IK Handle.
      * The selected ancestry chain is solved while movable sibling branches inherit the
