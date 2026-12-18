@@ -9,6 +9,8 @@ package com.crafts3d.ph.rigging
 class ManualRigSession {
     private val lock = Any()
     private var activeRig: ManualRig? = null
+    /** Immutable starting pose for the currently active rig identity. */
+    private var restPoseRig: ManualRig? = null
     private var selectedControlId: String? = null
     private val selectedJointIds = linkedSetOf<String>()
     private val listeners = linkedSetOf<() -> Unit>()
@@ -36,6 +38,38 @@ class ManualRigSession {
 
     fun selectedId(): String? = synchronized(lock) { selectedControlId }
 
+    /**
+     * Re-captures the current rig as its rest pose. Call after importing or loading
+     * a project; normal solver updates never overwrite this snapshot.
+     */
+    fun captureRestPose(): Boolean {
+        val captured = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (!rig.isValid()) return false
+            restPoseRig = rig
+            true
+        }
+        return captured
+    }
+
+    /** Restores the captured pose while retaining the rig identity and valid selection. */
+    fun resetToRestPose(): Boolean {
+        val changed = synchronized(lock) {
+            val rest = restPoseRig ?: return false
+            val current = activeRig ?: return false
+            if (current.id != rest.id || !rest.isValid()) return false
+            activeRig = rest
+            if (!containsControl(rest, selectedControlId)) selectedControlId = null
+            selectedJointIds.retainAll(rest.joints.map { it.id }.toSet())
+            if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
+                selectedControlId = selectedJointIds.last()
+            }
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Current multi-selection of Bones, including independent Root Bones, in stable selection order. */
     fun selectedJointIds(): List<String> = synchronized(lock) { selectedJointIds.toList() }
 
@@ -61,9 +95,11 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             activeRig = rig
             if (rig == null) {
+                restPoseRig = null
                 selectedControlId = null
                 selectedJointIds.clear()
             } else {
+                if (restPoseRig?.id != rig.id) restPoseRig = rig
                 selectedJointIds.retainAll(rig.joints.map { it.id }.toSet())
                 if (!containsControl(rig, selectedControlId)) selectedControlId = null
                 if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
