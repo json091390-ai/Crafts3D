@@ -773,6 +773,23 @@ class FullscreenEditor(
                 }
                 accepted
             },
+            onJointConstraintsChanged = { constraints ->
+                val rig = manualRigSession.snapshot()
+                val selectedJointId = manualRigSession.selectedId()
+                val selectedJoint = rig?.joints?.firstOrNull { it.id == selectedJointId }
+                val applied = selectedJoint != null &&
+                    manualRigSession.setJointConstraints(selectedJoint.id, constraints)
+                if (applied) {
+                    val updatedRig = manualRigSession.snapshot()
+                    if (updatedRig != null) {
+                        renderer.setManualRigOverlay(updatedRig, manualRigSession.selectedId())
+                        refreshManualRigTransformInspector(updatedRig)
+                        glView.requestRender()
+                    }
+                    Toast.makeText(context, "Joint limits updated", Toast.LENGTH_SHORT).show()
+                }
+                applied
+            },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
                     val restRig = manualRigSession.snapshot()
