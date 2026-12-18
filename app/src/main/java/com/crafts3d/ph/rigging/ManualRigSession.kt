@@ -592,12 +592,7 @@ class ManualRigSession {
                     }
                 } else joint
             }
-            if (remaining.isEmpty()) {
-                activeRig = null
-                selectedControlId = null
-                selectedJointIds.clear()
-                return@synchronized true
-            }
+            if (remaining.isEmpty()) return false
             val parentIds = remaining.mapNotNull { it.parentJointId }.toSet()
             val updatedJoints = remaining.map { joint ->
                 when {
@@ -730,7 +725,7 @@ class ManualRigSession {
             )
             if (!updated.isValid()) return false
             activeRig = updated
-            if (selectedControlId in removed) selectedControlId = null
+            if (selectedControlId?.let { it in removed } == true) selectedControlId = null
             selectedJointIds.removeAll(removed)
             if (selectedControlId == null && selectedJointIds.isNotEmpty()) {
                 selectedControlId = selectedJointIds.last()
