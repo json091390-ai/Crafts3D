@@ -5,8 +5,17 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.json.JSONObject
+import com.crafts3d.ph.scene.Vector3
+import kotlin.math.sqrt
 
 class ImportedGltfManualRigAdapterTest {
+    private fun distance(a: Vector3, b: Vector3): Float {
+        val x = a.x - b.x
+        val y = a.y - b.y
+        val z = a.z - b.z
+        return sqrt(x * x + y * y + z * z)
+    }
+
     private fun structure(): ImportedGltfRigStructure {
         val wrapper = JSONObject().put("format", "crafts3d-gltf-rig-v1").put(
             "gltf",
