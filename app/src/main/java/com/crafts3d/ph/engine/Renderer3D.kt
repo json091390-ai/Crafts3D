@@ -2009,6 +2009,13 @@ class Renderer3D(
         val selectedJoint = rig.joints.firstOrNull { it.id == selectedRigJointId }
         val selectedHandle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
         val selectedPosition = selectedHandle?.position ?: selectedJoint?.position ?: return null
+        // A Bone Handle inherits the orientation of its source joint. A selected
+        // Bone uses its own world-space editable rotation for local-axis picking.
+        val gizmoRotation = selectedJoint?.rotation
+            ?: selectedHandle?.sourceJointId?.let { sourceId ->
+                rig.joints.firstOrNull { it.id == sourceId }?.rotation
+            }
+            ?: com.crafts3d.ph.scene.Vector3()
         // Scale is not a valid operation for Bones or Bone Handles.
         val mode = if (transformMode == TransformMode.SELECT || transformMode == TransformMode.SCALE)
             TransformMode.MOVE else transformMode
@@ -2018,6 +2025,7 @@ class Renderer3D(
             screenX, screenY, selectedPosition,
             rotationMode = rotate,
             scaleMode = scale,
+            objectRotation = gizmoRotation,
             globalAxis = globalAxis,
             gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
             includeOtherHandles = rotate
@@ -2084,6 +2092,16 @@ class Renderer3D(
         val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, position.x, position.y, position.z)
+        // Match the hit-tested local axes: a Bone Handle follows its source Bone.
+        val gizmoRotation = joint?.rotation
+            ?: handle?.sourceJointId?.let { sourceId ->
+                rig.joints.firstOrNull { it.id == sourceId }?.rotation
+            }
+        if (!globalAxis && gizmoRotation != null) {
+            Matrix.rotateM(model, 0, gizmoRotation.x, 1f, 0f, 0f)
+            Matrix.rotateM(model, 0, gizmoRotation.y, 0f, 1f, 0f)
+            Matrix.rotateM(model, 0, gizmoRotation.z, 0f, 0f, 1f)
+        }
         Matrix.scaleM(model, 0, scale, scale, scale)
         setMvp(model)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
