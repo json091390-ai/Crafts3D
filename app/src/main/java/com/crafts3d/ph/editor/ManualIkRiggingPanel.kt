@@ -1,14 +1,19 @@
 package com.crafts3d.ph.editor
 
+import android.app.AlertDialog
 import android.content.Context
+import android.text.InputType
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.crafts3d.ph.rigging.RigJointConstraints
+import com.crafts3d.ph.scene.Vector3
 
 /**
  * Compact, task-oriented Manual IK workspace.
@@ -30,7 +35,9 @@ class ManualIkRiggingPanel(
     private val onAddBones: () -> Unit = {},
     private val onOpenHierarchy: () -> Unit = {},
     private val onLiveMirrorChanged: (Boolean) -> Boolean = { true },
-    private val onJointConstraintsChanged: (RigJointConstraints) -> Boolean = { false }
+    private val onJointConstraintsChanged: (RigJointConstraints) -> Boolean = { false },
+    private val onGetJointConstraints: () -> RigJointConstraints? = { null },
+    private val onOpenTransformInspector: () -> Unit = {}
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -128,6 +135,9 @@ class ManualIkRiggingPanel(
             topMargin = dp(7)
         })
         info("Select a Shape/Object and tap to create its Root Bone. Select any Bone, tap ADD / PLACE BONE, then tap the 3D viewport to position its child. Select a different Bone to create branches.")
+        body.addView(actionButton("✣  BONE TRANSFORM", "Open the Transform Inspector for the selected Bone") {
+            onOpenTransformInspector()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
         body.addView(actionButton("☷  BONE HIERARCHY", "Open the Bone Hierarchy Manager") { onOpenHierarchy() },
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
         heading("RIG SAFETY")
@@ -185,7 +195,90 @@ class ManualIkRiggingPanel(
             reportConstraint("Ball ±90°", RigJointConstraints.ballJoint())
         }, weightParams())
         body.addView(limits)
-        info("Limits apply to the selected Bone's Transform Inspector rotation. Locked axes retain their current angle.")
+        body.addView(actionButton("CUSTOM LIMITS + AXIS LOCKS", "Set custom per-axis rotation ranges and lock selected joint axes") {
+            showCustomJointLimitsDialog()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
+        info("Position, rotation, and scale are edited in BONE TRANSFORM. Custom limits and axis locks constrain the selected Bone's rotation.")
+    }
+
+    private fun showCustomJointLimitsDialog() {
+        val current = onGetJointConstraints()
+        if (current == null) {
+            info("Select a Bone first to edit its joint limits.")
+            return
+        }
+        val form = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(4))
+        }
+        val minimum = mutableListOf<EditText>()
+        val maximum = mutableListOf<EditText>()
+        val locks = mutableListOf<CheckBox>()
+        val axes = listOf(
+            Triple("X", current.minimumDegrees.x, current.maximumDegrees.x) to current.lockX,
+            Triple("Y", current.minimumDegrees.y, current.maximumDegrees.y) to current.lockY,
+            Triple("Z", current.minimumDegrees.z, current.maximumDegrees.z) to current.lockZ
+        )
+        axes.forEach { (range, locked) ->
+            val line = row().apply { setPadding(0, dp(3), 0, dp(3)) }
+            line.addView(label(range.first, 11f, true, Color.WHITE),
+                LinearLayout.LayoutParams(dp(22), dp(42)))
+            fun numberField(value: Float, hint: String): EditText =
+                EditText(context).apply {
+                    setText(value.toString())
+                    this.hint = hint
+                    textSize = 12f
+                    setSingleLine(true)
+                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or
+                        InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    setPadding(dp(5), 0, dp(5), 0)
+                }
+            val minField = numberField(range.second, "Min")
+            val maxField = numberField(range.third, "Max")
+            minimum += minField
+            maximum += maxField
+            line.addView(minField, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                marginEnd = dp(4)
+            })
+            line.addView(maxField, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                marginEnd = dp(4)
+            })
+            val lock = CheckBox(context).apply {
+                text = "Lock"
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                isChecked = locked
+                minWidth = dp(48)
+            }
+            locks += lock
+            line.addView(lock, LinearLayout.LayoutParams(dp(58), dp(42)))
+            form.addView(line)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Custom Joint Limits")
+            .setMessage("Rotation limits in degrees. Lock freezes that axis at its current angle.")
+            .setView(form)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("APPLY") { _, _ ->
+                val minValues = minimum.map { it.text.toString().toFloatOrNull() ?: Float.NaN }
+                val maxValues = maximum.map { it.text.toString().toFloatOrNull() ?: Float.NaN }
+                val constraints = RigJointConstraints(
+                    enabled = true,
+                    minimumDegrees = Vector3(minValues[0], minValues[1], minValues[2]),
+                    maximumDegrees = Vector3(maxValues[0], maxValues[1], maxValues[2]),
+                    lockX = locks[0].isChecked,
+                    lockY = locks[1].isChecked,
+                    lockZ = locks[2].isChecked
+                )
+                if (!constraints.isValid()) {
+                    info("Invalid limits. Each minimum must be less than or equal to its maximum.")
+                } else if (onJointConstraintsChanged(constraints)) {
+                    info("Custom joint limits and axis locks applied.")
+                } else {
+                    info("Select a valid Bone before applying joint limits.")
+                }
+            }
+            .show()
     }
 
     private fun reportConstraint(label: String, constraints: RigJointConstraints) {
