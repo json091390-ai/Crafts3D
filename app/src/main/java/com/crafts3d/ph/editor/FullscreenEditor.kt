@@ -145,6 +145,7 @@ class FullscreenEditor(
     private data class RigHandleDrag(
         val handleId: String,
         val isBoneHandle: Boolean = false,
+        val isPoleTarget: Boolean = false,
         val planePoint: com.crafts3d.ph.scene.Vector3,
         val planeNormal: com.crafts3d.ph.scene.Vector3,
         val grabOffset: com.crafts3d.ph.scene.Vector3
@@ -457,7 +458,8 @@ class FullscreenEditor(
                                     refreshManualRigTransformInspector(liveRigForHandle)
                                     val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
                                     val boneHandle = liveRigForHandle?.boneHandles?.firstOrNull { it.id == rigHitId }
-                                    val controlPosition = handle?.position ?: boneHandle?.position
+                                    val poleTarget = liveRigForHandle?.poleTargets?.firstOrNull { it.id == rigHitId }
+                                    val controlPosition = handle?.position ?: boneHandle?.position ?: poleTarget?.position
                                     if (controlPosition != null) {
                                         val state = camera.snapshot()
                                         val yaw = Math.toRadians(state.yaw.toDouble())
@@ -474,6 +476,7 @@ class FullscreenEditor(
                                         rigHandleDrag = RigHandleDrag(
                                             handleId = rigHitId,
                                             isBoneHandle = boneHandle != null,
+                                            isPoleTarget = poleTarget != null,
                                             planePoint = controlPosition,
                                             planeNormal = normal,
                                             grabOffset = com.crafts3d.ph.scene.Vector3(
@@ -582,17 +585,31 @@ class FullscreenEditor(
                                     hit.z + drag.grabOffset.z
                                 )
                                 val solveImmediately = manualRigIkMode && manualRigRealtimeUpdate
-                                val moved = if (drag.isBoneHandle) {
-                                    if (solveImmediately) moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
-                                    else manualRigSession.moveBoneHandleControl(drag.handleId, targetPosition)
-                                } else {
-                                    manualRigSession.moveIkHandle(drag.handleId, targetPosition)
+                                val moved = when {
+                                    drag.isPoleTarget -> manualRigSession.movePoleTarget(drag.handleId, targetPosition)
+                                    drag.isBoneHandle -> {
+                                        if (solveImmediately) moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                        else manualRigSession.moveBoneHandleControl(drag.handleId, targetPosition)
+                                    }
+                                    else -> manualRigSession.moveIkHandle(drag.handleId, targetPosition)
                                 }
                                 if (moved) {
                                     val liveRig = manualRigSession.snapshot()
-                                    if (drag.isBoneHandle && liveRig != null) {
-                                        if (solveImmediately) applyManualRigSkinning(liveRig)
-                                        renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
+                                    if ((drag.isBoneHandle || drag.isPoleTarget) && liveRig != null) {
+                                        val pole = if (drag.isPoleTarget) liveRig.poleTargets.firstOrNull { it.id == drag.handleId } else null
+                                        val targetHandle = if (pole != null) liveRig.ikHandles.lastOrNull {
+                                            it.targetJointId == pole.targetJointId
+                                        } else null
+                                        val liveSolve = if (solveImmediately && pole != null && targetHandle != null) {
+                                            ManualRigSolver.solve(liveRig, targetHandle.id)
+                                        } else null
+                                        if (liveSolve != null) {
+                                            manualRigSession.setRig(liveSolve.rig)
+                                            applyManualRigSkinning(liveSolve.rig)
+                                        } else if (drag.isBoneHandle && solveImmediately) {
+                                            applyManualRigSkinning(liveRig)
+                                        }
+                                        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
                                         glView.requestRender()
                                     } else {
                                         // Existing IK Handle continues to drive the IK solver.
