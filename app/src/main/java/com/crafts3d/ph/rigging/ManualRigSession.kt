@@ -1008,6 +1008,27 @@ class ManualRigSession {
      * around the selected joint while the selected joint stores its own editable values.
      */
     /** Update one Bone's constraint profile and immediately normalize its current rotation. */
+    /** Update one Bone position-limit profile and normalize its current position. */
+    fun setJointPositionConstraints(jointId: String, constraints: RigJointPositionConstraints): Boolean {
+        if (!constraints.isValid()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val joint = rig.joints.firstOrNull { it.id == jointId } ?: return false
+            val normalizedPosition = constraints.clamp(joint.position, joint.position)
+            val updated = rig.copy(joints = rig.joints.map {
+                if (it.id == jointId) it.copy(
+                    positionConstraints = constraints,
+                    position = normalizedPosition
+                ) else it
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     fun setJointConstraints(jointId: String, constraints: RigJointConstraints): Boolean {
         if (!constraints.isValid()) return false
         val changed = synchronized(lock) {
