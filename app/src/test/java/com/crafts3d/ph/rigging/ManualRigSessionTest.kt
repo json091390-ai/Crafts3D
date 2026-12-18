@@ -1268,4 +1268,55 @@ class ManualRigSessionTest {
         assertTrue(updated.constraints.isValid())
     }
 
+    @Test
+    fun poseModeKeepsRestSnapshotAndSelectedBoneResetIsUndoable() {
+        val initial = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Forearm")!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(initial))
+        val upperArm = initial.joints.single { it.name == "Upper Arm" }
+        val forearm = initial.joints.single { it.name == "Forearm" }
+
+        assertTrue(session.setPoseMode(true))
+        assertTrue(session.isPoseMode())
+        assertTrue(session.setJointTransform(
+            upperArm.id, Vector3(0f, 1f, 0f), Vector3(0f, 0f, 45f), Vector3(1f, 1f, 1f)
+        ))
+        val posed = session.snapshot()!!
+        assertEquals(Vector3(0f, 0f, 45f), posed.joints.single { it.id == upperArm.id }.rotation)
+        assertTrue(posed.joints.single { it.id == forearm.id }.position != forearm.position)
+
+        assertTrue(session.resetSelectedJointToRestPose(upperArm.id))
+        val reset = session.snapshot()!!
+        assertEquals(upperArm.rotation, reset.joints.single { it.id == upperArm.id }.rotation)
+        assertEquals(forearm.position, reset.joints.single { it.id == forearm.id }.position)
+        assertTrue(session.isPoseMode())
+
+        assertTrue(session.undoEdit())
+        assertEquals(Vector3(0f, 0f, 45f), session.snapshot()!!.joints.single { it.id == upperArm.id }.rotation)
+        assertTrue(session.redoEdit())
+        assertEquals(upperArm.rotation, session.snapshot()!!.joints.single { it.id == upperArm.id }.rotation)
+        assertTrue(session.snapshot()!!.isValid())
+    }
+
+    @Test
+    fun switchingOutOfPoseModePreservesCurrentPoseAndRigIdentityChangeReturnsToEditMode() {
+        val first = ManualRig.create(Vector3())!!.appendJoint(Vector3(0f, 1f, 0f), "Bone")!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(first))
+        assertTrue(session.setPoseMode(true))
+        val bone = first.joints.single { it.name == "Bone" }
+        assertTrue(session.setJointTransform(
+            bone.id, bone.position, Vector3(0f, 0f, 30f), bone.scale
+        ))
+        assertTrue(session.setPoseMode(false))
+        assertFalse(session.isPoseMode())
+        assertEquals(Vector3(0f, 0f, 30f), session.snapshot()!!.joints.single { it.id == bone.id }.rotation)
+
+        val second = ManualRig.create(Vector3(2f, 0f, 0f))!!
+        assertTrue(session.setRig(second))
+        assertFalse(session.isPoseMode())
+    }
+
 }
