@@ -283,7 +283,10 @@ listOf("X", "Y", "Z").forEach { axis ->
     }, weightParams())
 }
 body.addView(positionLocks)
-info("Position axis locks prevent direct Bone translation on the selected world axis.")
+        body.addView(actionButton("CUSTOM POSITION LIMITS", "Set minimum and maximum world-space position for the selected Bone") {
+            showCustomPositionLimitsDialog()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { topMargin = dp(5) })
+        info("Position limits are enforced by direct Bone movement and the Manual IK solver.")
     }
 
     private fun showRigHealthCheck() {
@@ -399,6 +402,100 @@ info("Position axis locks prevent direct Bone translation on the selected world 
                     info("Custom joint limits and axis locks applied.")
                 } else {
                     info("Select a valid Bone before applying joint limits.")
+                }
+            }
+            .show()
+    }
+
+    private fun showCustomPositionLimitsDialog() {
+        val current = onGetPositionConstraints()
+        if (current == null) {
+            info("Select a Bone first to edit its position limits.")
+            return
+        }
+        val form = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(4))
+        }
+        val enabled = CheckBox(context).apply {
+            text = "Enable position limits"
+            setTextColor(Color.WHITE)
+            isChecked = current.enabled
+        }
+        form.addView(enabled)
+        val minimum = mutableListOf<EditText>()
+        val maximum = mutableListOf<EditText>()
+        val locks = mutableListOf<CheckBox>()
+        val axes = listOf(
+            Triple("X", current.minimum.x, current.maximum.x) to current.lockX,
+            Triple("Y", current.minimum.y, current.maximum.y) to current.lockY,
+            Triple("Z", current.minimum.z, current.maximum.z) to current.lockZ
+        )
+        axes.forEach { (range, locked) ->
+            val line = row().apply { setPadding(0, dp(3), 0, dp(3)) }
+            line.addView(label(range.first, 11f, true, Color.WHITE),
+                LinearLayout.LayoutParams(dp(22), dp(42)))
+            fun numberField(value: Float, hint: String): EditText =
+                EditText(context).apply {
+                    setText(value.toString())
+                    this.hint = hint
+                    textSize = 12f
+                    setSingleLine(true)
+                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or
+                        InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    setPadding(dp(5), 0, dp(5), 0)
+                }
+            val minField = numberField(range.second, "Min")
+            val maxField = numberField(range.third, "Max")
+            minimum += minField
+            maximum += maxField
+            line.addView(minField, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                marginEnd = dp(4)
+            })
+            line.addView(maxField, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+                marginEnd = dp(4)
+            })
+            val lock = CheckBox(context).apply {
+                text = "Lock"
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                isChecked = locked
+                minWidth = dp(48)
+            }
+            locks += lock
+            line.addView(lock, LinearLayout.LayoutParams(dp(58), dp(42)))
+            form.addView(line)
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Custom Position Limits")
+            .setMessage("World-space position ranges. Lock freezes an axis at its current position.")
+            .setView(form)
+            .setNegativeButton("CANCEL", null)
+            .setNeutralButton("DISABLE") { _, _ ->
+                val unrestricted = RigJointPositionConstraints.unrestricted()
+                if (onPositionConstraintsChanged(unrestricted)) {
+                    info("Position limits disabled for the selected Bone.")
+                } else {
+                    info("Could not update position limits. Check the selected Bone and Edit Mode.")
+                }
+            }
+            .setPositiveButton("APPLY") { _, _ ->
+                val minValues = minimum.map { it.text.toString().toFloatOrNull() ?: Float.NaN }
+                val maxValues = maximum.map { it.text.toString().toFloatOrNull() ?: Float.NaN }
+                val constraints = RigJointPositionConstraints(
+                    enabled = enabled.isChecked,
+                    minimum = Vector3(minValues[0], minValues[1], minValues[2]),
+                    maximum = Vector3(maxValues[0], maxValues[1], maxValues[2]),
+                    lockX = locks[0].isChecked,
+                    lockY = locks[1].isChecked,
+                    lockZ = locks[2].isChecked
+                )
+                if (!constraints.isValid()) {
+                    info("Invalid position limits. Each minimum must be less than or equal to its maximum.")
+                } else if (onPositionConstraintsChanged(constraints)) {
+                    info("Custom position limits applied to the selected Bone.")
+                } else {
+                    info("Could not update position limits. Check the selected Bone and Edit Mode.")
                 }
             }
             .show()
