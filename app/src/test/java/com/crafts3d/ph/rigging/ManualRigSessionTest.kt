@@ -812,4 +812,37 @@ class ManualRigSessionTest {
         assertEquals(0f, handle.sourceOffset.z, 0.0001f)
     }
 
+    @Test
+    fun rotatingBoneHandleUsesHandleIdAndRotatesOnlyItsDescendantBranch() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Forearm")!!
+        val root = base.rootJoint!!
+        val source = base.joints.single { it.name == "Upper Arm" }
+        val forearm = base.joints.single { it.name == "Forearm" }
+        val rig = base.createBoneHandleForJoint(
+            source.id, Vector3(0.35f, 1f, 0f), "Upper Arm Handle"
+        )!!
+        val handle = rig.boneHandles.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.rotateBoneHandle(handle.id, 0f, 0f, 1f, 90f))
+
+        val updated = session.snapshot()!!
+        val updatedRoot = updated.joints.single { it.id == root.id }
+        val updatedSource = updated.joints.single { it.id == source.id }
+        val updatedForearm = updated.joints.single { it.id == forearm.id }
+        assertEquals(root.position, updatedRoot.position)
+        assertEquals(source.position, updatedSource.position)
+        assertEquals(-1f, updatedForearm.position.x, 0.0001f)
+        assertEquals(1f, updatedForearm.position.y, 0.0001f)
+        assertEquals(1f, kotlin.math.hypot(
+            updatedForearm.position.x - updatedSource.position.x,
+            updatedForearm.position.y - updatedSource.position.y
+        ), 0.0001f)
+        assertEquals(Vector3(0.35f, 1f, 0f), updated.boneHandles.single().position)
+        assertTrue(updated.isValid())
+    }
+
 }
