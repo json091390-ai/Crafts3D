@@ -4891,9 +4891,10 @@ class FullscreenEditor(
                 val ancestry = mutableListOf<com.crafts3d.ph.rigging.RigJoint>()
                 var cursor: com.crafts3d.ph.rigging.RigJoint? = endpoint
                 val byId = rig.joints.associateBy { it.id }
-                while (cursor != null) {
-                    ancestry.add(cursor)
-                    cursor = cursor.parentJointId?.let(byId::get)
+                while (true) {
+                    val current = cursor ?: break
+                    ancestry.add(current)
+                    cursor = current.parentJointId?.let(byId::get)
                 }
                 ancestry.reverse()
                 val bend = ancestry.firstOrNull { joint ->
