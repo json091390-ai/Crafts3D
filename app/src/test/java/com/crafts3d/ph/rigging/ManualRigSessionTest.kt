@@ -820,7 +820,10 @@ class ManualRigSessionTest {
         val root = base.rootJoint!!
         val source = base.joints.single { it.name == "Upper Arm" }
         val forearm = base.joints.single { it.name == "Forearm" }
-        val rig = base.createBoneHandleForJoint(
+        val lockedBase = base.copy(joints = base.joints.map {
+            if (it.id == source.id) it.copy(locked = true) else it
+        })
+        val rig = lockedBase.createBoneHandleForJoint(
             source.id, Vector3(0.35f, 1f, 0f), "Upper Arm Handle"
         )!!
         val handle = rig.boneHandles.single()
@@ -842,6 +845,43 @@ class ManualRigSessionTest {
             updatedForearm.position.y - updatedSource.position.y
         ), 0.0001f)
         assertEquals(Vector3(0.35f, 1f, 0f), updated.boneHandles.single().position)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun movingBoneHandleCanDriveLockedSourceWithoutStretchingItsDescendants() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper Arm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Forearm")!!
+        val source = base.joints.single { it.name == "Upper Arm" }
+        val forearm = base.joints.single { it.name == "Forearm" }
+        val lockedBase = base.copy(joints = base.joints.map {
+            if (it.id == source.id) it.copy(locked = true) else it
+        })
+        val rig = lockedBase.createBoneHandleForJoint(
+            source.id, Vector3(0.35f, 1f, 0f), "Upper Arm Handle"
+        )!!
+        val handle = rig.boneHandles.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+
+        assertTrue(session.moveBoneHandle(handle.id, Vector3(1f, 1f, 0f)))
+
+        val updated = session.snapshot()!!
+        val updatedRoot = updated.rootJoint!!
+        val updatedSource = updated.joints.single { it.id == source.id }
+        val updatedForearm = updated.joints.single { it.id == forearm.id }
+        assertEquals(Vector3(), updatedRoot.position)
+        assertTrue(updatedSource.locked)
+        assertTrue(updatedSource.position != source.position)
+        assertEquals(1f, kotlin.math.sqrt(
+            (updatedForearm.position.x - updatedSource.position.x) *
+                (updatedForearm.position.x - updatedSource.position.x) +
+            (updatedForearm.position.y - updatedSource.position.y) *
+                (updatedForearm.position.y - updatedSource.position.y) +
+            (updatedForearm.position.z - updatedSource.position.z) *
+                (updatedForearm.position.z - updatedSource.position.z)
+        ), 0.0001f)
         assertTrue(updated.isValid())
     }
 
