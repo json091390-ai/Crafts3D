@@ -703,12 +703,8 @@ class ManualRigSession {
             }
             collect(jointId)
             val remaining = rig.joints.filterNot { it.id in removed }
-            if (remaining.isEmpty()) {
-                activeRig = null
-                selectedControlId = null
-                selectedJointIds.clear()
-                return@synchronized true
-            }
+            // Keep at least one root in the active rig; clearing the whole rig is a separate action.
+            if (remaining.isEmpty()) return false
             val parentIds = remaining.mapNotNull { it.parentJointId }.toSet()
             val normalized = remaining.map { joint ->
                 when {
