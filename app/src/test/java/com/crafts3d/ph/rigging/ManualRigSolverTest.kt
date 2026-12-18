@@ -712,7 +712,7 @@ class ManualRigSolverTest {
         listOf("Left", "Right").forEach { side ->
             val foot = rig.joints.single { it.name == "$side Foot" }
             rig = rig.createBoneHandleForJoint(
-                foot.id, foot.position + Vector3(0.1f, 0f, 0f), "$side Foot Handle"
+                foot.id, Vector3(foot.position.x + 0.1f, foot.position.y, foot.position.z), "$side Foot Handle"
             )!!
         }
 
@@ -722,7 +722,7 @@ class ManualRigSolverTest {
             val before = session.snapshot()!!
             val foot = before.joints.single { it.name == "$side Foot" }
             val handle = before.boneHandles.single { it.sourceJointId == foot.id }
-            val target = foot.position + Vector3(0.22f, 0.28f, 0f)
+            val target = Vector3(foot.position.x + 0.22f, foot.position.y + 0.28f, foot.position.z)
 
             assertTrue(
                 "$side Bone Handle drag must solve a straight imported leg",
