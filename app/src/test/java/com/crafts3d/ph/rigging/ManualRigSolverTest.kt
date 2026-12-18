@@ -494,4 +494,46 @@ class ManualRigSolverTest {
         }
     }
 
+
+
+    @Test
+    fun humanoidKneeBendSideStaysStableForVerticalAndDiagonalFootHandleMotion() {
+        fun makeLeg(): ManualRig {
+            val root = ManualRig.create(Vector3(0f, 2f, 0f), "Hips")!!
+            val thighRig = root.appendJoint(Vector3(0f, 1f, 0f), "UpLeg")!!
+            val thigh = thighRig.joints.single { it.name == "UpLeg" }
+            val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0.1f, 0.3f), "Knee")!!
+            val knee = kneeRig.joints.single { it.name == "Knee" }
+            return kneeRig.appendJointTo(knee.id, Vector3(0f, -1f, 0f), "Foot")!!
+        }
+
+        val offsets = listOf(
+            Vector3(0f, 0.35f, 0f),
+            Vector3(0.3f, 0.2f, 0f),
+            Vector3(-0.3f, 0.2f, 0f),
+            Vector3(0.25f, -0.1f, 0f)
+        )
+        offsets.forEach { offset ->
+            val rig = makeLeg()
+            val foot = rig.endJoints.single()
+            val target = Vector3(
+                foot.position.x + offset.x,
+                foot.position.y + offset.y,
+                foot.position.z + offset.z
+            )
+            val result = ManualRigSolver.solveToTarget(rig, foot.id, target)
+            assertNotNull("IK must solve for handle offset $offset", result)
+            val solved = result!!.rig
+            val knee = solved.joints.single { it.name == "Knee" }.position
+            val thigh = solved.joints.single { it.name == "UpLeg" }.position
+            val solvedFoot = solved.joints.single { it.name == "Foot" }.position
+            assertTrue("knee must retain authored forward bend for offset $offset", knee.z > 0f)
+            assertEquals(distance(rig.joints.single { it.name == "UpLeg" }.position,
+                rig.joints.single { it.name == "Knee" }.position), distance(thigh, knee), 0.0002f)
+            assertEquals(distance(rig.joints.single { it.name == "Knee" }.position,
+                foot.position), distance(knee, solvedFoot), 0.0002f)
+            assertTrue(solved.isValid())
+        }
+    }
+
 }
