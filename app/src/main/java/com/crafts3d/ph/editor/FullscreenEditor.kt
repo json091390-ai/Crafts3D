@@ -4391,7 +4391,7 @@ class FullscreenEditor(
 
         val grid = GridLayout(context).apply {
             columnCount = 3
-            rowCount = 4
+            rowCount = 5
             alignmentMode = GridLayout.ALIGN_BOUNDS
             useDefaultMargins = false
         }
@@ -4766,6 +4766,47 @@ class FullscreenEditor(
                 applyManualRigSkinning(solved.rig)
                 val message = if (solved.reachedTarget) "IK solved" else "IK solved — target is out of reach"
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("POLE", GlossyIcon.LOCAL_AXIS) {
+            val rig = manualRigSession.snapshot()
+            val selected = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+            val endpoint = selected?.takeIf { it.role == com.crafts3d.ph.rigging.RigJointRole.END }
+                ?: rig?.endJoints?.singleOrNull()
+            if (rig == null || endpoint == null) {
+                Toast.makeText(context, "Select a limb endpoint or create a complete IK chain first", Toast.LENGTH_SHORT).show()
+            } else {
+                val ancestry = mutableListOf<com.crafts3d.ph.rigging.RigJoint>()
+                var cursor: com.crafts3d.ph.rigging.RigJoint? = endpoint
+                val byId = rig.joints.associateBy { it.id }
+                while (cursor != null) {
+                    ancestry.add(cursor)
+                    cursor = cursor.parentJointId?.let(byId::get)
+                }
+                ancestry.reverse()
+                val bend = ancestry.firstOrNull { joint ->
+                    val name = joint.name.lowercase()
+                    name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+                        name.contains("lowerleg") || name.contains("elbow") || name.contains("forearm")
+                } ?: ancestry.getOrNull(ancestry.lastIndex - 1)
+                if (ancestry.size < 3 || bend == null) {
+                    Toast.makeText(context, "Pole Target needs a chain with a bend joint", Toast.LENGTH_SHORT).show()
+                } else {
+                    // +Z is the solver's documented fallback forward axis for straight bind poses.
+                    val polePosition = com.crafts3d.ph.scene.Vector3(
+                        bend.position.x, bend.position.y, bend.position.z + 0.5f
+                    )
+                    val updated = rig.createPoleTargetForJoint(endpoint.id, polePosition)
+                    if (updated == null) {
+                        Toast.makeText(context, "Could not create Pole Target for this chain", Toast.LENGTH_SHORT).show()
+                    } else {
+                        activateRig(updated)
+                        updated.poleTargets.lastOrNull()?.let { manualRigSession.select(it.id) }
+                        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                        glView.requestRender()
+                        Toast.makeText(context, "Pole Target created — drag it to set the bend direction", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
         addAction("CLOSE", GlossyIcon.CLOSE, iconOnly = true) {
