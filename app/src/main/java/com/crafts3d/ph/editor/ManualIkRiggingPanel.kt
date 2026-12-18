@@ -201,7 +201,7 @@ class ManualIkRiggingPanel(
     }
 
     private fun choice(title: String, selected: Boolean, onClick: () -> Unit): View =
-        actionButton(title, title, onClick)
+        actionButton(title, title) { onClick() }
 
     private fun toggle(title: String, initial: Boolean, onChanged: (Boolean) -> Unit): View {
         var checked = initial
