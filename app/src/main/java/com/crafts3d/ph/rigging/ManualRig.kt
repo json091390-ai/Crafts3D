@@ -39,7 +39,9 @@ data class RigJoint(
     /** TRS approximation used only as the editable pose reference for bindWorldMatrix. */
     val bindPoseMatrix: List<Float> = emptyList(),
     /** Optional per-joint rotation limits and axis locks. */
-    val constraints: RigJointConstraints = RigJointConstraints()
+    val constraints: RigJointConstraints = RigJointConstraints(),
+    /** Optional per-axis world-space translation limits for direct Bone editing. */
+    val positionConstraints: RigJointPositionConstraints = RigJointPositionConstraints()
 )
 
 data class RigIkHandle(
