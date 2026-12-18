@@ -274,6 +274,42 @@ class ImportedGltfManualRigAdapterTest {
                 distance(knee, solvedFoot), 0.0002f
             )
             assertTrue(solved.isValid())
+
+            // A second drag in the opposite lateral direction must keep the
+            // original bind-pose bend plane; it must not accumulate a flipped
+            // pole direction from the first solved pose.
+            val secondTarget = Vector3(
+                solvedFoot.x + if (index == 0) -0.38f else 0.38f,
+                solvedFoot.y + 0.12f,
+                solvedFoot.z + if (index == 0) -0.28f else 0.28f
+            )
+            assertTrue(
+                "${side} repeated opposite-side handle drag must remain solvable",
+                session.moveBoneHandle(handle.id, secondTarget)
+            )
+            val repeated = session.snapshot()!!
+            val repeatedThigh = repeated.joints.single { it.name == "Bip001 ${side} UpLeg" }.position
+            val repeatedKnee = repeated.joints.single { it.name == "Bip001 ${side} Knee" }.position
+            val repeatedFoot = repeated.joints.single { it.name == "Bip001 ${side} Foot" }.position
+            val repeatedMidpoint = Vector3(
+                (repeatedThigh.x + repeatedFoot.x) * 0.5f,
+                (repeatedThigh.y + repeatedFoot.y) * 0.5f,
+                (repeatedThigh.z + repeatedFoot.z) * 0.5f
+            )
+            val repeatedForwardBend = (repeatedKnee.x - repeatedMidpoint.x) * forward.x +
+                (repeatedKnee.y - repeatedMidpoint.y) * forward.y +
+                (repeatedKnee.z - repeatedMidpoint.z) * forward.z
+            assertTrue(
+                "${side} knee must retain bind-forward bend after repeated lateral drag",
+                repeatedForwardBend > 0f
+            )
+            assertEquals(
+                "${side} repeated drag must keep hip socket anchored",
+                hipBefore,
+                repeated.joints.single { it.name == "Bip001 ${side} Hip" }.position
+            )
+            assertEquals(pelvis.position, repeated.rootJoint!!.position)
+            assertTrue(repeated.isValid())
         }
     }
 
