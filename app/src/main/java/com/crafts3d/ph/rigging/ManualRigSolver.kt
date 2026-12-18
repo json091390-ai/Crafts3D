@@ -183,7 +183,7 @@ object ManualRigSolver {
             if (solvedPosition != null) {
                 val index = chainIndexById[joint.id]
                 val delta = index?.let(rotationDeltaByChainIndex::get)
-                val rotation = if (delta != null && !joint.locked) {
+                val rotation = if (delta != null && (!joint.locked || ignoreLocksForControl)) {
                     applyWorldRotation(joint.rotation, delta)
                 } else joint.rotation
                 joint.copy(position = solvedPosition, rotation = rotation)
