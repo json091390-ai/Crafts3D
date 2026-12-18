@@ -1035,10 +1035,13 @@ class ManualRigSession {
             val pz = pivotJoint.position.z
             val updated = rig.copy(joints = rig.joints.map { joint ->
                 when {
-                    joint.id == jointId -> joint.copy(rotation = com.crafts3d.ph.scene.Vector3(
-                        joint.rotation.x + ux * degrees,
-                        joint.rotation.y + uy * degrees,
-                        joint.rotation.z + uz * degrees
+                    joint.id == jointId -> joint.copy(rotation = joint.constraints.clamp(
+                        com.crafts3d.ph.scene.Vector3(
+                            joint.rotation.x + ux * degrees,
+                            joint.rotation.y + uy * degrees,
+                            joint.rotation.z + uz * degrees
+                        ),
+                        joint.rotation
                     ))
                     joint.id in affected -> {
                         val vx = joint.position.x - px
