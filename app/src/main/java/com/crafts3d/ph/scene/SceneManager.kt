@@ -335,12 +335,36 @@ class SceneManager {
         true
     }
 
-    /** Replace an object's editable triangle-list geometry after validating the complete payload. */
+    /** Replace editable triangle positions and invalidate normals when topology/deformation changes. */
     fun updateMeshPositions(id: String, positions: List<Float>): Boolean = synchronized(lock) {
         shadowRevisionValue++
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions)) return@synchronized false
         objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = null, meshNormals = null)
+        true
+    }
+
+    /**
+     * Replace deformed/restored positions while explicitly supplying the matching
+     * source normals. Rigging uses this path so removing a skeleton cannot silently
+     * discard the imported smooth-shading data.
+     */
+    fun updateMeshPositionsWithNormals(
+        id: String,
+        positions: List<Float>,
+        normals: List<Float>?
+    ): Boolean = synchronized(lock) {
+        shadowRevisionValue++
+        val current = objects[id] ?: return@synchronized false
+        if (current.locked || !isValidMeshPositions(positions) ||
+            (normals != null && (normals.size != positions.size || normals.any { !it.isFinite() }))) {
+            return@synchronized false
+        }
+        objects[id] = current.copy(
+            meshPositions = positions.toList(),
+            meshTopology = null,
+            meshNormals = immutableMeshSnapshot(normals)
+        )
         true
     }
 
