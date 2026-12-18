@@ -4727,7 +4727,7 @@ class FullscreenEditor(
                         .filter { item ->
                             item.type == com.crafts3d.ph.scene.SceneObjectType.SHAPE &&
                                 item.sceneTreeParentOverride &&
-                                item.sceneTreeParentId in selectedJointIds
+                                item.sceneTreeParentId?.let { it in selectedJointIds } == true
                         }
                         .map { it.id }
                         .toSet()
