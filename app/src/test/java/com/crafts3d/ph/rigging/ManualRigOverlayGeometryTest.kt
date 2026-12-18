@@ -50,7 +50,7 @@ class ManualRigOverlayGeometryTest {
     }
 
     @Test
-    fun boneHandleKeepsSourceJointSphereAndParentLinkWhileAddingSeparateSphere() {
+    fun boneHandleUsesSeparateCameraFacingSquareWhileKeepingSourceJointAndParentLink() {
         val chain = ManualRig.create(Vector3())!!
             .appendJoint(Vector3(0f, 1f, 0f))!!
         val source = chain.endJoints.single()
@@ -67,10 +67,13 @@ class ManualRigOverlayGeometryTest {
         assertTrue(geometry.hierarchyLinePositions.contentEquals(
             floatArrayOf(0f, 0f, 0f, 0f, 1f, 0f)
         ))
-        val spherePositions = geometry.boneHandleGeometry.single().positions
-        assertTrue(spherePositions.isNotEmpty())
-        val maxX = spherePositions.filterIndexed { index, _ -> index % 3 == 0 }.maxOrNull()!!
+        val squarePositions = geometry.boneHandleGeometry.single().positions
+        // Four independent edges = eight line vertices, not a filled sphere.
+        assertEquals(8 * 3, squarePositions.size)
+        val maxX = squarePositions.filterIndexed { index, _ -> index % 3 == 0 }.maxOrNull()!!
         assertEquals(0.45f + 0.1f, maxX, 0.0001f)
+        val minX = squarePositions.filterIndexed { index, _ -> index % 3 == 0 }.minOrNull()!!
+        assertEquals(0.45f - 0.1f, minX, 0.0001f)
     }
 
 }
