@@ -842,4 +842,41 @@ class ManualRigSolverTest {
     }
 
 
+
+    @Test
+    fun hingeConstraintChangesSolvedGeometryAndPreservesSegmentLengths() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Hinge")!!
+        val hinge = base.joints.single { it.name == "Hinge" }
+        val withEnd = base.appendJoint(Vector3(0f, 2f, 0f), "End")!!
+        val target = Vector3(1.4f, 0.5f, 0f)
+        val unconstrained = ManualRigSolver.solveToTarget(
+            withEnd, withEnd.joints.last().id, target
+        )
+        val constrainedRig = withEnd.copy(joints = withEnd.joints.map {
+            if (it.id == hinge.id) it.copy(
+                constraints = RigJointConstraints.hingeZ(-10f, 10f)
+            ) else it
+        })
+        val constrained = ManualRigSolver.solveToTarget(
+            constrainedRig, constrainedRig.joints.last().id, target
+        )
+
+        assertNotNull(unconstrained)
+        assertNotNull(constrained)
+        val freeEnd = unconstrained!!.rig.joints.last().position
+        val limitedEnd = constrained!!.rig.joints.last().position
+        val solvedHinge = constrained.rig.joints.single { it.id == hinge.id }
+
+        assertTrue(
+            "a hinge limit must constrain the actual endpoint geometry",
+            distance(limitedEnd, target) > distance(freeEnd, target) + 0.1f
+        )
+        assertTrue(solvedHinge.rotation.z in -10f..10f)
+        assertEquals(1f, distance(constrained.rig.joints[0].position,
+            constrained.rig.joints[1].position), 0.0002f)
+        assertEquals(1f, distance(constrained.rig.joints[1].position,
+            constrained.rig.joints[2].position), 0.0002f)
+        assertTrue(constrained.rig.isValid())
+    }
 }
