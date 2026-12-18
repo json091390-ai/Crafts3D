@@ -181,24 +181,79 @@ object ManualRigSolver {
             if (distalIndex <= points.lastIndex &&
                 polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
             ) {
-                applyTwoBonePole(
-                    points,
-                    bendIndex - 1,
-                    bendIndex,
-                    distalIndex,
-                    lengths[bendIndex - 1],
-                    lengths[bendIndex],
-                    polePosition,
-                    restRoot,
-                    restEnd,
-                    chain[bendIndex].bindWorldMatrix
-                )
+                if (chain.size == 3) {
+                    applyTwoBonePole(
+                        points,
+                        bendIndex - 1,
+                        bendIndex,
+                        distalIndex,
+                        lengths[bendIndex - 1],
+                        lengths[bendIndex],
+                        polePosition,
+                        restRoot,
+                        restEnd,
+                        chain[bendIndex].bindWorldMatrix
+                    )
+                } else {
+                    // Longer chains (fingers, toes, segmented props and imported
+                    // helper-bone chains) need one coherent bend plane. Rotate the
+                    // complete FABRIK result around its root-to-end axis so every
+                    // intermediate joint follows the same Pole Target without
+                    // changing any segment length or moving either endpoint.
+                    applyMultiJointPole(points, polePosition, chain)
+                }
             }
         }
 
         val updated = replaceChain(rig, chain, points) ?: return null
         return Result(updated, requestedDistance < maximumStableReach &&
             distance(points.last(), target) <= tolerance, iterations)
+    }
+
+    /**
+     * Aligns a multi-joint chain's bend plane to its Pole Target.
+     *
+     * FABRIK can produce a valid chain in an arbitrary plane. A single rigid
+     * rotation about the root/end axis preserves every segment length and both
+     * endpoints while moving all intermediate joints toward the pole direction.
+     * Bind-pose geometry supplies a stable reference when the current pose is
+     * perfectly straight or its intermediate offsets cancel one another.
+     */
+    private fun applyMultiJointPole(
+        points: MutableList<Vector3>,
+        polePosition: Vector3,
+        chain: List<RigJoint>
+    ) {
+        if (points.size < 4 || chain.size != points.size) return
+        val root = points.first()
+        val end = points.last()
+        val axis = normalized(subtract(end, root)) ?: return
+
+        fun bendDirection(positions: List<Vector3>): Vector3? {
+            var aggregate = Vector3(0f, 0f, 0f)
+            positions.drop(1).dropLast(1).forEachIndexed { index, position ->
+                val offset = subtract(position, root)
+                val perpendicular = subtract(offset, scale(axis, dot(offset, axis)))
+                // Give the middle of the chain slightly more influence while
+                // retaining contributions from every intermediate joint.
+                val weight = (index + 1).toFloat().coerceAtMost(positions.size / 2f)
+                aggregate = add(aggregate, scale(perpendicular, weight))
+            }
+            return normalized(aggregate)
+        }
+
+        val currentDirection = bendDirection(points)
+            ?: bendDirection(chain.map { bindWorldPosition(it) ?: it.position })
+            ?: preferredBindForward(axis, chain[1].bindWorldMatrix)
+            ?: return
+        val poleOffset = subtract(polePosition, root)
+        val poleProjection = subtract(poleOffset, scale(axis, dot(poleOffset, axis)))
+        val desiredDirection = normalized(poleProjection) ?: return
+        val rotation = shortestArcQuaternion(currentDirection, desiredDirection) ?: return
+
+        for (index in 1 until points.lastIndex) {
+            points[index] = add(root, rotateVector(subtract(points[index], root), rotation))
+        }
     }
 
     /**
