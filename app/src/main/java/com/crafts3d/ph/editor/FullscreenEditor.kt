@@ -876,6 +876,34 @@ class FullscreenEditor(
                     Toast.makeText(context, "Select a Bone and enable Pose Mode first", Toast.LENGTH_SHORT).show()
                 }
             },
+            onCreateIkTarget = {
+                val rig = manualRigSession.snapshot()
+                val selected = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
+                val endpoint = selected?.takeIf { it.role == com.crafts3d.ph.rigging.RigJointRole.END }
+                    ?: rig?.endJoints?.singleOrNull()
+                if (rig == null || endpoint == null) {
+                    Toast.makeText(context, "Select an End Bone first to create its IK Target", Toast.LENGTH_SHORT).show()
+                } else {
+                    val alreadyExists = rig.ikHandles.any { it.targetJointId == endpoint.id }
+                    val targetPosition = com.crafts3d.ph.scene.Vector3(
+                        endpoint.position.x + 0.25f,
+                        endpoint.position.y,
+                        endpoint.position.z
+                    )
+                    val updated = if (alreadyExists) rig else
+                        rig.createIkHandleForJoint(endpoint.id, targetPosition, "IK Target")
+                    val target = updated?.ikHandles?.lastOrNull { it.targetJointId == endpoint.id }
+                    if (updated == null || target == null) {
+                        Toast.makeText(context, "Could not create an IK Target for this Bone chain", Toast.LENGTH_SHORT).show()
+                    } else {
+                        activateManualRig(updated)
+                        manualRigSession.select(target.id)
+                        renderer.setManualRigOverlay(manualRigSession.snapshot(), target.id)
+                        glView.requestRender()
+                        Toast.makeText(context, if (alreadyExists) "Existing IK Target selected" else "IK Target created — drag it in the 3D viewport", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {
                     val restRig = manualRigSession.snapshot()
