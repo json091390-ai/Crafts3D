@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.crafts3d.ph.rigging.RigJointConstraints
 
 /**
  * Compact, task-oriented Manual IK workspace.
@@ -27,7 +28,8 @@ class ManualIkRiggingPanel(
     private val onSaveRig: () -> Unit = {},
     private val onResetRig: () -> Unit = {},
     private val onAddBones: () -> Unit = {},
-    private val onLiveMirrorChanged: (Boolean) -> Boolean = { true }
+    private val onLiveMirrorChanged: (Boolean) -> Boolean = { true },
+    private val onJointConstraintsChanged: (RigJointConstraints) -> Boolean = { false }
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -168,6 +170,24 @@ class ManualIkRiggingPanel(
             }
         })
         info("Mirror a Bone branch first. Edits reflect across the local X centerline; locked counterparts stay fixed.")
+        heading("JOINT LIMITS")
+        val limits = row()
+        limits.addView(actionButton("FREE", "Remove rotation limits from selected Bone") {
+            reportConstraint("Free rotation", RigJointConstraints.unrestricted())
+        }, weightParams())
+        limits.addView(actionButton("HINGE", "Limit selected Bone to Z rotation ±90 degrees") {
+            reportConstraint("Hinge Z ±90°", RigJointConstraints.hingeZ())
+        }, weightParams())
+        limits.addView(actionButton("BALL", "Limit selected Bone rotation to ±90 degrees on all axes") {
+            reportConstraint("Ball ±90°", RigJointConstraints.ballJoint())
+        }, weightParams())
+        body.addView(limits)
+        info("Limits apply to the selected Bone's Transform Inspector rotation. Locked axes retain their current angle.")
+    }
+
+    private fun reportConstraint(label: String, constraints: RigJointConstraints) {
+        val applied = onJointConstraintsChanged(constraints)
+        info(if (applied) "$label applied to selected Bone." else "Select a Bone first to edit its joint limits.")
     }
 
     private fun buildSolvePage() {

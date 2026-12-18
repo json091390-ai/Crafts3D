@@ -73,6 +73,7 @@ import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.rigging.RigJointConstraints
 import com.crafts3d.ph.rigging.ManualRig
 import com.crafts3d.ph.rigging.ManualRigVisuals
 import com.crafts3d.ph.rigging.ManualRigSolver
@@ -772,6 +773,23 @@ class FullscreenEditor(
                     Toast.makeText(context, if (enabled) "Live Mirror enabled" else "Live Mirror disabled", Toast.LENGTH_SHORT).show()
                 }
                 accepted
+            },
+            onJointConstraintsChanged = { constraints ->
+                val rig = manualRigSession.snapshot()
+                val selectedJointId = manualRigSession.selectedId()
+                val selectedJoint = rig?.joints?.firstOrNull { it.id == selectedJointId }
+                val applied = selectedJoint != null &&
+                    manualRigSession.setJointConstraints(selectedJoint.id, constraints)
+                if (applied) {
+                    val updatedRig = manualRigSession.snapshot()
+                    if (updatedRig != null) {
+                        renderer.setManualRigOverlay(updatedRig, manualRigSession.selectedId())
+                        refreshManualRigTransformInspector(updatedRig)
+                        glView.requestRender()
+                    }
+                    Toast.makeText(context, "Joint limits updated", Toast.LENGTH_SHORT).show()
+                }
+                applied
             },
             onResetRig = {
                 if (manualRigSession.resetToRestPose()) {

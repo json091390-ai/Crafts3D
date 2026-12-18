@@ -1079,4 +1079,80 @@ class ManualRigSessionTest {
         assertTrue(session.undoEdit())
     }
 
+
+    @Test
+    fun jointHingeLimitsClampRotationAndPreserveLockedAxes() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Elbow")!!
+        val joint = rig.endJoints.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.setJointConstraints(joint.id, RigJointConstraints.hingeZ(-75f, 110f)))
+
+        assertTrue(session.setJointTransform(
+            joint.id, joint.position, Vector3(45f, 30f, 160f), joint.scale
+        ))
+
+        val updated = session.snapshot()!!.joints.single { it.id == joint.id }
+        assertEquals(0f, updated.rotation.x, 0.0001f)
+        assertEquals(0f, updated.rotation.y, 0.0001f)
+        assertEquals(110f, updated.rotation.z, 0.0001f)
+        assertTrue(session.snapshot()!!.isValid())
+    }
+
+    @Test
+    fun ballJointLimitsClampEachRotationAxis() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Shoulder")!!
+        val joint = rig.endJoints.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.setJointConstraints(joint.id, RigJointConstraints.ballJoint(60f)))
+
+        assertTrue(session.setJointTransform(
+            joint.id, joint.position, Vector3(95f, -80f, 25f), joint.scale
+        ))
+
+        val rotation = session.snapshot()!!.joints.single { it.id == joint.id }.rotation
+        assertEquals(60f, rotation.x, 0.0001f)
+        assertEquals(-60f, rotation.y, 0.0001f)
+        assertEquals(25f, rotation.z, 0.0001f)
+    }
+
+    @Test
+    fun invalidJointLimitsAreRejectedWithoutChangingRig() {
+        val rig = rigWithHandle()
+        val joint = rig.endJoints.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val invalid = RigJointConstraints(
+            enabled = true,
+            minimumDegrees = Vector3(20f, -10f, -10f),
+            maximumDegrees = Vector3(-20f, 10f, 10f)
+        )
+
+        assertFalse(session.setJointConstraints(joint.id, invalid))
+        assertEquals(rig, session.snapshot())
+    }
+
+
+
+    @Test
+    fun directBoneRotationGestureAlsoHonorsJointLimits() {
+        val rig = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "UpperArm")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Forearm")!!
+        val upperArm = rig.joints.single { it.name == "UpperArm" }
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertTrue(session.setJointConstraints(upperArm.id, RigJointConstraints.hingeZ(-45f, 70f)))
+
+        assertTrue(session.rotateJoint(upperArm.id, 0f, 0f, 1f, 120f))
+
+        val updated = session.snapshot()!!
+        assertEquals(70f, updated.joints.single { it.id == upperArm.id }.rotation.z, 0.0001f)
+        assertTrue(updated.isValid())
+    }
+
+
 }
