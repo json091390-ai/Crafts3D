@@ -190,10 +190,18 @@ object ManualRigSolver {
         val restOffset = subtract(polePosition, restRoot)
         val restProjection = subtract(restOffset, scale(restAxis, dot(restOffset, restAxis)))
         val restDirection = normalized(restProjection) ?: return
-        val currentProjection = subtract(
-            restDirection, scale(axis, dot(restDirection, axis))
-        )
-        var poleDirection = normalized(currentProjection) ?: restDirection
+
+        // Preserve the authored bend plane as a plane, rather than repeatedly
+        // projecting a world-space knee vector onto a changing axis. A projection
+        // can become unstable when the handle swings the limb close to the authored
+        // bend vector. The rest-plane normal gives us a stable signed frame.
+        val restPlaneNormal = normalized(cross(restAxis, restDirection)) ?: return
+        var poleDirection = normalized(cross(restPlaneNormal, axis))
+            ?: normalized(subtract(restDirection, scale(axis, dot(restDirection, axis))))
+            ?: return
+        // Keep the same signed half-plane as the authored knee. This is important
+        // for mirrored left/right legs: both must bend toward their own rest-pose
+        // forward side, not choose a side from the current handle direction.
         if (dot(poleDirection, restDirection) < 0f) {
             poleDirection = scale(poleDirection, -1f)
         }
