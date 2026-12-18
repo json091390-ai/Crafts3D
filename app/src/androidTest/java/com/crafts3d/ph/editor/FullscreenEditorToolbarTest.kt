@@ -195,4 +195,31 @@ class FullscreenEditorToolbarTest {
         }
     }
 
+    @Test
+    fun manualIkRiggingToolbarIconOpensCompactPanelAndCloseButtonHidesIt() {
+        onMain {
+            val editor = editor()
+            val panelView = panel(editor, "manualIkRiggingPanel")
+            assertEquals(View.GONE, panelView.visibility)
+
+            val entry = findByDescription(editor, "Manual IK Rigging")
+            assertTrue("Manual IK Rigging toolbar icon should exist", entry is GlossyIconView)
+            assertEquals("IK icon touch width", dp(44), entry!!.layoutParams.width)
+            assertEquals("IK icon touch height", dp(44), entry.layoutParams.height)
+
+            entry.performClick()
+            assertEquals(View.VISIBLE, panelView.visibility)
+            assertTrue("IK/FK controls should be present", findByDescription(panelView, "IK Mode") != null)
+            assertTrue("Foot handle control should be present", findByDescription(panelView, "Foot Handle") != null)
+            assertTrue("Knee handle control should be present", findByDescription(panelView, "Knee Handle") != null)
+            assertTrue("Pole handle control should be present", findByDescription(panelView, "Pole Handle") != null)
+            assertTrue("Lock protection option should be present", findByDescription(panelView, "Preserve existing Hip & Pelvis locks") != null)
+
+            val close = findByDescription(panelView, "Close Manual IK Rigging")
+            assertTrue("Panel close control should exist", close != null)
+            close!!.performClick()
+            assertEquals(View.GONE, panelView.visibility)
+        }
+    }
+
 }
