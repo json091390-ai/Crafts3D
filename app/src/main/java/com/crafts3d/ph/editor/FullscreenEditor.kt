@@ -117,6 +117,7 @@ class FullscreenEditor(
     private lateinit var transformMenu: LinearLayout
     private lateinit var projectMenu: LinearLayout
     private lateinit var projectNameInput: EditText
+    private lateinit var manualIkRiggingPanel: ManualIkRiggingPanel
     private lateinit var selectionLabel: TextView
     private lateinit var sceneTree: SceneTree
     private lateinit var transformInspector: TransformInspector
@@ -311,9 +312,37 @@ class FullscreenEditor(
             }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
                 marginEnd = dp(4)
             })
+            addView(GlossyIconView(
+                context,
+                GlossyIcon.IK_RIGGING,
+                "Manual IK Rigging",
+                graphicSizeDp = 20f
+            ).apply {
+                setOnClickListener {
+                    val opening = manualIkRiggingPanel.visibility != View.VISIBLE
+                    manualIkRiggingPanel.visibility = if (opening) View.VISIBLE else View.GONE
+                    if (opening) {
+                        projectMenu.visibility = View.GONE
+                        sceneTree.visibility = View.GONE
+                        transformInspector.visibility = View.GONE
+                        shapeLibrary.visibility = View.GONE
+                        cameraListPanel.visibility = View.GONE
+                        cameraSettingsScroll.visibility = View.GONE
+                        lightsPanel.visibility = View.GONE
+                        animationPanel.visibility = View.GONE
+                        manualIkRiggingPanel.bringToFront()
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                marginEnd = dp(4)
+            })
             addView(buildTransformToolbar())
         }
         addView(topToolbar, topRightParams())
+        manualIkRiggingPanel = ManualIkRiggingPanel(context) {
+            manualIkRiggingPanel.visibility = View.GONE
+        }.apply { visibility = View.GONE }
+        addView(manualIkRiggingPanel, manualIkRiggingPanelParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
         addView(cameraListPanel, cameraListPanelParams())
         cameraSettingsPanel = buildCameraSettingsPanel()
@@ -3611,6 +3640,16 @@ class FullscreenEditor(
     }
 
     private fun projectMenuParams() = responsivePanelParams(12, 300, 64)
+
+    private fun manualIkRiggingPanelParams(): LayoutParams {
+        val screenHeightDp =
+            (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
+        val panelHeightDp = (screenHeightDp - 76).coerceAtLeast(120)
+        return LayoutParams(dp(248), dp(panelHeightDp)).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(0, dp(60), dp(12), 0)
+        }
+    }
 
     private fun projectMenuIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
