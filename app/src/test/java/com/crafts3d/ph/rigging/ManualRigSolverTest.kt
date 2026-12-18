@@ -964,13 +964,25 @@ class ManualRigSolverTest {
             negativePositions.getValue(end.id)
         )
         base.joints.drop(1).dropLast(1).forEach { joint ->
+            val positiveZ = positivePositions.getValue(joint.id).z
+            val negativeZ = negativePositions.getValue(joint.id).z
+            // This authored chain is intentionally S-shaped: one intermediate
+            // joint begins on the opposite side of the root/end axis. A rigid
+            // pole-plane twist must preserve that local shape while reversing
+            // every joint's signed offset for the opposite pole; requiring all
+            // joints to share one world-Z sign would reject valid S-shaped chains.
             assertTrue(
-                "every intermediate joint must respond to the positive pole: ${joint.name}",
-                positivePositions.getValue(joint.id).z > 0.05f
+                "every intermediate joint must respond to the pole: ${joint.name}",
+                kotlin.math.abs(positiveZ) > 0.05f &&
+                    kotlin.math.abs(negativeZ) > 0.05f
             )
             assertTrue(
-                "opposite pole must select the opposite bend plane: ${joint.name}",
-                negativePositions.getValue(joint.id).z < -0.05f
+                "opposite pole must reverse this joint's bend-plane side: ${joint.name}",
+                positiveZ * negativeZ < 0f
+            )
+            assertTrue(
+                "opposite poles must produce distinct positions: ${joint.name}",
+                distance(positivePositions.getValue(joint.id), negativePositions.getValue(joint.id)) > 0.1f
             )
         }
         positivePole.joints.zipWithNext().forEachIndexed { index, (a, b) ->
