@@ -490,8 +490,11 @@ class ManualRigSolverTest {
                 "knee must remain on the authored forward side; knee=$knee midpoint=$axisMidpoint",
                 knee.z - axisMidpoint.z > 0f
             )
+            val restThigh = rig.joints.single {
+                it.name == if (index == 0) "Left UpLeg" else "Right UpLeg"
+            }.position
             assertEquals(
-                distance(thigh, restKnee),
+                distance(restThigh, restKnee),
                 distance(thigh, knee), 0.0002f
             )
             assertEquals(
@@ -570,7 +573,10 @@ class ManualRigSolverTest {
         val footRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -1f, 0f), "Bip001 L Foot")!!
         val foot = footRig.joints.single { it.name == "Bip001 L Foot" }
         val importedRig = footRig.copy(joints = footRig.joints.map { joint ->
-            joint.copy(bindWorldMatrix = bindMatrix(joint.position))
+            joint.copy(
+                bindWorldMatrix = bindMatrix(joint.position),
+                bindPoseMatrix = bindMatrix(joint.position)
+            )
         })
         val originalPelvis = importedRig.rootJoint!!.position
 
