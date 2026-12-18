@@ -88,10 +88,18 @@ class ManualRigOverlayGeometryTest {
 
         val geometry = ManualRigOverlayGeometryBuilder.build(rig, jointRadius = 0.05f)
 
-        assertEquals(24, geometry.handleLineVertexCount)
-        assertEquals(72, geometry.handleLinePositions.size)
+        assertEquals(0, geometry.handleLineVertexCount)
+        assertEquals(1, geometry.poleTargetGeometry.size)
+        val poleGeometry = geometry.poleTargetGeometry.single()
+        assertEquals(rig.poleTargets.single().id, poleGeometry.targetId)
+        // 12 marker edges × 2 endpoints × XYZ.
+        assertEquals(72, poleGeometry.markerLinePositions.size)
         val half = ManualRigVisuals.IK_HANDLE_WORLD_SIZE * 0.5f * 0.68f
-        assertEquals(polePosition.x - half, geometry.handleLinePositions[0], 0.0001f)
+        assertEquals(polePosition.x - half, poleGeometry.markerLinePositions[0], 0.0001f)
+        // The guide starts at the chain's bend joint and ends at the Pole Target.
+        assertTrue(poleGeometry.bendGuideLinePositions.contentEquals(
+            floatArrayOf(0f, 1f, 0f, polePosition.x, polePosition.y, polePosition.z)
+        ))
     }
 
 }
