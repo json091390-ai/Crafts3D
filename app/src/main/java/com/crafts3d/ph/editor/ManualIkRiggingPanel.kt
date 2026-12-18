@@ -41,6 +41,7 @@ class ManualIkRiggingPanel(
     private val onPoseModeChanged: (Boolean) -> Boolean = { true },
     private val onResetSelectedPose: () -> Unit = {},
     private val onCreateIkTarget: () -> Unit = {}
+    ,private val onSelectIkChain: () -> Unit = {}
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -175,6 +176,10 @@ class ManualIkRiggingPanel(
             onCreateIkTarget()
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { bottomMargin = dp(5) })
         info("Select an End Bone first. The new target appears as a draggable viewport control linked to that Bone chain.")
+        body.addView(actionButton("☷  SELECT IK CHAIN", "Choose a connected Root-to-End Bone chain for IK control") {
+            onSelectIkChain()
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(5) })
+        info("Choose the limb or object chain you want this IK Target to control.")
         heading("ACTIVE TARGET")
         val handles = row()
         listOf("Foot", "Knee", "Pole").forEach { name ->
