@@ -152,7 +152,9 @@ class FullscreenEditor(
         var lastVector: com.crafts3d.ph.scene.Vector3
     )
     private var rigJointRotationDrag: RigJointRotationDrag? = null
-    private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
+    private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager).also {
+        it.setBoneHandleControllerSizePx(dp(ManualRigVisuals.BONE_HANDLE_VISIBLE_SIZE_DP.toInt()).toFloat())
+    }
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
     private val vertexBoxOverlay = VertexBoxSelectionOverlay(context)
@@ -358,7 +360,7 @@ class FullscreenEditor(
                 ) renderer.pickManualRigJointGizmoAxis(event.x, event.y) else null
                 val rigHitId = if (!pathHandled && jointAxisHit == null &&
                     event.actionMasked == MotionEvent.ACTION_DOWN
-                ) renderer.pickManualRigControlAtScreen(event.x, event.y, dp(22).toFloat()) else null
+                ) renderer.pickManualRigControlAtScreen(event.x, event.y, dp(ManualRigVisuals.BONE_HANDLE_HIT_SIZE_DP.toInt() / 2).toFloat()) else null
                 val rigHandled = when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         rigTouchCaptured = false
