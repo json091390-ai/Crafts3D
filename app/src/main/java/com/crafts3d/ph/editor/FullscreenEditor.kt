@@ -2929,6 +2929,7 @@ class FullscreenEditor(
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
                 glView.requestRender()
                 if (restored) {
+                    manualRigSession.captureRestPose()
                     val loadedRig = document!!.manualRig
                     val rigParentId = loadedRig?.sceneObjectParentId
                     val loadedAssetId = document.objects.firstOrNull { it.id == rigParentId }?.importedRigAssetId
