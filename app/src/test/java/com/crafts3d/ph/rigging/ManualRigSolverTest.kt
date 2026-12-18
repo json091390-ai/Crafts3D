@@ -23,6 +23,59 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun ikSolverAppliesHingeLimitsAndPreservesLockedAxes() {
+        val initialRotation = Vector3(7f, 8f, 0f)
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Hinge")
+        val hinge = base!!.joints.single { it.name == "Hinge" }
+        val withEnd = base.appendJoint(Vector3(0f, 2f, 0f), "End")!!
+        val constrained = withEnd.copy(joints = withEnd.joints.map {
+            when (it.id) {
+                hinge.id -> it.copy(
+                    rotation = initialRotation,
+                    constraints = RigJointConstraints.hingeZ(-12f, 18f)
+                )
+                else -> it
+            }
+        })
+
+        val result = ManualRigSolver.solveToTarget(
+            constrained, constrained.joints.last().id, Vector3(1.4f, 0.5f, 0f)
+        )
+
+        assertNotNull(result)
+        val solvedHinge = result!!.rig.joints.single { it.id == hinge.id }
+        assertEquals(initialRotation.x, solvedHinge.rotation.x, 0.0001f)
+        assertEquals(initialRotation.y, solvedHinge.rotation.y, 0.0001f)
+        assertTrue(solvedHinge.rotation.z in -12f..18f)
+        assertTrue(result.rig.isValid())
+    }
+
+    @Test
+    fun ikSolverClampsBallJointRotationOnEveryConfiguredAxis() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Ball")
+        val ball = base!!.joints.single { it.name == "Ball" }
+        val withEnd = base.appendJoint(Vector3(0f, 2f, 0f), "End")!!
+        val constrained = withEnd.copy(joints = withEnd.joints.map {
+            if (it.id == ball.id) it.copy(
+                constraints = RigJointConstraints.ballJoint(5f)
+            ) else it
+        })
+
+        val result = ManualRigSolver.solveToTarget(
+            constrained, constrained.joints.last().id, Vector3(1.7f, 0.25f, 0.8f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig.joints.single { it.id == ball.id }.rotation
+        assertTrue(solved.x in -5f..5f)
+        assertTrue(solved.y in -5f..5f)
+        assertTrue(solved.z in -5f..5f)
+        assertTrue(result.rig.isValid())
+    }
+
+    @Test
     fun solvesReachableTargetWithoutMovingLockedRootOrChangingBoneLengths() {
         val rig = rigWithHandle(Vector3(1f, 1f, 0f))
         val originalLengths = listOf(
