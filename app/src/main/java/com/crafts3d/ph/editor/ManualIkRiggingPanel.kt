@@ -26,7 +26,8 @@ class ManualIkRiggingPanel(
     private val onTestIk: () -> Unit = {},
     private val onSaveRig: () -> Unit = {},
     private val onResetRig: () -> Unit = {},
-    private val onAddBones: () -> Unit = {}
+    private val onAddBones: () -> Unit = {},
+    private val onLiveMirrorChanged: (Boolean) -> Boolean = { true }
 ) : ScrollView(context) {
     private val density = resources.displayMetrics.density
     private val content = LinearLayout(context).apply {
@@ -41,6 +42,7 @@ class ManualIkRiggingPanel(
     private var activeHandle = "Foot"
     private var localAxis = true
     private var realtime = true
+    private var liveMirror = false
 
     private enum class Page(val glyph: String, val title: String) {
         RIG("◇", "Rig"),
@@ -154,6 +156,13 @@ class ManualIkRiggingPanel(
         body.addView(axes)
         refreshAxes(axes)
         info("Drag the selected handle in the viewport. Local axes follow the selected bone.")
+        heading("SYMMETRY")
+        body.addView(toggle("Live Mirror", liveMirror) { enabled ->
+            if (onLiveMirrorChanged(enabled)) {
+                liveMirror = enabled
+            }
+        })
+        info("Mirror a Bone branch first. Edits reflect across the local X centerline; locked counterparts stay fixed.")
     }
 
     private fun buildSolvePage() {
