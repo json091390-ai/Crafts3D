@@ -792,9 +792,13 @@ class FullscreenEditor(
             onSaveRig = { requestSaveProject(scene.projectIdentity().name) },
             onAddBones = ::addManualRigBones,
             onOpenHierarchy = {
-                refreshManualRigHierarchyPanel()
-                boneHierarchyPanel.visibility = View.VISIBLE
-                boneHierarchyPanel.bringToFront()
+                if (manualRigSession.isPoseMode()) {
+                    Toast.makeText(context, "Exit Pose Mode before editing the Bone hierarchy", Toast.LENGTH_SHORT).show()
+                } else {
+                    refreshManualRigHierarchyPanel()
+                    boneHierarchyPanel.visibility = View.VISIBLE
+                    boneHierarchyPanel.bringToFront()
+                }
             },
             onLiveMirrorChanged = { enabled ->
                 val rig = manualRigSession.snapshot()
@@ -809,6 +813,10 @@ class FullscreenEditor(
                 accepted
             },
             onJointConstraintsChanged = { constraints ->
+                if (manualRigSession.isPoseMode()) {
+                    Toast.makeText(context, "Exit Pose Mode before changing joint constraints", Toast.LENGTH_SHORT).show()
+                    return@ManualIkRiggingPanel false
+                }
                 val rig = manualRigSession.snapshot()
                 val selectedJointId = manualRigSession.selectedId()
                 val selectedJoint = rig?.joints?.firstOrNull { it.id == selectedJointId }
