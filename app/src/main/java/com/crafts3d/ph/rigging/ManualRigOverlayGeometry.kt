@@ -21,7 +21,7 @@ data class ManualRigOverlayGeometry(
     val hierarchyLinePositions: FloatArray,
     /** Line-list XYZ endpoints for the transparent IK handle wire box. */
     val handleLinePositions: FloatArray,
-    /** Camera-facing square wireframe geometry for independent Bone Handle controls. */
+    /** Camera-oriented 3D cube wireframe geometry for independent Bone Handle controls. */
     val boneHandleGeometry: List<ManualRigJointGeometry>
 ) {
     val jointVertexCount: Int get() = jointPositions.size / 3
@@ -69,7 +69,7 @@ object ManualRigOverlayGeometryBuilder {
 
         val boneHandleGeometry = rig.boneHandles.map { handle ->
             val vertices = ArrayList<Float>()
-            appendBillboardSquare(vertices, handle.position, boneHandleHalfWidth, cameraRight, cameraUp)
+            appendWireCube(vertices, handle.position, boneHandleHalfWidth, cameraRight, cameraUp)
             ManualRigJointGeometry(handle.id, RigJointRole.END, vertices.toFloatArray())
         }
 
@@ -123,23 +123,35 @@ object ManualRigOverlayGeometryBuilder {
         appendPoint(out, end)
     }
 
-    private fun appendBillboardSquare(
+    private fun appendWireCube(
         out: MutableList<Float>,
         center: Vector3,
         half: Float,
         right: Vector3,
         up: Vector3
     ) {
-        fun corner(horizontal: Float, vertical: Float) = Vector3(
-            center.x + right.x * horizontal * half + up.x * vertical * half,
-            center.y + right.y * horizontal * half + up.y * vertical * half,
-            center.z + right.z * horizontal * half + up.z * vertical * half
+        // Build a true camera-oriented cube: four corners on the front face,
+        // four on the rear face, and four connecting depth edges.
+        val forward = Vector3(
+            right.y * up.z - right.z * up.y,
+            right.z * up.x - right.x * up.z,
+            right.x * up.y - right.y * up.x
+        )
+        fun corner(x: Float, y: Float, z: Float) = Vector3(
+            center.x + half * (right.x * x + up.x * y + forward.x * z),
+            center.y + half * (right.y * x + up.y * y + forward.y * z),
+            center.z + half * (right.z * x + up.z * y + forward.z * z)
         )
         val corners = listOf(
-            corner(-1f, -1f), corner(1f, -1f),
-            corner(1f, 1f), corner(-1f, 1f)
+            corner(-1f,-1f,-1f), corner(1f,-1f,-1f), corner(1f,1f,-1f), corner(-1f,1f,-1f),
+            corner(-1f,-1f,1f), corner(1f,-1f,1f), corner(1f,1f,1f), corner(-1f,1f,1f)
         )
-        for (index in corners.indices) appendLine(out, corners[index], corners[(index + 1) % corners.size])
+        val edges = arrayOf(
+            0 to 1, 1 to 2, 2 to 3, 3 to 0,
+            4 to 5, 5 to 6, 6 to 7, 7 to 4,
+            0 to 4, 1 to 5, 2 to 6, 3 to 7
+        )
+        edges.forEach { (a, b) -> appendLine(out, corners[a], corners[b]) }
     }
 
     private fun appendWireBox(out: MutableList<Float>, center: Vector3, half: Float) {
