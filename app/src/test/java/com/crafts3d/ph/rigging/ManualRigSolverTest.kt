@@ -476,16 +476,18 @@ class ManualRigSolverTest {
             val knee = solved.joints.single { it.name == if (index == 0) "Left Leg" else "Right Leg" }.position
             val thigh = solved.joints.single { it.name == if (index == 0) "Left UpLeg" else "Right UpLeg" }.position
             val solvedFoot = solved.joints.single { it.name == if (index == 0) "Left Foot" else "Right Foot" }.position
+            val restKnee = rig.joints.single { it.name == if (index == 0) "Left Leg" else "Right Leg" }.position
+            val restFoot = rig.joints.single { it.name == if (index == 0) "Left Foot" else "Right Foot" }.position
 
             // The imported rest pose defines the forward bend side (+Z in this
             // fixture); moving the foot left/right must not flip the knee behind.
             assertTrue("knee must remain on the authored forward side", knee.z > 0f)
             assertEquals(
-                distance(thigh, rig.joints.single { it.name.endsWith("Leg") }.position),
+                distance(thigh, restKnee),
                 distance(thigh, knee), 0.0002f
             )
             assertEquals(
-                distance(rig.joints.single { it.name.endsWith("Leg") }.position, foot.position),
+                distance(restKnee, restFoot),
                 distance(knee, solvedFoot), 0.0002f
             )
             assertTrue(solved.isValid())
