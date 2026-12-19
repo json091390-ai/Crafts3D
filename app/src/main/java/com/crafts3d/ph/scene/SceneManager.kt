@@ -264,6 +264,11 @@ class SceneManager {
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
             !isValidMeshTopology(sceneObject.meshTopology) ||
+            sceneObject.skeletonBones.size > 65536 ||
+            sceneObject.skeletonBones.any { !it.isValid() } ||
+            sceneObject.skeletonBones.map { it.nodeIndex }.distinct().size != sceneObject.skeletonBones.size ||
+            (sceneObject.skeletonNormalizationMatrix != null &&
+                (sceneObject.skeletonNormalizationMatrix.size != 16 || sceneObject.skeletonNormalizationMatrix.any { !it.isFinite() })) ||
             (sceneObject.skinningData != null && (sceneObject.meshPositions == null || !sceneObject.skinningData.isValid(sceneObject.meshPositions.size / 3))) ||
             (sceneObject.type == SceneObjectType.CAMERA && sceneObject.cameraPerspective?.isValid() != true) ||
             (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
