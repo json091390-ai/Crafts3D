@@ -230,9 +230,28 @@ class FullscreenEditor(
         manualRigSession.addListener {
             val rig = manualRigSession.snapshot()
             if (manualRigViewportEnabled) renderer.setManualRigOverlay(rig, manualRigSession.selectedId())
-            val binding = manualRigSkinBinding
             val boundId = rig?.boundObjectId
-            if (binding != null && boundId != null && binding.objectId == boundId) {
+            if (manualRigSkinBinding == null && rig != null && boundId != null &&
+                rig.joints.size >= 2
+            ) {
+                val boundObject = scene.getObject(boundId)?.takeIf { it.meshTopology == null }
+                if (boundObject != null) {
+                    val positions = boundObject.meshPositions ?: run {
+                        val generated = PrimitiveMeshFactory.create(boundObject.primitive).positions.duplicate()
+                        generated.position(0)
+                        FloatArray(generated.remaining()).also(generated::get).toList()
+                    }
+                    val localJoints = manualRigJointPositionsInObjectSpace(rig, boundId)
+                    manualRigSkinBinding = localJoints?.let {
+                        ManualRigSkinBinding.create(boundId, positions, rig, it)
+                    }
+                    if (manualRigSkinBinding != null && boundObject.meshPositions == null) {
+                        scene.updateMeshPositions(boundId, positions)
+                    }
+                }
+            }
+            val binding = manualRigSkinBinding
+            if (binding != null && boundId != null && binding.objectId == boundId && rig != null) {
                 val localJoints = manualRigJointPositionsInObjectSpace(rig, boundId)
                 val deformed = localJoints?.let(binding::deform)
                 if (deformed != null) scene.updateMeshPositions(boundId, deformed)
