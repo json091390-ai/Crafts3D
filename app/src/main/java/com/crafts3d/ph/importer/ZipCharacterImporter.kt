@@ -13,7 +13,8 @@ import java.util.zip.ZipInputStream
 /** In-memory ZIP reader for glTF 2.0 / GLB character geometry. Never extracts archive entries. */
 object ZipCharacterImporter {
     data class MeshPart(val name: String, val positions: List<Float>, val color: Int)
-    data class Result(val modelPath: String, val parts: List<MeshPart>)
+    data class SkeletonBone(val name: String, val nodeIndex: Int, val parentNodeIndex: Int?, val localMatrix: List<Float>, val jointIndex: Int?)
+    data class Result(val modelPath: String, val parts: List<MeshPart>, val bones: List<SkeletonBone> = emptyList())
     private const val MAX_TOTAL = 180 * 1024 * 1024
     private const val MAX_ENTRY = 96 * 1024 * 1024
     private const val MAX_VERTICES = 300_000
@@ -52,9 +53,11 @@ object ZipCharacterImporter {
                 .thenBy { it.count { c -> c == '/' } }.thenBy { it.length })
             .firstOrNull() ?: error("No .glb or .gltf model found in ZIP")
         val jsonBytes = if (model.endsWith(".glb", true)) glbJson(files[model]!!) else files[model]!!
-        val parts = parse(JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000',' ','\r','\n','\t')), files, model)
+        val root = JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000',' ','\r','\n','\t'))
+        val parts = parse(root, files, model)
         require(parts.isNotEmpty()) { "No supported triangle meshes found in the ZIP model" }
-        return Result(model, parts)
+        val bones = readSkeleton(root)
+        return Result(model, parts, bones)
     }
 
     private fun safePath(value: String): String {
@@ -154,6 +157,45 @@ object ZipCharacterImporter {
             else for (i in 0 until nodes.length()) if (nodes.getJSONObject(i).has("mesh")) visit(i, identity())
         }
         return result
+    }
+
+    /**
+     * Reads the complete glTF node hierarchy and marks joints referenced by every skin.
+     * Non-joint helper nodes are retained because they can be ancestors of actual joints.
+     */
+    private fun readSkeleton(root: JSONObject): List<SkeletonBone> {
+        val nodes = root.optJSONArray("nodes") ?: return emptyList()
+        if (nodes.length() == 0) return emptyList()
+        val parents = IntArray(nodes.length()) { -1 }
+        for (parentIndex in 0 until nodes.length()) {
+            val children = nodes.getJSONObject(parentIndex).optJSONArray("children") ?: continue
+            for (childIndex in 0 until children.length()) {
+                val child = children.optInt(childIndex, -1)
+                require(child in 0 until nodes.length()) { "Skeleton contains an invalid child node" }
+                require(parents[child] == -1) { "Skeleton node has multiple parents" }
+                parents[child] = parentIndex
+            }
+        }
+        val jointIndices = HashMap<Int, Int>()
+        val skins = root.optJSONArray("skins") ?: JSONArray()
+        for (skinIndex in 0 until skins.length()) {
+            val joints = skins.getJSONObject(skinIndex).optJSONArray("joints") ?: JSONArray()
+            for (jointIndex in 0 until joints.length()) {
+                val nodeIndex = joints.optInt(jointIndex, -1)
+                require(nodeIndex in 0 until nodes.length()) { "Skin references an invalid joint node" }
+                jointIndices.putIfAbsent(nodeIndex, jointIndex)
+            }
+        }
+        return List(nodes.length()) { index ->
+            val node = nodes.getJSONObject(index)
+            SkeletonBone(
+                name = node.optString("name").takeIf { it.isNotBlank() } ?: "Bone " + (index + 1),
+                nodeIndex = index,
+                parentNodeIndex = parents[index].takeIf { it >= 0 },
+                localMatrix = nodeMatrix(node).toList(),
+                jointIndex = jointIndices[index]
+            )
+        }
     }
 
     private fun nodeMatrix(node: JSONObject): FloatArray {
