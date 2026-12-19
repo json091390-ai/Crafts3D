@@ -177,7 +177,7 @@ class Renderer3D(
         val item = scene.getObject(objectId) ?: return FloatArray(0)
         if (!scene.isEffectivelyVisible(objectId) || !item.selectable || item.locked) return FloatArray(0)
         val world = scene.worldMatrix(objectId) ?: return FloatArray(0)
-        val mesh = if (item.smoothSurface && item.meshTopology != null) {
+        val mesh = skinnedMesh(item) ?: if (item.smoothSurface && item.meshTopology != null) {
             PrimitiveMeshFactory.createFromTopology(item.meshTopology!!)
         } else {
             item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
@@ -682,7 +682,7 @@ class Renderer3D(
                 localFar[1] - localNear[1],
                 localFar[2] - localNear[2]
             )
-            val mesh = if (item.smoothSurface && item.meshTopology != null) {
+            val mesh = skinnedMesh(item) ?: if (item.smoothSurface && item.meshTopology != null) {
                 PrimitiveMeshFactory.createFromTopology(item.meshTopology)
             } else {
                 item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
