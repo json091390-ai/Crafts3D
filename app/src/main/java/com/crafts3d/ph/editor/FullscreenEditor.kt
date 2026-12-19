@@ -1354,8 +1354,7 @@ class FullscreenEditor(
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Add") { _, _ ->
                     val node = scene.addManualBone(
-                        rig.id, nameInput.text.toString(), activeBone.nodeIndex,
-                        Vector3(0f, 0.25f, 0f)
+                        rig.id, nameInput.text.toString(), activeBone.nodeIndex
                     )
                     if (node == null) {
                         Toast.makeText(context, "Could not add bone — check name, lock and rig", Toast.LENGTH_SHORT).show()
