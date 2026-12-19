@@ -1,0 +1,267 @@
+package com.crafts3d.ph.rigging
+
+import com.crafts3d.ph.scene.Vector3
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ManualRigSessionTest {
+    private fun rigWithHandle(): ManualRig {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val chain = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        return chain.createIkHandle(Vector3(1f, 1f, 0f))!!
+    }
+
+    @Test
+    fun lockedRootRemainsIndependentlySelectable() {
+        val rig = rigWithHandle()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val root = rig.rootJoint!!
+        assertTrue(root.locked)
+        assertTrue(session.select(root.id))
+        assertEquals(root.id, session.selectedId())
+    }
+
+    @Test
+    fun handleCanBeSelectedWithoutChangingRigData() {
+        val rig = rigWithHandle()
+        val session = ManualRigSession()
+        session.setRig(rig)
+        val handle = rig.ikHandles.single()
+        assertTrue(session.select(handle.id))
+        assertEquals(handle.id, session.selectedId())
+        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
+    fun boneHandleCanBeSelectedWithoutChangingRigData() {
+        val base = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = base.endJoints.single()
+        val rig = base.createBoneHandleForJoint(
+            source.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val handle = rig.boneHandles.single()
+
+        assertTrue(session.select(handle.id))
+        assertEquals(handle.id, session.selectedId())
+        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
+    fun movingIkHandleUpdatesOnlyTheIndependentHandle() {
+        val rig = rigWithHandle()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val handle = rig.ikHandles.single()
+        val nextPosition = Vector3(2f, 3f, 4f)
+
+        assertTrue(session.moveIkHandle(handle.id, nextPosition))
+
+        val updated = session.snapshot()!!
+        assertEquals(nextPosition, updated.ikHandles.single().position)
+        assertEquals(rig.joints, updated.joints)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun movingBoneCarriesDescendantsAndPreservesChildBoneLengths() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val movedJoint = rig.joints.first { it.parentJointId == rig.rootJoint!!.id }
+        val oldEnd = rig.endJoints.single()
+        val handle = rig.ikHandles.singleOrNull()
+
+        assertTrue(session.moveJoint(movedJoint.id, Vector3(2f, 1f, 0f)))
+
+        val updated = session.snapshot()!!
+        val newMiddle = updated.joints.single { it.id == movedJoint.id }
+        val newEnd = updated.joints.single { it.id == oldEnd.id }
+        assertEquals(Vector3(2f, 1f, 0f), newMiddle.position)
+        assertEquals(Vector3(2f, 2f, 0f), newEnd.position)
+        val childBoneLength = kotlin.math.sqrt(
+            (newEnd.position.x - newMiddle.position.x).let { it * it } +
+                (newEnd.position.y - newMiddle.position.y).let { it * it } +
+                (newEnd.position.z - newMiddle.position.z).let { it * it }
+        )
+        assertEquals(1f, childBoneLength, 0.0001f)
+        assertTrue(updated.isValid())
+        if (handle != null) assertEquals(handle.position, updated.ikHandles.single().position)
+    }
+
+    @Test
+    fun rotatingBoneTurnsDescendantsAroundItsPivotAndPreservesLengths() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val selected = rig.joints.first { it.parentJointId == rig.rootJoint!!.id }
+        val end = rig.endJoints.single()
+
+        assertTrue(session.rotateJoint(selected.id, 0f, 0f, 1f, 90f))
+
+        val updated = session.snapshot()!!
+        val newSelected = updated.joints.single { it.id == selected.id }
+        val newEnd = updated.joints.single { it.id == end.id }
+        assertEquals(selected.position, newSelected.position)
+        assertEquals(-1f, newEnd.position.x, 0.0001f)
+        assertEquals(1f, newEnd.position.y, 0.0001f)
+        val length = kotlin.math.sqrt(
+            (newEnd.position.x - newSelected.position.x).let { it * it } +
+                (newEnd.position.y - newSelected.position.y).let { it * it } +
+                (newEnd.position.z - newSelected.position.z).let { it * it }
+        )
+        assertEquals(1f, length, 0.0001f)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun rotatingBoneRejectsInvalidAxisAndNonFiniteAngle() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val middle = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val rig = middle.appendJoint(Vector3(0f, 2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val selected = rig.joints.first { it.parentJointId == rig.rootJoint!!.id }
+        assertFalse(session.rotateJoint(selected.id, 0f, 0f, 0f, 90f))
+        assertFalse(session.rotateJoint(selected.id, 0f, 0f, 1f, Float.NaN))
+        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
+    fun movingRootOrUsingNonFiniteJointPositionIsRejected() {
+        val rig = rigWithHandle()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        assertFalse(session.moveJoint(rig.rootJoint!!.id, Vector3(1f, 0f, 0f)))
+        assertFalse(session.moveJoint(rig.joints.last().id, Vector3(Float.NaN, 0f, 0f)))
+        assertEquals(rig, session.snapshot())
+    }
+
+    @Test
+    fun movingUnknownHandleOrWithNonFinitePositionIsRejected() {
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rigWithHandle()))
+        assertFalse(session.moveIkHandle("missing", Vector3(1f, 1f, 1f)))
+        assertFalse(session.moveIkHandle(
+            session.snapshot()!!.ikHandles.single().id,
+            Vector3(Float.NaN, 0f, 0f)
+        ))
+    }
+
+    @Test
+    fun rejectsUnknownSelectionAndClearsSelectionWhenRigIsRemoved() {
+        val rig = rigWithHandle()
+        val session = ManualRigSession()
+        session.setRig(rig)
+        assertFalse(session.select("not-a-control"))
+        assertTrue(session.select(rig.rootJoint!!.id))
+        assertTrue(session.setRig(null))
+        assertNull(session.selectedId())
+        assertNull(session.snapshot())
+    }
+
+    @Test
+    fun listenersAreNotifiedWhenRigOrSelectionChanges() {
+        val session = ManualRigSession()
+        var notifications = 0
+        val listener: () -> Unit = { notifications++ }
+        session.addListener(listener)
+        val rig = rigWithHandle()
+        session.setRig(rig)
+        session.select(rig.rootJoint!!.id)
+        session.removeListener(listener)
+        session.setRig(null)
+        assertEquals(2, notifications)
+    }
+
+    @Test
+    fun movingBoneHandleLeavesUnrelatedSiblingBranchUntouched() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val arm = root.appendJointTo(root.rootJoint!!.id, Vector3(0f, 1f, 0f), "Arm")!!
+        val leg = arm.appendJointTo(root.rootJoint!!.id, Vector3(1f, 0f, 0f), "Leg")!!
+        val armEnd = arm.joints.first { it.name == "Arm" }
+        val legEnd = leg.joints.first { it.name == "Leg" }
+        val withHandle = leg.createBoneHandleForJoint(
+            armEnd.id, Vector3(0.45f, 1f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandle))
+        val originalLegPosition = legEnd.position
+        val target = Vector3(0.7f, 0.7f, 0f)
+
+        assertTrue(session.moveBoneHandle(withHandle.boneHandles.single().id, target))
+
+        val updated = session.snapshot()!!
+        assertEquals(originalLegPosition, updated.joints.single { it.id == legEnd.id }.position)
+        assertEquals(Vector3(0f, 0f, 0f), updated.rootJoint!!.position)
+        assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun movingBoneHandleSolvesThreeSegmentChainAndKeepsRootAndLengths() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val upper = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val forearm = upper.appendJoint(Vector3(0f, 2f, 0f))!!
+        val rig = forearm.appendJoint(Vector3(0f, 3f, 0f))!!
+        val chain = rig.joints.sortedBy { it.position.y }
+        val source = rig.endJoints.single()
+        val withHandle = rig.createBoneHandleForJoint(
+            source.id, Vector3(0.45f, 3f, 0f), "LeftHandleBone"
+        )!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(withHandle))
+        val handle = withHandle.boneHandles.single()
+        val target = Vector3(1f, 2f, 0f)
+
+        assertTrue(session.moveBoneHandle(handle.id, target))
+
+        val updated = session.snapshot()!!
+        val updatedById = updated.joints.associateBy { it.id }
+        assertEquals(target, updated.boneHandles.single().position)
+        assertEquals(Vector3(0f, 0f, 0f), updatedById[chain.first().id]!!.position)
+        val updatedPositions = chain.map { updatedById[it.id]!!.position }
+        for (index in 0 until updatedPositions.lastIndex) {
+            val a = updatedPositions[index]
+            val b = updatedPositions[index + 1]
+            val length = kotlin.math.sqrt(
+                (b.x - a.x) * (b.x - a.x) +
+                    (b.y - a.y) * (b.y - a.y) +
+                    (b.z - a.z) * (b.z - a.z)
+            )
+            assertEquals(1f, length, 0.0001f)
+        }
+        assertTrue(updated.isValid())
+    }
+    @Test
+    fun oneSourceJointCannotHaveMultipleBoneHandles() {
+        val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val chain = root.appendJoint(Vector3(0f, 1f, 0f))!!
+        val source = chain.joints.last()
+        val withHandle = chain.createBoneHandleForJoint(
+            source.id, Vector3(0.4f, 1f, 0f), "LeftHandleBone"
+        )!!
+        assertNull(
+            withHandle.createBoneHandleForJoint(
+                source.id, Vector3(0.5f, 1f, 0f), "DuplicateHandle"
+            )
+        )
+        val duplicate = withHandle.copy(
+            boneHandles = withHandle.boneHandles + withHandle.boneHandles.single().copy(
+                id = "duplicate-control-id",
+                name = "DuplicateHandle"
+            )
+        )
+        assertFalse(duplicate.isValid())
+    }
+
+}
