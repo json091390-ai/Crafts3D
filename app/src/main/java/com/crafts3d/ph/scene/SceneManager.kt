@@ -477,27 +477,32 @@ class SceneManager {
             cursor = byNode[cursor]?.parentNodeIndex
         }
 
-        fun worldMatrix(index: Int, visiting: MutableSet<Int>): FloatArray? {
+        fun worldMatrix(index: Int, visiting: MutableSet<Int>, bindPose: Boolean): FloatArray? {
             if (!visiting.add(index)) return null
             val bone = byNode[index] ?: return null
-            val local = FloatArray(16) { bone.poseLocalMatrix[it] }
+            val source = if (bindPose) bone.bindLocalMatrix else bone.poseLocalMatrix
+            val local = FloatArray(16) { source[it] }
             val parent = bone.parentNodeIndex ?: return local
-            val parentWorld = worldMatrix(parent, visiting) ?: return null
+            val parentWorld = worldMatrix(parent, visiting, bindPose) ?: return null
             return FloatArray(16).also { Matrix.multiplyMM(it, 0, parentWorld, 0, local, 0) }
         }
-        val childWorld = worldMatrix(nodeIndex, mutableSetOf()) ?: return@synchronized false
-        val newLocal = if (newParentNodeIndex == null) childWorld else {
-            val parentWorld = worldMatrix(newParentNodeIndex, mutableSetOf()) ?: return@synchronized false
+        fun reparentLocal(world: FloatArray, bindPose: Boolean): FloatArray? {
+            if (newParentNodeIndex == null) return world
+            val parentWorld = worldMatrix(newParentNodeIndex, mutableSetOf(), bindPose) ?: return null
             val inverseParent = FloatArray(16)
-            if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return@synchronized false
-            FloatArray(16).also { Matrix.multiplyMM(it, 0, inverseParent, 0, childWorld, 0) }
+            if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return null
+            return FloatArray(16).also { Matrix.multiplyMM(it, 0, inverseParent, 0, world, 0) }
         }
+        val childPoseWorld = worldMatrix(nodeIndex, mutableSetOf(), false) ?: return@synchronized false
+        val childBindWorld = worldMatrix(nodeIndex, mutableSetOf(), true) ?: return@synchronized false
+        val newPoseLocal = reparentLocal(childPoseWorld, false) ?: return@synchronized false
+        val newBindLocal = reparentLocal(childBindWorld, true) ?: return@synchronized false
         val updated = bones.toMutableList()
         val index = updated.indexOfFirst { it.nodeIndex == nodeIndex }
         updated[index] = child.copy(
             parentNodeIndex = newParentNodeIndex,
-            bindLocalMatrix = newLocal.toList(),
-            poseLocalMatrix = newLocal.toList()
+            bindLocalMatrix = newBindLocal.toList(),
+            poseLocalMatrix = newPoseLocal.toList()
         )
         // Validate the complete replacement before committing.
         val candidateByNode = updated.associateBy { it.nodeIndex }
