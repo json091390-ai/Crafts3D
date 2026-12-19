@@ -34,11 +34,11 @@ class MainActivity : AppCompatActivity() {
     ) { uri ->
         if (uri != null) {
             val format = pendingImportFormat.ifBlank { "model" }
-            Toast.makeText(
-                this,
-                "$format file selected. Model decoding/import is not connected yet.",
-                Toast.LENGTH_LONG
-            ).show()
+            if (format == "ZIP" && ::editor.isInitialized) {
+                editor.importZipCharacter(uri, contentResolver)
+            } else {
+                Toast.makeText(this, "$format import is planned for a later phase", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
