@@ -356,7 +356,8 @@ class SceneManager {
     /** Attach the complete imported node hierarchy to its character group. */
     fun setSkeletonBones(rigOwnerId: String, bones: List<SkeletonBoneState>, normalizationMatrix: List<Float>? = null): Boolean = synchronized(lock) {
         val owner = objects[rigOwnerId] ?: return@synchronized false
-        if (owner.type != SceneObjectType.GROUP || owner.locked || bones.size > 65536 ||\n            (normalizationMatrix != null && (normalizationMatrix.size != 16 || normalizationMatrix.any { !it.isFinite() })) ||
+        if (owner.type != SceneObjectType.GROUP || owner.locked || bones.size > 65536 ||
+            (normalizationMatrix != null && (normalizationMatrix.size != 16 || normalizationMatrix.any { !it.isFinite() })) ||
             bones.any { !it.isValid() } || bones.map { it.nodeIndex }.distinct().size != bones.size
         ) return@synchronized false
         val byNode = bones.associateBy { it.nodeIndex }
