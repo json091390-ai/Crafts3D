@@ -54,6 +54,23 @@ data class SkinningData(
     }
 }
 
+data class SkeletonBoneState(
+    val name: String,
+    val nodeIndex: Int,
+    val parentNodeIndex: Int?,
+    val jointIndex: Int?,
+    val bindLocalMatrix: List<Float>,
+    val poseLocalMatrix: List<Float>,
+    val locked: Boolean = false
+) {
+    fun isValid(): Boolean =
+        name.isNotBlank() && nodeIndex >= 0 &&
+            (parentNodeIndex == null || parentNodeIndex >= 0 && parentNodeIndex != nodeIndex) &&
+            (jointIndex == null || jointIndex >= 0) &&
+            bindLocalMatrix.size == 16 && poseLocalMatrix.size == 16 &&
+            bindLocalMatrix.all { it.isFinite() } && poseLocalMatrix.all { it.isFinite() }
+}
+
 data class SceneObject(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -77,5 +94,7 @@ data class SceneObject(
     /** Present only for CAMERA scene objects; stores their independent view/perspective. */
     val cameraPerspective: CameraPerspectiveState? = null,
     /** Optional imported four-influence skin binding; null for ordinary meshes. */
-    val skinningData: SkinningData? = null
+    val skinningData: SkinningData? = null,
+    /** Full imported node hierarchy is stored on the character's rig group. */
+    val skeletonBones: List<SkeletonBoneState> = emptyList()
 )
