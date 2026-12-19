@@ -338,6 +338,16 @@ class SceneManager {
         true
     }
 
+    /** Atomically replace a character's joint pose matrices without changing its bind mesh or weights. */
+    fun updateSkinningData(id: String, data: SkinningData): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        val positions = current.meshPositions ?: return@synchronized false
+        if (current.locked || !data.isValid(positions.size / 3)) return@synchronized false
+        shadowRevisionValue++
+        objects[id] = current.copy(skinningData = data)
+        true
+    }
+
     /** Atomically replace triangle geometry and its matching editable polygon topology. */
     fun updateMeshGeometry(id: String, positions: List<Float>, topology: MeshTopology, smoothSurface: Boolean = false): Boolean = synchronized(lock) {
         shadowRevisionValue++
