@@ -275,8 +275,13 @@ class Renderer3D(
         return FaceBoxSelection.select(projectedFaces, rect)
     }
 
-    /** Converts a screen touch into a world-space point on the editor floor (Y=0). */
-    fun screenToFloor(screenX: Float, screenY: Float): com.crafts3d.ph.scene.Vector3? {
+    /** Converts a screen touch into a world-space point on a horizontal plane. */
+    fun screenToHorizontalPlane(
+        screenX: Float,
+        screenY: Float,
+        planeY: Float
+    ): com.crafts3d.ph.scene.Vector3? {
+        if (!planeY.isFinite()) return null
         val frame = interactionFrame
         val width = frame[2].coerceAtLeast(1)
         val height = frame[3].coerceAtLeast(1)
@@ -299,14 +304,18 @@ class Renderer3D(
         val far = unproject(1f) ?: return null
         val dy = far[1] - near[1]
         if (kotlin.math.abs(dy) < 0.000001f) return null
-        val t = -near[1] / dy
+        val t = (planeY - near[1]) / dy
         if (t < 0f) return null
         return com.crafts3d.ph.scene.Vector3(
             near[0] + (far[0] - near[0]) * t,
-            0f,
+            planeY,
             near[2] + (far[2] - near[2]) * t
         )
     }
+
+    /** Backward-compatible projection onto the editor floor. */
+    fun screenToFloor(screenX: Float, screenY: Float): com.crafts3d.ph.scene.Vector3? =
+        screenToHorizontalPlane(screenX, screenY, 0f)
 
     /** Picks a visible Bezier anchor; the smaller radius leaves most of each path stroke available for curve dragging. */
     fun pickPathAnchor(screenX: Float, screenY: Float): PathAnchorHit? {
