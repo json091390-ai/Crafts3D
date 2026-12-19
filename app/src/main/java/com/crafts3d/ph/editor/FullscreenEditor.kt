@@ -1375,7 +1375,16 @@ class FullscreenEditor(
             val x = if (axis == 0) 1f else 0f
             val y = if (axis == 1) 1f else 0f
             val z = if (axis == 2) 1f else 0f
-            Matrix.rotateM(matrix, 0, amount, x, y, z)
+            val rotation = FloatArray(16)
+            Matrix.setRotateM(rotation, 0, amount, x, y, z)
+            val rotated = FloatArray(16)
+            Matrix.multiplyMM(rotated, 0, rotation, 0, matrix, 0)
+            // Keep the bone origin fixed while changing orientation only.
+            rotated[12] = matrix[12]
+            rotated[13] = matrix[13]
+            rotated[14] = matrix[14]
+            rotated[15] = matrix[15]
+            rotated.copyInto(matrix)
         } else {
             Matrix.translateM(matrix, 0,
                 if (axis == 0) amount else 0f,
