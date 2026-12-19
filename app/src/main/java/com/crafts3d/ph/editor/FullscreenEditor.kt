@@ -89,6 +89,7 @@ class FullscreenEditor(
     private val lightManager = LightManager()
     private val manualRigSession = ManualRigSession()
     private var manualRigViewportEnabled = false
+    private var manualRigTouchCaptured = false
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -275,10 +276,14 @@ class FullscreenEditor(
                     event.x, event.y,
                     dp(ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP.toInt() / 2).toFloat()
                 ) else null
-                val rigHandled = rigHitId?.let {
-                    manualRigSession.select(it)
-                    true
-                } ?: false
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    manualRigTouchCaptured = rigHitId != null
+                    rigHitId?.let(manualRigSession::select)
+                }
+                val rigHandled = manualRigTouchCaptured
+                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                ) manualRigTouchCaptured = false
                 val lightHandled = if (pathHandled || rigHandled) false else lightInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_DOWN && !pathHandled && !lightHandled &&
                     renderer.pickLightAtScreen(event.x, event.y) == null
