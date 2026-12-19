@@ -2900,6 +2900,7 @@ class FullscreenEditor(
         // Refresh the list after viewport taps without changing camera focus.
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
+        if (riggingPanelExpanded && ::riggingPanel.isInitialized) refreshRiggingPanel()
     }
 
 
