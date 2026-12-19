@@ -1206,7 +1206,10 @@ class FullscreenEditor(
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
-    private fun riggingPanelParams() = LayoutParams(dp(280), dp(420)).apply {
+    private fun riggingPanelParams() = LayoutParams(
+        minOf(dp(280), (resources.displayMetrics.widthPixels * 0.72f).toInt()),
+        minOf(dp(420), (resources.displayMetrics.heightPixels - dp(60)).coerceAtLeast(dp(120)))
+    ).apply {
         gravity = Gravity.TOP or Gravity.END
         topMargin = dp(52)
         marginEnd = dp(8)
