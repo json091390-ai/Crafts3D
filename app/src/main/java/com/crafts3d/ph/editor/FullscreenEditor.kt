@@ -736,7 +736,7 @@ class FullscreenEditor(
                             poseLocalMatrix = bone.localMatrix
                         )
                     }
-                    if (importedBones.isNotEmpty() && !scene.setSkeletonBones(group.id, importedBones)) {
+                    if (importedBones.isNotEmpty() && !scene.setSkeletonBones(group.id, importedBones, normalization.toList())) {
                         scene.removeObject(group.id)
                         return@performHistoryAction false
                     }
