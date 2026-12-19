@@ -72,10 +72,10 @@ data class SceneObject(
     val meshTopology: MeshTopology? = null,
     /** Optional per-object material color; null preserves legacy primitive palette. */
     val materialColor: Int? = null,
-    /** Optional imported four-influence skin binding; null for ordinary meshes. */
-    val skinningData: SkinningData? = null,
     /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
     val smoothSurface: Boolean = false,
     /** Present only for CAMERA scene objects; stores their independent view/perspective. */
-    val cameraPerspective: CameraPerspectiveState? = null
+    val cameraPerspective: CameraPerspectiveState? = null,
+    /** Optional imported four-influence skin binding; null for ordinary meshes. */
+    val skinningData: SkinningData? = null
 )
