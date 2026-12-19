@@ -73,7 +73,8 @@ object SceneProjectCodec {
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
                 .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL)
-                .put("skeletonBones", skeletonBonesJson(item.skeletonBones)))
+                .put("skeletonBones", skeletonBonesJson(item.skeletonBones))
+                .put("skeletonNormalizationMatrix", item.skeletonNormalizationMatrix?.let(::floatArrayJson) ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -418,6 +419,15 @@ object SceneProjectCodec {
             PathMotionProjectData(paths, attachments)
         } catch (_: Exception) { null }
     }
+    private fun floatArrayJson(values: List<Float>): JSONArray = JSONArray().apply {
+        values.forEach { put(it.toDouble()) }
+    }
+
+    private fun readFloatArray(values: JSONArray, expectedSize: Int): List<Float>? {
+        if (values.length() != expectedSize) return null
+        return List(expectedSize) { values.getDouble(it).toFloat().also { number -> if (!number.isFinite()) return null } }
+    }
+
     private fun skeletonBonesJson(bones: List<SkeletonBoneState>): JSONArray {
         require(bones.size <= 65536 && bones.all { it.isValid() })
         require(bones.map { it.nodeIndex }.distinct().size == bones.size)
@@ -473,6 +483,7 @@ object SceneProjectCodec {
             }
         }
         return JSONObject().put("jointMatrices", matrices).put("vertexInfluences", influences)
+            .put("jointNodeIndices", JSONArray().apply { data.jointNodeIndices.forEach { put(it) } })
     }
 
     private fun readSkinningData(value: JSONObject, vertexCount: Int): SkinningData? {
@@ -496,7 +507,8 @@ object SceneProjectCodec {
                     List(4) { weights.getDouble(it).toFloat().also { number -> if (!number.isFinite()) return null } }
                 )
             }
-            SkinningData(matrices, influences).takeIf { it.isValid(vertexCount) }
+            val nodeIndices = value.optJSONArray("jointNodeIndices")?.let { nodes -> List(nodes.length()) { nodes.getInt(it) } }.orEmpty()
+            SkinningData(matrices, influences, nodeIndices).takeIf { it.isValid(vertexCount) }
         } catch (_: Exception) {
             null
         }
