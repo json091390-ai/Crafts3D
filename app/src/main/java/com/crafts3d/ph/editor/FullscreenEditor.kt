@@ -370,7 +370,18 @@ class FullscreenEditor(
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
-            addView(iconButton("ROOT", "Create Manual IK Rig") {
+            val manualRigToolbarRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val manualRigToolbar = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                addView(manualRigToolbarRow, HorizontalScrollView.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT
+                ))
+            }
+            manualRigToolbarRow.addView(iconButton("ROOT", "Create Manual IK Rig") {
                 val position = scene.selectedObject()?.transform?.position
                     ?: com.crafts3d.ph.scene.Vector3()
                 val rig = ManualRig.create(position)
@@ -383,7 +394,7 @@ class FullscreenEditor(
                     Toast.makeText(context, "Could not create Manual IK rig", Toast.LENGTH_SHORT).show()
                 }
             }, LinearLayout.LayoutParams(dp(44), dp(36)).apply { marginEnd = dp(3) })
-            addView(iconButton("BONE", "Add Bone to selected joint") {
+            manualRigToolbarRow.addView(iconButton("BONE", "Add Bone to selected joint") {
                 val rig = manualRigSession.snapshot()
                 val parentId = manualRigSession.selectedId() ?: rig?.rootJoint?.id
                 val parent = rig?.joints?.firstOrNull { it.id == parentId }
@@ -399,7 +410,7 @@ class FullscreenEditor(
                     Toast.makeText(context, "Bone added", Toast.LENGTH_SHORT).show()
                 } else Toast.makeText(context, "Create ROOT and select a joint first", Toast.LENGTH_SHORT).show()
             }, LinearLayout.LayoutParams(dp(44), dp(36)).apply { marginEnd = dp(3) })
-            addView(iconButton("IK", "Create IK Handle for end Bone") {
+            manualRigToolbarRow.addView(iconButton("IK", "Create IK Handle for end Bone") {
                 val rig = manualRigSession.snapshot()
                 val end = rig?.endJoints?.firstOrNull { it.id == manualRigSession.selectedId() }
                     ?: rig?.endJoints?.singleOrNull()
@@ -415,6 +426,9 @@ class FullscreenEditor(
                     Toast.makeText(context, "IK Handle created", Toast.LENGTH_SHORT).show()
                 } else Toast.makeText(context, "Add a Bone first", Toast.LENGTH_SHORT).show()
             }, LinearLayout.LayoutParams(dp(44), dp(36)).apply { marginEnd = dp(3) })
+            addView(manualRigToolbar, LinearLayout.LayoutParams(dp(132), dp(40)).apply {
+                marginStart = dp(2)
+            })
         }
         addView(topToolbar, topRightParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
