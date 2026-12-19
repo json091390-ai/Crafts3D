@@ -54,7 +54,7 @@ class ManualRigSessionTest {
     }
 
     @Test
-    fun movingIkHandleUpdatesOnlyTheIndependentHandle() {
+    fun movingIkHandleSolvesItsJointChainAndKeepsRootAnchored() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
         assertTrue(session.setRig(rig))
@@ -65,8 +65,24 @@ class ManualRigSessionTest {
 
         val updated = session.snapshot()!!
         assertEquals(nextPosition, updated.ikHandles.single().position)
-        assertEquals(rig.joints, updated.joints)
+        assertEquals(rig.rootJoint!!.position, updated.rootJoint!!.position)
+        assertFalse(rig.endJoints.single().position == updated.endJoints.single().position)
         assertTrue(updated.isValid())
+    }
+
+    @Test
+    fun movingPoleTargetUpdatesItsIndependentControlPosition() {
+        val base = ManualRig.create(Vector3())!!.appendJoint(Vector3(0f, 1f, 0f))!!
+        val end = base.endJoints.single()
+        val rig = base.createPoleTargetForJoint(end.id, Vector3(1f, 1f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val pole = rig.poleTargets.single()
+        val target = Vector3(2f, 1f, 0f)
+
+        assertTrue(session.movePoleTarget(pole.id, target))
+
+        assertEquals(target, session.snapshot()!!.poleTargets.single().position)
     }
 
     @Test
