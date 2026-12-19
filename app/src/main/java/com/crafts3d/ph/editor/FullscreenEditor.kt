@@ -72,6 +72,7 @@ import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.rigging.ManualRig
 import com.crafts3d.ph.rigging.ManualRigSession
 import com.crafts3d.ph.rigging.ManualRigVisuals
+import com.crafts3d.ph.rigging.ManualRigSkinBinding
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -93,6 +94,7 @@ class FullscreenEditor(
     private var manualRigTouchCaptured = false
     private var manualRigDragControlId: String? = null
     private var manualRigDragPlaneY = 0f
+    private var manualRigSkinBinding: ManualRigSkinBinding? = null
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -228,6 +230,13 @@ class FullscreenEditor(
         manualRigSession.addListener {
             val rig = manualRigSession.snapshot()
             if (manualRigViewportEnabled) renderer.setManualRigOverlay(rig, manualRigSession.selectedId())
+            val binding = manualRigSkinBinding
+            val boundId = rig?.boundObjectId
+            if (binding != null && boundId != null && binding.objectId == boundId) {
+                val localJoints = manualRigJointPositionsInObjectSpace(rig, boundId)
+                val deformed = localJoints?.let(binding::deform)
+                if (deformed != null) scene.updateMeshPositions(boundId, deformed)
+            }
             glView.requestRender()
         }
         scene.setHistoryStateHooks(
@@ -382,9 +391,30 @@ class FullscreenEditor(
                 ))
             }
             manualRigToolbarRow.addView(iconButton("ROOT", "Create Manual IK Rig") {
-                val position = scene.selectedObject()?.transform?.position
+                val selectedObject = scene.selectedObject()?.takeIf {
+                    it.type == SceneObjectType.SHAPE || it.type == SceneObjectType.OBJECT ||
+                        it.type == SceneObjectType.CHARACTER
+                }
+                val position = selectedObject?.let { scene.worldTransform(it.id)?.position }
                     ?: com.crafts3d.ph.scene.Vector3()
-                val rig = ManualRig.create(position)
+                var rig = ManualRig.create(position)
+                if (rig != null && selectedObject != null && selectedObject.meshTopology == null) {
+                    rig = rig.copy(boundObjectId = selectedObject.id)
+                    val positions = selectedObject.meshPositions ?: run {
+                        val generated = PrimitiveMeshFactory.create(selectedObject.primitive).positions.duplicate()
+                        generated.position(0)
+                        FloatArray(generated.remaining()).also(generated::get).toList()
+                    }
+                    val localJoints = manualRigJointPositionsInObjectSpace(rig, selectedObject.id)
+                    manualRigSkinBinding = localJoints?.let {
+                        ManualRigSkinBinding.create(selectedObject.id, positions, rig, it)
+                    }
+                    if (manualRigSkinBinding != null && selectedObject.meshPositions == null) {
+                        scene.updateMeshPositions(selectedObject.id, positions)
+                    }
+                } else {
+                    manualRigSkinBinding = null
+                }
                 if (rig != null && manualRigSession.setRig(rig)) {
                     manualRigViewportEnabled = true
                     renderer.setManualRigOverlay(rig, rig.rootJoint?.id)
@@ -2236,6 +2266,30 @@ class FullscreenEditor(
         if (::cameraSettingsPanel.isInitialized && cameraSettingsExpanded) refreshCameraSettingsPanel()
     }
 
+    /**
+     * Converts world-space rig joints into the bound object's local mesh space.
+     * This keeps skinning correct for translated, rotated, scaled, and parented objects.
+     */
+    private fun manualRigJointPositionsInObjectSpace(
+        rig: ManualRig,
+        objectId: String
+    ): Map<String, com.crafts3d.ph.scene.Vector3>? {
+        val world = scene.worldMatrix(objectId) ?: return null
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, world, 0)) return null
+        return rig.joints.associate { joint ->
+            val input = floatArrayOf(joint.position.x, joint.position.y, joint.position.z, 1f)
+            val output = FloatArray(4)
+            Matrix.multiplyMV(output, 0, inverse, 0, input, 0)
+            if (kotlin.math.abs(output[3]) < 0.000001f ||
+                output.any { !it.isFinite() }
+            ) return null
+            joint.id to com.crafts3d.ph.scene.Vector3(
+                output[0] / output[3], output[1] / output[3], output[2] / output[3]
+            )
+        }
+    }
+
     /** Serialize a stable scene snapshot and write it to the selected SAF URI. */
     fun saveProjectTo(uri: Uri, resolver: ContentResolver) {
         val identity = scene.projectIdentity()
@@ -2304,6 +2358,22 @@ class FullscreenEditor(
                 val lightsRestored = sceneReplaced &&
                     lightManager.restoreLights(document!!.lights, document.selectedLightId)
                 val rigRestored = sceneReplaced && manualRigSession.setRig(document!!.manualRig)
+                if (rigRestored) {
+                    val restoredRig = document!!.manualRig
+                    val boundObject = restoredRig?.boundObjectId?.let(scene::getObject)
+                    manualRigSkinBinding = if (restoredRig != null && boundObject != null &&
+                        boundObject.meshTopology == null
+                    ) {
+                        val positions = boundObject.meshPositions ?: run {
+                            val generated = PrimitiveMeshFactory.create(boundObject.primitive).positions.duplicate()
+                            generated.position(0)
+                            FloatArray(generated.remaining()).also(generated::get).toList()
+                        }
+                        manualRigJointPositionsInObjectSpace(restoredRig, boundObject.id)?.let {
+                            ManualRigSkinBinding.create(boundObject.id, positions, restoredRig, it)
+                        }
+                    } else null
+                }
                 val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored && rigRestored
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
