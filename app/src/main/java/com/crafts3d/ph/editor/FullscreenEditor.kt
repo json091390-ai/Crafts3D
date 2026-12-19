@@ -1324,6 +1324,70 @@ class FullscreenEditor(
             ?: rig.skeletonBones.firstOrNull()
         if (activeBone == null) return
         activeRigBoneNodeIndex = activeBone.nodeIndex
+
+        val manualBoneActions = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun manualBoneButton(label: String, action: () -> Unit) {
+            manualBoneActions.addView(TextView(context).apply {
+                text = label
+                textSize = 9f
+                gravity = Gravity.CENTER
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = roundedBackground(Color.rgb(49, 83, 111), 5)
+                setPadding(dp(4), 0, dp(4), 0)
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) })
+        }
+        manualBoneButton("+ ADD BONE") {
+            val nameInput = android.widget.EditText(context).apply {
+                setSingleLine(true)
+                hint = "Bone name"
+                setText("Manual Bone " + (rig.skeletonBones.size + 1))
+            }
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Add Child Bone")
+                .setMessage("New bone will be parented to " + activeBone.name + ".")
+                .setView(nameInput)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Add") { _, _ ->
+                    val node = scene.addManualBone(
+                        rig.id, nameInput.text.toString(), activeBone.nodeIndex,
+                        Vector3(0f, 0.25f, 0f)
+                    )
+                    if (node == null) {
+                        Toast.makeText(context, "Could not add bone — check name, lock and rig", Toast.LENGTH_SHORT).show()
+                    } else {
+                        activeRigBoneNodeIndex = node
+                        Toast.makeText(context, "Manual bone added under " + activeBone.name, Toast.LENGTH_SHORT).show()
+                        refreshRiggingPanel()
+                    }
+                }.show()
+        }
+        manualBoneButton("SET PARENT") {
+            val availableParents = rig.skeletonBones.filter { it.nodeIndex != activeBone.nodeIndex }
+            val choices = listOf("ROOT · no parent") + availableParents.map { it.name + " · #" + it.nodeIndex }
+            val parentNodes = listOf<Int?>(null) + availableParents.map { it.nodeIndex }
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Parent for " + activeBone.name)
+                .setItems(choices.toTypedArray()) { _, which ->
+                    val parentNode = parentNodes[which]
+                    if (scene.setBoneParent(rig.id, activeBone.nodeIndex, parentNode)) {
+                        Toast.makeText(context, "Bone parent updated; world pose preserved", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Parent change rejected — locked bone or circular hierarchy", Toast.LENGTH_SHORT).show()
+                    }
+                    refreshRiggingPanel()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        content.addView(manualBoneActions, LinearLayout.LayoutParams(-1, dp(38)).apply {
+            topMargin = dp(6)
+        })
+
         content.addView(TextView(context).apply {
             text = "MOVE · \${activeBone.name}"
             textSize = 10f
