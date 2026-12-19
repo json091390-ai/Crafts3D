@@ -730,10 +730,15 @@ class FullscreenEditor(
                             meshPositions = normalized,
                             materialColor = part.color
                         )
-                        if (!scene.addObject(item)) return@performHistoryAction false
+                        if (!scene.addObject(item)) {
+                            scene.removeObject(group.id)
+                            return@performHistoryAction false
+                        }
                         if (firstId == null) firstId = item.id
                     }
-                    firstId != null && scene.selectObject(firstId)
+                    val selected = firstId != null && scene.selectObject(firstId)
+                    if (!selected) scene.removeObject(group.id)
+                    selected
                 }
                 if (!committed) {
                     Toast.makeText(context, "Could not add the imported character to the scene", Toast.LENGTH_LONG).show()
