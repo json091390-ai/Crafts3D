@@ -1,0 +1,220 @@
+package com.crafts3d.ph.importer
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.opengl.Matrix
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+import java.util.zip.ZipInputStream
+
+/** In-memory ZIP reader for glTF 2.0 / GLB character geometry. Never extracts archive entries. */
+object ZipCharacterImporter {
+    data class MeshPart(val name: String, val positions: List<Float>, val color: Int)
+    data class Result(val modelPath: String, val parts: List<MeshPart>)
+    private const val MAX_TOTAL = 180 * 1024 * 1024
+    private const val MAX_ENTRY = 96 * 1024 * 1024
+    private const val MAX_VERTICES = 300_000
+
+    fun read(resolver: ContentResolver, uri: Uri): Result {
+        val files = LinkedHashMap<String, ByteArray>()
+        var total = 0L
+        ZipInputStream((resolver.openInputStream(uri) ?: error("Unable to open ZIP")).buffered()).use { zip ->
+            var count = 0
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                require(++count <= 4096) { "ZIP contains too many files" }
+                val path = safePath(entry.name)
+                if (!entry.isDirectory && path.isNotBlank()) {
+                    val out = ByteArrayOutputStream()
+                    val chunk = ByteArray(32768)
+                    var size = 0
+                    while (true) {
+                        val n = zip.read(chunk)
+                        if (n < 0) break
+                        size += n
+                        total += n
+                        require(size <= MAX_ENTRY && total <= MAX_TOTAL) { "ZIP is too large to import safely" }
+                        out.write(chunk, 0, n)
+                    }
+                    files[path] = out.toByteArray()
+                }
+                zip.closeEntry()
+            }
+        }
+        require(files.isNotEmpty()) { "ZIP archive is empty" }
+        val model = files.keys.filter { it.endsWith(".glb", true) || it.endsWith(".gltf", true) }
+            .sortedWith(compareBy<String> { if (it.endsWith(".glb", true)) 0 else 1 }
+                .thenBy { it.count { c -> c == '/' } }.thenBy { it.length })
+            .firstOrNull() ?: error("No .glb or .gltf model found in ZIP")
+        val jsonBytes = if (model.endsWith(".glb", true)) glbJson(files[model]!!) else files[model]!!
+        val parts = parse(JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000',' ','\r','\n','\t')), files, model)
+        require(parts.isNotEmpty()) { "No supported triangle meshes found in the ZIP model" }
+        return Result(model, parts)
+    }
+
+    private fun safePath(value: String): String {
+        val path = value.replace('\\', '/')
+        require(!path.startsWith("/") && path.split('/').none { it == ".." }) { "ZIP contains an unsafe path" }
+        return path.split('/').filter { it.isNotBlank() && it != "." }.joinToString("/")
+    }
+
+    private fun glbJson(bytes: ByteArray): ByteArray {
+        require(bytes.size >= 20) { "GLB is truncated" }
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        require(b.int == 0x46546C67 && b.int == 2) { "Only glTF 2.0 GLB is supported" }
+        val length = b.int
+        require(length in 20..bytes.size) { "Invalid GLB length" }
+        while (b.position() + 8 <= length) {
+            val size = b.int
+            val type = b.int
+            require(size >= 0 && b.position().toLong() + size <= length) { "Invalid GLB chunk" }
+            val data = ByteArray(size)
+            b.get(data)
+            if (type == 0x4E4F534A) return data
+        }
+        error("GLB JSON chunk is missing")
+    }
+
+    private fun parse(root: JSONObject, files: Map<String, ByteArray>, modelPath: String): List<MeshPart> {
+        val buffers = readBuffers(root, files, modelPath)
+        val views = root.optJSONArray("bufferViews") ?: JSONArray()
+        val accessors = root.optJSONArray("accessors") ?: JSONArray()
+        val meshes = root.optJSONArray("meshes") ?: JSONArray()
+        val materials = root.optJSONArray("materials") ?: JSONArray()
+        val result = ArrayList<MeshPart>()
+
+        fun emit(meshIndex: Int, world: FloatArray, nodeName: String?) {
+            if (meshIndex !in 0 until meshes.length()) return
+            val mesh = meshes.getJSONObject(meshIndex)
+            val primitives = mesh.optJSONArray("primitives") ?: return
+            for (pi in 0 until primitives.length()) {
+                val primitive = primitives.getJSONObject(pi)
+                if (primitive.optInt("mode", 4) != 4) continue
+                val accessor = primitive.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1
+                if (accessor !in 0 until accessors.length()) continue
+                val vertices = readPositions(accessor, accessors, views, buffers)
+                val indexAccessor = primitive.optInt("indices", -1)
+                val indices = if (indexAccessor >= 0) readIndices(indexAccessor, accessors, views, buffers)
+                    else vertices.indices.toList()
+                require(indices.size % 3 == 0) { "Triangle mesh index count is invalid" }
+                val positions = ArrayList<Float>(indices.size * 3)
+                for (index in indices) {
+                    require(index in vertices.indices) { "Mesh index is outside POSITION accessor" }
+                    val v = vertices[index]
+                    val out = FloatArray(4)
+                    Matrix.multiplyMV(out, 0, world, 0, floatArrayOf(v[0],v[1],v[2],1f), 0)
+                    val w = if (kotlin.math.abs(out[3]) > 0.000001f) out[3] else 1f
+                    positions.add(out[0]/w); positions.add(out[1]/w); positions.add(out[2]/w)
+                }
+                if (positions.size < 9) continue
+                require(positions.size / 3 <= MAX_VERTICES) { "Mesh exceeds the safe import size" }
+                val materialIndex = primitive.optInt("material", -1)
+                val factor = if (materialIndex in 0 until materials.length())
+                    materials.getJSONObject(materialIndex).optJSONObject("pbrMetallicRoughness")?.optJSONArray("baseColorFactor")
+                else null
+                val color = if (factor != null && factor.length() >= 3)
+                    android.graphics.Color.argb((factor.optDouble(3,1.0)*255).toInt().coerceIn(0,255),
+                        (factor.optDouble(0,.65)*255).toInt().coerceIn(0,255),
+                        (factor.optDouble(1,.65)*255).toInt().coerceIn(0,255),
+                        (factor.optDouble(2,.65)*255).toInt().coerceIn(0,255))
+                else android.graphics.Color.rgb(166,184,210)
+                val name = nodeName ?: mesh.optString("name", "Character Mesh")
+                result.add(MeshPart(if (primitives.length() > 1) "$name ${pi + 1}" else name, positions, color))
+            }
+        }
+
+        val nodes = root.optJSONArray("nodes")
+        if (nodes == null || nodes.length() == 0) {
+            for (i in 0 until meshes.length()) emit(i, identity(), null)
+        } else {
+            val scenes = root.optJSONArray("scenes")
+            val sceneIndex = root.optInt("scene", 0)
+            val roots = if (scenes != null && sceneIndex in 0 until scenes.length())
+                scenes.getJSONObject(sceneIndex).optJSONArray("nodes") else null
+            val visited = HashSet<Int>()
+            fun visit(index: Int, parent: FloatArray) {
+                if (index !in 0 until nodes.length() || !visited.add(index)) return
+                val node = nodes.getJSONObject(index)
+                val local = nodeMatrix(node)
+                val world = FloatArray(16)
+                Matrix.multiplyMM(world, 0, parent, 0, local, 0)
+                if (node.has("mesh")) emit(node.optInt("mesh", -1), world, node.optString("name").ifBlank { null })
+                val children = node.optJSONArray("children") ?: JSONArray()
+                for (i in 0 until children.length()) visit(children.optInt(i,-1), world)
+            }
+            if (roots != null) for (i in 0 until roots.length()) visit(roots.optInt(i,-1), identity())
+            else for (i in 0 until nodes.length()) if (nodes.getJSONObject(i).has("mesh")) visit(i, identity())
+        }
+        return result
+    }
+
+    private fun nodeMatrix(node: JSONObject): FloatArray {
+        val m = node.optJSONArray("matrix")
+        if (m != null && m.length() == 16) return FloatArray(16) { m.optDouble(it).toFloat() }
+        val t=node.optJSONArray("translation"); val r=node.optJSONArray("rotation"); val s=node.optJSONArray("scale")
+        val out=identity()
+        Matrix.translateM(out,0,t?.optDouble(0,0.0)?.toFloat()?:0f,t?.optDouble(1,0.0)?.toFloat()?:0f,t?.optDouble(2,0.0)?.toFloat()?:0f)
+        val x=r?.optDouble(0,0.0)?.toFloat()?:0f; val y=r?.optDouble(1,0.0)?.toFloat()?:0f
+        val z=r?.optDouble(2,0.0)?.toFloat()?:0f; val w=r?.optDouble(3,1.0)?.toFloat()?:1f
+        val len=kotlin.math.sqrt(x*x+y*y+z*z+w*w).coerceAtLeast(0.000001f)
+        val q=identity(); val xx=x/len; val yy=y/len; val zz=z/len; val ww=w/len
+        q[0]=1-2*(yy*yy+zz*zz); q[1]=2*(xx*yy+zz*ww); q[2]=2*(xx*zz-yy*ww)
+        q[4]=2*(xx*yy-zz*ww); q[5]=1-2*(xx*xx+zz*zz); q[6]=2*(yy*zz+xx*ww)
+        q[8]=2*(xx*zz+yy*ww); q[9]=2*(yy*zz-xx*ww); q[10]=1-2*(xx*xx+yy*yy)
+        Matrix.multiplyMM(out,0,out,0,q,0)
+        Matrix.scaleM(out,0,s?.optDouble(0,1.0)?.toFloat()?:1f,s?.optDouble(1,1.0)?.toFloat()?:1f,s?.optDouble(2,1.0)?.toFloat()?:1f)
+        return out
+    }
+
+    private fun readBuffers(root: JSONObject, files: Map<String,ByteArray>, model: String): List<ByteArray> {
+        val defs=root.optJSONArray("buffers")?:JSONArray()
+        val base=model.substringBeforeLast('/',"")
+        return List(defs.length()) { i ->
+            val def=defs.getJSONObject(i); val uri=def.optString("uri")
+            val data=when {
+                uri.startsWith("data:") -> {
+                    val comma=uri.indexOf(',')
+                    require(comma>0 && uri.substring(0,comma).contains(";base64")) { "Unsupported data URI buffer" }
+                    Base64.getDecoder().decode(uri.substring(comma+1))
+                }
+                uri.isNotBlank() -> files[safePath(if(base.isBlank()) uri else "$base/$uri")]
+                    ?: error("A required ZIP buffer is missing: $uri")
+                else -> error("GLB binary chunk is not available in this import stage")
+            }
+            require(data.size.toLong() >= def.optLong("byteLength",-1)) { "Buffer is shorter than declared" }
+            data
+        }
+    }
+
+    private fun readPositions(index:Int, accessors:JSONArray, views:JSONArray, buffers:List<ByteArray>):List<FloatArray>{
+        val a=accessors.getJSONObject(index)
+        require(a.optString("type")=="VEC3" && a.optInt("componentType")==5126) { "POSITION must be FLOAT VEC3" }
+        val count=a.optInt("count",-1); require(count in 1..MAX_VERTICES) { "Invalid mesh vertex count" }
+        val vi=a.optInt("bufferView",-1); require(vi in 0 until views.length()) { "Sparse POSITION accessors are unsupported" }
+        val v=views.getJSONObject(vi); val bi=v.optInt("buffer",-1); require(bi in buffers.indices)
+        val stride=v.optInt("byteStride",12); require(stride>=12)
+        val start=v.optInt("byteOffset",0)+a.optInt("byteOffset",0); val bytes=buffers[bi]
+        require(start>=0 && start.toLong()+(count-1L)*stride+12<=bytes.size) { "POSITION accessor exceeds buffer" }
+        val b=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count){i->val o=start+i*stride;floatArrayOf(b.getFloat(o),b.getFloat(o+4),b.getFloat(o+8))}
+    }
+
+    private fun readIndices(index:Int,accessors:JSONArray,views:JSONArray,buffers:List<ByteArray>):List<Int>{
+        require(index in 0 until accessors.length())
+        val a=accessors.getJSONObject(index);require(a.optString("type")=="SCALAR")
+        val count=a.optInt("count",-1);require(count in 3..(MAX_VERTICES*3))
+        val component=a.optInt("componentType");val size=when(component){5121->1;5123->2;5125->4;else->error("Unsupported index type")}
+        val vi=a.optInt("bufferView",-1);require(vi in 0 until views.length())
+        val v=views.getJSONObject(vi);val bi=v.optInt("buffer",-1);require(bi in buffers.indices)
+        val start=v.optInt("byteOffset",0)+a.optInt("byteOffset",0);val bytes=buffers[bi]
+        require(start>=0 && start.toLong()+count.toLong()*size<=bytes.size)
+        val b=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count){i->val o=start+i*size;when(component){5121->b.get(o).toInt() and 255;5123->b.getShort(o).toInt() and 65535;else->b.getInt(o).also{require(it>=0)}}}
+    }
+
+    private fun identity()=FloatArray(16).also{Matrix.setIdentityM(it,0)}
+}
