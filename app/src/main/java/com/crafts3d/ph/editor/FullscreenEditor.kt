@@ -1,5 +1,7 @@
 package com.crafts3d.ph.editor
 
+import com.crafts3d.ph.importer.ZipCharacterImporter
+
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -684,6 +686,67 @@ class FullscreenEditor(
         interpolationPanel.setInterpolation(current, isApplied)
         interpolationPanel.visibility = View.VISIBLE
         interpolationPanel.bringToFront()
+    }
+
+    /** Import a ZIP character without extracting archive entries to storage. */
+    fun importZipCharacter(uri: Uri, resolver: ContentResolver) {
+        Toast.makeText(context, "Reading ZIP character…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val decoded = runCatching { ZipCharacterImporter.read(resolver, uri) }
+            Handler(Looper.getMainLooper()).post {
+                val imported = decoded.getOrNull()
+                if (imported == null) {
+                    Toast.makeText(context, decoded.exceptionOrNull()?.message ?: "ZIP character import failed", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                val all = imported.parts.flatMap { it.positions }
+                val minX = all.filterIndexed { i, _ -> i % 3 == 0 }.minOrNull() ?: 0f
+                val maxX = all.filterIndexed { i, _ -> i % 3 == 0 }.maxOrNull() ?: 0f
+                val minY = all.filterIndexed { i, _ -> i % 3 == 1 }.minOrNull() ?: 0f
+                val maxY = all.filterIndexed { i, _ -> i % 3 == 1 }.maxOrNull() ?: 0f
+                val minZ = all.filterIndexed { i, _ -> i % 3 == 2 }.minOrNull() ?: 0f
+                val maxZ = all.filterIndexed { i, _ -> i % 3 == 2 }.maxOrNull() ?: 0f
+                val centerX = (minX + maxX) * 0.5f
+                val centerY = (minY + maxY) * 0.5f
+                val centerZ = (minZ + maxZ) * 0.5f
+                val extent = maxOf(maxX-minX, maxY-minY, maxZ-minZ).coerceAtLeast(0.0001f)
+                val scale = 2.4f / extent
+                var firstId: String? = null
+                val committed = scene.performHistoryAction {
+                    val group = scene.addGroup(imported.modelPath.substringAfterLast('/').substringBeforeLast('.'))
+                        ?: return@performHistoryAction false
+                    for (part in imported.parts) {
+                        val normalized = part.positions.mapIndexed { index, value ->
+                            when (index % 3) {
+                                0 -> (value - centerX) * scale
+                                1 -> (value - centerY) * scale
+                                else -> (value - centerZ) * scale
+                            }
+                        }
+                        val item = com.crafts3d.ph.scene.SceneObject(
+                            name = part.name,
+                            type = com.crafts3d.ph.scene.SceneObjectType.CHARACTER,
+                            parentId = group.id,
+                            meshPositions = normalized,
+                            materialColor = part.color
+                        )
+                        if (!scene.addObject(item)) return@performHistoryAction false
+                        if (firstId == null) firstId = item.id
+                    }
+                    firstId != null && scene.selectObject(firstId)
+                }
+                if (!committed) {
+                    Toast.makeText(context, "Could not add the imported character to the scene", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                camera.setOrbitTarget(0f, 0f, 0f)
+                camera.reset()
+                if (::sceneTree.isInitialized) sceneTree.refresh()
+                refreshSelectionState()
+                glView.requestRender()
+                Toast.makeText(context, "ZIP character loaded: ${imported.parts.size} mesh parts. Skinning and image textures are not yet supported.", Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     fun onResume() = glView.onResume()
