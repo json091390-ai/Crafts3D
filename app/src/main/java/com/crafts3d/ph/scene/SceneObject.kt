@@ -44,7 +44,7 @@ data class SkinningData(
 ) {
     fun isValid(vertexCount: Int): Boolean {
         if (vertexCount <= 0 || vertexInfluences.size != vertexCount || jointMatrices.isEmpty()) return false
-        if (jointMatrices.any { it.size != 16 || it.any { value -> !value.isFinite() } }) return false
+        if (jointMatrices.any { it.size != 16 || it.any { value -> !value.isFinite() } }) return false\n        if (jointNodeIndices.isNotEmpty() && (jointNodeIndices.size != jointMatrices.size || jointNodeIndices.any { it < 0 })) return false
         return vertexInfluences.all { influence ->
             influence.joints.size == 4 && influence.weights.size == 4 &&
                 influence.joints.all { it in jointMatrices.indices } &&
