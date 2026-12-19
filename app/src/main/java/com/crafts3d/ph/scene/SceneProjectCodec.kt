@@ -14,6 +14,12 @@ import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.BezierPathPoint
 import com.crafts3d.ph.animation.PathMotionAttachment
 import com.crafts3d.ph.animation.PathMotionProjectData
+import com.crafts3d.ph.rigging.ManualRig
+import com.crafts3d.ph.rigging.RigJoint
+import com.crafts3d.ph.rigging.RigJointRole
+import com.crafts3d.ph.rigging.RigIkHandle
+import com.crafts3d.ph.rigging.RigPoleTarget
+import com.crafts3d.ph.rigging.RigBoneHandle
 
 /** Versioned, deterministic JSON representation of a complete Crafts3D scene. */
 data class SceneProjectDocument(
@@ -23,15 +29,16 @@ data class SceneProjectDocument(
     val animation: AnimationProjectData = AnimationProjectData(),
     val pathMotion: PathMotionProjectData = PathMotionProjectData(),
     val lights: List<SceneLight> = emptyList(),
-    val selectedLightId: String? = null
+    val selectedLightId: String? = null,
+    val manualRig: ManualRig? = null
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 10
+    const val CURRENT_SCHEMA_VERSION = 12
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
-    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData(), lights: List<SceneLight> = emptyList(), selectedLightId: String? = null): String {
+    fun encode(identity: ProjectIdentity, objects: List<SceneObject>, activeCameraId: String? = null, animation: AnimationProjectData = AnimationProjectData(), pathMotion: PathMotionProjectData = PathMotionProjectData(), lights: List<SceneLight> = emptyList(), selectedLightId: String? = null, manualRig: ManualRig? = null): String {
         require(identity.id.isNotBlank() && identity.name.isNotBlank())
         require(objects.all { it.projectId == identity.id })
         require(lights.size <= LightRegistry.MAX_PROJECT_LIGHTS)
@@ -39,6 +46,7 @@ object SceneProjectCodec {
         require(lights.map { it.name.trim() }.distinct().size == lights.size)
         require(lights.all(::isValidSceneLight))
         require(selectedLightId == null || lights.any { it.id == selectedLightId })
+        require(manualRig == null || manualRig.isValid())
         val root = JSONObject()
             .put("format", "crafts3d")
             .put("schemaVersion", CURRENT_SCHEMA_VERSION)
@@ -50,6 +58,7 @@ object SceneProjectCodec {
             .put("pathMotion", pathMotionJson(pathMotion, objects))
             .put("lights", lightsJson(lights))
             .put("selectedLightId", selectedLightId ?: JSONObject.NULL)
+            .put("manualRig", manualRig?.let(::manualRigJson) ?: JSONObject.NULL)
         val items = JSONArray()
         objects.forEach { item ->
             val transform = item.transform
@@ -106,6 +115,9 @@ object SceneProjectCodec {
         val selectedLightValue = root.opt("selectedLightId")
         val selectedLightId = if (selectedLightValue == null || selectedLightValue === JSONObject.NULL) null else selectedLightValue as String
         if (selectedLightId != null && lights.none { it.id == selectedLightId }) return null
+        val manualRig = if (root.has("manualRig") && !root.isNull("manualRig")) {
+            readManualRig(root.optJSONObject("manualRig") ?: return null) ?: return null
+        } else null
         val array = root.getJSONArray("objects")
         val restored = ArrayList<SceneObject>(array.length())
         for (index in 0 until array.length()) {
@@ -171,10 +183,90 @@ object SceneProjectCodec {
             val activeState = animation.states.firstOrNull { it.stateId == animation.activeStateId } ?: return null
             if (animation.activeFrame != null && animation.activeFrame !in activeState.frameRange.start..activeState.frameRange.end) return null
         } else if (animation.activeFrame != null) return null
-        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion, lights, selectedLightId)
+        SceneProjectDocument(identity, restored, activeCameraId, animation, pathMotion, lights, selectedLightId, manualRig)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun manualRigJson(rig: ManualRig): JSONObject {
+        require(rig.isValid())
+        val joints = JSONArray().apply {
+            rig.joints.forEach { joint ->
+                put(JSONObject().put("id", joint.id).put("name", joint.name)
+                    .put("position", vectorJson(joint.position))
+                    .put("parentJointId", joint.parentJointId ?: JSONObject.NULL)
+                    .put("role", joint.role.name).put("locked", joint.locked))
+            }
+        }
+        val handles = JSONArray().apply {
+            rig.ikHandles.forEach { handle ->
+                put(JSONObject().put("id", handle.id).put("name", handle.name)
+                    .put("targetJointId", handle.targetJointId).put("position", vectorJson(handle.position)))
+            }
+        }
+        val poles = JSONArray().apply {
+            rig.poleTargets.forEach { pole ->
+                put(JSONObject().put("id", pole.id).put("name", pole.name)
+                    .put("targetJointId", pole.targetJointId).put("position", vectorJson(pole.position)))
+            }
+        }
+        val boneHandles = JSONArray().apply {
+            rig.boneHandles.forEach { handle ->
+                put(JSONObject().put("id", handle.id).put("name", handle.name)
+                    .put("sourceJointId", handle.sourceJointId).put("position", vectorJson(handle.position)))
+            }
+        }
+        return JSONObject().put("id", rig.id).put("name", rig.name)
+            .put("joints", joints).put("ikHandles", handles).put("poleTargets", poles)
+            .put("boneHandles", boneHandles)
+    }
+
+    private fun readManualRig(value: JSONObject): ManualRig? {
+        val jointsJson = value.optJSONArray("joints") ?: return null
+        val handlesJson = value.optJSONArray("ikHandles") ?: return null
+        val polesJson = value.optJSONArray("poleTargets") ?: return null
+        val boneHandlesJson = value.optJSONArray("boneHandles") ?: JSONArray()
+        if (jointsJson.length() !in 1..256 || handlesJson.length() > 256 ||
+            polesJson.length() > 256 || boneHandlesJson.length() > 256) return null
+        val joints = ArrayList<RigJoint>(jointsJson.length())
+        for (i in 0 until jointsJson.length()) {
+            val item = jointsJson.optJSONObject(i) ?: return null
+            val role = try { RigJointRole.valueOf(item.getString("role")) } catch (_: Exception) { return null }
+            val parent = item.opt("parentJointId")
+            joints += RigJoint(
+                id = item.optString("id), name = item.optString("name),
+                position = readVector(item.optJSONObject("position") ?: return null),
+                parentJointId = if (parent == null || parent === JSONObject.NULL) null else parent as? String ?: return null,
+                role = role, locked = item.optBoolean("locked", false)
+            )
+        }
+        val handles = ArrayList<RigIkHandle>(handlesJson.length())
+        for (i in 0 until handlesJson.length()) {
+            val item = handlesJson.optJSONObject(i) ?: return null
+            handles += RigIkHandle(item.optString("id"), item.optString("name"),
+                item.optString("targetJointId"), readVector(item.optJSONObject("position") ?: return null))
+        }
+        val poles = ArrayList<RigPoleTarget>(polesJson.length())
+        for (i in 0 until polesJson.length()) {
+            val item = polesJson.optJSONObject(i) ?: return null
+            poles += RigPoleTarget(item.optString("id"), item.optString("name"),
+                item.optString("targetJointId"), readVector(item.optJSONObject("position") ?: return null))
+        }
+        val boneHandles = ArrayList<RigBoneHandle>(boneHandlesJson.length())
+        for (i in 0 until boneHandlesJson.length()) {
+            val item = boneHandlesJson.optJSONObject(i) ?: return null
+            boneHandles += RigBoneHandle(
+                id = item.optString("id"), name = item.optString("name"),
+                sourceJointId = item.optString("sourceJointId"),
+                position = readVector(item.optJSONObject("position") ?: return null)
+            )
+        }
+        return ManualRig(
+            id = value.optString("id"), name = value.optString("name"),
+            joints = joints, ikHandles = handles, poleTargets = poles,
+            boneHandles = boneHandles
+        ).takeIf { it.isValid() }
     }
 
     private fun lightsJson(lights: List<SceneLight>): JSONArray = JSONArray().apply {
