@@ -8,6 +8,9 @@ import com.crafts3d.ph.animation.BezierMotionPath
 import com.crafts3d.ph.animation.toWorldSpace
 import com.crafts3d.ph.input.AxisHit
 import com.crafts3d.ph.input.GizmoAxisPicker
+import com.crafts3d.ph.rigging.ManualRig
+import com.crafts3d.ph.rigging.ManualRigVisuals
+import com.crafts3d.ph.rigging.ManualRigOverlayGeometryBuilder
 import com.crafts3d.ph.scene.SceneManager
 import com.crafts3d.ph.scene.SceneObject
 import com.crafts3d.ph.scene.CameraCompositionMode
@@ -40,6 +43,8 @@ class Renderer3D(
     enum class PathControlKind { ANCHOR, INCOMING_HANDLE, OUTGOING_HANDLE }
     @Volatile private var pathGizmoTarget: PathGizmoTarget? = null
     @Volatile private var pathPreviewMarkerPosition: com.crafts3d.ph.scene.Vector3? = null
+    @Volatile private var manualRigOverlay: ManualRig? = null
+    @Volatile private var selectedRigJointId: String? = null
     private lateinit var previewDiamondPositions: FloatBuffer
     private lateinit var previewDiamondColors: FloatBuffer
     private val lightMarkerColors = mutableMapOf<com.crafts3d.ph.scene.LightType, FloatBuffer>()
@@ -1012,6 +1017,8 @@ class Renderer3D(
         drawPathPreviewMarker()
         drawPathEndpointGizmo()
         drawLightGizmos()
+        drawManualRigOverlay()
+        drawSelectedRigJointGizmo()
         // The active FPV Camera is the viewpoint itself: never draw its own
         // world-space gizmo over the image. Shape gizmos remain available in FPV.
         if (selected != null && selected.id != fpvId) drawGizmo(selected)
@@ -1718,6 +1725,185 @@ class Renderer3D(
             lightMarkerPositions[type] = floatBuffer(positions.toFloatArray())
             lightMarkerColors[type] = floatBuffer(colors.toFloatArray())
         }
+    }
+
+    /** Publish an immutable rig snapshot for rendering on the GL thread. */
+    fun setManualRigOverlay(rig: ManualRig?, selectedJointId: String? = null) {
+        manualRigOverlay = rig
+        selectedRigJointId = selectedJointId
+    }
+
+    /** Hit-test the active Move gizmo at the currently selected rig joint. */
+    fun pickManualRigJointGizmoAxis(screenX: Float, screenY: Float): AxisHit? {
+        val rig = manualRigOverlay ?: return null
+        val selectedJoint = rig.joints.firstOrNull { it.id == selectedRigJointId }
+        val selectedHandle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
+        val selectedPosition = selectedHandle?.position ?: selectedJoint?.position ?: return null
+        if (selectedJoint?.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return null
+        val rotate = selectedHandle == null && transformMode == TransformMode.ROTATE
+        return pickGizmoAxisAtPosition(
+            screenX, screenY, selectedPosition,
+            rotationMode = rotate,
+            scaleMode = false,
+            globalAxis = true,
+            gizmoScaleOverride = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f),
+            includeOtherHandles = rotate
+        )
+    }
+
+    /**
+     * Returns the closest visible Manual Rig control under a viewport touch.
+     * The hit radius is supplied in physical pixels by the Android editor so
+     * the target remains consistent with the device density.
+     */
+    fun pickManualRigControlAtScreen(
+        screenX: Float,
+        screenY: Float,
+        hitRadiusPx: Float
+    ): String? {
+        val rig = manualRigOverlay ?: return null
+        if (!rig.isValid() || !screenX.isFinite() || !screenY.isFinite() ||
+            !hitRadiusPx.isFinite() || hitRadiusPx <= 0f
+        ) return null
+
+        var bestId: String? = null
+        var bestDistance = Float.POSITIVE_INFINITY
+
+        fun consider(id: String, position: com.crafts3d.ph.scene.Vector3, radius: Float) {
+            val projected = projectPathPoint(position) ?: return
+            val distance = kotlin.math.hypot(projected[0] - screenX, projected[1] - screenY)
+            if (distance <= radius && distance < bestDistance) {
+                bestDistance = distance
+                bestId = id
+            }
+        }
+
+        // IK handles and pole targets have larger, controller-like hit areas.
+        rig.ikHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
+        rig.poleTargets.forEach { consider(it.id, it.position, hitRadiusPx) }
+        rig.boneHandles.forEach { consider(it.id, it.position, hitRadiusPx) }
+        // Joint hit targets are slightly smaller than the independent controls.
+        val jointRadius = hitRadiusPx * (ManualRigVisuals.JOINT_HIT_DIAMETER_DP /
+            ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP)
+        rig.joints.forEach { consider(it.id, it.position, jointRadius) }
+        return bestId
+    }
+
+    /** Draws the standard XYZ Move gizmo at the selected non-root bone. */
+    private fun drawSelectedRigJointGizmo() {
+        val rig = manualRigOverlay ?: return
+        val joint = rig.joints.firstOrNull { it.id == selectedRigJointId }
+        val handle = rig.boneHandles.firstOrNull { it.id == selectedRigJointId }
+        val position = handle?.position ?: joint?.position ?: return
+        if (joint?.role == com.crafts3d.ph.rigging.RigJointRole.ROOT) return
+        val displayMode = if (handle != null || transformMode == TransformMode.SELECT) TransformMode.MOVE else transformMode
+        if (displayMode != TransformMode.MOVE && displayMode != TransformMode.ROTATE) return
+        val scale = (camera.snapshot().distance * 0.055f).coerceIn(0.55f, 2.2f)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, position.x, position.y, position.z)
+        Matrix.scaleM(model, 0, scale, scale, scale)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        if (displayMode == TransformMode.ROTATE) {
+            drawGeometry(rotatePositions, rotateColors, rotatePositions.limit() / 3, GLES30.GL_TRIANGLES)
+        } else {
+            drawGeometry(gizmoPositions, gizmoColors, gizmoPositions.limit() / 3, GLES30.GL_TRIANGLES)
+        }
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+    }
+
+    /**
+     * Draws the rig as an editor overlay without registering synthetic SceneObjects.
+     * Joint radius is derived from camera distance/FOV so the visible sphere stays
+     * approximately constant in screen space while zooming.
+     */
+    private fun drawManualRigOverlay() {
+        val rig = manualRigOverlay ?: return
+        if (!rig.isValid()) return
+        val cameraState = camera.snapshot()
+        val fovRadians = Math.toRadians(cameraState.fieldOfView.toDouble() / 2.0)
+        val radius = (
+            cameraState.distance * kotlin.math.tan(fovRadians) * ManualRigVisuals.JOINT_DIAMETER_PX /
+                frameHeight.coerceAtLeast(1)
+            ).toFloat().coerceAtLeast(0.0001f)
+        val geometry = ManualRigOverlayGeometryBuilder.build(
+            rig = rig,
+            jointRadius = radius
+        )
+        val lineColors = FloatArray(geometry.hierarchyLinePositions.size) { index ->
+            when (index % 3) {
+                0 -> 0.77f
+                1 -> 0.79f
+                else -> 0.82f
+            }
+        }
+        val handleColors = FloatArray(geometry.handleLinePositions.size) { index ->
+            when (index % 3) {
+                0 -> 0.13f
+                1 -> 0.77f
+                else -> 0.37f
+            }
+        }
+
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
+        if (geometry.hierarchyLineVertexCount > 0) {
+            GLES30.glLineWidth(6f)
+            drawGeometry(
+                floatBuffer(geometry.hierarchyLinePositions),
+                floatBuffer(lineColors),
+                geometry.hierarchyLineVertexCount,
+                GLES30.GL_LINES
+            )
+        }
+        geometry.joints.forEach { joint ->
+            val color = when {
+                joint.jointId == selectedRigJointId -> ManualRigVisuals.SELECTED_JOINT_COLOR
+                joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT -> ManualRigVisuals.ROOT_LOCKED_COLOR
+                else -> ManualRigVisuals.JOINT_COLOR
+            }
+            val red = android.graphics.Color.red(color) / 255f
+            val green = android.graphics.Color.green(color) / 255f
+            val blue = android.graphics.Color.blue(color) / 255f
+            val colors = FloatArray(joint.positions.size) { index ->
+                when (index % 3) { 0 -> red; 1 -> green; else -> blue }
+            }
+            drawGeometry(
+                floatBuffer(joint.positions),
+                floatBuffer(colors),
+                joint.positions.size / 3,
+                GLES30.GL_TRIANGLES
+            )
+        }
+        if (geometry.handleLineVertexCount > 0) {
+            GLES30.glLineWidth(2f)
+            drawGeometry(
+                floatBuffer(geometry.handleLinePositions),
+                floatBuffer(handleColors),
+                geometry.handleLineVertexCount,
+                GLES30.GL_LINES
+            )
+        }
+        geometry.boneHandleGeometry.forEach { handle ->
+            val color = if (handle.jointId == selectedRigJointId) ManualRigVisuals.SELECTED_JOINT_COLOR
+                else ManualRigVisuals.BONE_HANDLE_COLOR
+            val colors = FloatArray(handle.positions.size) { index ->
+                when (index % 3) {
+                    0 -> android.graphics.Color.red(color) / 255f
+                    1 -> android.graphics.Color.green(color) / 255f
+                    else -> android.graphics.Color.blue(color) / 255f
+                }
+            }
+            drawGeometry(
+                floatBuffer(handle.positions),
+                floatBuffer(colors),
+                handle.positions.size / 3,
+                GLES30.GL_TRIANGLES
+            )
+        }
+        GLES30.glLineWidth(1f)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private fun drawLightGizmos() {
