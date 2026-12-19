@@ -69,6 +69,8 @@ import com.crafts3d.ph.scene.CameraCompositionProfile
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
+import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.rigging.ManualRigVisuals
 import com.crafts3d.ph.ui.GlossyIcon
 import com.crafts3d.ph.ui.GlossyIconView
 
@@ -85,6 +87,8 @@ class FullscreenEditor(
     private val animationRecorder = AnimationRecorder(animationEngine)
     private val meshSelectionState = MeshComponentSelectionState()
     private val lightManager = LightManager()
+    private val manualRigSession = ManualRigSession()
+    private var manualRigViewportEnabled = false
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -217,6 +221,11 @@ class FullscreenEditor(
 
     init {
         scene.setLightHistoryManager(lightManager)
+        manualRigSession.addListener {
+            val rig = manualRigSession.snapshot()
+            if (manualRigViewportEnabled) renderer.setManualRigOverlay(rig, manualRigSession.selectedId())
+            glView.requestRender()
+        }
         scene.setHistoryStateHooks(
             capture = { meshSelectionState.historySnapshot() },
             restore = { snapshot ->
@@ -260,14 +269,24 @@ class FullscreenEditor(
                 handleCameraFpvTouch(event)
             } else {
                 val pathHandled = pathViewportEditor.onTouch(event)
-                val lightHandled = if (pathHandled) false else lightInput.onTouchEvent(event)
+                val rigHitId = if (!pathHandled && manualRigViewportEnabled &&
+                    event.actionMasked == MotionEvent.ACTION_DOWN
+                ) renderer.pickManualRigControlAtScreen(
+                    event.x, event.y,
+                    dp(ManualRigVisuals.IK_HANDLE_HIT_SIZE_DP.toInt() / 2).toFloat()
+                ) else null
+                val rigHandled = rigHitId?.let {
+                    manualRigSession.select(it)
+                    true
+                } ?: false
+                val lightHandled = if (pathHandled || rigHandled) false else lightInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_DOWN && !pathHandled && !lightHandled &&
                     renderer.pickLightAtScreen(event.x, event.y) == null
                 ) {
                     // A viewport tap on a scene object or empty space deselects the prior Light.
                     lightManager.selectLight(null)
                 }
-                val normalHandled = if (pathHandled) true else if (lightHandled) true else cameraInput.onTouchEvent(event)
+                val normalHandled = if (pathHandled || rigHandled) true else if (lightHandled) true else cameraInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     // Keep Scene List, viewport selection and the visible Gizmo on the
                     // same authoritative SceneManager selection after every completed touch.
@@ -2132,7 +2151,7 @@ class FullscreenEditor(
         )
         val pathMotionData = pathMotionStore.snapshot()
         val payload = runCatching {
-            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId())
+            SceneProjectCodec.encode(identity, snapshot, scene.activeCameraId(), animationData, pathMotionData, lightManager.allLights(), lightManager.selectedLightId(), manualRigSession.snapshot())
         }
             .getOrElse {
                 Toast.makeText(context, "Could not prepare project file", Toast.LENGTH_LONG).show()
@@ -2171,6 +2190,7 @@ class FullscreenEditor(
                 val previousPathMotion = pathMotionStore.snapshot()
                 val previousLights = lightManager.allLights()
                 val previousSelectedLightId = lightManager.selectedLightId()
+                val previousManualRig = manualRigSession.snapshot()
                 val previousPathMotionTargetIds = pathMotionTargetIds(previousObjects)
                 val incomingPathMotionTargetIds = document?.let { pathMotionTargetIds(it.objects) }.orEmpty()
                 val animationPayloadValid = document != null &&
@@ -2185,16 +2205,23 @@ class FullscreenEditor(
                     pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
                 val lightsRestored = sceneReplaced &&
                     lightManager.restoreLights(document!!.lights, document.selectedLightId)
-                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored
+                val rigRestored = sceneReplaced && manualRigSession.setRig(document!!.manualRig)
+                val restored = sceneReplaced && animationRestored && pathMotionRestored && lightsRestored && rigRestored
                 if (sceneReplaced && !restored) {
                     // Roll back all project data owners if any restore step unexpectedly fails.
                     scene.replaceScene(previousIdentity, previousObjects, previousActiveCameraId)
                     animationEngine.restoreSnapshots(previousAnimation)
                     pathMotionStore.restore(previousPathMotion, previousPathMotionTargetIds)
                     lightManager.restoreLights(previousLights, previousSelectedLightId)
+                    manualRigSession.setRig(previousManualRig)
                 }
                 // Keep the GL renderer aligned with either the newly loaded project or rollback state.
                 renderer.setPathMotionPaths(pathMotionStore.snapshot().paths)
+                manualRigViewportEnabled = manualRigSession.snapshot() != null
+                renderer.setManualRigOverlay(
+                    if (manualRigViewportEnabled) manualRigSession.snapshot() else null,
+                    manualRigSession.selectedId()
+                )
                 glView.requestRender()
                 if (restored) {
                     scene.ensureDefaultCamera()
