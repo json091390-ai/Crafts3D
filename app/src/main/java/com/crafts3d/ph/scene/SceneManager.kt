@@ -382,6 +382,18 @@ class SceneManager {
         if (owner.locked || poseLocalMatrix.size != 16 || poseLocalMatrix.any { !it.isFinite() }) return@synchronized false
         val index = owner.skeletonBones.indexOfFirst { it.nodeIndex == nodeIndex }
         if (index < 0 || owner.skeletonBones[index].locked) return@synchronized false
+        val bone = owner.skeletonBones[index]
+        fun basisLength(matrix: List<Float>, offset: Int): Float =
+            kotlin.math.sqrt(matrix[offset] * matrix[offset] +
+                matrix[offset + 1] * matrix[offset + 1] +
+                matrix[offset + 2] * matrix[offset + 2])
+        for (offset in listOf(0, 4, 8)) {
+            val bindLength = basisLength(bone.bindLocalMatrix, offset)
+            val poseLength = basisLength(poseLocalMatrix, offset)
+            if (!bindLength.isFinite() || !poseLength.isFinite() ||
+                kotlin.math.abs(bindLength - poseLength) > maxOf(0.0001f, bindLength * 0.001f)
+            ) return@synchronized false
+        }
         val updated = owner.skeletonBones.toMutableList()
         updated[index] = updated[index].copy(poseLocalMatrix = poseLocalMatrix.toList())
         objects[rigOwnerId] = owner.copy(skeletonBones = updated)
