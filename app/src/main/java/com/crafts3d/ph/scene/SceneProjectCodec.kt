@@ -27,7 +27,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 10
+    const val CURRENT_SCHEMA_VERSION = 11
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -69,6 +69,8 @@ object SceneProjectCodec {
                     .put("scale", vectorJson(transform.scale)))
                 .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
+                .put("meshUvs", item.meshUvs?.let { values -> JSONArray().apply { values.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
+                .put("meshNormals", item.meshNormals?.let { values -> JSONArray().apply { values.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
@@ -141,6 +143,14 @@ object SceneProjectCodec {
                 projectId = projectId,
                 meshPositions = item.optJSONArray("meshPositions")?.let { values ->
                     if (values.length() < 9 || values.length() % 9 != 0 || values.length() > 900000) return null
+                    List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
+                },
+                meshUvs = item.optJSONArray("meshUvs")?.let { values ->
+                    if (values.length() == 0 || values.length() % 6 != 0 || values.length() > 600000) return null
+                    List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
+                },
+                meshNormals = item.optJSONArray("meshNormals")?.let { values ->
+                    if (values.length() == 0 || values.length() % 9 != 0 || values.length() > 900000) return null
                     List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
                 },
                 meshTopology = if (item.has("meshTopology") && !item.isNull("meshTopology")) {
