@@ -75,7 +75,8 @@ import com.crafts3d.ph.ui.GlossyIconView
 class FullscreenEditor(
     context: Context,
     private val onSaveRequested: (String) -> Unit = {},
-    private val onLoadRequested: () -> Unit = {}
+    private val onLoadRequested: () -> Unit = {},
+    private val onImportFilesRequested: (String) -> Unit = {}
 ) : FrameLayout(context) {
     private val camera = Camera3D()
     private val scene = SceneManager()
@@ -2333,6 +2334,60 @@ class FullscreenEditor(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6) })
         panel.addView(saveLoadContent)
+
+        val importFilesHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        importFilesHeader.addView(TextView(context).apply {
+            text = "Import Files"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, dp(34), 1f))
+        val importFilesContent = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val importFilesCollapse = TextView(context).apply {
+            text = "⌄"
+            contentDescription = "Expand Import Files"
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            minWidth = dp(28)
+            minHeight = dp(28)
+            background = roundedBackground(Color.argb(205, 28, 39, 58), 7)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val expanded = importFilesContent.visibility != View.VISIBLE
+                importFilesContent.visibility = if (expanded) View.VISIBLE else View.GONE
+                text = if (expanded) "⌃" else "⌄"
+                contentDescription = if (expanded) "Collapse Import Files" else "Expand Import Files"
+            }
+        }
+        importFilesHeader.addView(importFilesCollapse, LinearLayout.LayoutParams(dp(28), dp(28)))
+        panel.addView(importFilesHeader)
+
+        importFilesContent.addView(projectActionButton("ZIP FILES", "Import ZIP archive") {
+            onImportFilesRequested("ZIP")
+        }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
+            bottomMargin = dp(6)
+        })
+        val modelFormats = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        listOf("OBJ", "GLTF", "GLB").forEach { format ->
+            modelFormats.addView(projectActionButton(format, "Import $format file") {
+                onImportFilesRequested(format)
+            }, LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                marginEnd = if (format != "GLB") dp(5) else 0
+            })
+        }
+        importFilesContent.addView(modelFormats)
+        panel.addView(importFilesContent)
         return panel
     }
 
@@ -3610,7 +3665,7 @@ class FullscreenEditor(
         }
     }
 
-    private fun projectMenuParams() = responsivePanelParams(12, 300, 64)
+    private fun projectMenuParams() = responsivePanelParams(12, 224, 64)
 
     private fun projectMenuIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
