@@ -18,6 +18,7 @@ object ZipCharacterImporter {
     private const val MAX_TOTAL = 180 * 1024 * 1024
     private const val MAX_ENTRY = 96 * 1024 * 1024
     private const val MAX_VERTICES = 300_000
+    @Volatile private var glbBinary: ByteArray? = null
 
     fun read(resolver: ContentResolver, uri: Uri): Result {
         val files = LinkedHashMap<String, ByteArray>()
@@ -68,15 +69,18 @@ object ZipCharacterImporter {
         require(b.int == 0x46546C67 && b.int == 2) { "Only glTF 2.0 GLB is supported" }
         val length = b.int
         require(length in 20..bytes.size) { "Invalid GLB length" }
+        var jsonChunk: ByteArray? = null
+        glbBinary = null
         while (b.position() + 8 <= length) {
             val size = b.int
             val type = b.int
             require(size >= 0 && b.position().toLong() + size <= length) { "Invalid GLB chunk" }
             val data = ByteArray(size)
             b.get(data)
-            if (type == 0x4E4F534A) return data
+            if (type == 0x4E4F534A) jsonChunk = data
+            if (type == 0x004E4942) glbBinary = data
         }
-        error("GLB JSON chunk is missing")
+        return jsonChunk ?: error("GLB JSON chunk is missing")
     }
 
     private fun parse(root: JSONObject, files: Map<String, ByteArray>, modelPath: String): List<MeshPart> {
@@ -179,11 +183,11 @@ object ZipCharacterImporter {
                 uri.startsWith("data:") -> {
                     val comma=uri.indexOf(',')
                     require(comma>0 && uri.substring(0,comma).contains(";base64")) { "Unsupported data URI buffer" }
-                    Base64.getDecoder().decode(uri.substring(comma+1))
+                    android.util.Base64.decode(uri.substring(comma+1), android.util.Base64.DEFAULT)
                 }
                 uri.isNotBlank() -> files[safePath(if(base.isBlank()) uri else "$base/$uri")]
                     ?: error("A required ZIP buffer is missing: $uri")
-                else -> error("GLB binary chunk is not available in this import stage")
+                else -> glbBinary ?: error("GLB binary chunk is missing")
             }
             require(data.size.toLong() >= def.optLong("byteLength",-1)) { "Buffer is shorter than declared" }
             data
