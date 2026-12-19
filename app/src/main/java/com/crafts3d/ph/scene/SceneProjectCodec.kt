@@ -220,6 +220,7 @@ object SceneProjectCodec {
         return JSONObject().put("id", rig.id).put("name", rig.name)
             .put("joints", joints).put("ikHandles", handles).put("poleTargets", poles)
             .put("boneHandles", boneHandles)
+            .put("boundObjectId", rig.boundObjectId ?: JSONObject.NULL)
     }
 
     private fun readManualRig(value: JSONObject): ManualRig? {
@@ -265,7 +266,8 @@ object SceneProjectCodec {
         return ManualRig(
             id = value.optString("id"), name = value.optString("name"),
             joints = joints, ikHandles = handles, poleTargets = poles,
-            boneHandles = boneHandles
+            boneHandles = boneHandles,
+            boundObjectId = value.optString("boundObjectId").takeIf { it.isNotBlank() }
         ).takeIf { it.isValid() }
     }
 
