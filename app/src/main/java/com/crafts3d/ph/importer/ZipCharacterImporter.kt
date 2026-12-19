@@ -17,6 +17,10 @@ object ZipCharacterImporter {
         val name: String,
         val positions: List<Float>,
         val color: Int,
+        /** Expanded triangle-list UV coordinates; empty when TEXCOORD_0 is absent. */
+        val uvs: List<Float> = emptyList(),
+        /** Expanded, world-transformed normals; empty when NORMAL is absent. */
+        val normals: List<Float> = emptyList(),
         val skinIndex: Int? = null,
         val skinInfluences: List<VertexSkinInfluence> = emptyList(),
         val skinMatrices: List<List<Float>> = emptyList(),
@@ -125,6 +129,11 @@ object ZipCharacterImporter {
                 val accessor = primitive.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1
                 if (accessor !in 0 until accessors.length()) continue
                 val vertices = readPositions(accessor, accessors, views, buffers)
+                val attributes = primitive.optJSONObject("attributes") ?: JSONObject()
+                val uvAccessor = attributes.optInt("TEXCOORD_0", -1)
+                val sourceUvs = if (uvAccessor >= 0) readVec2Accessor(uvAccessor, vertices.size, accessors, views, buffers) else null
+                val normalAccessor = attributes.optInt("NORMAL", -1)
+                val sourceNormals = if (normalAccessor >= 0) readVec3Accessor(normalAccessor, vertices.size, accessors, views, buffers) else null
                 val indexAccessor = primitive.optInt("indices", -1)
                 val indices = if (indexAccessor >= 0) readIndices(indexAccessor, accessors, views, buffers)
                     else vertices.indices.toList()
@@ -134,6 +143,9 @@ object ZipCharacterImporter {
                     readSkinInfluences(primitive.optJSONObject("attributes") ?: JSONObject(), vertices.size, root, views, buffers, index)
                 }
                 val positions = ArrayList<Float>(indices.size * 3)
+                val expandedUvs = ArrayList<Float>(if (sourceUvs == null) 0 else indices.size * 2)
+                val expandedNormals = ArrayList<Float>(if (sourceNormals == null) 0 else indices.size * 3)
+                val normalMatrix = if (sourceNormals != null) inverseTranspose3x3(world) else null
                 for (index in indices) {
                     require(index in vertices.indices) { "Mesh index is outside POSITION accessor" }
                     val v = vertices[index]
@@ -141,6 +153,11 @@ object ZipCharacterImporter {
                     Matrix.multiplyMV(out, 0, world, 0, floatArrayOf(v[0],v[1],v[2],1f), 0)
                     val w = if (kotlin.math.abs(out[3]) > 0.000001f) out[3] else 1f
                     positions.add(out[0]/w); positions.add(out[1]/w); positions.add(out[2]/w)
+                    sourceUvs?.get(index)?.let { uv -> expandedUvs.add(uv[0]); expandedUvs.add(uv[1]) }
+                    sourceNormals?.get(index)?.let { normal ->
+                        val transformed = transformNormal(normalMatrix!!, normal)
+                        expandedNormals.add(transformed[0]); expandedNormals.add(transformed[1]); expandedNormals.add(transformed[2])
+                    }
                 }
                 if (positions.size < 9) continue
                 require(positions.size / 3 <= MAX_VERTICES) { "Mesh exceeds the safe import size" }
@@ -171,7 +188,7 @@ object ZipCharacterImporter {
                 } else emptyList()
                 result.add(MeshPart(
                     if (primitives.length() > 1) "$name ${pi + 1}" else name,
-                    positions, color, skinIndex, expandedInfluences, skinMatrices,
+                    positions, color, expandedUvs, expandedNormals, skinIndex, expandedInfluences, skinMatrices,
                     skinIndex?.let { skins.getOrNull(it)?.jointNodeIndices }.orEmpty()
                 ))
             }
