@@ -451,7 +451,8 @@ object SceneProjectCodec {
         }
     }
 
-    private fun readSkeletonBones(array: JSONArray): List<SkeletonBoneState>? = try {
+    private fun readSkeletonBones(array: JSONArray): List<SkeletonBoneState>? {
+        return try {
         if (array.length() > 65536) return null
         val bones = List(array.length()) { index ->
             val item = array.getJSONObject(index)
@@ -482,7 +483,8 @@ object SceneProjectCodec {
             }
         }
         bones
-    } catch (_: Exception) { null }
+        } catch (_: Exception) { null }
+    }
 
     private fun skinningDataJson(data: SkinningData): JSONObject {
         require(data.isValid(data.vertexInfluences.size))
