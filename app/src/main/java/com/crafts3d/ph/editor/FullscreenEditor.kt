@@ -406,7 +406,7 @@ class FullscreenEditor(
                 isHorizontalScrollBarEnabled = false
                 overScrollMode = View.OVER_SCROLL_NEVER
                 addView(manualRigToolbarRow, HorizontalScrollView.LayoutParams(
-                    LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT
                 ))
             }
             manualRigToolbarRow.addView(iconButton("ROOT", "Create Manual IK Rig") {
