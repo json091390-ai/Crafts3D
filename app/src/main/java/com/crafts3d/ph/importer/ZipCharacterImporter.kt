@@ -12,9 +12,26 @@ import java.util.zip.ZipInputStream
 
 /** In-memory ZIP reader for glTF 2.0 / GLB character geometry. Never extracts archive entries. */
 object ZipCharacterImporter {
-    data class MeshPart(val name: String, val positions: List<Float>, val color: Int)
+    data class VertexSkinInfluence(val joints: List<Int>, val weights: List<Float>)
+    data class MeshPart(
+        val name: String,
+        val positions: List<Float>,
+        val color: Int,
+        val skinIndex: Int? = null,
+        val skinInfluences: List<VertexSkinInfluence> = emptyList()
+    )
     data class SkeletonBone(val name: String, val nodeIndex: Int, val parentNodeIndex: Int?, val localMatrix: List<Float>, val jointIndex: Int?)
-    data class Result(val modelPath: String, val parts: List<MeshPart>, val bones: List<SkeletonBone> = emptyList())
+    data class SkinDefinition(
+        val skinIndex: Int,
+        val jointNodeIndices: List<Int>,
+        val inverseBindMatrices: List<List<Float>>
+    )
+    data class Result(
+        val modelPath: String,
+        val parts: List<MeshPart>,
+        val bones: List<SkeletonBone> = emptyList(),
+        val skins: List<SkinDefinition> = emptyList()
+    )
     private const val MAX_TOTAL = 180 * 1024 * 1024
     private const val MAX_ENTRY = 96 * 1024 * 1024
     private const val MAX_VERTICES = 300_000
@@ -57,7 +74,8 @@ object ZipCharacterImporter {
         val parts = parse(root, files, model)
         require(parts.isNotEmpty()) { "No supported triangle meshes found in the ZIP model" }
         val bones = readSkeleton(root)
-        return Result(model, parts, bones)
+        val skins = readSkinDefinitions(root, files, model)
+        return Result(model, parts, bones, skins)
     }
 
     private fun safePath(value: String): String {
@@ -94,7 +112,7 @@ object ZipCharacterImporter {
         val materials = root.optJSONArray("materials") ?: JSONArray()
         val result = ArrayList<MeshPart>()
 
-        fun emit(meshIndex: Int, world: FloatArray, nodeName: String?) {
+        fun emit(meshIndex: Int, world: FloatArray, nodeName: String?, skinIndex: Int? = null) {
             if (meshIndex !in 0 until meshes.length()) return
             val mesh = meshes.getJSONObject(meshIndex)
             val primitives = mesh.optJSONArray("primitives") ?: return
@@ -108,6 +126,10 @@ object ZipCharacterImporter {
                 val indices = if (indexAccessor >= 0) readIndices(indexAccessor, accessors, views, buffers)
                     else vertices.indices.toList()
                 require(indices.size % 3 == 0) { "Triangle mesh index count is invalid" }
+                val skin = skinIndex?.let { index ->
+                    require(index in 0 until (root.optJSONArray("skins")?.length() ?: 0)) { "Mesh references an invalid skin" }
+                    readSkinInfluences(primitive.optJSONObject("attributes") ?: JSONObject(), vertices.size, root, views, buffers, index)
+                }
                 val positions = ArrayList<Float>(indices.size * 3)
                 for (index in indices) {
                     require(index in vertices.indices) { "Mesh index is outside POSITION accessor" }
@@ -130,7 +152,11 @@ object ZipCharacterImporter {
                         (factor.optDouble(2,.65)*255).toInt().coerceIn(0,255))
                 else android.graphics.Color.rgb(166,184,210)
                 val name = nodeName ?: mesh.optString("name", "Character Mesh")
-                result.add(MeshPart(if (primitives.length() > 1) "$name ${pi + 1}" else name, positions, color))
+                val expandedInfluences = if (skin != null) indices.map { skin[it] } else emptyList()
+                result.add(MeshPart(
+                    if (primitives.length() > 1) "$name ${pi + 1}" else name,
+                    positions, color, skinIndex, expandedInfluences
+                ))
             }
         }
 
@@ -149,7 +175,7 @@ object ZipCharacterImporter {
                 val local = nodeMatrix(node)
                 val world = FloatArray(16)
                 Matrix.multiplyMM(world, 0, parent, 0, local, 0)
-                if (node.has("mesh")) emit(node.optInt("mesh", -1), world, node.optString("name").takeIf { it.isNotBlank() })
+                if (node.has("mesh")) emit(node.optInt("mesh", -1), world, node.optString("name").takeIf { it.isNotBlank() }, node.optInt("skin", -1).takeIf { it >= 0 })
                 val children = node.optJSONArray("children") ?: JSONArray()
                 for (i in 0 until children.length()) visit(children.optInt(i,-1), world)
             }
@@ -157,6 +183,146 @@ object ZipCharacterImporter {
             else for (i in 0 until nodes.length()) if (nodes.getJSONObject(i).has("mesh")) visit(i, identity())
         }
         return result
+    }
+
+    /**
+     * Reads each glTF skin's joint-node mapping and inverse bind matrices.
+     * Missing inverseBindMatrices is legal in glTF and means identity matrices.
+     */
+    private fun readSkinDefinitions(
+        root: JSONObject,
+        files: Map<String, ByteArray>,
+        modelPath: String
+    ): List<SkinDefinition> {
+        val skins = root.optJSONArray("skins") ?: return emptyList()
+        val buffers = readBuffers(root, files, modelPath)
+        val views = root.optJSONArray("bufferViews") ?: JSONArray()
+        val accessors = root.optJSONArray("accessors") ?: JSONArray()
+        return List(skins.length()) { skinIndex ->
+            val skin = skins.getJSONObject(skinIndex)
+            val joints = skin.optJSONArray("joints") ?: error("Skin has no joints array")
+            require(joints.length() in 1..65536) { "Skin joint count is invalid" }
+            val jointNodes = List(joints.length()) { joints.optInt(it, -1) }
+            val nodes = root.optJSONArray("nodes") ?: JSONArray()
+            require(jointNodes.all { it in 0 until nodes.length() }) { "Skin references an invalid joint node" }
+            val inverseAccessor = skin.optInt("inverseBindMatrices", -1)
+            val matrices = if (inverseAccessor < 0) {
+                List(joints.length()) { identity().toList() }
+            } else {
+                readMat4Accessor(inverseAccessor, joints.length(), accessors, views, buffers)
+            }
+            SkinDefinition(skinIndex, jointNodes, matrices)
+        }
+    }
+
+    private fun readSkinInfluences(
+        attributes: JSONObject,
+        vertexCount: Int,
+        root: JSONObject,
+        views: JSONArray,
+        buffers: List<ByteArray>,
+        skinIndex: Int
+    ): List<VertexSkinInfluence> {
+        val skins = root.optJSONArray("skins") ?: error("Mesh has skin attributes but no skins")
+        val skin = skins.getJSONObject(skinIndex)
+        val jointCount = skin.optJSONArray("joints")?.length() ?: 0
+        require(jointCount > 0) { "Skin has no joints" }
+        val jointAccessor = attributes.optInt("JOINTS_0", -1)
+        val weightAccessor = attributes.optInt("WEIGHTS_0", -1)
+        require(jointAccessor >= 0 && weightAccessor >= 0) { "Skinned mesh is missing JOINTS_0 or WEIGHTS_0" }
+        val joints = readUnsignedVec4Accessor(jointAccessor, vertexCount, root, views, buffers)
+        val weights = readWeightVec4Accessor(weightAccessor, vertexCount, root, views, buffers)
+        return List(vertexCount) { vertex ->
+            val rawWeights = weights[vertex]
+            val sum = rawWeights.sum()
+            require(rawWeights.all { it.isFinite() && it >= 0f } && sum > 0.000001f) {
+                "Skin vertex has invalid or zero weights"
+            }
+            val jointValues = joints[vertex]
+            require(jointValues.all { it in 0 until jointCount }) { "Skin vertex references an invalid joint index" }
+            VertexSkinInfluence(jointValues, rawWeights.map { it / sum })
+        }
+    }
+
+    private fun readUnsignedVec4Accessor(
+        index: Int, expectedCount: Int, root: JSONObject, views: JSONArray, buffers: List<ByteArray>
+    ): List<List<Int>> {
+        val accessors = root.optJSONArray("accessors") ?: JSONArray()
+        require(index in 0 until accessors.length())
+        val a = accessors.getJSONObject(index)
+        require(a.optString("type") == "VEC4") { "JOINTS_0 must be VEC4" }
+        val component = a.optInt("componentType")
+        val size = when (component) { 5121 -> 1; 5123 -> 2; else -> error("JOINTS_0 must use unsigned byte or unsigned short") }
+        val count = a.optInt("count", -1)
+        require(count == expectedCount) { "JOINTS_0 count does not match POSITION" }
+        val vi = a.optInt("bufferView", -1); require(vi in 0 until views.length())
+        val view = views.getJSONObject(vi); val bi = view.optInt("buffer", -1); require(bi in buffers.indices)
+        val stride = view.optInt("byteStride", size * 4); require(stride >= size * 4)
+        val start = view.optInt("byteOffset", 0) + a.optInt("byteOffset", 0)
+        val bytes = buffers[bi]
+        require(start >= 0 && start.toLong() + (count - 1L) * stride + size * 4 <= bytes.size) { "JOINTS_0 exceeds buffer" }
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count) { vertex ->
+            val offset = start + vertex * stride
+            List(4) { lane ->
+                val at = offset + lane * size
+                if (size == 1) b.get(at).toInt() and 255 else b.getShort(at).toInt() and 65535
+            }
+        }
+    }
+
+    private fun readWeightVec4Accessor(
+        index: Int, expectedCount: Int, root: JSONObject, views: JSONArray, buffers: List<ByteArray>
+    ): List<List<Float>> {
+        val accessors = root.optJSONArray("accessors") ?: JSONArray()
+        require(index in 0 until accessors.length())
+        val a = accessors.getJSONObject(index)
+        require(a.optString("type") == "VEC4") { "WEIGHTS_0 must be VEC4" }
+        val component = a.optInt("componentType")
+        val size = when (component) { 5126 -> 4; 5121 -> 1; 5123 -> 2; else -> error("Unsupported WEIGHTS_0 component type") }
+        if (component != 5126) require(a.optBoolean("normalized", false)) { "Integer WEIGHTS_0 must be normalized" }
+        val count = a.optInt("count", -1)
+        require(count == expectedCount) { "WEIGHTS_0 count does not match POSITION" }
+        val vi = a.optInt("bufferView", -1); require(vi in 0 until views.length())
+        val view = views.getJSONObject(vi); val bi = view.optInt("buffer", -1); require(bi in buffers.indices)
+        val stride = view.optInt("byteStride", size * 4); require(stride >= size * 4)
+        val start = view.optInt("byteOffset", 0) + a.optInt("byteOffset", 0)
+        val bytes = buffers[bi]
+        require(start >= 0 && start.toLong() + (count - 1L) * stride + size * 4 <= bytes.size) { "WEIGHTS_0 exceeds buffer" }
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count) { vertex ->
+            val offset = start + vertex * stride
+            List(4) { lane ->
+                val at = offset + lane * size
+                when (component) {
+                    5126 -> b.getFloat(at)
+                    5121 -> (b.get(at).toInt() and 255) / 255f
+                    else -> (b.getShort(at).toInt() and 65535) / 65535f
+                }
+            }
+        }
+    }
+
+    private fun readMat4Accessor(
+        index: Int, expectedCount: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>
+    ): List<List<Float>> {
+        require(index in 0 until accessors.length())
+        val a = accessors.getJSONObject(index)
+        require(a.optString("type") == "MAT4" && a.optInt("componentType") == 5126) {
+            "inverseBindMatrices must be FLOAT MAT4"
+        }
+        val count = a.optInt("count", -1)
+        require(count == expectedCount) { "inverseBindMatrices count must match skin joints" }
+        val vi = a.optInt("bufferView", -1); require(vi in 0 until views.length())
+        val view = views.getJSONObject(vi); val bi = view.optInt("buffer", -1); require(bi in buffers.indices)
+        val stride = view.optInt("byteStride", 64); require(stride >= 64)
+        val start = view.optInt("byteOffset", 0) + a.optInt("byteOffset", 0)
+        val bytes = buffers[bi]
+        require(start >= 0 && start.toLong() + (count - 1L) * stride + 64 <= bytes.size) { "inverseBindMatrices exceeds buffer" }
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count) { matrix ->
+            List(16) { lane -> b.getFloat(start + matrix * stride + lane * 4).also { require(it.isFinite()) } }
+        }
     }
 
     /**
