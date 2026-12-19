@@ -125,8 +125,6 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var lightsPanel: ScrollView
-    private var rigIkTargetOffset = com.crafts3d.ph.scene.IkVector3(0f, 0f, 0f)
-    private var rigIkPoleSign = 1f
     private var lightsPanelExpanded = false
     private var lightPropertiesSectionExpanded = false
     private lateinit var cameraSettingsPanel: LinearLayout
