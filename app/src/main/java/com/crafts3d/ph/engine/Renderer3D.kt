@@ -2084,7 +2084,39 @@ class Renderer3D(
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
-        val mesh = if (item.smoothSurface && item.meshTopology != null) {
+        val mesh = if (item.skinningData != null && item.meshPositions != null) {
+            // CPU skinning keeps the existing GLES vertex format intact. It is evaluated
+            // per frame so future bone edits can update joint matrices without rebaking
+            // the source mesh or invalidating unrelated scene objects.
+            val source = item.meshPositions
+            val binding = item.skinningData
+            val deformed = FloatArray(source.size)
+            for (vertex in binding.vertexInfluences.indices) {
+                val influence = binding.vertexInfluences[vertex]
+                var totalWeight = 0f
+                var px = 0f
+                var py = 0f
+                var pz = 0f
+                val input = floatArrayOf(source[vertex * 3], source[vertex * 3 + 1], source[vertex * 3 + 2], 1f)
+                for (slot in 0 until 4) {
+                    val weight = influence.weights[slot]
+                    if (weight <= 0f) continue
+                    val matrix = binding.jointMatrices[influence.joints[slot]]
+                    val transformed = FloatArray(4)
+                    Matrix.multiplyMV(transformed, 0, FloatArray(16) { matrix[it] }, 0, input, 0)
+                    val w = if (kotlin.math.abs(transformed[3]) > 0.000001f) transformed[3] else 1f
+                    px += transformed[0] / w * weight
+                    py += transformed[1] / w * weight
+                    pz += transformed[2] / w * weight
+                    totalWeight += weight
+                }
+                val divisor = totalWeight.coerceAtLeast(0.000001f)
+                deformed[vertex * 3] = px / divisor
+                deformed[vertex * 3 + 1] = py / divisor
+                deformed[vertex * 3 + 2] = pz / divisor
+            }
+            PrimitiveMeshFactory.createFromPositions(item.primitive, deformed.toList())
+        } else if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
             if (cached != null && cached.first == topology) cached.second
