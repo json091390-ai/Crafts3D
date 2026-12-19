@@ -71,7 +71,8 @@ object SceneProjectCodec {
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
-                .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL))
+                .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
+                .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -147,7 +148,11 @@ object SceneProjectCodec {
                 } else null,
                 materialColor = if (item.has("materialColor") && !item.isNull("materialColor")) item.getInt("materialColor") else null,
                 smoothSurface = item.optBoolean("smoothSurface", false),
-                cameraPerspective = cameraPerspective
+                cameraPerspective = cameraPerspective,
+                skinningData = if (item.has("skinningData") && !item.isNull("skinningData")) {
+                    readSkinningData(item.optJSONObject("skinningData") ?: return null,
+                        item.optJSONArray("meshPositions")?.length()?.div(3) ?: return null) ?: return null
+                } else null
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
@@ -412,6 +417,51 @@ object SceneProjectCodec {
             PathMotionProjectData(paths, attachments)
         } catch (_: Exception) { null }
     }
+    private fun skinningDataJson(data: SkinningData): JSONObject {
+        require(data.isValid(data.vertexInfluences.size))
+        require(data.jointMatrices.size <= 65536 && data.vertexInfluences.size <= 900000)
+        val matrices = JSONArray().apply {
+            data.jointMatrices.forEach { matrix ->
+                put(JSONArray().apply { matrix.forEach { put(it.toDouble()) } })
+            }
+        }
+        val influences = JSONArray().apply {
+            data.vertexInfluences.forEach { influence ->
+                put(JSONObject()
+                    .put("joints", JSONArray().apply { influence.joints.forEach { put(it) } })
+                    .put("weights", JSONArray().apply { influence.weights.forEach { put(it.toDouble()) } }))
+            }
+        }
+        return JSONObject().put("jointMatrices", matrices).put("vertexInfluences", influences)
+    }
+
+    private fun readSkinningData(value: JSONObject, vertexCount: Int): SkinningData? {
+        return try {
+            val matricesJson = value.getJSONArray("jointMatrices")
+            val influencesJson = value.getJSONArray("vertexInfluences")
+            if (matricesJson.length() !in 1..65536 || influencesJson.length() != vertexCount ||
+                influencesJson.length() > 900000) return null
+            val matrices = List(matricesJson.length()) { index ->
+                val matrix = matricesJson.getJSONArray(index)
+                if (matrix.length() != 16) return null
+                List(16) { matrix.getDouble(it).toFloat().also { number -> if (!number.isFinite()) return null } }
+            }
+            val influences = List(influencesJson.length()) { index ->
+                val item = influencesJson.getJSONObject(index)
+                val joints = item.getJSONArray("joints")
+                val weights = item.getJSONArray("weights")
+                if (joints.length() != 4 || weights.length() != 4) return null
+                VertexSkinWeights(
+                    List(4) { joints.getInt(it) },
+                    List(4) { weights.getDouble(it).toFloat().also { number -> if (!number.isFinite()) return null } }
+                )
+            }
+            SkinningData(matrices, influences).takeIf { it.isValid(vertexCount) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun transformJson(transform: Transform3D): JSONObject = JSONObject()
         .put("position", vectorJson(transform.position))
         .put("rotation", vectorJson(transform.rotation))
