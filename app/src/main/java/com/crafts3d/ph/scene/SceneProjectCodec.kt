@@ -235,7 +235,7 @@ object SceneProjectCodec {
             val role = try { RigJointRole.valueOf(item.getString("role")) } catch (_: Exception) { return null }
             val parent = item.opt("parentJointId")
             joints += RigJoint(
-                id = item.optString("id), name = item.optString("name),
+                id = item.optString("id"), name = item.optString("name"),
                 position = readVector(item.optJSONObject("position") ?: return null),
                 parentJointId = if (parent == null || parent === JSONObject.NULL) null else parent as? String ?: return null,
                 role = role, locked = item.optBoolean("locked", false)
