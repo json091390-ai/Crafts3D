@@ -348,6 +348,27 @@ class SceneManager {
         true
     }
 
+    /** Attach the complete imported node hierarchy to its character group. */
+    fun setSkeletonBones(rigOwnerId: String, bones: List<SkeletonBoneState>): Boolean = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized false
+        if (owner.type != SceneObjectType.GROUP || owner.locked || bones.size > 65536 ||
+            bones.any { !it.isValid() } || bones.map { it.nodeIndex }.distinct().size != bones.size
+        ) return@synchronized false
+        val byNode = bones.associateBy { it.nodeIndex }
+        if (bones.any { it.parentNodeIndex != null && it.parentNodeIndex !in byNode }) return@synchronized false
+        for (bone in bones) {
+            val visited = mutableSetOf<Int>()
+            var parent = bone.parentNodeIndex
+            while (parent != null) {
+                if (!visited.add(parent)) return@synchronized false
+                parent = byNode[parent]?.parentNodeIndex
+            }
+        }
+        objects[rigOwnerId] = owner.copy(skeletonBones = bones.toList())
+        shadowRevisionValue++
+        true
+    }
+
     /** Change one imported bone's local pose matrix; locked bones reject edits. */
     fun updateBonePose(rigOwnerId: String, nodeIndex: Int, poseLocalMatrix: List<Float>): Boolean = synchronized(lock) {
         val owner = objects[rigOwnerId] ?: return@synchronized false
