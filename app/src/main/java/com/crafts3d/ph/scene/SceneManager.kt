@@ -265,6 +265,7 @@ class SceneManager {
             !isValidMeshPositions(sceneObject.meshPositions) ||
             !isValidMeshTopology(sceneObject.meshTopology) ||
             sceneObject.skeletonBones.size > 65536 ||
+            (sceneObject.skeletonBones.isNotEmpty() && sceneObject.type != SceneObjectType.GROUP) ||
             sceneObject.skeletonBones.any { !it.isValid() } ||
             sceneObject.skeletonBones.map { it.nodeIndex }.distinct().size != sceneObject.skeletonBones.size ||
             (sceneObject.skeletonNormalizationMatrix != null &&
