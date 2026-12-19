@@ -75,6 +75,10 @@ data class SceneObject(
     val meshPositions: List<Float>? = null,
     /** Explicit polygon connectivity; null for legacy triangle-only meshes. */
     val meshTopology: MeshTopology? = null,
+    /** Optional expanded triangle-list TEXCOORD_0 values (two floats per vertex). */
+    val meshUvs: List<Float>? = null,
+    /** Optional expanded triangle-list vertex normals (three floats per vertex). */
+    val meshNormals: List<Float>? = null,
     /** Optional per-object material color; null preserves legacy primitive palette. */
     val materialColor: Int? = null,
     /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
