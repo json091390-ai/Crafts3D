@@ -34,6 +34,26 @@ data class Transform3D(
     val scale: Vector3 = Vector3(1f, 1f, 1f)
 )
 
+data class VertexSkinWeights(val joints: List<Int>, val weights: List<Float>)
+
+data class SkinningData(
+    /** Joint matrices map normalized mesh-local bind positions into normalized mesh-local pose space. */
+    val jointMatrices: List<List<Float>>,
+    /** One influence record for each expanded triangle-list vertex. */
+    val vertexInfluences: List<VertexSkinWeights>
+) {
+    fun isValid(vertexCount: Int): Boolean {
+        if (vertexCount <= 0 || vertexInfluences.size != vertexCount || jointMatrices.isEmpty()) return false
+        if (jointMatrices.any { it.size != 16 || it.any { value -> !value.isFinite() } }) return false
+        return vertexInfluences.all { influence ->
+            influence.joints.size == 4 && influence.weights.size == 4 &&
+                influence.joints.all { it in jointMatrices.indices } &&
+                influence.weights.all { it.isFinite() && it >= 0f } &&
+                influence.weights.sum().let { it.isFinite() && it > 0.000001f }
+        }
+    }
+}
+
 data class SceneObject(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -52,6 +72,8 @@ data class SceneObject(
     val meshTopology: MeshTopology? = null,
     /** Optional per-object material color; null preserves legacy primitive palette. */
     val materialColor: Int? = null,
+    /** Optional imported four-influence skin binding; null for ordinary meshes. */
+    val skinningData: SkinningData? = null,
     /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
     val smoothSurface: Boolean = false,
     /** Present only for CAMERA scene objects; stores their independent view/perspective. */
