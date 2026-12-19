@@ -3665,7 +3665,7 @@ class FullscreenEditor(
         }
     }
 
-    private fun projectMenuParams() = responsivePanelParams(12, 224, 64)
+    private fun projectMenuParams() = responsivePanelParams(12, 168, 64)
 
     private fun projectMenuIconParams() = LayoutParams(dp(44), dp(44)).apply {
         gravity = Gravity.TOP or Gravity.START
