@@ -74,7 +74,9 @@ class ManualRigSessionTest {
     fun movingPoleTargetUpdatesItsIndependentControlPosition() {
         val base = ManualRig.create(Vector3())!!.appendJoint(Vector3(0f, 1f, 0f))!!
         val end = base.endJoints.single()
-        val rig = base.createPoleTargetForJoint(end.id, Vector3(1f, 1f, 0f))!!
+        val rig = base.copy(poleTargets = listOf(
+            RigPoleTarget(targetJointId = end.id, position = Vector3(1f, 1f, 0f))
+        ))
         val session = ManualRigSession()
         assertTrue(session.setRig(rig))
         val pole = rig.poleTargets.single()
