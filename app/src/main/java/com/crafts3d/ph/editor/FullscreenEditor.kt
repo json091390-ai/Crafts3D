@@ -69,6 +69,7 @@ import com.crafts3d.ph.scene.CameraCompositionProfile
 import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
+import com.crafts3d.ph.rigging.ManualRig
 import com.crafts3d.ph.rigging.ManualRigSession
 import com.crafts3d.ph.rigging.ManualRigVisuals
 import com.crafts3d.ph.ui.GlossyIcon
@@ -336,6 +337,51 @@ class FullscreenEditor(
                 marginEnd = dp(4)
             })
             addView(buildTransformToolbar())
+            addView(iconButton("ROOT", "Create Manual IK Rig") {
+                val position = scene.selectedObject()?.transform?.position
+                    ?: com.crafts3d.ph.scene.Vector3()
+                val rig = ManualRig.create(position)
+                if (rig != null && manualRigSession.setRig(rig)) {
+                    manualRigViewportEnabled = true
+                    renderer.setManualRigOverlay(rig, rig.rootJoint?.id)
+                    manualRigSession.select(rig.rootJoint?.id)
+                    Toast.makeText(context, "Manual IK root created", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not create Manual IK rig", Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(dp(44), dp(36)).apply { marginEnd = dp(3) })
+            addView(iconButton("BONE", "Add Bone to selected joint") {
+                val rig = manualRigSession.snapshot()
+                val parentId = manualRigSession.selectedId() ?: rig?.rootJoint?.id
+                val parent = rig?.joints?.firstOrNull { it.id == parentId }
+                val updated = if (rig != null && parent != null) rig.appendJointTo(
+                    parent.id,
+                    com.crafts3d.ph.scene.Vector3(parent.position.x, parent.position.y + 0.5f, parent.position.z),
+                    "Bone ${rig.joints.size}"
+                ) else null
+                if (updated != null && manualRigSession.setRig(updated)) {
+                    manualRigViewportEnabled = true
+                    manualRigSession.select(updated.joints.last().id)
+                    renderer.setManualRigOverlay(updated, manualRigSession.selectedId())
+                    Toast.makeText(context, "Bone added", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(context, "Create ROOT and select a joint first", Toast.LENGTH_SHORT).show()
+            }, LinearLayout.LayoutParams(dp(44), dp(36)).apply { marginEnd = dp(3) })
+            addView(iconButton("IK", "Create IK Handle for end Bone") {
+                val rig = manualRigSession.snapshot()
+                val end = rig?.endJoints?.firstOrNull { it.id == manualRigSession.selectedId() }
+                    ?: rig?.endJoints?.singleOrNull()
+                val updated = if (rig != null && end != null) rig.createIkHandleForJoint(
+                    end.id,
+                    com.crafts3d.ph.scene.Vector3(end.position.x + 0.3f, end.position.y, end.position.z)
+                ) else null
+                if (updated != null && manualRigSession.setRig(updated)) {
+                    manualRigViewportEnabled = true
+                    val handle = updated.ikHandles.last()
+                    manualRigSession.select(handle.id)
+                    renderer.setManualRigOverlay(updated, handle.id)
+                    Toast.makeText(context, "IK Handle created", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(context, "Add a Bone first", Toast.LENGTH_SHORT).show()
+            }, LinearLayout.LayoutParams(dp(44), dp(36)).apply { marginEnd = dp(3) })
         }
         addView(topToolbar, topRightParams())
         cameraListPanel = buildCameraListPanel().apply { visibility = View.GONE }
