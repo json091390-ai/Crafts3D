@@ -181,4 +181,16 @@ class SceneProjectCodecMeshMetadataTest {
         )))
     }
 
+    @Test
+    fun bonePoseRejectsScaleChanges() {
+        val scene = SceneManager()
+        val group = scene.addGroup("No Scale Rig")!!
+        val identity = List(16) { if (it % 5 == 0) 1f else 0f }
+        assertTrue(scene.setSkeletonBones(group.id, listOf(
+            SkeletonBoneState("Root", 0, null, 0, identity, identity)
+        )))
+        val scaled = identity.toMutableList().also { it[0] = 1.25f }
+        assertFalse(scene.updateBonePose(group.id, 0, scaled))
+    }
+
 }
