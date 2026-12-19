@@ -93,7 +93,8 @@ class SceneProjectCodecMeshMetadataTest {
                     joints = listOf(0, 0, 0, 0),
                     weights = listOf(1f, 0f, 0f, 0f)
                 )
-            }
+            },
+            jointNodeIndices = listOf(7)
         )
         val characterPart = SceneObject(
             name = "Skinned Part",
