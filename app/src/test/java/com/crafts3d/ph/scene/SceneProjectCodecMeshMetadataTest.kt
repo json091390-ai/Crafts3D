@@ -131,4 +131,53 @@ class SceneProjectCodecMeshMetadataTest {
         assertFalse(scene.addObject(characterPart))
     }
 
+    @Test
+    fun importedSkeletonHierarchyAndBoneLocksRoundTrip() {
+        val scene = SceneManager()
+        val group = scene.addGroup("ZIP Character")!!
+        val identity = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, 0f, 0f, 1f
+        )
+        val childPose = identity.toMutableList().also { it[13] = 0.35f }
+        val bones = listOf(
+            SkeletonBoneState("Root", 0, null, null, identity, identity),
+            SkeletonBoneState("UpperArm", 1, 0, 0, identity, childPose, locked = true)
+        )
+        assertTrue(scene.setSkeletonBones(group.id, bones))
+        val decoded = SceneProjectCodec.decode(
+            SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects())
+        )
+        assertNotNull(decoded)
+        assertEquals(bones, decoded!!.objects.single().skeletonBones)
+    }
+
+    @Test
+    fun lockedBoneRejectsPoseChangesButCanBeUnlockedIndependently() {
+        val scene = SceneManager()
+        val group = scene.addGroup("Rig")!!
+        val identity = List(16) { if (it % 5 == 0) 1f else 0f }
+        assertTrue(scene.setSkeletonBones(group.id, listOf(
+            SkeletonBoneState("Root", 0, null, 0, identity, identity, locked = true)
+        )))
+        val moved = identity.toMutableList().also { it[12] = 1f }
+        assertFalse(scene.updateBonePose(group.id, 0, moved))
+        assertTrue(scene.toggleBoneLock(group.id, 0))
+        assertTrue(scene.updateBonePose(group.id, 0, moved))
+        assertEquals(moved, scene.getObject(group.id)!!.skeletonBones.single().poseLocalMatrix)
+    }
+
+    @Test
+    fun rejectsSkeletonHierarchyWithCycles() {
+        val scene = SceneManager()
+        val group = scene.addGroup("Invalid Rig")!!
+        val identity = List(16) { if (it % 5 == 0) 1f else 0f }
+        assertFalse(scene.setSkeletonBones(group.id, listOf(
+            SkeletonBoneState("A", 0, 1, null, identity, identity),
+            SkeletonBoneState("B", 1, 0, null, identity, identity)
+        )))
+    }
+
 }
