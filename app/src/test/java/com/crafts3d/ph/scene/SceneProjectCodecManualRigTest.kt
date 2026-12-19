@@ -17,6 +17,7 @@ class SceneProjectCodecManualRigTest {
         val endId = chain.endJoints.single().id
         val rig = chain.createIkHandle(Vector3(1f, 2f, 0f))!!
             .createBoneHandleForJoint(endId, Vector3(1.4f, 2f, 0f), "LeftHandleBone")!!
+            .copy(boundObjectId = mesh.id)
         val encoded = SceneProjectCodec.encode(identity, listOf(mesh), manualRig = rig)
         val decoded = SceneProjectCodec.decode(encoded)
         assertNotNull(decoded)
