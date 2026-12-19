@@ -53,7 +53,8 @@ object ZipCharacterImporter {
                 .thenBy { it.count { c -> c == '/' } }.thenBy { it.length })
             .firstOrNull() ?: error("No .glb or .gltf model found in ZIP")
         val jsonBytes = if (model.endsWith(".glb", true)) glbJson(files[model]!!) else files[model]!!
-        val parts = parse(JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000',' ','\r','\n','\t')), files, model)
+        val root = JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000',' ','\r','\n','\t'))
+        val parts = parse(root, files, model)
         require(parts.isNotEmpty()) { "No supported triangle meshes found in the ZIP model" }
         val bones = readSkeleton(root)
         return Result(model, parts, bones)
