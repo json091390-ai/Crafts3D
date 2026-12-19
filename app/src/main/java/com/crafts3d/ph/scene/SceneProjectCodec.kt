@@ -72,7 +72,8 @@ object SceneProjectCodec {
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
-                .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL))
+                .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL)
+                .put("skeletonBones", skeletonBonesJson(item.skeletonBones)))
         }
         root.put("objects", items)
         return root.toString()
@@ -417,6 +418,45 @@ object SceneProjectCodec {
             PathMotionProjectData(paths, attachments)
         } catch (_: Exception) { null }
     }
+    private fun skeletonBonesJson(bones: List<SkeletonBoneState>): JSONArray {
+        require(bones.size <= 65536 && bones.all { it.isValid() })
+        require(bones.map { it.nodeIndex }.distinct().size == bones.size)
+        return JSONArray().apply {
+            bones.forEach { bone ->
+                put(JSONObject()
+                    .put("name", bone.name)
+                    .put("nodeIndex", bone.nodeIndex)
+                    .put("parentNodeIndex", bone.parentNodeIndex ?: JSONObject.NULL)
+                    .put("jointIndex", bone.jointIndex ?: JSONObject.NULL)
+                    .put("bindLocalMatrix", JSONArray().apply { bone.bindLocalMatrix.forEach { put(it.toDouble()) } })
+                    .put("poseLocalMatrix", JSONArray().apply { bone.poseLocalMatrix.forEach { put(it.toDouble()) } })
+                    .put("locked", bone.locked))
+            }
+        }
+    }
+
+    private fun readSkeletonBones(array: JSONArray): List<SkeletonBoneState>? = try {
+        if (array.length() > 65536) return null
+        val bones = List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            val parent = item.opt("parentNodeIndex")
+            val joint = item.opt("jointIndex")
+            val bind = item.getJSONArray("bindLocalMatrix")
+            val pose = item.getJSONArray("poseLocalMatrix")
+            if (bind.length() != 16 || pose.length() != 16) return null
+            SkeletonBoneState(
+                name = item.getString("name"),
+                nodeIndex = item.getInt("nodeIndex"),
+                parentNodeIndex = if (parent == null || parent === JSONObject.NULL) null else parent as Int,
+                jointIndex = if (joint == null || joint === JSONObject.NULL) null else joint as Int,
+                bindLocalMatrix = List(16) { bind.getDouble(it).toFloat() },
+                poseLocalMatrix = List(16) { pose.getDouble(it).toFloat() },
+                locked = item.optBoolean("locked", false)
+            )
+        }
+        if (bones.any { !it.isValid() } || bones.map { it.nodeIndex }.distinct().size != bones.size) null else bones
+    } catch (_: Exception) { null }
+
     private fun skinningDataJson(data: SkinningData): JSONObject {
         require(data.isValid(data.vertexInfluences.size))
         require(data.jointMatrices.size <= 65536 && data.vertexInfluences.size <= 900000)
