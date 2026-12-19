@@ -8,7 +8,6 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.Base64
 import java.util.zip.ZipInputStream
 
 /** In-memory ZIP reader for glTF 2.0 / GLB character geometry. Never extracts archive entries. */
@@ -147,7 +146,7 @@ object ZipCharacterImporter {
                 val local = nodeMatrix(node)
                 val world = FloatArray(16)
                 Matrix.multiplyMM(world, 0, parent, 0, local, 0)
-                if (node.has("mesh")) emit(node.optInt("mesh", -1), world, node.optString("name").ifBlank { null })
+                if (node.has("mesh")) emit(node.optInt("mesh", -1), world, node.optString("name").takeIf { it.isNotBlank() })
                 val children = node.optJSONArray("children") ?: JSONArray()
                 for (i in 0 until children.length()) visit(children.optInt(i,-1), world)
             }
