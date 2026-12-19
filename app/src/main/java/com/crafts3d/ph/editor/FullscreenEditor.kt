@@ -726,6 +726,20 @@ class FullscreenEditor(
                 val committed = scene.performHistoryAction {
                     val group = scene.addGroup(imported.modelPath.substringAfterLast('/').substringBeforeLast('.'))
                         ?: return@performHistoryAction false
+                    val importedBones = imported.bones.map { bone ->
+                        com.crafts3d.ph.scene.SkeletonBoneState(
+                            name = bone.name,
+                            nodeIndex = bone.nodeIndex,
+                            parentNodeIndex = bone.parentNodeIndex,
+                            jointIndex = bone.jointIndex,
+                            bindLocalMatrix = bone.localMatrix,
+                            poseLocalMatrix = bone.localMatrix
+                        )
+                    }
+                    if (importedBones.isNotEmpty() && !scene.setSkeletonBones(group.id, importedBones)) {
+                        scene.removeObject(group.id)
+                        return@performHistoryAction false
+                    }
                     for (part in imported.parts) {
                         val normalized = part.positions.mapIndexed { index, value ->
                             when (index % 3) {
@@ -777,7 +791,7 @@ class FullscreenEditor(
                 if (::sceneTree.isInitialized) sceneTree.refresh()
                 refreshSelectionState()
                 glView.requestRender()
-                Toast.makeText(context, "ZIP character loaded: ${imported.parts.size} mesh parts. Skin binding is connected to the renderer; editable bone controls are next.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "ZIP character loaded: ${imported.parts.size} mesh parts, ${imported.bones.size} skeleton nodes. Bone pose controls are the next connection.", Toast.LENGTH_LONG).show()
             }
         }.start()
     }
