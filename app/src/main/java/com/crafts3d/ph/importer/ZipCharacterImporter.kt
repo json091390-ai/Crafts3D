@@ -18,7 +18,8 @@ object ZipCharacterImporter {
         val positions: List<Float>,
         val color: Int,
         val skinIndex: Int? = null,
-        val skinInfluences: List<VertexSkinInfluence> = emptyList()
+        val skinInfluences: List<VertexSkinInfluence> = emptyList(),
+        val skinMatrices: List<List<Float>> = emptyList()
     )
     data class SkeletonBone(val name: String, val nodeIndex: Int, val parentNodeIndex: Int?, val localMatrix: List<Float>, val jointIndex: Int?)
     data class SkinDefinition(
@@ -71,10 +72,10 @@ object ZipCharacterImporter {
             .firstOrNull() ?: error("No .glb or .gltf model found in ZIP")
         val jsonBytes = if (model.endsWith(".glb", true)) glbJson(files[model]!!) else files[model]!!
         val root = JSONObject(jsonBytes.toString(Charsets.UTF_8).trimEnd('\u0000',' ','\r','\n','\t'))
-        val parts = parse(root, files, model)
+        val skins = readSkinDefinitions(root, files, model)
+        val parts = parse(root, files, model, skins)
         require(parts.isNotEmpty()) { "No supported triangle meshes found in the ZIP model" }
         val bones = readSkeleton(root)
-        val skins = readSkinDefinitions(root, files, model)
         return Result(model, parts, bones, skins)
     }
 
@@ -104,13 +105,14 @@ object ZipCharacterImporter {
         return jsonChunk ?: error("GLB JSON chunk is missing")
     }
 
-    private fun parse(root: JSONObject, files: Map<String, ByteArray>, modelPath: String): List<MeshPart> {
+    private fun parse(root: JSONObject, files: Map<String, ByteArray>, modelPath: String, skins: List<SkinDefinition>): List<MeshPart> {
         val buffers = readBuffers(root, files, modelPath)
         val views = root.optJSONArray("bufferViews") ?: JSONArray()
         val accessors = root.optJSONArray("accessors") ?: JSONArray()
         val meshes = root.optJSONArray("meshes") ?: JSONArray()
         val materials = root.optJSONArray("materials") ?: JSONArray()
         val result = ArrayList<MeshPart>()
+        val jointWorldMatrices = nodeWorldMatrices(root)
 
         fun emit(meshIndex: Int, world: FloatArray, nodeName: String?, skinIndex: Int? = null) {
             if (meshIndex !in 0 until meshes.length()) return
@@ -153,9 +155,22 @@ object ZipCharacterImporter {
                 else android.graphics.Color.rgb(166,184,210)
                 val name = nodeName ?: mesh.optString("name", "Character Mesh")
                 val expandedInfluences = if (skin != null) indices.map { skin[it] } else emptyList()
+                val skinMatrices = if (skinIndex != null) {
+                    val definition = skins.getOrNull(skinIndex) ?: error("Mesh references an unavailable skin")
+                    val inverseMeshWorld = FloatArray(16)
+                    require(Matrix.invertM(inverseMeshWorld, 0, world, 0)) { "Skinned mesh node transform is not invertible" }
+                    definition.jointNodeIndices.mapIndexed { jointIndex, nodeIndex ->
+                        val jointWorld = jointWorldMatrices.getOrNull(nodeIndex) ?: error("Skin joint has no world transform")
+                        val jointBind = FloatArray(16)
+                        val mapped = FloatArray(16)
+                        Matrix.multiplyMM(jointBind, 0, jointWorld, 0, FloatArray(16) { definition.inverseBindMatrices[jointIndex][it] }, 0)
+                        Matrix.multiplyMM(mapped, 0, jointBind, 0, inverseMeshWorld, 0)
+                        mapped.toList()
+                    }
+                } else emptyList()
                 result.add(MeshPart(
                     if (primitives.length() > 1) "$name ${pi + 1}" else name,
-                    positions, color, skinIndex, expandedInfluences
+                    positions, color, skinIndex, expandedInfluences, skinMatrices
                 ))
             }
         }
@@ -182,6 +197,37 @@ object ZipCharacterImporter {
             if (roots != null) for (i in 0 until roots.length()) visit(roots.optInt(i,-1), identity())
             else for (i in 0 until nodes.length()) if (nodes.getJSONObject(i).has("mesh")) visit(i, identity())
         }
+        return result
+    }
+
+    /** Computes every glTF node's world matrix, including joints outside the active scene root list. */
+    private fun nodeWorldMatrices(root: JSONObject): List<FloatArray> {
+        val nodes = root.optJSONArray("nodes") ?: return emptyList()
+        val result = MutableList(nodes.length()) { identity() }
+        val resolved = BooleanArray(nodes.length())
+        val resolving = BooleanArray(nodes.length())
+        fun resolve(index: Int): FloatArray {
+            require(index in 0 until nodes.length()) { "Skeleton contains an invalid node index" }
+            if (resolved[index]) return result[index]
+            require(!resolving[index]) { "Skeleton hierarchy contains a cycle" }
+            resolving[index] = true
+            val node = nodes.getJSONObject(index)
+            var parent = identity()
+            for (candidate in 0 until nodes.length()) {
+                val children = nodes.getJSONObject(candidate).optJSONArray("children") ?: continue
+                for (child in 0 until children.length()) if (children.optInt(child, -1) == index) {
+                    parent = resolve(candidate)
+                    break
+                }
+            }
+            val world = FloatArray(16)
+            Matrix.multiplyMM(world, 0, parent, 0, nodeMatrix(node), 0)
+            result[index] = world
+            resolving[index] = false
+            resolved[index] = true
+            return world
+        }
+        for (index in 0 until nodes.length()) resolve(index)
         return result
     }
 
