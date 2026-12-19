@@ -154,6 +154,12 @@ object SceneProjectCodec {
                 skinningData = if (item.has("skinningData") && !item.isNull("skinningData")) {
                     readSkinningData(item.optJSONObject("skinningData") ?: return null,
                         item.optJSONArray("meshPositions")?.length()?.div(3) ?: return null) ?: return null
+                } else null,
+                skeletonBones = if (item.has("skeletonBones") && !item.isNull("skeletonBones")) {
+                    readSkeletonBones(item.optJSONArray("skeletonBones") ?: return null) ?: return null
+                } else emptyList(),
+                skeletonNormalizationMatrix = if (item.has("skeletonNormalizationMatrix") && !item.isNull("skeletonNormalizationMatrix")) {
+                    readFloatArray(item.optJSONArray("skeletonNormalizationMatrix") ?: return null, 16) ?: return null
                 } else null
             )
         }
