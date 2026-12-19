@@ -107,6 +107,12 @@ class Renderer3D(
     private lateinit var cubeColors: FloatBuffer
     private val primitiveMeshes = mutableMapOf<PrimitiveMesh, MeshData>()
     private val editedMeshes = mutableMapOf<String, Pair<List<Float>, MeshData>>()
+    private data class SkinnedMeshCache(
+        val binding: com.crafts3d.ph.scene.SkinningData,
+        val source: List<Float>,
+        val mesh: MeshData
+    )
+    private val skinnedMeshes = mutableMapOf<String, SkinnedMeshCache>()
     private val smoothMeshes = mutableMapOf<String, Pair<com.crafts3d.ph.scene.MeshTopology, MeshData>>()
     private data class RecoloredMeshCache(val source: MeshData, val materialColor: Int?, val selected: Boolean, val result: MeshData)
     private val recoloredMeshes = mutableMapOf<String, RecoloredMeshCache>()
@@ -171,7 +177,7 @@ class Renderer3D(
         val item = scene.getObject(objectId) ?: return FloatArray(0)
         if (!scene.isEffectivelyVisible(objectId) || !item.selectable || item.locked) return FloatArray(0)
         val world = scene.worldMatrix(objectId) ?: return FloatArray(0)
-        val mesh = if (item.smoothSurface && item.meshTopology != null) {
+        val mesh = skinnedMesh(item) ?: if (item.smoothSurface && item.meshTopology != null) {
             PrimitiveMeshFactory.createFromTopology(item.meshTopology!!)
         } else {
             item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
@@ -676,7 +682,7 @@ class Renderer3D(
                 localFar[1] - localNear[1],
                 localFar[2] - localNear[2]
             )
-            val mesh = if (item.smoothSurface && item.meshTopology != null) {
+            val mesh = skinnedMesh(item) ?: if (item.smoothSurface && item.meshTopology != null) {
                 PrimitiveMeshFactory.createFromTopology(item.meshTopology)
             } else {
                 item.meshPositions?.let { PrimitiveMeshFactory.createFromPositions(item.primitive, it) }
@@ -1507,8 +1513,45 @@ class Renderer3D(
     }
 
     /** Uses the exact same geometry sources and caches as the visible scene-object pass. */
+    /** CPU four-weight linear blend skinning with an immutable-input cache. */
+    private fun skinnedMesh(item: SceneObject): MeshData? {
+        val binding = item.skinningData ?: return null
+        val source = item.meshPositions ?: return null
+        if (!binding.isValid(source.size / 3)) return null
+        val cached = skinnedMeshes[item.id]
+        if (cached != null && cached.binding === binding && cached.source === source) return cached.mesh
+        val deformed = FloatArray(source.size)
+        for (vertex in binding.vertexInfluences.indices) {
+            val influence = binding.vertexInfluences[vertex]
+            var totalWeight = 0f
+            var px = 0f
+            var py = 0f
+            var pz = 0f
+            val input = floatArrayOf(source[vertex * 3], source[vertex * 3 + 1], source[vertex * 3 + 2], 1f)
+            for (slot in 0 until 4) {
+                val weight = influence.weights[slot]
+                if (weight <= 0f) continue
+                val matrix = binding.jointMatrices[influence.joints[slot]]
+                val transformed = FloatArray(4)
+                Matrix.multiplyMV(transformed, 0, FloatArray(16) { matrix[it] }, 0, input, 0)
+                val w = if (kotlin.math.abs(transformed[3]) > 0.000001f) transformed[3] else 1f
+                px += transformed[0] / w * weight
+                py += transformed[1] / w * weight
+                pz += transformed[2] / w * weight
+                totalWeight += weight
+            }
+            val divisor = totalWeight.coerceAtLeast(0.000001f)
+            deformed[vertex * 3] = px / divisor
+            deformed[vertex * 3 + 1] = py / divisor
+            deformed[vertex * 3 + 2] = pz / divisor
+        }
+        return PrimitiveMeshFactory.createFromPositions(item.primitive, deformed.toList()).also {
+            skinnedMeshes[item.id] = SkinnedMeshCache(binding, source, it)
+        }
+    }
+
     private fun shadowCasterMesh(item: SceneObject): MeshData =
-        if (item.smoothSurface && item.meshTopology != null) {
+        skinnedMesh(item) ?: if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
             if (cached != null && cached.first == topology) cached.second
@@ -2084,7 +2127,7 @@ class Renderer3D(
         val world = scene.worldMatrix(item.id) ?: return
         System.arraycopy(world, 0, model, 0, 16)
         setMvp(model)
-        val mesh = if (item.smoothSurface && item.meshTopology != null) {
+        val mesh = skinnedMesh(item) ?: if (item.smoothSurface && item.meshTopology != null) {
             val topology = item.meshTopology
             val cached = smoothMeshes[item.id]
             if (cached != null && cached.first == topology) cached.second

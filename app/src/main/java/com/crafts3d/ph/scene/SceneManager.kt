@@ -264,6 +264,7 @@ class SceneManager {
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
             !isValidMeshTopology(sceneObject.meshTopology) ||
+            (sceneObject.skinningData != null && (sceneObject.meshPositions == null || !sceneObject.skinningData.isValid(sceneObject.meshPositions.size / 3))) ||
             (sceneObject.type == SceneObjectType.CAMERA && sceneObject.cameraPerspective?.isValid() != true) ||
             (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
         ) return@synchronized false
@@ -334,6 +335,16 @@ class SceneManager {
         val current = objects[id] ?: return@synchronized false
         if (current.locked || !isValidMeshPositions(positions)) return@synchronized false
         objects[id] = current.copy(meshPositions = positions.toList(), meshTopology = null)
+        true
+    }
+
+    /** Atomically replace a character's joint pose matrices without changing its bind mesh or weights. */
+    fun updateSkinningData(id: String, data: SkinningData): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        val positions = current.meshPositions ?: return@synchronized false
+        if (current.locked || !data.isValid(positions.size / 3)) return@synchronized false
+        shadowRevisionValue++
+        objects[id] = current.copy(skinningData = data)
         true
     }
 

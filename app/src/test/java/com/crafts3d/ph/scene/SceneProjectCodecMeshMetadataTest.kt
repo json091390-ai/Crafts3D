@@ -3,6 +3,7 @@ package com.crafts3d.ph.scene
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,4 +76,59 @@ class SceneProjectCodecMeshMetadataTest {
         assertEquals(0, restoredTopology.subdivisionLevel)
         assertEquals(listOf(MeshEdge(0, 1)), restoredTopology.cutEdges)
     }
+    @Test
+    fun roundTripsImportedSkinJointMatricesAndVertexWeights() {
+        val scene = SceneManager()
+        val binding = SkinningData(
+            jointMatrices = listOf(
+                listOf(
+                    1f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f,
+                    0f, 0f, 1f, 0f,
+                    0.25f, 0f, 0f, 1f
+                )
+            ),
+            vertexInfluences = List(3) {
+                VertexSkinWeights(
+                    joints = listOf(0, 0, 0, 0),
+                    weights = listOf(1f, 0f, 0f, 0f)
+                )
+            }
+        )
+        val characterPart = SceneObject(
+            name = "Skinned Part",
+            type = SceneObjectType.CHARACTER,
+            meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            skinningData = binding
+        )
+        assertTrue(scene.addObject(characterPart))
+
+        val decoded = SceneProjectCodec.decode(
+            SceneProjectCodec.encode(scene.projectIdentity(), scene.allObjects())
+        )
+        assertNotNull(decoded)
+        assertEquals(binding, decoded!!.objects.single().skinningData)
+    }
+
+    @Test
+    fun rejectsSkinBindingsWithInvalidJointIndices() {
+        val scene = SceneManager()
+        val invalidBinding = SkinningData(
+            jointMatrices = listOf(List(16) { if (it % 5 == 0) 1f else 0f }),
+            vertexInfluences = List(3) {
+                VertexSkinWeights(
+                    joints = listOf(1, 0, 0, 0),
+                    weights = listOf(1f, 0f, 0f, 0f)
+                )
+            }
+        )
+        val characterPart = SceneObject(
+            name = "Invalid Skin",
+            type = SceneObjectType.CHARACTER,
+            meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            skinningData = invalidBinding
+        )
+        assertFalse(scene.addObject(characterPart))
+    }
+
 }
