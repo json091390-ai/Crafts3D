@@ -711,6 +711,17 @@ class FullscreenEditor(
                 val centerZ = (minZ + maxZ) * 0.5f
                 val extent = maxOf(maxX-minX, maxY-minY, maxZ-minZ).coerceAtLeast(0.0001f)
                 val scale = 2.4f / extent
+                // The imported geometry is centered and uniformly scaled for the viewport.
+                // Conjugating each joint matrix by this same normalization keeps skinning
+                // mathematically consistent with the baked mesh coordinates.
+                val normalization = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+                Matrix.scaleM(normalization, 0, scale, scale, scale)
+                Matrix.translateM(normalization, 0, -centerX, -centerY, -centerZ)
+                val inverseNormalization = FloatArray(16)
+                if (!Matrix.invertM(inverseNormalization, 0, normalization, 0)) {
+                    Toast.makeText(context, "Could not normalize imported character transforms", Toast.LENGTH_LONG).show()
+                    return@post
+                }
                 var firstId: String? = null
                 val committed = scene.performHistoryAction {
                     val group = scene.addGroup(imported.modelPath.substringAfterLast('/').substringBeforeLast('.'))
@@ -723,12 +734,29 @@ class FullscreenEditor(
                                 else -> (value - centerZ) * scale
                             }
                         }
+                        val skinningData = if (part.skinMatrices.isNotEmpty()) {
+                            val normalizedJointMatrices = part.skinMatrices.map { values ->
+                                val sourceMatrix = FloatArray(16) { values[it] }
+                                val left = FloatArray(16)
+                                val normalizedMatrix = FloatArray(16)
+                                Matrix.multiplyMM(left, 0, normalization, 0, sourceMatrix, 0)
+                                Matrix.multiplyMM(normalizedMatrix, 0, left, 0, inverseNormalization, 0)
+                                normalizedMatrix.toList()
+                            }
+                            com.crafts3d.ph.scene.SkinningData(
+                                jointMatrices = normalizedJointMatrices,
+                                vertexInfluences = part.skinInfluences.map { influence ->
+                                    com.crafts3d.ph.scene.VertexSkinWeights(influence.joints, influence.weights)
+                                }
+                            )
+                        } else null
                         val item = com.crafts3d.ph.scene.SceneObject(
                             name = part.name,
                             type = com.crafts3d.ph.scene.SceneObjectType.CHARACTER,
                             parentId = group.id,
                             meshPositions = normalized,
-                            materialColor = part.color
+                            materialColor = part.color,
+                            skinningData = skinningData
                         )
                         if (!scene.addObject(item)) {
                             scene.removeObject(group.id)
@@ -749,7 +777,7 @@ class FullscreenEditor(
                 if (::sceneTree.isInitialized) sceneTree.refresh()
                 refreshSelectionState()
                 glView.requestRender()
-                Toast.makeText(context, "ZIP character loaded: ${imported.parts.size} mesh parts. Skinning and image textures are not yet supported.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "ZIP character loaded: ${imported.parts.size} mesh parts. Skin binding is connected to the renderer; editable bone controls are next.", Toast.LENGTH_LONG).show()
             }
         }.start()
     }
