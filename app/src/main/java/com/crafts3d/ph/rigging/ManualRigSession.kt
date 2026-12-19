@@ -203,9 +203,12 @@ class ManualRigSession {
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             if (rig.ikHandles.none { it.id == handleId }) return false
-            val updated = rig.copy(
-                ikHandles = rig.ikHandles.map { handle ->
-                    if (handle.id == handleId) handle.copy(position = position) else handle
+            val handle = rig.ikHandles.firstOrNull { it.id == handleId } ?: return false
+            val solved = ManualRigSolver.solveToTarget(rig, handle.targetJointId, position)?.rig
+                ?: return false
+            val updated = solved.copy(
+                ikHandles = solved.ikHandles.map { current ->
+                    if (current.id == handleId) current.copy(position = position) else current
                 }
             )
             if (!updated.isValid()) return false
@@ -233,6 +236,23 @@ class ManualRigSession {
                     if (current.id == handleId) current.copy(position = position) else current
                 }
             )
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
+    /** Moves a pole target and updates its stored control position. */
+    fun movePoleTarget(targetId: String, position: com.crafts3d.ph.scene.Vector3): Boolean {
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            if (rig.poleTargets.none { it.id == targetId }) return false
+            val updated = rig.copy(poleTargets = rig.poleTargets.map { target ->
+                if (target.id == targetId) target.copy(position = position) else target
+            })
             if (!updated.isValid()) return false
             activeRig = updated
             true
