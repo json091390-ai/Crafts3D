@@ -91,6 +91,8 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     private var manualRigViewportEnabled = false
     private var manualRigTouchCaptured = false
+    private var manualRigDragControlId: String? = null
+    private var manualRigDragPlaneY = 0f
     private val renderer = Renderer3D(camera, scene, meshSelectionState, lightManager)
     private val lightInput = LightInputController(camera, lightManager, renderer, scene)
     private val glView = GLSurfaceView(context)
@@ -279,12 +281,43 @@ class FullscreenEditor(
                 ) else null
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     manualRigTouchCaptured = rigHitId != null
-                    rigHitId?.let(manualRigSession::select)
+                    manualRigDragControlId = rigHitId
+                    rigHitId?.let { id ->
+                        manualRigSession.select(id)
+                        val rig = manualRigSession.snapshot()
+                        manualRigDragPlaneY = rig?.joints?.firstOrNull { it.id == id }?.position?.y
+                            ?: rig?.ikHandles?.firstOrNull { it.id == id }?.position?.y
+                            ?: rig?.poleTargets?.firstOrNull { it.id == id }?.position?.y
+                            ?: rig?.boneHandles?.firstOrNull { it.id == id }?.position?.y
+                            ?: 0f
+                    }
                 }
                 val rigHandled = manualRigTouchCaptured
+                if (rigHandled && event.actionMasked == MotionEvent.ACTION_MOVE) {
+                    val id = manualRigDragControlId
+                    val point = renderer.screenToHorizontalPlane(
+                        event.x, event.y, manualRigDragPlaneY
+                    )
+                    if (id != null && point != null) {
+                        val rig = manualRigSession.snapshot()
+                        when {
+                            rig?.joints?.any { it.id == id } == true ->
+                                manualRigSession.moveJoint(id, point)
+                            rig?.ikHandles?.any { it.id == id } == true ->
+                                manualRigSession.moveIkHandle(id, point)
+                            rig?.poleTargets?.any { it.id == id } == true ->
+                                manualRigSession.movePoleTarget(id, point)
+                            rig?.boneHandles?.any { it.id == id } == true ->
+                                manualRigSession.moveBoneHandle(id, point)
+                        }
+                    }
+                }
                 if (event.actionMasked == MotionEvent.ACTION_UP ||
                     event.actionMasked == MotionEvent.ACTION_CANCEL
-                ) manualRigTouchCaptured = false
+                ) {
+                    manualRigTouchCaptured = false
+                    manualRigDragControlId = null
+                }
                 val lightHandled = if (pathHandled || rigHandled) false else lightInput.onTouchEvent(event)
                 if (event.actionMasked == MotionEvent.ACTION_DOWN && !pathHandled && !lightHandled &&
                     renderer.pickLightAtScreen(event.x, event.y) == null
