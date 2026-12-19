@@ -6,27 +6,10 @@ import java.util.UUID
  * A transformable item in the 3D scene.
  * Shapes, imported objects, characters, and cameras share this common scene representation.
  */
-enum class SceneObjectType {
-    SHAPE,
-    OBJECT,
-    CHARACTER,
-    CAMERA,
-    GROUP
-}
+enum class SceneObjectType { SHAPE, OBJECT, CHARACTER, CAMERA, GROUP }
+enum class PrimitiveMesh { CUBE, SPHERE, CYLINDER, PLANE, CONE }
 
-enum class PrimitiveMesh {
-    CUBE,
-    SPHERE,
-    CYLINDER,
-    PLANE,
-    CONE
-}
-
-data class Vector3(
-    val x: Float = 0f,
-    val y: Float = 0f,
-    val z: Float = 0f
-)
+data class Vector3(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f)
 
 data class Transform3D(
     val position: Vector3 = Vector3(),
@@ -40,11 +23,16 @@ data class SkinningData(
     /** Joint matrices map normalized mesh-local bind positions into normalized mesh-local pose space. */
     val jointMatrices: List<List<Float>>,
     /** One influence record for each expanded triangle-list vertex. */
-    val vertexInfluences: List<VertexSkinWeights>
+    val vertexInfluences: List<VertexSkinWeights>,
+    /** glTF node index for each joint matrix, used to resolve editable hierarchy poses. */
+    val jointNodeIndices: List<Int> = emptyList()
 ) {
     fun isValid(vertexCount: Int): Boolean {
         if (vertexCount <= 0 || vertexInfluences.size != vertexCount || jointMatrices.isEmpty()) return false
-        if (jointMatrices.any { it.size != 16 || it.any { value -> !value.isFinite() } }) return false\n        if (jointNodeIndices.isNotEmpty() && (jointNodeIndices.size != jointMatrices.size || jointNodeIndices.any { it < 0 })) return false
+        if (jointMatrices.any { it.size != 16 || it.any { value -> !value.isFinite() } }) return false
+        if (jointNodeIndices.isNotEmpty() &&
+            (jointNodeIndices.size != jointMatrices.size || jointNodeIndices.any { it < 0 })
+        ) return false
         return vertexInfluences.all { influence ->
             influence.joints.size == 4 && influence.weights.size == 4 &&
                 influence.joints.all { it in jointMatrices.indices } &&
@@ -96,5 +84,7 @@ data class SceneObject(
     /** Optional imported four-influence skin binding; null for ordinary meshes. */
     val skinningData: SkinningData? = null,
     /** Full imported node hierarchy is stored on the character's rig group. */
-    val skeletonBones: List<SkeletonBoneState> = emptyList()
+    val skeletonBones: List<SkeletonBoneState> = emptyList(),
+    /** Import-space normalization matrix shared by the rig and its skinned mesh parts. */
+    val skeletonNormalizationMatrix: List<Float>? = null
 )
