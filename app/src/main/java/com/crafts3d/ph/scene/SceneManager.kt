@@ -348,6 +348,31 @@ class SceneManager {
         true
     }
 
+    /** Change one imported bone's local pose matrix; locked bones reject edits. */
+    fun updateBonePose(rigOwnerId: String, nodeIndex: Int, poseLocalMatrix: List<Float>): Boolean = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized false
+        if (owner.locked || poseLocalMatrix.size != 16 || poseLocalMatrix.any { !it.isFinite() }) return@synchronized false
+        val index = owner.skeletonBones.indexOfFirst { it.nodeIndex == nodeIndex }
+        if (index < 0 || owner.skeletonBones[index].locked) return@synchronized false
+        val updated = owner.skeletonBones.toMutableList()
+        updated[index] = updated[index].copy(poseLocalMatrix = poseLocalMatrix.toList())
+        objects[rigOwnerId] = owner.copy(skeletonBones = updated)
+        shadowRevisionValue++
+        true
+    }
+
+    /** Bone locks are independent of the mesh object's lock and are preserved in project history. */
+    fun toggleBoneLock(rigOwnerId: String, nodeIndex: Int): Boolean = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized false
+        val index = owner.skeletonBones.indexOfFirst { it.nodeIndex == nodeIndex }
+        if (index < 0) return@synchronized false
+        val updated = owner.skeletonBones.toMutableList()
+        updated[index] = updated[index].copy(locked = !updated[index].locked)
+        objects[rigOwnerId] = owner.copy(skeletonBones = updated)
+        shadowRevisionValue++
+        true
+    }
+
     /** Atomically replace triangle geometry and its matching editable polygon topology. */
     fun updateMeshGeometry(id: String, positions: List<Float>, topology: MeshTopology, smoothSurface: Boolean = false): Boolean = synchronized(lock) {
         shadowRevisionValue++
