@@ -21,6 +21,7 @@ object ZipCharacterImporter {
     @Volatile private var glbBinary: ByteArray? = null
 
     fun read(resolver: ContentResolver, uri: Uri): Result {
+        glbBinary = null
         val files = LinkedHashMap<String, ByteArray>()
         var total = 0L
         ZipInputStream((resolver.openInputStream(uri) ?: error("Unable to open ZIP")).buffered()).use { zip ->
