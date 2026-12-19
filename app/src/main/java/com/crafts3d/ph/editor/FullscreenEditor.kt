@@ -2370,7 +2370,7 @@ class FullscreenEditor(
         importFilesHeader.addView(importFilesCollapse, LinearLayout.LayoutParams(dp(28), dp(28)))
         panel.addView(importFilesHeader)
 
-        importFilesContent.addView(projectActionButton("ZIP FILES", "Import ZIP archive") {
+        importFilesContent.addView(projectActionButton("▣  ZIP FILES", "Import ZIP archive") {
             onImportFilesRequested("ZIP")
         }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(36)).apply {
             bottomMargin = dp(6)
