@@ -2376,6 +2376,7 @@ class FullscreenEditor(
                     pathMotionStore.restore(document!!.pathMotion, incomingPathMotionTargetIds)
                 val lightsRestored = sceneReplaced &&
                     lightManager.restoreLights(document!!.lights, document.selectedLightId)
+                if (sceneReplaced) manualRigSkinBinding = null
                 val rigRestored = sceneReplaced && manualRigSession.setRig(document!!.manualRig)
                 if (rigRestored) {
                     val restoredRig = document!!.manualRig
