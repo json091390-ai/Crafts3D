@@ -779,6 +779,7 @@ class FullscreenEditor(
                             parentId = group.id,
                             meshPositions = normalized,
                             materialColor = part.color,
+                            smoothSurface = true,
                             skinningData = skinningData
                         )
                         if (!scene.addObject(item)) {
