@@ -413,6 +413,112 @@ class SceneManager {
         true
     }
 
+    /**
+     * Create an editable manual bone under an existing rig node.
+     * Manual bones are hierarchy helpers (jointIndex=null) and never invent skin weights.
+     */
+    fun addManualBone(
+        rigOwnerId: String,
+        name: String,
+        parentNodeIndex: Int?,
+        localPosition: Vector3 = Vector3(0f, 0.25f, 0f)
+    ): Int? = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized null
+        if (owner.type != SceneObjectType.GROUP || owner.locked ||
+            owner.skeletonBones.size >= 65536 || name.isBlank() ||
+            !localPosition.x.isFinite() || !localPosition.y.isFinite() || !localPosition.z.isFinite()
+        ) return@synchronized null
+        if (parentNodeIndex != null &&
+            (owner.skeletonBones.none { it.nodeIndex == parentNodeIndex } ||
+                owner.skeletonBones.first { it.nodeIndex == parentNodeIndex }.locked)
+        ) return@synchronized null
+        val nextIndex = (owner.skeletonBones.maxOfOrNull { it.nodeIndex } ?: -1) + 1
+        if (nextIndex < 0) return@synchronized null
+        val matrix = List(16) { index ->
+            when (index) {
+                0, 5, 10, 15 -> 1f
+                12 -> localPosition.x
+                13 -> localPosition.y
+                14 -> localPosition.z
+                else -> 0f
+            }
+        }
+        val bone = SkeletonBoneState(
+            name = name.trim(),
+            nodeIndex = nextIndex,
+            parentNodeIndex = parentNodeIndex,
+            jointIndex = null,
+            bindLocalMatrix = matrix,
+            poseLocalMatrix = matrix
+        )
+        if (!bone.isValid()) return@synchronized null
+        objects[rigOwnerId] = owner.copy(skeletonBones = owner.skeletonBones + bone)
+        shadowRevisionValue++
+        nextIndex
+    }
+
+    /**
+     * Reparent a manual or imported bone while preserving its current world-space pose.
+     * Rejects self-parenting, missing parents, locked child bones, and hierarchy cycles.
+     */
+    fun setBoneParent(rigOwnerId: String, nodeIndex: Int, newParentNodeIndex: Int?): Boolean = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized false
+        if (owner.type != SceneObjectType.GROUP || owner.locked) return@synchronized false
+        val bones = owner.skeletonBones
+        val byNode = bones.associateBy { it.nodeIndex }
+        val child = byNode[nodeIndex] ?: return@synchronized false
+        if (child.locked || newParentNodeIndex == nodeIndex ||
+            (newParentNodeIndex != null && newParentNodeIndex !in byNode)
+        ) return@synchronized false
+        var cursor = newParentNodeIndex
+        val visited = mutableSetOf<Int>()
+        while (cursor != null) {
+            if (cursor == nodeIndex || !visited.add(cursor)) return@synchronized false
+            cursor = byNode[cursor]?.parentNodeIndex
+        }
+
+        fun worldMatrix(index: Int, visiting: MutableSet<Int>, bindPose: Boolean): FloatArray? {
+            if (!visiting.add(index)) return null
+            val bone = byNode[index] ?: return null
+            val source = if (bindPose) bone.bindLocalMatrix else bone.poseLocalMatrix
+            val local = FloatArray(16) { source[it] }
+            val parent = bone.parentNodeIndex ?: return local
+            val parentWorld = worldMatrix(parent, visiting, bindPose) ?: return null
+            return FloatArray(16).also { Matrix.multiplyMM(it, 0, parentWorld, 0, local, 0) }
+        }
+        fun reparentLocal(world: FloatArray, bindPose: Boolean): FloatArray? {
+            if (newParentNodeIndex == null) return world
+            val parentWorld = worldMatrix(newParentNodeIndex, mutableSetOf(), bindPose) ?: return null
+            val inverseParent = FloatArray(16)
+            if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return null
+            return FloatArray(16).also { Matrix.multiplyMM(it, 0, inverseParent, 0, world, 0) }
+        }
+        val childPoseWorld = worldMatrix(nodeIndex, mutableSetOf(), false) ?: return@synchronized false
+        val childBindWorld = worldMatrix(nodeIndex, mutableSetOf(), true) ?: return@synchronized false
+        val newPoseLocal = reparentLocal(childPoseWorld, false) ?: return@synchronized false
+        val newBindLocal = reparentLocal(childBindWorld, true) ?: return@synchronized false
+        val updated = bones.toMutableList()
+        val index = updated.indexOfFirst { it.nodeIndex == nodeIndex }
+        updated[index] = child.copy(
+            parentNodeIndex = newParentNodeIndex,
+            bindLocalMatrix = newBindLocal.toList(),
+            poseLocalMatrix = newPoseLocal.toList()
+        )
+        // Validate the complete replacement before committing.
+        val candidateByNode = updated.associateBy { it.nodeIndex }
+        for (bone in updated) {
+            val chain = mutableSetOf<Int>()
+            var parent = bone.parentNodeIndex
+            while (parent != null) {
+                if (!chain.add(parent)) return@synchronized false
+                parent = candidateByNode[parent]?.parentNodeIndex
+            }
+        }
+        objects[rigOwnerId] = owner.copy(skeletonBones = updated)
+        shadowRevisionValue++
+        true
+    }
+
     /** Atomically replace triangle geometry and its matching editable polygon topology. */
     fun updateMeshGeometry(id: String, positions: List<Float>, topology: MeshTopology, smoothSurface: Boolean = false): Boolean = synchronized(lock) {
         shadowRevisionValue++
