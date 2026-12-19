@@ -1551,7 +1551,7 @@ class Renderer3D(
             deformed[vertex * 3 + 1] = py / divisor
             deformed[vertex * 3 + 2] = pz / divisor
         }
-        return PrimitiveMeshFactory.createFromPositions(item.primitive, deformed.toList()).also {
+        return PrimitiveMeshFactory.createFromSmoothPositions(deformed.toList()).also {
             skinnedMeshes[item.id] = SkinnedMeshCache(binding, source, poseSignature, it)
         }
     }
