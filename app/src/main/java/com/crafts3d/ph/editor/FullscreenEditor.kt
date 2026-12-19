@@ -767,7 +767,8 @@ class FullscreenEditor(
                                 jointMatrices = normalizedJointMatrices,
                                 vertexInfluences = part.skinInfluences.map { influence ->
                                     com.crafts3d.ph.scene.VertexSkinWeights(influence.joints, influence.weights)
-                                }
+                                },
+                                jointNodeIndices = part.skinJointNodeIndices
                             )
                         } else null
                         val item = com.crafts3d.ph.scene.SceneObject(
