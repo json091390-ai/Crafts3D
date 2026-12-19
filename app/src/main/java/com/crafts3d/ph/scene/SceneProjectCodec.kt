@@ -470,7 +470,18 @@ object SceneProjectCodec {
                 locked = item.optBoolean("locked", false)
             )
         }
-        if (bones.any { !it.isValid() } || bones.map { it.nodeIndex }.distinct().size != bones.size) null else bones
+        if (bones.any { !it.isValid() } || bones.map { it.nodeIndex }.distinct().size != bones.size) return null
+        val byNode = bones.associateBy { it.nodeIndex }
+        if (bones.any { it.parentNodeIndex != null && it.parentNodeIndex !in byNode }) return null
+        for (bone in bones) {
+            val visited = mutableSetOf<Int>()
+            var parent = bone.parentNodeIndex
+            while (parent != null) {
+                if (!visited.add(parent)) return null
+                parent = byNode[parent]?.parentNodeIndex
+            }
+        }
+        bones
     } catch (_: Exception) { null }
 
     private fun skinningDataJson(data: SkinningData): JSONObject {
