@@ -264,6 +264,7 @@ class SceneManager {
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
             !isValidMeshTopology(sceneObject.meshTopology) ||
+            (sceneObject.skinningData != null && (sceneObject.meshPositions == null || !sceneObject.skinningData.isValid(sceneObject.meshPositions.size / 3))) ||
             (sceneObject.type == SceneObjectType.CAMERA && sceneObject.cameraPerspective?.isValid() != true) ||
             (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
         ) return@synchronized false
