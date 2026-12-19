@@ -110,6 +110,7 @@ class Renderer3D(
     private data class SkinnedMeshCache(
         val binding: com.crafts3d.ph.scene.SkinningData,
         val source: List<Float>,
+        val poseSignature: Int,
         val mesh: MeshData
     )
     private val skinnedMeshes = mutableMapOf<String, SkinnedMeshCache>()
@@ -1518,8 +1519,13 @@ class Renderer3D(
         val binding = item.skinningData ?: return null
         val source = item.meshPositions ?: return null
         if (!binding.isValid(source.size / 3)) return null
+        val rig = item.parentId?.let { scene.getObject(it) }
+        val poseSignature = rig?.skeletonBones?.hashCode() ?: 0
         val cached = skinnedMeshes[item.id]
-        if (cached != null && cached.binding === binding && cached.source === source) return cached.mesh
+        if (cached != null && cached.binding === binding && cached.source === source &&
+            cached.poseSignature == poseSignature
+        ) return cached.mesh
+        val posedMatrices = posedJointMatrices(binding, rig)
         val deformed = FloatArray(source.size)
         for (vertex in binding.vertexInfluences.indices) {
             val influence = binding.vertexInfluences[vertex]
@@ -1531,7 +1537,7 @@ class Renderer3D(
             for (slot in 0 until 4) {
                 val weight = influence.weights[slot]
                 if (weight <= 0f) continue
-                val matrix = binding.jointMatrices[influence.joints[slot]]
+                val matrix = posedMatrices[influence.joints[slot]]
                 val transformed = FloatArray(4)
                 Matrix.multiplyMV(transformed, 0, FloatArray(16) { matrix[it] }, 0, input, 0)
                 val w = if (kotlin.math.abs(transformed[3]) > 0.000001f) transformed[3] else 1f
@@ -1546,7 +1552,69 @@ class Renderer3D(
             deformed[vertex * 3 + 2] = pz / divisor
         }
         return PrimitiveMeshFactory.createFromPositions(item.primitive, deformed.toList()).also {
-            skinnedMeshes[item.id] = SkinnedMeshCache(binding, source, it)
+            skinnedMeshes[item.id] = SkinnedMeshCache(binding, source, poseSignature, it)
+        }
+    }
+
+    /**
+     * Rebuild each skin joint matrix from the editable full-node hierarchy.
+     * The bind matrix already contains inverse-bind and mesh-node transforms, so
+     * the normalized world-space delta is left-multiplied onto that bind matrix.
+     */
+    private fun posedJointMatrices(
+        binding: com.crafts3d.ph.scene.SkinningData,
+        rig: SceneObject?
+    ): List<List<Float>> {
+        val bones = rig?.skeletonBones.orEmpty()
+        val normalizationValues = rig?.skeletonNormalizationMatrix
+        val nodeIndices = binding.jointNodeIndices
+        if (bones.isEmpty() || normalizationValues?.size != 16 ||
+            nodeIndices.size != binding.jointMatrices.size
+        ) return binding.jointMatrices
+
+        val byNode = bones.associateBy { it.nodeIndex }
+        val normalization = FloatArray(16) { normalizationValues[it] }
+        val inverseNormalization = FloatArray(16)
+        if (!Matrix.invertM(inverseNormalization, 0, normalization, 0)) return binding.jointMatrices
+        val bindCache = HashMap<Int, FloatArray>()
+        val poseCache = HashMap<Int, FloatArray>()
+
+        fun resolveWorld(nodeIndex: Int, posed: Boolean, visiting: MutableSet<Int>): FloatArray? {
+            val cache = if (posed) poseCache else bindCache
+            cache[nodeIndex]?.let { return it }
+            if (!visiting.add(nodeIndex)) return null
+            val bone = byNode[nodeIndex] ?: return null
+            val localValues = if (posed) bone.poseLocalMatrix else bone.bindLocalMatrix
+            if (localValues.size != 16) return null
+            val local = FloatArray(16) { localValues[it] }
+            val world = if (bone.parentNodeIndex == null) {
+                local
+            } else {
+                val parent = resolveWorld(bone.parentNodeIndex, posed, visiting) ?: return null
+                FloatArray(16).also { Matrix.multiplyMM(it, 0, parent, 0, local, 0) }
+            }
+            visiting.remove(nodeIndex)
+            cache[nodeIndex] = world
+            return world
+        }
+
+        return nodeIndices.mapIndexed { jointIndex, nodeIndex ->
+            val bindWorld = resolveWorld(nodeIndex, false, mutableSetOf())
+                ?: return binding.jointMatrices
+            val poseWorld = resolveWorld(nodeIndex, true, mutableSetOf())
+                ?: return binding.jointMatrices
+            val inverseBindWorld = FloatArray(16)
+            if (!Matrix.invertM(inverseBindWorld, 0, bindWorld, 0)) return binding.jointMatrices
+            val worldDelta = FloatArray(16)
+            Matrix.multiplyMM(worldDelta, 0, poseWorld, 0, inverseBindWorld, 0)
+            val normalizedLeft = FloatArray(16)
+            Matrix.multiplyMM(normalizedLeft, 0, normalization, 0, worldDelta, 0)
+            val normalizedDelta = FloatArray(16)
+            Matrix.multiplyMM(normalizedDelta, 0, normalizedLeft, 0, inverseNormalization, 0)
+            val result = FloatArray(16)
+            Matrix.multiplyMM(result, 0, normalizedDelta, 0,
+                FloatArray(16) { binding.jointMatrices[jointIndex][it] }, 0)
+            result.toList()
         }
     }
 

@@ -264,6 +264,12 @@ class SceneManager {
             !isValidTransform(sceneObject.transform) ||
             !isValidMeshPositions(sceneObject.meshPositions) ||
             !isValidMeshTopology(sceneObject.meshTopology) ||
+            sceneObject.skeletonBones.size > 65536 ||
+            (sceneObject.skeletonBones.isNotEmpty() && sceneObject.type != SceneObjectType.GROUP) ||
+            sceneObject.skeletonBones.any { !it.isValid() } ||
+            sceneObject.skeletonBones.map { it.nodeIndex }.distinct().size != sceneObject.skeletonBones.size ||
+            (sceneObject.skeletonNormalizationMatrix != null &&
+                (sceneObject.skeletonNormalizationMatrix.size != 16 || sceneObject.skeletonNormalizationMatrix.any { !it.isFinite() })) ||
             (sceneObject.skinningData != null && (sceneObject.meshPositions == null || !sceneObject.skinningData.isValid(sceneObject.meshPositions.size / 3))) ||
             (sceneObject.type == SceneObjectType.CAMERA && sceneObject.cameraPerspective?.isValid() != true) ||
             (sceneObject.type != SceneObjectType.CAMERA && sceneObject.cameraPerspective != null)
@@ -345,6 +351,65 @@ class SceneManager {
         if (current.locked || !data.isValid(positions.size / 3)) return@synchronized false
         shadowRevisionValue++
         objects[id] = current.copy(skinningData = data)
+        true
+    }
+
+    /** Attach the complete imported node hierarchy to its character group. */
+    fun setSkeletonBones(rigOwnerId: String, bones: List<SkeletonBoneState>, normalizationMatrix: List<Float>? = null): Boolean = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized false
+        if (owner.type != SceneObjectType.GROUP || owner.locked || bones.size > 65536 ||
+            (normalizationMatrix != null && (normalizationMatrix.size != 16 || normalizationMatrix.any { !it.isFinite() })) ||
+            bones.any { !it.isValid() } || bones.map { it.nodeIndex }.distinct().size != bones.size
+        ) return@synchronized false
+        val byNode = bones.associateBy { it.nodeIndex }
+        if (bones.any { it.parentNodeIndex != null && it.parentNodeIndex !in byNode }) return@synchronized false
+        for (bone in bones) {
+            val visited = mutableSetOf<Int>()
+            var parent = bone.parentNodeIndex
+            while (parent != null) {
+                if (!visited.add(parent)) return@synchronized false
+                parent = byNode[parent]?.parentNodeIndex
+            }
+        }
+        objects[rigOwnerId] = owner.copy(skeletonBones = bones.toList(), skeletonNormalizationMatrix = normalizationMatrix?.toList())
+        shadowRevisionValue++
+        true
+    }
+
+    /** Change one imported bone's local pose matrix; locked bones reject edits. */
+    fun updateBonePose(rigOwnerId: String, nodeIndex: Int, poseLocalMatrix: List<Float>): Boolean = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized false
+        if (owner.locked || poseLocalMatrix.size != 16 || poseLocalMatrix.any { !it.isFinite() }) return@synchronized false
+        val index = owner.skeletonBones.indexOfFirst { it.nodeIndex == nodeIndex }
+        if (index < 0 || owner.skeletonBones[index].locked) return@synchronized false
+        val bone = owner.skeletonBones[index]
+        fun basisLength(matrix: List<Float>, offset: Int): Float =
+            kotlin.math.sqrt(matrix[offset] * matrix[offset] +
+                matrix[offset + 1] * matrix[offset + 1] +
+                matrix[offset + 2] * matrix[offset + 2])
+        for (offset in listOf(0, 4, 8)) {
+            val bindLength = basisLength(bone.bindLocalMatrix, offset)
+            val poseLength = basisLength(poseLocalMatrix, offset)
+            if (!bindLength.isFinite() || !poseLength.isFinite() ||
+                kotlin.math.abs(bindLength - poseLength) > maxOf(0.0001f, bindLength * 0.001f)
+            ) return@synchronized false
+        }
+        val updated = owner.skeletonBones.toMutableList()
+        updated[index] = updated[index].copy(poseLocalMatrix = poseLocalMatrix.toList())
+        objects[rigOwnerId] = owner.copy(skeletonBones = updated)
+        shadowRevisionValue++
+        true
+    }
+
+    /** Bone locks are independent of the mesh object's lock and are preserved in project history. */
+    fun toggleBoneLock(rigOwnerId: String, nodeIndex: Int): Boolean = synchronized(lock) {
+        val owner = objects[rigOwnerId] ?: return@synchronized false
+        val index = owner.skeletonBones.indexOfFirst { it.nodeIndex == nodeIndex }
+        if (index < 0) return@synchronized false
+        val updated = owner.skeletonBones.toMutableList()
+        updated[index] = updated[index].copy(locked = !updated[index].locked)
+        objects[rigOwnerId] = owner.copy(skeletonBones = updated)
+        shadowRevisionValue++
         true
     }
 

@@ -19,7 +19,8 @@ object ZipCharacterImporter {
         val color: Int,
         val skinIndex: Int? = null,
         val skinInfluences: List<VertexSkinInfluence> = emptyList(),
-        val skinMatrices: List<List<Float>> = emptyList()
+        val skinMatrices: List<List<Float>> = emptyList(),
+        val skinJointNodeIndices: List<Int> = emptyList()
     )
     data class SkeletonBone(val name: String, val nodeIndex: Int, val parentNodeIndex: Int?, val localMatrix: List<Float>, val jointIndex: Int?)
     data class SkinDefinition(
@@ -170,7 +171,8 @@ object ZipCharacterImporter {
                 } else emptyList()
                 result.add(MeshPart(
                     if (primitives.length() > 1) "$name ${pi + 1}" else name,
-                    positions, color, skinIndex, expandedInfluences, skinMatrices
+                    positions, color, skinIndex, expandedInfluences, skinMatrices,
+                    skinIndex?.let { skins.getOrNull(it)?.jointNodeIndices }.orEmpty()
                 ))
             }
         }

@@ -72,7 +72,9 @@ object SceneProjectCodec {
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
-                .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL))
+                .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL)
+                .put("skeletonBones", skeletonBonesJson(item.skeletonBones))
+                .put("skeletonNormalizationMatrix", item.skeletonNormalizationMatrix?.let(::floatArrayJson) ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -152,6 +154,12 @@ object SceneProjectCodec {
                 skinningData = if (item.has("skinningData") && !item.isNull("skinningData")) {
                     readSkinningData(item.optJSONObject("skinningData") ?: return null,
                         item.optJSONArray("meshPositions")?.length()?.div(3) ?: return null) ?: return null
+                } else null,
+                skeletonBones = if (item.has("skeletonBones") && !item.isNull("skeletonBones")) {
+                    readSkeletonBones(item.optJSONArray("skeletonBones") ?: return null) ?: return null
+                } else emptyList(),
+                skeletonNormalizationMatrix = if (item.has("skeletonNormalizationMatrix") && !item.isNull("skeletonNormalizationMatrix")) {
+                    readFloatArray(item.optJSONArray("skeletonNormalizationMatrix") ?: return null, 16) ?: return null
                 } else null
             )
         }
@@ -417,6 +425,67 @@ object SceneProjectCodec {
             PathMotionProjectData(paths, attachments)
         } catch (_: Exception) { null }
     }
+    private fun floatArrayJson(values: List<Float>): JSONArray = JSONArray().apply {
+        values.forEach { put(it.toDouble()) }
+    }
+
+    private fun readFloatArray(values: JSONArray, expectedSize: Int): List<Float>? {
+        if (values.length() != expectedSize) return null
+        return List(expectedSize) { values.getDouble(it).toFloat().also { number -> if (!number.isFinite()) return null } }
+    }
+
+    private fun skeletonBonesJson(bones: List<SkeletonBoneState>): JSONArray {
+        require(bones.size <= 65536 && bones.all { it.isValid() })
+        require(bones.map { it.nodeIndex }.distinct().size == bones.size)
+        return JSONArray().apply {
+            bones.forEach { bone ->
+                put(JSONObject()
+                    .put("name", bone.name)
+                    .put("nodeIndex", bone.nodeIndex)
+                    .put("parentNodeIndex", bone.parentNodeIndex ?: JSONObject.NULL)
+                    .put("jointIndex", bone.jointIndex ?: JSONObject.NULL)
+                    .put("bindLocalMatrix", JSONArray().apply { bone.bindLocalMatrix.forEach { put(it.toDouble()) } })
+                    .put("poseLocalMatrix", JSONArray().apply { bone.poseLocalMatrix.forEach { put(it.toDouble()) } })
+                    .put("locked", bone.locked))
+            }
+        }
+    }
+
+    private fun readSkeletonBones(array: JSONArray): List<SkeletonBoneState>? {
+        return try {
+        if (array.length() > 65536) return null
+        val bones = List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            val parent = item.opt("parentNodeIndex")
+            val joint = item.opt("jointIndex")
+            val bind = item.getJSONArray("bindLocalMatrix")
+            val pose = item.getJSONArray("poseLocalMatrix")
+            if (bind.length() != 16 || pose.length() != 16) return null
+            SkeletonBoneState(
+                name = item.getString("name"),
+                nodeIndex = item.getInt("nodeIndex"),
+                parentNodeIndex = if (parent == null || parent === JSONObject.NULL) null else parent as Int,
+                jointIndex = if (joint == null || joint === JSONObject.NULL) null else joint as Int,
+                bindLocalMatrix = List(16) { bind.getDouble(it).toFloat() },
+                poseLocalMatrix = List(16) { pose.getDouble(it).toFloat() },
+                locked = item.optBoolean("locked", false)
+            )
+        }
+        if (bones.any { !it.isValid() } || bones.map { it.nodeIndex }.distinct().size != bones.size) return null
+        val byNode = bones.associateBy { it.nodeIndex }
+        if (bones.any { it.parentNodeIndex != null && it.parentNodeIndex !in byNode }) return null
+        for (bone in bones) {
+            val visited = mutableSetOf<Int>()
+            var parent = bone.parentNodeIndex
+            while (parent != null) {
+                if (!visited.add(parent)) return null
+                parent = byNode[parent]?.parentNodeIndex
+            }
+        }
+        bones
+        } catch (_: Exception) { null }
+    }
+
     private fun skinningDataJson(data: SkinningData): JSONObject {
         require(data.isValid(data.vertexInfluences.size))
         require(data.jointMatrices.size <= 65536 && data.vertexInfluences.size <= 900000)
@@ -433,6 +502,7 @@ object SceneProjectCodec {
             }
         }
         return JSONObject().put("jointMatrices", matrices).put("vertexInfluences", influences)
+            .put("jointNodeIndices", JSONArray().apply { data.jointNodeIndices.forEach { put(it) } })
     }
 
     private fun readSkinningData(value: JSONObject, vertexCount: Int): SkinningData? {
@@ -456,7 +526,8 @@ object SceneProjectCodec {
                     List(4) { weights.getDouble(it).toFloat().also { number -> if (!number.isFinite()) return null } }
                 )
             }
-            SkinningData(matrices, influences).takeIf { it.isValid(vertexCount) }
+            val nodeIndices = value.optJSONArray("jointNodeIndices")?.let { nodes -> List(nodes.length()) { nodes.getInt(it) } }.orEmpty()
+            SkinningData(matrices, influences, nodeIndices).takeIf { it.isValid(vertexCount) }
         } catch (_: Exception) {
             null
         }
