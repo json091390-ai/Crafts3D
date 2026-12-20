@@ -1,5 +1,7 @@
 package com.crafts3d.ph.editor
 
+import android.app.AlertDialog
+
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -72,6 +74,7 @@ import com.crafts3d.ph.modeling.library.ShapeLibrary
 import com.crafts3d.ph.modeling.library.ShapeLibraryManager
 import com.crafts3d.ph.scene.tree.SceneTree
 import com.crafts3d.ph.rigging.ManualRigSession
+import com.crafts3d.ph.rigging.CharacterMeshScanner
 import com.crafts3d.ph.rigging.ManualRig
 import com.crafts3d.ph.rigging.ManualRigVisuals
 import com.crafts3d.ph.rigging.ManualRigSolver
@@ -4567,6 +4570,47 @@ class FullscreenEditor(
                     glView.requestRender()
                 } else {
                     Toast.makeText(context, "Could not mirror the selected Bone branches", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        addAction("SCAN", GlossyIcon.GROUP) {
+            val selected = scene.selectedObject()
+                ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }
+                ?: manualRigSession.snapshot()?.sceneObjectParentId?.let { id ->
+                    scene.allObjects().firstOrNull { it.id == id }
+                }
+            if (selected == null) {
+                Toast.makeText(context, "Select a character or one of its mesh parts first", Toast.LENGTH_SHORT).show()
+            } else {
+                val report = CharacterMeshScanner.scan(scene.allObjects(), selected.id)
+                if (report == null || report.meshCount == 0) {
+                    Toast.makeText(context, "No mesh parts found in the selected character hierarchy", Toast.LENGTH_LONG).show()
+                } else {
+                    val details = report.meshes.joinToString("\\n") { mesh ->
+                        val flags = buildList {
+                            if (!mesh.visible) add("HIDDEN")
+                            if (mesh.locked) add("LOCKED")
+                            if (mesh.requiresTopologyConversion) add("TOPOLOGY")
+                        }
+                        "• ${mesh.name}" + (if (flags.isEmpty()) "" else "  [${flags.joinToString(", ")}]")
+                    }
+                    val summary = buildString {
+                        append("Asset: ").append(report.rootName).append("\\n")
+                        append("Meshes detected: ").append(report.meshCount).append("\\n")
+                        append("Hidden: ").append(report.hiddenMeshCount)
+                            .append("  •  Locked: ").append(report.lockedMeshCount).append("\\n")
+                        append("Need topology conversion: ").append(report.topologyConversionCount)
+                        if (report.ignoredObjects.isNotEmpty()) {
+                            append("\\nNon-mesh nodes: ").append(report.ignoredObjects.joinToString(", "))
+                        }
+                        append("\\n\\n").append(details)
+                        append("\\n\\nThis scan is read-only. No mesh has been bound yet.")
+                    }
+                    AlertDialog.Builder(context)
+                        .setTitle("Full Character Scan")
+                        .setMessage(summary)
+                        .setPositiveButton("OK", null)
+                        .show()
                 }
             }
         }
