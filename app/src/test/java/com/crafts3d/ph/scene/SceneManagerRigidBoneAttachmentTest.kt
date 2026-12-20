@@ -27,7 +27,7 @@ class SceneManagerRigidBoneAttachmentTest {
         val detached = scene.getObject("hair")!!
         assertTrue(detached.locked)
         assertEquals(mesh.meshPositions, detached.meshPositions)
-        assertTrue(detached.sceneTreeParentOverride)
+        assertFalse(detached.sceneTreeParentOverride)
         assertNull(detached.sceneTreeParentId)
         assertFalse(detached.rigidBoneAttachment)
     }
