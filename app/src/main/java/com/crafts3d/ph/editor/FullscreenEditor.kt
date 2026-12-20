@@ -4319,15 +4319,18 @@ class FullscreenEditor(
             val target = scene.selectedObject()?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             } ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             } ?: lastNonCameraSelectionId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             }
             if (rig?.rootJoint == null || target == null) {
                 Toast.makeText(context, "Select a Shape and create ROOT BONES first", Toast.LENGTH_SHORT).show()
@@ -4343,7 +4346,8 @@ class FullscreenEditor(
             val selectedObject = scene.selectedObject()?.takeIf {
                 it.type == SceneObjectType.SHAPE ||
                     it.type == SceneObjectType.OBJECT ||
-                    it.type == SceneObjectType.CHARACTER
+                    it.type == SceneObjectType.CHARACTER ||
+                    it.type == SceneObjectType.GROUP
             }
             val rig = manualRigSession.snapshot()
             val selectedJoint = rig?.joints?.firstOrNull { it.id == manualRigSession.selectedId() }
