@@ -161,7 +161,8 @@ class SceneProjectCodecManualRigTest {
         val upper = rig.joints.single { it.name == "Upper Bone" }
         val linkedMesh = mesh.copy(
             sceneTreeParentOverride = true,
-            sceneTreeParentId = upper.id
+            sceneTreeParentId = upper.id,
+            rigidBoneAttachment = true
         )
 
         val encoded = SceneProjectCodec.encode(identity, listOf(linkedMesh), manualRig = rig)
@@ -172,6 +173,7 @@ class SceneProjectCodecManualRigTest {
         assertNull(restored.parentId)
         assertTrue(restored.sceneTreeParentOverride)
         assertEquals(upper.id, restored.sceneTreeParentId)
+        assertTrue(restored.rigidBoneAttachment)
         assertEquals(linkedMesh, restored)
     }
 
