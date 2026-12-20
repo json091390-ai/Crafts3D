@@ -90,5 +90,10 @@ data class SceneObject(
     /** Full imported node hierarchy is stored on the character's rig group. */
     val skeletonBones: List<SkeletonBoneState> = emptyList(),
     /** Import-space normalization matrix shared by the rig and its skinned mesh parts. */
-    val skeletonNormalizationMatrix: List<Float>? = null
+    val skeletonNormalizationMatrix: List<Float>? = null,
+    /** Original glTF material name for this imported mesh part. */
+    val importedMaterialName: String? = null,
+    /** MIME type and Base64 bytes for the imported glTF base-color texture. */
+    val baseColorTextureMimeType: String? = null,
+    val baseColorTextureBase64: String? = null
 )

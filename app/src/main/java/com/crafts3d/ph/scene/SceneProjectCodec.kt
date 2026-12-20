@@ -76,7 +76,10 @@ object SceneProjectCodec {
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
                 .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL)
                 .put("skeletonBones", skeletonBonesJson(item.skeletonBones))
-                .put("skeletonNormalizationMatrix", item.skeletonNormalizationMatrix?.let(::floatArrayJson) ?: JSONObject.NULL))
+                .put("skeletonNormalizationMatrix", item.skeletonNormalizationMatrix?.let(::floatArrayJson) ?: JSONObject.NULL)
+                .put("importedMaterialName", item.importedMaterialName ?: JSONObject.NULL)
+                .put("baseColorTextureMimeType", item.baseColorTextureMimeType ?: JSONObject.NULL)
+                .put("baseColorTextureBase64", item.baseColorTextureBase64 ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -170,7 +173,15 @@ object SceneProjectCodec {
                 } else emptyList(),
                 skeletonNormalizationMatrix = if (item.has("skeletonNormalizationMatrix") && !item.isNull("skeletonNormalizationMatrix")) {
                     readFloatArray(item.optJSONArray("skeletonNormalizationMatrix") ?: return null, 16) ?: return null
-                } else null
+                } else null,
+                importedMaterialName = item.optString("importedMaterialName").takeIf { it.isNotBlank() },
+                baseColorTextureMimeType = item.optString("baseColorTextureMimeType").takeIf { it.isNotBlank() },
+                baseColorTextureBase64 = item.optString("baseColorTextureBase64").takeIf { it.isNotBlank() }?.also { encoded ->
+                    if (encoded.length > 12 * 1024 * 1024 ||
+                        item.optString("baseColorTextureMimeType") !in setOf("image/png", "image/jpeg") ||
+                        !android.util.Base64.decode(encoded, android.util.Base64.DEFAULT).isNotEmpty()
+                    ) return null
+                }
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null
