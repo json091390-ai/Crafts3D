@@ -407,21 +407,45 @@ object ManualRigSolver {
             ?: preferredBindForward(restAxis, bendBindWorldMatrix)
             ?: return
 
-        // Preserve the authored bend plane as a plane, rather than repeatedly
-        // projecting a world-space knee vector onto a changing axis. A projection
-        // can become unstable when the handle swings the limb close to the authored
-        // bend vector. The rest-plane normal gives us a stable signed frame.
-        val restPlaneNormal = normalized(cross(restAxis, restDirection)) ?: return
-        var poleDirection = normalized(cross(restPlaneNormal, axis))
-            ?: normalized(subtract(restDirection, scale(axis, dot(restDirection, axis))))
+        // Transport the authored bend direction from the bind-pose limb axis
+        // to the current limb axis. Re-projecting against the rest-plane normal
+        // and then flipping by a world-space dot product can reverse the knee
+        // when the Bone Control Handle swings the limb through a large angle.
+        // A shortest-arc rotation carries the whole bend frame with the limb,
+        // preserving the authored forward/backward side for each individual leg.
+        val poleDirection = transportBendDirection(restAxis, axis, restDirection)
             ?: return
-        // Keep the same signed half-plane as the authored knee. This is important
-        // for mirrored left/right legs: both must bend toward their own rest-pose
-        // forward side, not choose a side from the current handle direction.
-        if (dot(poleDirection, restDirection) < 0f) {
-            poleDirection = scale(poleDirection, -1f)
-        }
         points[elbowIndex] = add(add(root, scale(axis, along)), scale(poleDirection, radius))
+    }
+
+    /**
+     * Carries the bind-pose knee/elbow bend vector with the changing limb axis.
+     * The antiparallel case uses the authored bend-plane normal as the 180-degree
+     * rotation axis, avoiding an arbitrary world-axis choice for mirrored limbs.
+     */
+    private fun transportBendDirection(
+        restAxis: Vector3,
+        currentAxis: Vector3,
+        restDirection: Vector3
+    ): Vector3? {
+        val alignment = dot(restAxis, currentAxis).coerceIn(-1f, 1f)
+        val rotation = if (alignment < -0.9995f) {
+            val bendPlaneNormal = normalized(cross(restAxis, restDirection)) ?: return null
+            floatArrayOf(
+                bendPlaneNormal.x,
+                bendPlaneNormal.y,
+                bendPlaneNormal.z,
+                0f
+            )
+        } else {
+            shortestArcQuaternion(restAxis, currentAxis) ?: return null
+        }
+        val transported = rotateVector(restDirection, rotation)
+        val perpendicular = subtract(
+            transported,
+            scale(currentAxis, dot(transported, currentAxis))
+        )
+        return normalized(perpendicular) ?: normalized(transported)
     }
 
     private fun clampChainPoint(chain: List<RigJoint>, index: Int, requested: Vector3): Vector3 {
