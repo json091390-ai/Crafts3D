@@ -611,7 +611,7 @@ class SceneManager {
         val current = objects[id] ?: return@synchronized false
         if (!current.rigidBoneAttachment) return@synchronized false
         objects[id] = current.copy(
-            sceneTreeParentOverride = true,
+            sceneTreeParentOverride = false,
             sceneTreeParentId = null,
             rigidBoneAttachment = false
         )
