@@ -13,11 +13,13 @@ class CharacterMeshScannerTest {
         val hair = SceneObject(id = "hair", name = "Hair", type = SceneObjectType.OBJECT, parentId = "asset",
             meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f))
         val eyes = SceneObject(id = "eyes", name = "Eyes", type = SceneObjectType.OBJECT, parentId = "asset",
-            meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f))
+            meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            sceneTreeParentOverride = true, sceneTreeParentId = "eye-bone", rigidBoneAttachment = true)
         val camera = SceneObject(id = "camera", name = "Camera", type = SceneObjectType.CAMERA, parentId = "asset")
         val report = CharacterMeshScanner.scan(listOf(root, body, hair, eyes, camera), "body")!!
         assertEquals("asset", report.rootObjectId)
         assertEquals(setOf("body", "hair", "eyes"), report.meshes.map { it.objectId }.toSet())
+        assertEquals("eye-bone", report.meshes.first { it.objectId == "eyes" }.rigidBoneParentId)
         assertEquals(listOf("Camera"), report.ignoredObjects)
     }
 
