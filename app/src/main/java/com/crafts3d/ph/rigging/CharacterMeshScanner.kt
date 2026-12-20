@@ -71,11 +71,17 @@ object CharacterMeshScanner {
                 requiresTopologyConversion = item.meshTopology != null
             )
         }
-        val ignored = subtree.filterNot {
-            it.type == SceneObjectType.SHAPE ||
-                it.type == SceneObjectType.OBJECT ||
-                it.type == SceneObjectType.CHARACTER
-        }.map { it.name }
+        // The selected asset/group root is a traversal boundary, not an imported
+        // part to review. Keep reporting non-mesh descendants such as cameras.
+        val ignored = subtree.asSequence()
+            .filterNot { it.id == root.id }
+            .filterNot {
+                it.type == SceneObjectType.SHAPE ||
+                    it.type == SceneObjectType.OBJECT ||
+                    it.type == SceneObjectType.CHARACTER
+            }
+            .map { it.name }
+            .toList()
         return CharacterMeshScanReport(root.id, root.name, meshItems, ignored)
     }
 }
