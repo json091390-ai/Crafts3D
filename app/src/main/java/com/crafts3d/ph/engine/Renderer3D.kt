@@ -2558,7 +2558,7 @@ class Renderer3D(
                     if (selected) original + (highlight[channel] - original) * tint else original
             }
         }
-        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
+        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount, source.uvs)
         recoloredMeshes[id] = RecoloredMeshCache(source, materialColor, selected, result)
         return result
     }
