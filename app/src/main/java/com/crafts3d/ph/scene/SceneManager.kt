@@ -592,6 +592,30 @@ class SceneManager {
         true
     }
 
+    /** Attach a mesh/object to a Manual Rig Bone as a rigid part; its geometry is never skinned. */
+    fun setRigidBoneAttachment(id: String, boneJointId: String): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (boneJointId.isBlank() || boneJointId == id) return@synchronized false
+        objects[id] = current.copy(
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = boneJointId,
+            rigidBoneAttachment = true
+        )
+        true
+    }
+
+    /** Detach a rigid part from its Bone while preserving its current world transform. */
+    fun clearRigidBoneAttachment(id: String): Boolean = synchronized(lock) {
+        val current = objects[id] ?: return@synchronized false
+        if (!current.rigidBoneAttachment) return@synchronized false
+        objects[id] = current.copy(
+            sceneTreeParentOverride = true,
+            sceneTreeParentId = null,
+            rigidBoneAttachment = false
+        )
+        true
+    }
+
     fun setParent(id: String, parentId: String?): Boolean = synchronized(lock) {
         shadowRevisionValue++
         if (!canSetParentLocked(id, parentId)) return@synchronized false
