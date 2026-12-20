@@ -17,10 +17,18 @@ object ZipCharacterImporter {
         val name: String,
         val positions: List<Float>,
         val color: Int,
+        /** Expanded triangle-list UV coordinates; empty when TEXCOORD_0 is absent. */
+        val uvs: List<Float> = emptyList(),
+        /** Expanded, world-transformed normals; empty when NORMAL is absent. */
+        val normals: List<Float> = emptyList(),
         val skinIndex: Int? = null,
         val skinInfluences: List<VertexSkinInfluence> = emptyList(),
         val skinMatrices: List<List<Float>> = emptyList(),
-        val skinJointNodeIndices: List<Int> = emptyList()
+        val skinJointNodeIndices: List<Int> = emptyList(),
+        /** Original glTF material label and embedded base-color image payload. */
+        val materialName: String? = null,
+        val baseColorTextureMimeType: String? = null,
+        val baseColorTextureBase64: String? = null
     )
     data class SkeletonBone(val name: String, val nodeIndex: Int, val parentNodeIndex: Int?, val localMatrix: List<Float>, val jointIndex: Int?)
     data class SkinDefinition(
@@ -112,6 +120,57 @@ object ZipCharacterImporter {
         val accessors = root.optJSONArray("accessors") ?: JSONArray()
         val meshes = root.optJSONArray("meshes") ?: JSONArray()
         val materials = root.optJSONArray("materials") ?: JSONArray()
+        val textures = root.optJSONArray("textures") ?: JSONArray()
+        val images = root.optJSONArray("images") ?: JSONArray()
+        val modelBase = modelPath.substringBeforeLast('/', "")
+        val texturePayloads = HashMap<Int, Pair<String, String>>()
+        fun texturePayload(textureIndex: Int): Pair<String, String>? {
+            if (textureIndex !in 0 until textures.length()) return null
+            texturePayloads[textureIndex]?.let { return it }
+            val texture = textures.getJSONObject(textureIndex)
+            val imageIndex = texture.optInt("source", -1)
+            if (imageIndex !in 0 until images.length()) return null
+            val image = images.getJSONObject(imageIndex)
+            val mime = image.optString("mimeType").takeIf { it.isNotBlank() }
+            val bytes = when {
+                image.optString("uri").startsWith("data:") -> {
+                    val uri = image.getString("uri")
+                    val comma = uri.indexOf(',')
+                    require(comma > 0 && uri.substring(0, comma).contains(";base64")) {
+                        "Unsupported embedded glTF image URI"
+                    }
+                    android.util.Base64.decode(uri.substring(comma + 1), android.util.Base64.DEFAULT)
+                }
+                image.optString("uri").isNotBlank() -> {
+                    val relative = safePath(image.getString("uri"))
+                    files[safePath(if (modelBase.isBlank()) relative else "$modelBase/$relative")]
+                        ?: error("A required ZIP texture image is missing: $relative")
+                }
+                image.has("bufferView") -> {
+                    val viewIndex = image.optInt("bufferView", -1)
+                    require(viewIndex in 0 until views.length()) { "Texture bufferView is invalid" }
+                    val view = views.getJSONObject(viewIndex)
+                    val bufferIndex = view.optInt("buffer", -1)
+                    require(bufferIndex in buffers.indices) { "Texture buffer is invalid" }
+                    val offset = view.optInt("byteOffset", 0)
+                    val length = view.optInt("byteLength", -1)
+                    require(offset >= 0 && length in 1..(8 * 1024 * 1024) &&
+                        offset.toLong() + length <= buffers[bufferIndex].size) { "Texture image exceeds safe limits" }
+                    buffers[bufferIndex].copyOfRange(offset, offset + length)
+                }
+                else -> error("glTF image has no supported source")
+            }
+            require(bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) { "Texture image exceeds the 8 MB per-image limit" }
+            val contentType = mime ?: when {
+                bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "image/png"
+                bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+                else -> error("Texture image format is unsupported")
+            }
+            require(contentType == "image/png" || contentType == "image/jpeg") { "Only PNG and JPEG base-color textures are supported" }
+            val payload = contentType to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            texturePayloads[textureIndex] = payload
+            return payload
+        }
         val result = ArrayList<MeshPart>()
         val jointWorldMatrices = nodeWorldMatrices(root)
 
@@ -125,6 +184,11 @@ object ZipCharacterImporter {
                 val accessor = primitive.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1
                 if (accessor !in 0 until accessors.length()) continue
                 val vertices = readPositions(accessor, accessors, views, buffers)
+                val attributes = primitive.optJSONObject("attributes") ?: JSONObject()
+                val uvAccessor = attributes.optInt("TEXCOORD_0", -1)
+                val sourceUvs = if (uvAccessor >= 0) readVec2Accessor(uvAccessor, vertices.size, accessors, views, buffers) else null
+                val normalAccessor = attributes.optInt("NORMAL", -1)
+                val sourceNormals = if (normalAccessor >= 0) readVec3Accessor(normalAccessor, vertices.size, accessors, views, buffers) else null
                 val indexAccessor = primitive.optInt("indices", -1)
                 val indices = if (indexAccessor >= 0) readIndices(indexAccessor, accessors, views, buffers)
                     else vertices.indices.toList()
@@ -134,6 +198,9 @@ object ZipCharacterImporter {
                     readSkinInfluences(primitive.optJSONObject("attributes") ?: JSONObject(), vertices.size, root, views, buffers, index)
                 }
                 val positions = ArrayList<Float>(indices.size * 3)
+                val expandedUvs = ArrayList<Float>(if (sourceUvs == null) 0 else indices.size * 2)
+                val expandedNormals = ArrayList<Float>(if (sourceNormals == null) 0 else indices.size * 3)
+                val normalMatrix = if (sourceNormals != null) inverseTranspose3x3(world) else null
                 for (index in indices) {
                     require(index in vertices.indices) { "Mesh index is outside POSITION accessor" }
                     val v = vertices[index]
@@ -141,6 +208,11 @@ object ZipCharacterImporter {
                     Matrix.multiplyMV(out, 0, world, 0, floatArrayOf(v[0],v[1],v[2],1f), 0)
                     val w = if (kotlin.math.abs(out[3]) > 0.000001f) out[3] else 1f
                     positions.add(out[0]/w); positions.add(out[1]/w); positions.add(out[2]/w)
+                    sourceUvs?.get(index)?.let { uv -> expandedUvs.add(uv[0]); expandedUvs.add(uv[1]) }
+                    sourceNormals?.get(index)?.let { normal ->
+                        val transformed = transformNormal(normalMatrix!!, normal)
+                        expandedNormals.add(transformed[0]); expandedNormals.add(transformed[1]); expandedNormals.add(transformed[2])
+                    }
                 }
                 if (positions.size < 9) continue
                 require(positions.size / 3 <= MAX_VERTICES) { "Mesh exceeds the safe import size" }
@@ -154,6 +226,11 @@ object ZipCharacterImporter {
                         (factor.optDouble(1,.65)*255).toInt().coerceIn(0,255),
                         (factor.optDouble(2,.65)*255).toInt().coerceIn(0,255))
                 else android.graphics.Color.rgb(166,184,210)
+                val material = materials.optJSONObject(materialIndex)
+                val baseTextureIndex = material?.optJSONObject("pbrMetallicRoughness")
+                    ?.optJSONObject("baseColorTexture")?.optInt("index", -1) ?: -1
+                val texturePayload = if (baseTextureIndex >= 0) texturePayload(baseTextureIndex) else null
+                val materialName = material?.optString("name")?.takeIf { it.isNotBlank() }
                 val name = nodeName ?: mesh.optString("name", "Character Mesh")
                 val expandedInfluences = if (skin != null) indices.map { skin[it] } else emptyList()
                 val skinMatrices = if (skinIndex != null) {
@@ -171,8 +248,11 @@ object ZipCharacterImporter {
                 } else emptyList()
                 result.add(MeshPart(
                     if (primitives.length() > 1) "$name ${pi + 1}" else name,
-                    positions, color, skinIndex, expandedInfluences, skinMatrices,
-                    skinIndex?.let { skins.getOrNull(it)?.jointNodeIndices }.orEmpty()
+                    positions, color, expandedUvs, expandedNormals, skinIndex, expandedInfluences, skinMatrices,
+                    skinIndex?.let { skins.getOrNull(it)?.jointNodeIndices }.orEmpty(),
+                    materialName,
+                    texturePayload?.first,
+                    texturePayload?.second
                 ))
             }
         }
@@ -474,6 +554,102 @@ object ZipCharacterImporter {
         require(start>=0 && start.toLong()+count.toLong()*size<=bytes.size)
         val b=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         return List(count){i->val o=start+i*size;when(component){5121->b.get(o).toInt() and 255;5123->b.getShort(o).toInt() and 65535;else->b.getInt(o).also{require(it>=0)}}}
+    }
+
+
+    /** Reads TEXCOORD_0 as FLOAT or normalized unsigned byte/short VEC2 data. */
+    private fun readVec2Accessor(
+        index: Int, expectedCount: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>
+    ): List<FloatArray> {
+        require(index in 0 until accessors.length()) { "TEXCOORD_0 accessor index is invalid" }
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC2") { "TEXCOORD_0 must be VEC2" }
+        val component = accessor.optInt("componentType")
+        val size = when (component) { 5126 -> 4; 5121 -> 1; 5123 -> 2; else -> error("Unsupported TEXCOORD_0 component type") }
+        if (component != 5126) require(accessor.optBoolean("normalized", false)) { "Integer TEXCOORD_0 must be normalized" }
+        val count = accessor.optInt("count", -1)
+        require(count == expectedCount) { "TEXCOORD_0 count does not match POSITION" }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "Sparse TEXCOORD_0 accessors are unsupported" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices)
+        val elementSize = size * 2
+        val stride = view.optInt("byteStride", elementSize)
+        require(stride >= elementSize)
+        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        val bytes = buffers[bufferIndex]
+        require(start >= 0 && start.toLong() + (count - 1L) * stride + elementSize <= bytes.size) { "TEXCOORD_0 exceeds buffer" }
+        val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count) { vertex ->
+            val offset = start + vertex * stride
+            FloatArray(2) { lane ->
+                val at = offset + lane * size
+                when (component) {
+                    5126 -> data.getFloat(at)
+                    5121 -> (data.get(at).toInt() and 255) / 255f
+                    else -> (data.getShort(at).toInt() and 65535) / 65535f
+                }.also { require(it.isFinite()) { "TEXCOORD_0 contains a non-finite value" } }
+            }
+        }
+    }
+
+    /** Reads NORMAL as FLOAT VEC3 or normalized signed byte/short VEC3 data. */
+    private fun readVec3Accessor(
+        index: Int, expectedCount: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>
+    ): List<FloatArray> {
+        require(index in 0 until accessors.length()) { "NORMAL accessor index is invalid" }
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC3") { "NORMAL must be VEC3" }
+        val component = accessor.optInt("componentType")
+        val size = when (component) { 5126 -> 4; 5120 -> 1; 5122 -> 2; else -> error("Unsupported NORMAL component type") }
+        if (component != 5126) require(accessor.optBoolean("normalized", false)) { "Integer NORMAL must be normalized" }
+        val count = accessor.optInt("count", -1)
+        require(count == expectedCount) { "NORMAL count does not match POSITION" }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "Sparse NORMAL accessors are unsupported" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices)
+        val elementSize = size * 3
+        val stride = view.optInt("byteStride", elementSize)
+        require(stride >= elementSize)
+        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        val bytes = buffers[bufferIndex]
+        require(start >= 0 && start.toLong() + (count - 1L) * stride + elementSize <= bytes.size) { "NORMAL exceeds buffer" }
+        val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count) { vertex ->
+            val offset = start + vertex * stride
+            FloatArray(3) { lane ->
+                val at = offset + lane * size
+                when (component) {
+                    5126 -> data.getFloat(at)
+                    5120 -> (data.get(at).toInt() / 127f).coerceAtLeast(-1f)
+                    else -> (data.getShort(at).toInt() / 32767f).coerceAtLeast(-1f)
+                }.also { require(it.isFinite()) { "NORMAL contains a non-finite value" } }
+            }
+        }
+    }
+
+    /** Returns the inverse-transpose upper-left 3x3 matrix in column-major order. */
+    private fun inverseTranspose3x3(matrix: FloatArray): FloatArray {
+        require(matrix.size >= 16)
+        val inverse = FloatArray(16)
+        require(Matrix.invertM(inverse, 0, matrix, 0)) { "Mesh node transform is not invertible" }
+        return FloatArray(9) { index ->
+            val row = index % 3
+            val column = index / 3
+            inverse[row * 4 + column]
+        }
+    }
+
+    private fun transformNormal(matrix: FloatArray, normal: FloatArray): FloatArray {
+        val x = matrix[0] * normal[0] + matrix[3] * normal[1] + matrix[6] * normal[2]
+        val y = matrix[1] * normal[0] + matrix[4] * normal[1] + matrix[7] * normal[2]
+        val z = matrix[2] * normal[0] + matrix[5] * normal[1] + matrix[8] * normal[2]
+        val length = kotlin.math.sqrt(x * x + y * y + z * z)
+        require(length.isFinite() && length > 0.000001f) { "NORMAL becomes zero after node transform" }
+        return floatArrayOf(x / length, y / length, z / length)
     }
 
     private fun identity()=FloatArray(16).also{Matrix.setIdentityM(it,0)}

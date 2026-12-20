@@ -770,9 +770,14 @@ class FullscreenEditor(
                             type = com.crafts3d.ph.scene.SceneObjectType.CHARACTER,
                             parentId = group.id,
                             meshPositions = normalized,
+                            meshUvs = part.uvs.takeIf { it.isNotEmpty() },
+                            meshNormals = part.normals.takeIf { it.isNotEmpty() },
                             materialColor = part.color,
                             smoothSurface = true,
-                            skinningData = skinningData
+                            skinningData = skinningData,
+                            importedMaterialName = part.materialName,
+                            baseColorTextureMimeType = part.baseColorTextureMimeType,
+                            baseColorTextureBase64 = part.baseColorTextureBase64
                         )
                         if (!scene.addObject(item)) {
                             scene.removeObject(group.id)

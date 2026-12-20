@@ -75,6 +75,10 @@ data class SceneObject(
     val meshPositions: List<Float>? = null,
     /** Explicit polygon connectivity; null for legacy triangle-only meshes. */
     val meshTopology: MeshTopology? = null,
+    /** Optional expanded triangle-list TEXCOORD_0 values (two floats per vertex). */
+    val meshUvs: List<Float>? = null,
+    /** Optional expanded triangle-list vertex normals (three floats per vertex). */
+    val meshNormals: List<Float>? = null,
     /** Optional per-object material color; null preserves legacy primitive palette. */
     val materialColor: Int? = null,
     /** True after Smooth: render averaged vertex normals and suppress internal topology edges. */
@@ -86,5 +90,10 @@ data class SceneObject(
     /** Full imported node hierarchy is stored on the character's rig group. */
     val skeletonBones: List<SkeletonBoneState> = emptyList(),
     /** Import-space normalization matrix shared by the rig and its skinned mesh parts. */
-    val skeletonNormalizationMatrix: List<Float>? = null
+    val skeletonNormalizationMatrix: List<Float>? = null,
+    /** Original glTF material name for this imported mesh part. */
+    val importedMaterialName: String? = null,
+    /** MIME type and Base64 bytes for the imported glTF base-color texture. */
+    val baseColorTextureMimeType: String? = null,
+    val baseColorTextureBase64: String? = null
 )
