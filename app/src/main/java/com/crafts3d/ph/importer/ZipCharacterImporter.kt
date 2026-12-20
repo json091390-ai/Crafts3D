@@ -493,5 +493,101 @@ object ZipCharacterImporter {
         return List(count){i->val o=start+i*size;when(component){5121->b.get(o).toInt() and 255;5123->b.getShort(o).toInt() and 65535;else->b.getInt(o).also{require(it>=0)}}}
     }
 
+
+    /** Reads TEXCOORD_0 as FLOAT or normalized unsigned byte/short VEC2 data. */
+    private fun readVec2Accessor(
+        index: Int, expectedCount: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>
+    ): List<FloatArray> {
+        require(index in 0 until accessors.length()) { "TEXCOORD_0 accessor index is invalid" }
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC2") { "TEXCOORD_0 must be VEC2" }
+        val component = accessor.optInt("componentType")
+        val size = when (component) { 5126 -> 4; 5121 -> 1; 5123 -> 2; else -> error("Unsupported TEXCOORD_0 component type") }
+        if (component != 5126) require(accessor.optBoolean("normalized", false)) { "Integer TEXCOORD_0 must be normalized" }
+        val count = accessor.optInt("count", -1)
+        require(count == expectedCount) { "TEXCOORD_0 count does not match POSITION" }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "Sparse TEXCOORD_0 accessors are unsupported" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices)
+        val elementSize = size * 2
+        val stride = view.optInt("byteStride", elementSize)
+        require(stride >= elementSize)
+        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        val bytes = buffers[bufferIndex]
+        require(start >= 0 && start.toLong() + (count - 1L) * stride + elementSize <= bytes.size) { "TEXCOORD_0 exceeds buffer" }
+        val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count) { vertex ->
+            val offset = start + vertex * stride
+            FloatArray(2) { lane ->
+                val at = offset + lane * size
+                when (component) {
+                    5126 -> data.getFloat(at)
+                    5121 -> (data.get(at).toInt() and 255) / 255f
+                    else -> (data.getShort(at).toInt() and 65535) / 65535f
+                }.also { require(it.isFinite()) { "TEXCOORD_0 contains a non-finite value" } }
+            }
+        }
+    }
+
+    /** Reads NORMAL as FLOAT VEC3 or normalized signed byte/short VEC3 data. */
+    private fun readVec3Accessor(
+        index: Int, expectedCount: Int, accessors: JSONArray, views: JSONArray, buffers: List<ByteArray>
+    ): List<FloatArray> {
+        require(index in 0 until accessors.length()) { "NORMAL accessor index is invalid" }
+        val accessor = accessors.getJSONObject(index)
+        require(accessor.optString("type") == "VEC3") { "NORMAL must be VEC3" }
+        val component = accessor.optInt("componentType")
+        val size = when (component) { 5126 -> 4; 5120 -> 1; 5122 -> 2; else -> error("Unsupported NORMAL component type") }
+        if (component != 5126) require(accessor.optBoolean("normalized", false)) { "Integer NORMAL must be normalized" }
+        val count = accessor.optInt("count", -1)
+        require(count == expectedCount) { "NORMAL count does not match POSITION" }
+        val viewIndex = accessor.optInt("bufferView", -1)
+        require(viewIndex in 0 until views.length()) { "Sparse NORMAL accessors are unsupported" }
+        val view = views.getJSONObject(viewIndex)
+        val bufferIndex = view.optInt("buffer", -1)
+        require(bufferIndex in buffers.indices)
+        val elementSize = size * 3
+        val stride = view.optInt("byteStride", elementSize)
+        require(stride >= elementSize)
+        val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
+        val bytes = buffers[bufferIndex]
+        require(start >= 0 && start.toLong() + (count - 1L) * stride + elementSize <= bytes.size) { "NORMAL exceeds buffer" }
+        val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return List(count) { vertex ->
+            val offset = start + vertex * stride
+            FloatArray(3) { lane ->
+                val at = offset + lane * size
+                when (component) {
+                    5126 -> data.getFloat(at)
+                    5120 -> (data.get(at).toInt() / 127f).coerceAtLeast(-1f)
+                    else -> (data.getShort(at).toInt() / 32767f).coerceAtLeast(-1f)
+                }.also { require(it.isFinite()) { "NORMAL contains a non-finite value" } }
+            }
+        }
+    }
+
+    /** Returns the inverse-transpose upper-left 3x3 matrix in column-major order. */
+    private fun inverseTranspose3x3(matrix: FloatArray): FloatArray {
+        require(matrix.size >= 16)
+        val inverse = FloatArray(16)
+        require(Matrix.invertM(inverse, 0, matrix, 0)) { "Mesh node transform is not invertible" }
+        return FloatArray(9) { index ->
+            val row = index % 3
+            val column = index / 3
+            inverse[row * 4 + column]
+        }
+    }
+
+    private fun transformNormal(matrix: FloatArray, normal: FloatArray): FloatArray {
+        val x = matrix[0] * normal[0] + matrix[3] * normal[1] + matrix[6] * normal[2]
+        val y = matrix[1] * normal[0] + matrix[4] * normal[1] + matrix[7] * normal[2]
+        val z = matrix[2] * normal[0] + matrix[5] * normal[1] + matrix[8] * normal[2]
+        val length = kotlin.math.sqrt(x * x + y * y + z * z)
+        require(length.isFinite() && length > 0.000001f) { "NORMAL becomes zero after node transform" }
+        return floatArrayOf(x / length, y / length, z / length)
+    }
+
     private fun identity()=FloatArray(16).also{Matrix.setIdentityM(it,0)}
 }
