@@ -42,4 +42,24 @@ class CharacterMeshScannerTest {
         val report = CharacterMeshScanner.scan(listOf(first, firstMesh, other), "first")!!
         assertEquals(listOf("first-mesh"), report.meshes.map { it.objectId })
     }
+
+    @Test fun scansImporterNormalizedMeshesWithoutDependingOnFileExtension() {
+        val root = SceneObject(id = "import-root", name = "Imported Character", type = SceneObjectType.GROUP)
+        // glTF/GLB meshes retain source-node metadata; OBJ meshes are ordinary
+        // SceneObjects. The scanner must inventory both through the same scene tree.
+        val gltfBody = SceneObject(
+            id = "gltf-body", name = "Body", type = SceneObjectType.OBJECT,
+            parentId = root.id, meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            importedRigAssetId = "asset-gltf", importedGltfMeshIndex = 0,
+            importedGltfPrimitiveIndex = 0, importedGltfNodeIndices = listOf(2)
+        )
+        val objHair = SceneObject(
+            id = "obj-hair", name = "Hair", type = SceneObjectType.OBJECT,
+            parentId = root.id, meshPositions = listOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+        )
+        val report = CharacterMeshScanner.scan(listOf(root, gltfBody, objHair), gltfBody.id)!!
+        assertEquals(setOf(gltfBody.id, objHair.id), report.meshes.map { it.objectId }.toSet())
+        assertEquals(2, report.meshCount)
+    }
+
 }
