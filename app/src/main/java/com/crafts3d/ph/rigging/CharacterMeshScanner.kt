@@ -12,7 +12,8 @@ data class CharacterMeshScanItem(
     val vertexCount: Int?,
     val visible: Boolean,
     val locked: Boolean,
-    val requiresTopologyConversion: Boolean
+    val requiresTopologyConversion: Boolean,
+    val rigidBoneParentId: String? = null
 )
 
 data class CharacterMeshScanReport(
@@ -68,7 +69,8 @@ object CharacterMeshScanner {
                 vertexCount = item.meshPositions?.size?.div(3),
                 visible = item.visible,
                 locked = item.locked,
-                requiresTopologyConversion = item.meshTopology != null
+                requiresTopologyConversion = item.meshTopology != null,
+                rigidBoneParentId = item.sceneTreeParentId.takeIf { item.sceneTreeParentOverride && item.rigidBoneAttachment }
             )
         }
         // The selected asset/group root is a traversal boundary, not an imported
