@@ -125,11 +125,6 @@ class FullscreenEditor(
     private lateinit var transformInspector: TransformInspector
     private lateinit var cameraListPanel: LinearLayout
     private lateinit var lightsPanel: ScrollView
-    private lateinit var riggingPanel: ScrollView
-    private var riggingPanelExpanded = false
-    private var activeRigBoneNodeIndex: Int? = null
-    private var rigIkTargetOffset = com.crafts3d.ph.scene.IkVector3(0f, 0f, 0f)
-    private var rigIkPoleSign = 1f
     private var lightsPanelExpanded = false
     private var lightPropertiesSectionExpanded = false
     private lateinit var cameraSettingsPanel: LinearLayout
@@ -308,7 +303,6 @@ class FullscreenEditor(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP or Gravity.END
             addView(buildCameraPerspectiveToolbar())
-            addView(iconButton("🦴", "IK Rigging System") { toggleRiggingPanel() }, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(editingModeToggle, LinearLayout.LayoutParams(dp(36), dp(36)).apply {
                 marginEnd = dp(4)
             })
@@ -334,8 +328,6 @@ class FullscreenEditor(
         addView(cameraSettingsScroll, cameraSettingsPanelParams())
         lightsPanel = buildLightsPanel().apply { visibility = View.GONE }
         addView(lightsPanel, lightsPanelParams())
-        riggingPanel = buildRiggingPanel().apply { visibility = View.GONE }
-        addView(riggingPanel, riggingPanelParams())
         projectMenu = buildProjectMenuPanel().apply { visibility = View.GONE }
         addView(projectMenu, projectMenuParams())
         shapeLibrary.visibility = View.GONE
@@ -778,8 +770,14 @@ class FullscreenEditor(
                             type = com.crafts3d.ph.scene.SceneObjectType.CHARACTER,
                             parentId = group.id,
                             meshPositions = normalized,
+                            meshUvs = part.uvs.takeIf { it.isNotEmpty() },
+                            meshNormals = part.normals.takeIf { it.isNotEmpty() },
                             materialColor = part.color,
-                            skinningData = skinningData
+                            smoothSurface = true,
+                            skinningData = skinningData,
+                            importedMaterialName = part.materialName,
+                            baseColorTextureMimeType = part.baseColorTextureMimeType,
+                            baseColorTextureBase64 = part.baseColorTextureBase64
                         )
                         if (!scene.addObject(item)) {
                             scene.removeObject(group.id)
@@ -1206,424 +1204,6 @@ class FullscreenEditor(
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
-    }
-
-    private fun riggingPanelParams() = LayoutParams(
-        minOf(dp(280), (resources.displayMetrics.widthPixels * 0.72f).toInt()),
-        minOf(dp(420), (resources.displayMetrics.heightPixels - dp(60)).coerceAtLeast(dp(120)))
-    ).apply {
-        gravity = Gravity.TOP or Gravity.END
-        topMargin = dp(52)
-        marginEnd = dp(8)
-    }
-
-    private fun toggleRiggingPanel() {
-        riggingPanelExpanded = !riggingPanelExpanded
-        riggingPanel.visibility = if (riggingPanelExpanded) View.VISIBLE else View.GONE
-        if (riggingPanelExpanded) {
-            lightsPanelExpanded = false
-            lightsPanel.visibility = View.GONE
-            cameraListExpanded = false
-            cameraListPanel.visibility = View.GONE
-            cameraSettingsExpanded = false
-            cameraSettingsScroll.visibility = View.GONE
-            projectMenu.visibility = View.GONE
-            shapeLibrary.visibility = View.GONE
-            sceneTree.visibility = View.GONE
-            transformInspector.visibility = View.GONE
-            refreshRiggingPanel()
-            riggingPanel.bringToFront()
-        }
-    }
-
-    private fun selectedRigOwner(): SceneObject? {
-        val selected = scene.selectedObject() ?: return null
-        val parent = selected.parentId?.let { scene.getObject(it) }
-        return parent?.takeIf { it.skeletonBones.isNotEmpty() }
-    }
-
-    private fun buildRiggingPanel(): ScrollView = ScrollView(context).apply {
-        isFillViewport = true
-        isVerticalScrollBarEnabled = false
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(9), dp(8), dp(9), dp(8))
-            background = roundedBackground(Color.argb(246, 17, 24, 38), 12)
-        })
-        refreshRiggingPanel()
-    }
-
-    private fun refreshRiggingPanel() {
-        if (!::riggingPanel.isInitialized) return
-        val content = riggingPanel.getChildAt(0) as? LinearLayout ?: return
-        content.removeAllViews()
-        val heading = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(context).apply {
-                text = "IK RIGGING SYSTEM"
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }, LinearLayout.LayoutParams(0, dp(30), 1f))
-            addView(GlossyIconView(context, GlossyIcon.CLOSE, "Close Rigging Panel").apply {
-                setOnClickListener {
-                    riggingPanelExpanded = false
-                    riggingPanel.visibility = View.GONE
-                }
-            }, LinearLayout.LayoutParams(dp(32), dp(32)))
-        }
-        content.addView(heading)
-        val rig = selectedRigOwner()
-        if (rig == null) {
-            content.addView(TextView(context).apply {
-                text = "Select an imported ZIP character mesh to edit its bones."
-                textSize = 10f
-                setTextColor(Color.LTGRAY)
-                setPadding(dp(4), dp(8), dp(4), dp(8))
-            })
-            return
-        }
-        content.addView(TextView(context).apply {
-            text = "\${rig.name} · \${rig.skeletonBones.size} skeleton nodes"
-            textSize = 10f
-            setTextColor(Color.LTGRAY)
-            setPadding(dp(3), dp(4), dp(3), dp(6))
-        })
-        rig.skeletonBones.forEach { bone ->
-            val active = activeRigBoneNodeIndex == bone.nodeIndex
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = roundedBackground(
-                    if (active) Color.rgb(48, 72, 102) else Color.rgb(27, 37, 51), 6
-                )
-                addView(TextView(context).apply {
-                    text = "\${bone.name}  ·  #\${bone.nodeIndex}"
-                    textSize = 10f
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(7), 0, 0, 0)
-                    setOnClickListener {
-                        activeRigBoneNodeIndex = bone.nodeIndex
-                        refreshRiggingPanel()
-                    }
-                }, LinearLayout.LayoutParams(0, dp(32), 1f))
-                addView(TextView(context).apply {
-                    text = if (bone.locked) "🔒" else "🔓"
-                    textSize = 14f
-                    gravity = Gravity.CENTER
-                    setOnClickListener {
-                        scene.toggleBoneLock(rig.id, bone.nodeIndex)
-                        refreshRiggingPanel()
-                    }
-                }, LinearLayout.LayoutParams(dp(40), dp(36)))
-            }
-            content.addView(row, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(3) })
-        }
-        val activeBone = rig.skeletonBones.firstOrNull { it.nodeIndex == activeRigBoneNodeIndex }
-            ?: rig.skeletonBones.firstOrNull()
-        if (activeBone == null) return
-        activeRigBoneNodeIndex = activeBone.nodeIndex
-
-        val manualBoneActions = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        fun manualBoneButton(label: String, action: () -> Unit) {
-            manualBoneActions.addView(TextView(context).apply {
-                text = label
-                textSize = 9f
-                gravity = Gravity.CENTER
-                setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(49, 83, 111), 5)
-                setPadding(dp(4), 0, dp(4), 0)
-                setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) })
-        }
-        manualBoneButton("+ ADD BONE") {
-            val nameInput = android.widget.EditText(context).apply {
-                setSingleLine(true)
-                hint = "Bone name"
-                setText("Manual Bone " + (rig.skeletonBones.size + 1))
-            }
-            android.app.AlertDialog.Builder(context)
-                .setTitle("Add Child Bone")
-                .setMessage("New bone will be parented to " + activeBone.name + ".")
-                .setView(nameInput)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Add") { _, _ ->
-                    val node = scene.addManualBone(
-                        rig.id, nameInput.text.toString(), activeBone.nodeIndex
-                    )
-                    if (node == null) {
-                        Toast.makeText(context, "Could not add bone — check name, lock and rig", Toast.LENGTH_SHORT).show()
-                    } else {
-                        activeRigBoneNodeIndex = node
-                        Toast.makeText(context, "Manual bone added under " + activeBone.name, Toast.LENGTH_SHORT).show()
-                        refreshRiggingPanel()
-                    }
-                }.show()
-        }
-        manualBoneButton("SET PARENT") {
-            val availableParents = rig.skeletonBones.filter { it.nodeIndex != activeBone.nodeIndex }
-            val choices = listOf("ROOT · no parent") + availableParents.map { it.name + " · #" + it.nodeIndex }
-            val parentNodes = listOf<Int?>(null) + availableParents.map { it.nodeIndex }
-            android.app.AlertDialog.Builder(context)
-                .setTitle("Parent for " + activeBone.name)
-                .setItems(choices.toTypedArray()) { _, which ->
-                    val parentNode = parentNodes[which]
-                    if (scene.setBoneParent(rig.id, activeBone.nodeIndex, parentNode)) {
-                        Toast.makeText(context, "Bone parent updated; world pose preserved", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Parent change rejected — locked bone or circular hierarchy", Toast.LENGTH_SHORT).show()
-                    }
-                    refreshRiggingPanel()
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-        content.addView(manualBoneActions, LinearLayout.LayoutParams(-1, dp(38)).apply {
-            topMargin = dp(6)
-        })
-
-        content.addView(TextView(context).apply {
-            text = "MOVE · \${activeBone.name}"
-            textSize = 10f
-            setTextColor(Color.rgb(145, 196, 255))
-            setPadding(dp(3), dp(10), 0, dp(3))
-        })
-        fun actionRow(label: String, rotate: Boolean) {
-            content.addView(TextView(context).apply {
-                text = label
-                textSize = 9f
-                setTextColor(Color.LTGRAY)
-                setPadding(dp(3), dp(4), 0, dp(2))
-            })
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            listOf("−X", "+X", "−Y", "+Y", "−Z", "+Z").forEachIndexed { index, labelText ->
-                row.addView(TextView(context).apply {
-                    text = labelText
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = roundedBackground(Color.rgb(44, 58, 76), 5)
-                    setOnClickListener {
-                        val axis = index / 2
-                        val amount = if (index % 2 == 0) -1f else 1f
-                        nudgeRigBone(rig.id, activeBone.nodeIndex, axis, amount, rotate)
-                    }
-                }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(3) })
-            }
-            content.addView(row)
-        }
-        actionRow("TRANSLATE · 0.05 units", false)
-        actionRow("ROTATE · 5 degrees", true)
-        content.addView(TextView(context).apply {
-            text = "IK TARGET · relative to selected end bone"
-            textSize = 9f
-            setTextColor(Color.rgb(145, 196, 255))
-            setPadding(dp(3), dp(9), 0, dp(2))
-        })
-        val targetRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        listOf("−X", "+X", "−Y", "+Y", "−Z", "+Z").forEachIndexed { index, label ->
-            targetRow.addView(TextView(context).apply {
-                text = label
-                textSize = 10f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(44, 58, 76), 5)
-                setOnClickListener {
-                    val amount = if (index % 2 == 0) -0.05f else 0.05f
-                    val axis = index / 2
-                    rigIkTargetOffset = when (axis) {
-                        0 -> rigIkTargetOffset.copy(x = rigIkTargetOffset.x + amount)
-                        1 -> rigIkTargetOffset.copy(y = rigIkTargetOffset.y + amount)
-                        else -> rigIkTargetOffset.copy(z = rigIkTargetOffset.z + amount)
-                    }
-                    refreshRiggingPanel()
-                }
-            }, LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(3) })
-        }
-        content.addView(targetRow)
-        val ikActions = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(context).apply {
-                text = "POLE " + if (rigIkPoleSign > 0f) "+Z" else "−Z"
-                textSize = 10f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(62, 72, 91), 5)
-                setOnClickListener {
-                    rigIkPoleSign = -rigIkPoleSign
-                    refreshRiggingPanel()
-                }
-            }, LinearLayout.LayoutParams(dp(76), dp(34)).apply { marginEnd = dp(5) })
-            addView(TextView(context).apply {
-                text = "SOLVE 2-BONE IK"
-                textSize = 10f
-                gravity = Gravity.CENTER
-                setTypeface(null, android.graphics.Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                background = roundedBackground(Color.rgb(35, 112, 91), 5)
-                setOnClickListener { solveSelectedRigChain(rig.id, activeBone.nodeIndex) }
-            }, LinearLayout.LayoutParams(0, dp(34), 1f))
-        }
-        content.addView(ikActions, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(5) })
-        content.addView(TextView(context).apply {
-            text = "Move/Rotate only · Locks preserved · Target offset: %.2f, %.2f, %.2f".format(
-                rigIkTargetOffset.x, rigIkTargetOffset.y, rigIkTargetOffset.z
-            )
-            textSize = 9f
-            setTextColor(Color.LTGRAY)
-            setPadding(dp(3), dp(8), dp(3), dp(3))
-        })
-    }
-
-    private fun rigNodeWorldMatrix(rig: SceneObject, nodeIndex: Int): FloatArray? {
-        val byNode = rig.skeletonBones.associateBy { it.nodeIndex }
-        val cache = HashMap<Int, FloatArray>()
-        fun resolve(index: Int, visiting: MutableSet<Int>): FloatArray? {
-            cache[index]?.let { return it }
-            if (!visiting.add(index)) return null
-            val bone = byNode[index] ?: return null
-            val local = FloatArray(16) { bone.poseLocalMatrix[it] }
-            val world = bone.parentNodeIndex?.let { parentIndex ->
-                val parent = resolve(parentIndex, visiting) ?: return null
-                FloatArray(16).also { Matrix.multiplyMM(it, 0, parent, 0, local, 0) }
-            } ?: local
-            visiting.remove(index)
-            cache[index] = world
-            return world
-        }
-        return resolve(nodeIndex, mutableSetOf())
-    }
-
-    private fun rigWorldPoint(matrix: FloatArray) =
-        com.crafts3d.ph.scene.IkVector3(matrix[12], matrix[13], matrix[14])
-
-    private fun applyRigBoneAim(
-        rigOwnerId: String,
-        boneNodeIndex: Int,
-        childNodeIndex: Int,
-        desiredChildWorld: com.crafts3d.ph.scene.IkVector3
-    ): Boolean {
-        val rig = scene.getObject(rigOwnerId) ?: return false
-        val bone = rig.skeletonBones.firstOrNull { it.nodeIndex == boneNodeIndex } ?: return false
-        val child = rig.skeletonBones.firstOrNull { it.nodeIndex == childNodeIndex } ?: return false
-        if (bone.locked || child.locked) return false
-        val parentWorld = bone.parentNodeIndex?.let { rigNodeWorldMatrix(rig, it) }
-            ?: FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-        val inverseParent = FloatArray(16)
-        if (!Matrix.invertM(inverseParent, 0, parentWorld, 0)) return false
-        val childWorld = rigNodeWorldMatrix(rig, childNodeIndex) ?: return false
-        val currentChildLocal = FloatArray(4)
-        Matrix.multiplyMV(currentChildLocal, 0, inverseParent, 0,
-            floatArrayOf(childWorld[12], childWorld[13], childWorld[14], 1f), 0)
-        val desiredChildLocal = FloatArray(4)
-        Matrix.multiplyMV(desiredChildLocal, 0, inverseParent, 0,
-            floatArrayOf(desiredChildWorld.x, desiredChildWorld.y, desiredChildWorld.z, 1f), 0)
-        val origin = com.crafts3d.ph.scene.IkVector3(bone.poseLocalMatrix[12], bone.poseLocalMatrix[13], bone.poseLocalMatrix[14])
-        val current = com.crafts3d.ph.scene.IkVector3(currentChildLocal[0], currentChildLocal[1], currentChildLocal[2]) - origin
-        val desired = com.crafts3d.ph.scene.IkVector3(desiredChildLocal[0], desiredChildLocal[1], desiredChildLocal[2]) - origin
-        val from = current.normalizedOr(com.crafts3d.ph.scene.IkVector3(0f, 1f, 0f))
-        val to = desired.normalizedOr(from)
-        val cross = from.cross(to)
-        val crossLength = cross.length()
-        val dot = from.dot(to).coerceIn(-1f, 1f)
-        if (crossLength < 1e-6f) return dot > 0f
-        val axis = cross * (1f / crossLength)
-        val angle = Math.toDegrees(kotlin.math.atan2(crossLength.toDouble(), dot.toDouble())).toFloat()
-        val rotation = FloatArray(16)
-        Matrix.setRotateM(rotation, 0, angle, axis.x, axis.y, axis.z)
-        val pose = FloatArray(16) { bone.poseLocalMatrix[it] }
-        val rotated = FloatArray(16)
-        Matrix.multiplyMM(rotated, 0, rotation, 0, pose, 0)
-        rotated[12] = pose[12]; rotated[13] = pose[13]; rotated[14] = pose[14]; rotated[15] = pose[15]
-        return scene.updateBonePose(rigOwnerId, boneNodeIndex, rotated.toList())
-    }
-
-    private fun solveSelectedRigChain(rigOwnerId: String, endNodeIndex: Int) {
-        val rig = scene.getObject(rigOwnerId) ?: return
-        val endBone = rig.skeletonBones.firstOrNull { it.nodeIndex == endNodeIndex } ?: return
-        val middleBone = endBone.parentNodeIndex?.let { id -> rig.skeletonBones.firstOrNull { it.nodeIndex == id } }
-        val rootBone = middleBone?.parentNodeIndex?.let { id -> rig.skeletonBones.firstOrNull { it.nodeIndex == id } }
-        if (middleBone == null || rootBone == null) {
-            Toast.makeText(context, "Select an end bone with two parent bones.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (rootBone.locked || middleBone.locked || endBone.locked) {
-            Toast.makeText(context, "Unlock the root, middle, and end bones before solving.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val rootMatrix = rigNodeWorldMatrix(rig, rootBone.nodeIndex) ?: return
-        val middleMatrix = rigNodeWorldMatrix(rig, middleBone.nodeIndex) ?: return
-        val endMatrix = rigNodeWorldMatrix(rig, endBone.nodeIndex) ?: return
-        val root = rigWorldPoint(rootMatrix)
-        val middle = rigWorldPoint(middleMatrix)
-        val end = rigWorldPoint(endMatrix)
-        val target = end + rigIkTargetOffset
-        val pole = root + com.crafts3d.ph.scene.IkVector3(0f, 0f, rigIkPoleSign * 2f)
-        val result = com.crafts3d.ph.scene.TwoBoneIkSolver.solve(root, middle, end, target, pole)
-        if (result == null) {
-            Toast.makeText(context, "IK chain has invalid or zero-length bones.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        scene.beginHistoryTransaction()
-        val rootApplied = applyRigBoneAim(rigOwnerId, rootBone.nodeIndex, middleBone.nodeIndex, result.middlePosition)
-        val middleApplied = rootApplied && applyRigBoneAim(rigOwnerId, middleBone.nodeIndex, endBone.nodeIndex, result.endPosition)
-        scene.endHistoryTransaction()
-        if (!middleApplied) {
-            Toast.makeText(context, "IK could not solve this chain. Check bone locks and hierarchy.", Toast.LENGTH_LONG).show()
-            return
-        }
-        glView.requestRender()
-        refreshRiggingPanel()
-        Toast.makeText(context, if (result.reachable) "2-bone IK solved." else "Target was out of reach; solved to nearest reachable position.", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun nudgeRigBone(rigOwnerId: String, nodeIndex: Int, axis: Int, direction: Float, rotate: Boolean) {
-        val rig = scene.getObject(rigOwnerId) ?: return
-        val bone = rig.skeletonBones.firstOrNull { it.nodeIndex == nodeIndex } ?: return
-        if (bone.locked) {
-            Toast.makeText(context, "This bone is locked.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val matrix = FloatArray(16) { bone.poseLocalMatrix[it] }
-        val amount = direction * if (rotate) 5f else 0.05f
-        if (rotate) {
-            val x = if (axis == 0) 1f else 0f
-            val y = if (axis == 1) 1f else 0f
-            val z = if (axis == 2) 1f else 0f
-            val rotation = FloatArray(16)
-            Matrix.setRotateM(rotation, 0, amount, x, y, z)
-            val rotated = FloatArray(16)
-            Matrix.multiplyMM(rotated, 0, rotation, 0, matrix, 0)
-            // Keep the bone origin fixed while changing orientation only.
-            rotated[12] = matrix[12]
-            rotated[13] = matrix[13]
-            rotated[14] = matrix[14]
-            rotated[15] = matrix[15]
-            rotated.copyInto(matrix)
-        } else {
-            Matrix.translateM(matrix, 0,
-                if (axis == 0) amount else 0f,
-                if (axis == 1) amount else 0f,
-                if (axis == 2) amount else 0f)
-        }
-        if (!scene.updateBonePose(rigOwnerId, nodeIndex, matrix.toList())) {
-            Toast.makeText(context, "Could not update this bone pose.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        glView.requestRender()
-        refreshRiggingPanel()
     }
 
     private fun buildLightsPanel(): ScrollView = ScrollView(context).apply {
@@ -3136,7 +2716,6 @@ class FullscreenEditor(
         // Refresh the list after viewport taps without changing camera focus.
         if (::sceneTree.isInitialized) sceneTree.refresh()
         if (::transformInspector.isInitialized) transformInspector.refresh()
-        if (riggingPanelExpanded && ::riggingPanel.isInitialized) refreshRiggingPanel()
     }
 
 

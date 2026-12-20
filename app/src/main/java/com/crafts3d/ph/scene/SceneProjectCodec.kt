@@ -27,7 +27,7 @@ data class SceneProjectDocument(
 )
 
 object SceneProjectCodec {
-    const val CURRENT_SCHEMA_VERSION = 10
+    const val CURRENT_SCHEMA_VERSION = 11
     const val FILE_EXTENSION = "c3d"
     const val MIME_TYPE = "application/x-c3d"
 
@@ -69,12 +69,17 @@ object SceneProjectCodec {
                     .put("scale", vectorJson(transform.scale)))
                 .put("meshPositions", item.meshPositions?.let { positions -> JSONArray().apply { positions.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("meshTopology", item.meshTopology?.let(::topologyJson) ?: JSONObject.NULL)
+                .put("meshUvs", item.meshUvs?.let { values -> JSONArray().apply { values.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
+                .put("meshNormals", item.meshNormals?.let { values -> JSONArray().apply { values.forEach { put(it.toDouble()) } } } ?: JSONObject.NULL)
                 .put("materialColor", item.materialColor ?: JSONObject.NULL)
                 .put("smoothSurface", item.smoothSurface)
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
                 .put("skinningData", item.skinningData?.let(::skinningDataJson) ?: JSONObject.NULL)
                 .put("skeletonBones", skeletonBonesJson(item.skeletonBones))
-                .put("skeletonNormalizationMatrix", item.skeletonNormalizationMatrix?.let(::floatArrayJson) ?: JSONObject.NULL))
+                .put("skeletonNormalizationMatrix", item.skeletonNormalizationMatrix?.let(::floatArrayJson) ?: JSONObject.NULL)
+                .put("importedMaterialName", item.importedMaterialName ?: JSONObject.NULL)
+                .put("baseColorTextureMimeType", item.baseColorTextureMimeType ?: JSONObject.NULL)
+                .put("baseColorTextureBase64", item.baseColorTextureBase64 ?: JSONObject.NULL))
         }
         root.put("objects", items)
         return root.toString()
@@ -143,6 +148,14 @@ object SceneProjectCodec {
                     if (values.length() < 9 || values.length() % 9 != 0 || values.length() > 900000) return null
                     List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
                 },
+                meshUvs = item.optJSONArray("meshUvs")?.let { values ->
+                    if (values.length() == 0 || values.length() % 6 != 0 || values.length() > 600000) return null
+                    List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
+                },
+                meshNormals = item.optJSONArray("meshNormals")?.let { values ->
+                    if (values.length() == 0 || values.length() % 9 != 0 || values.length() > 900000) return null
+                    List(values.length()) { values.getDouble(it).toFloat().also { value -> if (!value.isFinite()) return null } }
+                },
                 meshTopology = if (item.has("meshTopology") && !item.isNull("meshTopology")) {
                     readTopology(item.optJSONObject("meshTopology") ?: return null)?.also {
                         if (!it.isValid()) return null
@@ -160,7 +173,15 @@ object SceneProjectCodec {
                 } else emptyList(),
                 skeletonNormalizationMatrix = if (item.has("skeletonNormalizationMatrix") && !item.isNull("skeletonNormalizationMatrix")) {
                     readFloatArray(item.optJSONArray("skeletonNormalizationMatrix") ?: return null, 16) ?: return null
-                } else null
+                } else null,
+                importedMaterialName = item.optString("importedMaterialName").takeIf { it.isNotBlank() },
+                baseColorTextureMimeType = item.optString("baseColorTextureMimeType").takeIf { it.isNotBlank() },
+                baseColorTextureBase64 = item.optString("baseColorTextureBase64").takeIf { it.isNotBlank() }?.also { encoded ->
+                    if (encoded.length > 12 * 1024 * 1024 ||
+                        item.optString("baseColorTextureMimeType") !in setOf("image/png", "image/jpeg") ||
+                        !android.util.Base64.decode(encoded, android.util.Base64.DEFAULT).isNotEmpty()
+                    ) return null
+                }
             )
         }
         if (restored.map { it.id }.distinct().size != restored.size) return null

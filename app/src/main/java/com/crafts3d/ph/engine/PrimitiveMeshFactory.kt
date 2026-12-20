@@ -12,7 +12,9 @@ data class MeshData(
     val positions: FloatBuffer,
     val colors: FloatBuffer,
     val normals: FloatBuffer,
-    val vertexCount: Int
+    val vertexCount: Int,
+    /** Optional triangle-list UV coordinates, two floats per vertex. */
+    val uvs: FloatBuffer? = null
 )
 
 object PrimitiveMeshFactory {
@@ -22,7 +24,7 @@ object PrimitiveMeshFactory {
      * Intended for dense procedural camera surfaces whose vertices are duplicated
      * between triangles but should shade as one continuous curved surface.
      */
-    fun createFromSmoothPositions(values: List<Float>): MeshData {
+    fun createFromSmoothPositions(values: List<Float>, uvs: List<Float>? = null): MeshData {
         require(values.size >= 9 && values.size % 9 == 0 && values.all { it.isFinite() })
         fun key(x: Float, y: Float, z: Float): Triple<Long, Long, Long> = Triple(
             (x * 100000f).toLong(), (y * 100000f).toLong(), (z * 100000f).toLong()
@@ -68,10 +70,16 @@ object PrimitiveMeshFactory {
                 else -> 0.90f
             }
         }
-        return MeshData(floatBuffer(values.toList()), floatBuffer(colors.toList()), floatBuffer(normals.toList()), values.size / 3)
+        val uvBuffer = validatedUvBuffer(uvs, values.size / 3)
+        return MeshData(floatBuffer(values.toList()), floatBuffer(colors.toList()), floatBuffer(normals.toList()), values.size / 3, uvBuffer)
     }
 
-    fun createFromPositions(primitive: PrimitiveMesh, values: List<Float>): MeshData {
+    fun createFromPositions(
+        primitive: PrimitiveMesh,
+        values: List<Float>,
+        sourceNormals: List<Float>? = null,
+        uvs: List<Float>? = null
+    ): MeshData {
         require(values.size >= 9 && values.size % 9 == 0 && values.all { it.isFinite() })
         val positions = values.toList()
         val colors = List(positions.size) { index ->
@@ -81,8 +89,28 @@ object PrimitiveMeshFactory {
                 else -> 0.90f
             }
         }
-        val normals = buildNormals(primitive, positions)
-        return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3)
+        val normals = sourceNormals?.takeIf { it.size == positions.size && it.all(Float::isFinite) }
+            ?.let { normalizeNormals(it) } ?: buildNormals(primitive, positions)
+        val uvBuffer = validatedUvBuffer(uvs, positions.size / 3)
+        return MeshData(floatBuffer(positions), floatBuffer(colors), floatBuffer(normals), positions.size / 3, uvBuffer)
+    }
+
+    private fun validatedUvBuffer(uvs: List<Float>?, vertexCount: Int): FloatBuffer? {
+        if (uvs == null) return null
+        require(uvs.size == vertexCount * 2 && uvs.all(Float::isFinite)) {
+            "Mesh UV data must contain two finite values per vertex"
+        }
+        return floatBuffer(uvs)
+    }
+
+    private fun normalizeNormals(values: List<Float>): List<Float> {
+        require(values.size % 3 == 0)
+        return values.chunked(3).flatMap { normal ->
+            val length = kotlin.math.sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2])
+            if (length > 0.000001f && length.isFinite()) {
+                listOf(normal[0] / length, normal[1] / length, normal[2] / length)
+            } else listOf(0f, 1f, 0f)
+        }
     }
 
     /** Build indexed-topology triangles with area-weighted, shared vertex normals. */
