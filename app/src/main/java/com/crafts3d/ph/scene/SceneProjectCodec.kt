@@ -83,6 +83,7 @@ object SceneProjectCodec {
                 .put("cameraPerspective", item.cameraPerspective?.let(::cameraPerspectiveJson) ?: JSONObject.NULL)
                 .put("sceneTreeParentOverride", item.sceneTreeParentOverride)
                 .put("sceneTreeParentId", item.sceneTreeParentId ?: JSONObject.NULL)
+                .put("rigidBoneAttachment", item.rigidBoneAttachment)
                 .put("importedRigDataJson", item.importedRigDataJson ?: JSONObject.NULL)
                 .put("importedRigAssetId", item.importedRigAssetId ?: JSONObject.NULL)
                 .put("importedGltfMeshIndex", item.importedGltfMeshIndex ?: JSONObject.NULL)
@@ -174,6 +175,7 @@ object SceneProjectCodec {
                 sceneTreeParentId = item.opt("sceneTreeParentId").let { value ->
                     if (value == null || value === JSONObject.NULL) null else value as? String ?: return null
                 },
+                rigidBoneAttachment = item.optBoolean("rigidBoneAttachment", false),
                 importedRigDataJson = item.opt("importedRigDataJson").let { value ->
                     if (value == null || value === JSONObject.NULL) null else {
                         val source = value as? String ?: return null
