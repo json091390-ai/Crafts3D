@@ -102,6 +102,8 @@ class FullscreenEditor(
     private val manualRigSession = ManualRigSession()
     /** Immutable rest-pose binding for the currently attached mesh. */
     private var manualRigSkinBinding: com.crafts3d.ph.rigging.ManualRigSkinBinding? = null
+    /** Rest-pose bindings for every deformable mesh in a scanned character hierarchy. */
+    private val manualRigCharacterSkinBindings = linkedMapOf<String, com.crafts3d.ph.rigging.ManualRigSkinBinding>()
     /** Original imported normals retained across rig deformation and skeleton removal. */
     private val rigRestMeshNormals = mutableMapOf<String, List<Float>?>()
 
@@ -1283,8 +1285,8 @@ class FullscreenEditor(
             require(!shouldAttachRig || manualRigSession.snapshot() == null) {
                 "This project already has an active rig. Multiple separate character rigs are not supported yet; use a new project to keep the existing rig safe"
             }
-            require(!shouldAttachRig || manualRigSkinBinding == null) {
-                "UNBIND the current mesh before importing another rigged character"
+            require(!shouldAttachRig || (manualRigSkinBinding == null && manualRigCharacterSkinBindings.isEmpty())) {
+                "UNBIND the current mesh or character before importing another rigged character"
             }
 
             scene.performHistoryAction {
@@ -1757,6 +1759,7 @@ class FullscreenEditor(
                     transformInspector.visibility = View.GONE
                     refreshLightsPanel()
                     manualRigSkinBinding = null
+                    manualRigCharacterSkinBindings.clear()
                 }
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -4393,8 +4396,9 @@ class FullscreenEditor(
             }
             if (rig == null || independentIds.isEmpty() || target == null) {
                 Toast.makeText(context, "Select independent Root Bones and a Shape first", Toast.LENGTH_SHORT).show()
-            } else if (manualRigSkinBinding != null && manualRigSkinBinding?.objectId != target.id) {
-                Toast.makeText(context, "UNBIND the currently attached Shape before attaching another", Toast.LENGTH_SHORT).show()
+            } else if (manualRigCharacterSkinBindings.isNotEmpty() ||
+                (manualRigSkinBinding != null && manualRigSkinBinding?.objectId != target.id)) {
+                Toast.makeText(context, "UNBIND the current character/Shape before attaching independent Bones", Toast.LENGTH_SHORT).show()
             } else {
                 val existingBinding = manualRigSkinBinding?.takeIf { it.objectId == target.id }
                 val positions = existingBinding?.originalMesh() ?: target.meshPositions ?: run {
@@ -4591,6 +4595,10 @@ class FullscreenEditor(
                             if (!mesh.visible) add("HIDDEN")
                             if (mesh.locked) add("LOCKED")
                             if (mesh.requiresTopologyConversion) add("TOPOLOGY")
+                            mesh.rigidBoneParentId?.let { boneId ->
+                                val boneName = manualRigSession.snapshot()?.joints?.firstOrNull { it.id == boneId }?.name ?: boneId
+                                add("RIGID → $boneName")
+                            }
                         }
                         "• ${mesh.name}" + (if (flags.isEmpty()) "" else "  [${flags.joinToString(", ")}]")
                     }
@@ -4614,52 +4622,139 @@ class FullscreenEditor(
                 }
             }
         }
+        addAction("RIGID ATTACH", GlossyIcon.GROUP) {
+            val item = scene.selectedObject()
+            val rig = manualRigSession.snapshot()
+            val jointId = manualRigSession.selectedId()
+            val joint = rig?.joints?.firstOrNull { it.id == jointId }
+            if (item == null || item.type == SceneObjectType.CAMERA || item.type == SceneObjectType.GROUP ||
+                rig == null || joint == null) {
+                Toast.makeText(context, "Select one mesh/object and a Bone first", Toast.LENGTH_SHORT).show()
+            } else if (item.id in manualRigCharacterSkinBindings || manualRigSkinBinding?.objectId == item.id) {
+                Toast.makeText(context, "UNBIND this skinned mesh before rigid attachment", Toast.LENGTH_SHORT).show()
+            } else if (scene.setRigidBoneAttachment(item.id, joint.id)) {
+                pendingRigSceneTargetId = item.id
+                manualRigJointWorldPositions = rig.joints.associate { it.id to it.position }
+                glView.requestRender()
+                Toast.makeText(context, item.name + " attached rigidly to " + joint.name, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Could not attach this part to the selected Bone", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addAction("RIGID DETACH", GlossyIcon.UNLOCK) {
+            val item = scene.selectedObject()
+            if (item != null && item.rigidBoneAttachment && scene.clearRigidBoneAttachment(item.id)) {
+                glView.requestRender()
+                Toast.makeText(context, item.name + " detached from its Bone", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Select a rigidly attached mesh/object first", Toast.LENGTH_SHORT).show()
+            }
+        }
         addAction("BIND", GlossyIcon.SHAPE_LIBRARY) {
             val rig = manualRigSession.snapshot()
-            val item = scene.selectedObject() ?: rig?.sceneObjectParentId?.let { parentId ->
+            val selected = scene.selectedObject() ?: rig?.sceneObjectParentId?.let { parentId ->
                 scene.allObjects().firstOrNull { it.id == parentId }
-            }
-            if (manualRigSkinBinding != null) {
-                Toast.makeText(context, "UNBIND the current mesh before binding another", Toast.LENGTH_SHORT).show()
-            } else if (rig == null || item == null) {
-                Toast.makeText(context, "Select a mesh and create a rig first", Toast.LENGTH_SHORT).show()
-            } else if (item.type == SceneObjectType.CAMERA || item.type == SceneObjectType.GROUP) {
-                Toast.makeText(context, "Select a mesh object, not a Camera or Group", Toast.LENGTH_SHORT).show()
-            } else if (item.meshTopology != null) {
-                Toast.makeText(context, "Bind currently supports triangle meshes; convert topology mesh first", Toast.LENGTH_LONG).show()
+            } ?: pendingRigSceneTargetId?.let { id -> scene.allObjects().firstOrNull { it.id == id } }
+            if (manualRigSkinBinding != null || manualRigCharacterSkinBindings.isNotEmpty()) {
+                Toast.makeText(context, "UNBIND the current mesh/character before binding another", Toast.LENGTH_SHORT).show()
+            } else if (rig == null || selected == null) {
+                Toast.makeText(context, "Select a character or mesh hierarchy and create a rig first", Toast.LENGTH_SHORT).show()
             } else {
-                val positions = item.meshPositions ?: run {
-                    val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate().apply { position(0) }
-                    buildList { while (buffer.hasRemaining()) add(buffer.get()) }
+                val report = CharacterMeshScanner.scan(scene.allObjects(), selected.id)
+                val objectsById = scene.allObjects().associateBy { it.id }
+                val nativeIds = importedGltfSkinBindings.map { it.objectId }.toSet()
+                val candidates = report?.meshes.orEmpty().filter {
+                    it.rigidBoneParentId == null && it.objectId !in nativeIds
                 }
-                val localJoints = manualRigJointPositionsInObjectSpace(item.id, rig)
-                val binding = localJoints?.let {
-                    com.crafts3d.ph.rigging.ManualRigSkinBinding.create(item.id, positions, rig, it)
+                val blocked = candidates.filter { mesh ->
+                    mesh.locked || mesh.requiresTopologyConversion
                 }
-                if (binding == null) {
-                    Toast.makeText(context, "Could not bind this mesh to the rig", Toast.LENGTH_SHORT).show()
+                if (report == null || report.meshCount == 0) {
+                    Toast.makeText(context, "Scan the character first; no mesh parts were found", Toast.LENGTH_LONG).show()
+                } else if (blocked.isNotEmpty()) {
+                    val names = blocked.joinToString(", ") { mesh ->
+                        mesh.name + if (mesh.locked) " [LOCKED]" else " [TOPOLOGY]"
+                    }
+                    Toast.makeText(context, "No meshes were bound. Resolve these parts first: $names", Toast.LENGTH_LONG).show()
+                } else if (candidates.isEmpty()) {
+                    Toast.makeText(context, "No unbound deformable meshes found. Rigid and native GLTF parts were left unchanged.", Toast.LENGTH_LONG).show()
                 } else {
-                    manualRigSkinBinding = binding
-                    if (updateRiggedMeshPositions(item.id, binding.originalMesh())) {
-                        Toast.makeText(context, "Mesh bound to Manual Rig", Toast.LENGTH_SHORT).show()
-                        glView.requestRender()
+                    val prepared = linkedMapOf<String, com.crafts3d.ph.rigging.ManualRigSkinBinding>()
+                    var failedName: String? = null
+                    candidates.forEach { mesh ->
+                        val item = objectsById[mesh.objectId] ?: run { failedName = mesh.name; return@forEach }
+                        val positions = item.meshPositions ?: run {
+                            val buffer = PrimitiveMeshFactory.create(item.primitive).positions.duplicate().apply { position(0) }
+                            buildList { while (buffer.hasRemaining()) add(buffer.get()) }
+                        }
+                        val localJoints = manualRigJointPositionsInObjectSpace(item.id, rig)
+                        val binding = localJoints?.let {
+                            com.crafts3d.ph.rigging.ManualRigSkinBinding.create(item.id, positions, rig, it)
+                        }
+                        if (binding == null) failedName = mesh.name else prepared[item.id] = binding
+                    }
+                    if (failedName != null || prepared.size != candidates.size) {
+                        Toast.makeText(context, "Nothing was bound. Could not prepare mesh: " + (failedName ?: "unknown"), Toast.LENGTH_LONG).show()
                     } else {
-                        manualRigSkinBinding = null
-                        Toast.makeText(context, "Mesh binding failed", Toast.LENGTH_SHORT).show()
+                        val changed = mutableListOf<String>()
+                        var applied = true
+                        prepared.forEach { (objectId, binding) ->
+                            val original = objectsById[objectId]
+                            if (original == null || !updateRiggedMeshPositions(objectId, binding.originalMesh())) {
+                                applied = false
+                                return@forEach
+                            }
+                            changed += objectId
+                        }
+                        if (!applied) {
+                            changed.forEach { objectId ->
+                                val original = objectsById[objectId]
+                                val binding = prepared[objectId]
+                                if (original != null && binding != null) {
+                                    scene.updateMeshPositionsWithNormals(
+                                        objectId,
+                                        original.meshPositions ?: binding.originalMesh(),
+                                        original.meshNormals
+                                    )
+                                }
+                            }
+                            Toast.makeText(context, "Binding was rolled back because a mesh could not be updated", Toast.LENGTH_LONG).show()
+                        } else {
+                            manualRigCharacterSkinBindings.putAll(prepared)
+                            pendingRigSceneTargetId = report.rootObjectId
+                            glView.requestRender()
+                            Toast.makeText(context, "Bound " + prepared.size + " separate mesh parts. Rigid and native GLTF parts remain independent.", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }
         }
         addAction("UNBIND", GlossyIcon.CLOSE) {
-            val binding = manualRigSkinBinding
-            if (binding == null) {
-                Toast.makeText(context, "No mesh is bound", Toast.LENGTH_SHORT).show()
-            } else if (updateRiggedMeshPositions(binding.objectId, binding.originalMesh())) {
-                manualRigSkinBinding = null
-                glView.requestRender()
-                Toast.makeText(context, "Original mesh restored", Toast.LENGTH_SHORT).show()
+            if (manualRigCharacterSkinBindings.isNotEmpty()) {
+                var restored = true
+                manualRigCharacterSkinBindings.values.forEach { binding ->
+                    if (!updateRiggedMeshPositions(binding.objectId, binding.originalMesh())) restored = false
+                }
+                if (restored) {
+                    val count = manualRigCharacterSkinBindings.size
+                    manualRigCharacterSkinBindings.clear()
+                    glView.requestRender()
+                    Toast.makeText(context, "Restored all $count separately bound mesh parts", Toast.LENGTH_SHORT).show()
+                } else {
+                    manualRigSession.snapshot()?.let(::applyManualRigSkinning)
+                    Toast.makeText(context, "Some meshes could not be restored; binding state was kept", Toast.LENGTH_LONG).show()
+                }
             } else {
-                Toast.makeText(context, "Could not restore the original mesh", Toast.LENGTH_SHORT).show()
+                val binding = manualRigSkinBinding
+                if (binding == null) {
+                    Toast.makeText(context, "No mesh is bound", Toast.LENGTH_SHORT).show()
+                } else if (updateRiggedMeshPositions(binding.objectId, binding.originalMesh())) {
+                    manualRigSkinBinding = null
+                    glView.requestRender()
+                    Toast.makeText(context, "Original mesh restored", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not restore the original mesh", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         addAction("SOLVE", GlossyIcon.MOVE) {
@@ -4754,6 +4849,7 @@ class FullscreenEditor(
         if (previous.isNotEmpty()) {
             val currentById = rig.joints.associateBy { it.id }
             val jointDeltas = mutableMapOf<String, FloatArray>()
+            val jointRigidDeltas = mutableMapOf<String, FloatArray>()
             rig.joints.forEach { joint ->
                 val oldPosition = previous[joint.id] ?: return@forEach
                 val deltaPosition = joint.position
@@ -4772,8 +4868,10 @@ class FullscreenEditor(
                         deltaPosition.z - oldPosition.z
                     )
                     jointDeltas[joint.id] = delta
+                    jointRigidDeltas[joint.id] = delta.copyOf()
                     return@forEach
                 }
+                var rigidDeltaForJoint: FloatArray? = null
                 if (parentOld != null && parentNew != null) {
                     val oldX = oldPosition.x - parentOld.x
                     val oldY = oldPosition.y - parentOld.y
@@ -4844,18 +4942,28 @@ class FullscreenEditor(
                         Matrix.setIdentityM(fromPivot, 0)
                         Matrix.translateM(fromPivot, 0, -oldPosition.x, -oldPosition.y, -oldPosition.z)
                         Matrix.multiplyMM(delta, 0, rotated, 0, fromPivot, 0)
+                        // Rigid accessories inherit bone translation and rotation only;
+                        // they do not inherit axial stretch from the skinned limb.
+                        val rigidRotated = FloatArray(16)
+                        Matrix.multiplyMM(rigidRotated, 0, toPivot, 0, rotation, 0)
+                        val rigidDelta = FloatArray(16)
+                        Matrix.multiplyMM(rigidDelta, 0, rigidRotated, 0, fromPivot, 0)
+                        rigidDeltaForJoint = rigidDelta
                     } else {
                         Matrix.translateM(delta, 0,
                             deltaPosition.x - oldPosition.x,
                             deltaPosition.y - oldPosition.y,
                             deltaPosition.z - oldPosition.z)
+                        rigidDeltaForJoint = delta.copyOf()
                     }
                 } else {
                     Matrix.translateM(delta, 0,
                         deltaPosition.x - oldPosition.x,
                         deltaPosition.y - oldPosition.y,
                         deltaPosition.z - oldPosition.z)
+                    rigidDeltaForJoint = delta.copyOf()
                 }
+                jointRigidDeltas[joint.id] = rigidDeltaForJoint ?: delta.copyOf()
                 if (!delta.contentEquals(FloatArray(16).also { Matrix.setIdentityM(it, 0) })) {
                     jointDeltas[joint.id] = delta
                 }
@@ -4869,7 +4977,11 @@ class FullscreenEditor(
                 }.toMap()
                 attached.forEach { item ->
                     val start = startingWorldMatrices[item.id] ?: return@forEach
-                    val delta = item.sceneTreeParentId?.let(jointDeltas::get) ?: return@forEach
+                    val delta = if (item.rigidBoneAttachment) {
+                        item.sceneTreeParentId?.let(jointRigidDeltas::get)
+                    } else {
+                        item.sceneTreeParentId?.let(jointDeltas::get)
+                    } ?: return@forEach
                     val desiredWorld = FloatArray(16)
                     Matrix.multiplyMM(desiredWorld, 0, delta, 0, start, 0)
                     scene.updateWorldMatrix(item.id, desiredWorld, allowLocked = true)
@@ -4921,20 +5033,25 @@ class FullscreenEditor(
 
     /** Imported GLB characters use their original glTF skin weights and inverse-bind palette. */
     private fun applyManualRigSkinning(rig: ManualRig) {
-        if (importedGltfSkinBindings.isNotEmpty()) {
-            importedGltfSkinBindings.forEach { binding ->
-                val objectWorld = scene.worldMatrix(binding.objectId) ?: return@forEach
-                val deformed = binding.deformToObjectLocalPositions(rig, objectWorld) ?: return@forEach
-                updateRiggedMeshPositions(binding.objectId, deformed)
-            }
-            glView.requestRender()
-            return
+        importedGltfSkinBindings.forEach { binding ->
+            val objectWorld = scene.worldMatrix(binding.objectId) ?: return@forEach
+            val deformed = binding.deformToObjectLocalPositions(rig, objectWorld) ?: return@forEach
+            updateRiggedMeshPositions(binding.objectId, deformed)
         }
-        val binding = manualRigSkinBinding ?: return
-        val currentJoints = manualRigJointPositionsInObjectSpace(binding.objectId, rig) ?: return
-        val deformed = binding.deform(currentJoints) ?: return
-        if (!updateRiggedMeshPositions(binding.objectId, deformed)) {
-            Toast.makeText(context, "IK solved, but mesh deformation could not be applied", Toast.LENGTH_SHORT).show()
+        manualRigCharacterSkinBindings.values.forEach { binding ->
+            val currentJoints = manualRigJointPositionsInObjectSpace(binding.objectId, rig) ?: return@forEach
+            val deformed = binding.deform(currentJoints) ?: return@forEach
+            if (!updateRiggedMeshPositions(binding.objectId, deformed)) {
+                Toast.makeText(context, "IK solved, but mesh deformation failed for " + binding.objectId, Toast.LENGTH_SHORT).show()
+            }
+        }
+        val binding = manualRigSkinBinding
+        if (binding != null) {
+            val currentJoints = manualRigJointPositionsInObjectSpace(binding.objectId, rig)
+            val deformed = currentJoints?.let(binding::deform)
+            if (deformed == null || !updateRiggedMeshPositions(binding.objectId, deformed)) {
+                Toast.makeText(context, "IK solved, but mesh deformation could not be applied", Toast.LENGTH_SHORT).show()
+            }
         }
         glView.requestRender()
     }

@@ -60,6 +60,8 @@ data class SceneObject(
     val sceneTreeParentOverride: Boolean = false,
     /** Scene Tree parent ID; may refer to a RigJoint when override is true. */
     val sceneTreeParentId: String? = null,
+    /** True when this object follows a Bone as a rigid part without axial mesh stretching. */
+    val rigidBoneAttachment: Boolean = false,
     /** Lossless embedded glTF skin, node hierarchy, joint/weight accessors and animation source. */
     val importedRigDataJson: String? = null,
     /** Shared identifier connecting imported meshes to one embedded glTF rig asset. */
