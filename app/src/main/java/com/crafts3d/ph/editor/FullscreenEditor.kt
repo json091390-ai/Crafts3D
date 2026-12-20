@@ -4396,8 +4396,9 @@ class FullscreenEditor(
             }
             if (rig == null || independentIds.isEmpty() || target == null) {
                 Toast.makeText(context, "Select independent Root Bones and a Shape first", Toast.LENGTH_SHORT).show()
-            } else if (manualRigSkinBinding != null && manualRigSkinBinding?.objectId != target.id) {
-                Toast.makeText(context, "UNBIND the currently attached Shape before attaching another", Toast.LENGTH_SHORT).show()
+            } else if (manualRigCharacterSkinBindings.isNotEmpty() ||
+                (manualRigSkinBinding != null && manualRigSkinBinding?.objectId != target.id)) {
+                Toast.makeText(context, "UNBIND the current character/Shape before attaching independent Bones", Toast.LENGTH_SHORT).show()
             } else {
                 val existingBinding = manualRigSkinBinding?.takeIf { it.objectId == target.id }
                 val positions = existingBinding?.originalMesh() ?: target.meshPositions ?: run {
