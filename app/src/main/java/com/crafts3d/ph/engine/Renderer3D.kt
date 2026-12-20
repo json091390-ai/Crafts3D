@@ -92,6 +92,8 @@ class Renderer3D(
     private var colorLocation = 0
     private var mvpLocation = 0
     private var normalLocation = 0
+    private var uvLocation = -1
+    private var uvDebugLocation = -1
     private var modelLocation = 0
     private var normalMatrixLocation = 0
     private var lightingLocation = 0
@@ -767,6 +769,8 @@ class Renderer3D(
         colorLocation = GLES30.glGetAttribLocation(program, "aColor")
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
         normalLocation = GLES30.glGetAttribLocation(program, "aNormal")
+        uvLocation = GLES30.glGetAttribLocation(program, "aUv")
+        uvDebugLocation = GLES30.glGetUniformLocation(program, "uUseUvDebug")
         modelLocation = GLES30.glGetUniformLocation(program, "uModel")
         normalMatrixLocation = GLES30.glGetUniformLocation(program, "uNormalMatrix")
         lightingLocation = GLES30.glGetUniformLocation(program, "uUseLighting")
@@ -800,6 +804,8 @@ class Renderer3D(
         GLES30.glUniform1i(shadowMapLocation, 0)
         GLES30.glUniform1i(pointShadowMapLocation, 1)
         GLES30.glUniform1i(spotShadowMapLocation, 2)
+        // UV data is connected but its diagnostic visualization remains disabled.
+        GLES30.glUniform1i(uvDebugLocation, 0)
         GLES30.glUseProgram(0)
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
@@ -818,6 +824,8 @@ class Renderer3D(
             "aPosition" to positionLocation,
             "aColor" to colorLocation,
             "aNormal" to normalLocation,
+            "aUv" to uvLocation,
+            "uUseUvDebug" to uvDebugLocation,
             "uMvp" to mvpLocation,
             "uModel" to modelLocation,
             "uNormalMatrix" to normalMatrixLocation,
@@ -1551,7 +1559,7 @@ class Renderer3D(
             deformed[vertex * 3 + 1] = py / divisor
             deformed[vertex * 3 + 2] = pz / divisor
         }
-        return PrimitiveMeshFactory.createFromSmoothPositions(deformed.toList()).also {
+        return PrimitiveMeshFactory.createFromSmoothPositions(deformed.toList(), item.meshUvs).also {
             skinnedMeshes[item.id] = SkinnedMeshCache(binding, source, poseSignature, it)
         }
     }
@@ -1633,7 +1641,7 @@ class Renderer3D(
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
                     PrimitiveMeshFactory.createFromSmoothPositions(positions)
                 } else {
-                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions)
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions, item.meshNormals, item.meshUvs)
                 }).also {
                     editedMeshes[item.id] = positions.toList() to it
                 }
@@ -2524,7 +2532,7 @@ class Renderer3D(
                 colors[vertex * 3 + channel] = base[channel] + (highlight[channel] - base[channel]) * tint
             }
         }
-        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
+        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount, source.uvs)
         recoloredMeshes[id] = RecoloredMeshCache(source, null, selected, result)
         return result
     }
@@ -2626,10 +2634,20 @@ class Renderer3D(
             GLES30.glVertexAttribPointer(positionLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.positions)
             GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.colors)
             GLES30.glVertexAttribPointer(normalLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
+            val uvBuffer = mesh.uvs
+            if (uvBuffer != null && uvBuffer.capacity() >= mesh.vertexCount * 2) {
+                uvBuffer.position(0)
+                GLES30.glEnableVertexAttribArray(uvLocation)
+                GLES30.glVertexAttribPointer(uvLocation, 2, GLES30.GL_FLOAT, false, 0, uvBuffer)
+            } else {
+                GLES30.glDisableVertexAttribArray(uvLocation)
+                GLES30.glVertexAttrib2f(uvLocation, 0f, 0f)
+            }
             GLES30.glDrawArrays(mode, 0, mesh.vertexCount)
             GLES30.glDisableVertexAttribArray(positionLocation)
             GLES30.glDisableVertexAttribArray(colorLocation)
             GLES30.glDisableVertexAttribArray(normalLocation)
+            GLES30.glDisableVertexAttribArray(uvLocation)
         } finally {
             GLES30.glUniform1i(shadowEnabledLocation, 0)
             GLES30.glUniform1i(pointShadowEnabledLocation, 0)
@@ -2951,12 +2969,14 @@ class Renderer3D(
             in vec3 aPosition;
             in vec3 aColor;
             in vec3 aNormal;
+            in vec2 aUv;
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform mat4 uNormalMatrix;
             out vec3 vColor;
             out vec3 vWorldNormal;
             out vec3 vWorldPosition;
+            out vec2 vUv;
             uniform mat4 uShadowMatrix;
             out vec4 vShadowPosition;
             uniform mat4 uSpotShadowMatrix;
@@ -2966,6 +2986,7 @@ class Renderer3D(
                 gl_Position = uMvp * vec4(aPosition, 1.0);
                 gl_PointSize = 18.0;
                 vColor = aColor;
+                vUv = aUv;
                 vWorldPosition = worldPosition.xyz;
                 vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);
                 vShadowPosition = uShadowMatrix * worldPosition;
@@ -2977,6 +2998,7 @@ class Renderer3D(
             in vec3 vColor;
             in vec3 vWorldNormal;
             in vec3 vWorldPosition;
+            in vec2 vUv;
             in vec4 vShadowPosition;
             in vec4 vSpotShadowPosition;
             uniform int uUseLighting;
@@ -3001,6 +3023,7 @@ class Renderer3D(
             uniform int uSpotShadowLightIndex;
             uniform vec2 uSpotShadowParams;
             uniform float uOpacity;
+            uniform int uUseUvDebug;
             out vec4 fragColor;
             float directionalShadow(vec3 normal, vec3 toLight) {
                 if (uShadowEnabled == 0) return 1.0;
@@ -3099,6 +3122,8 @@ class Renderer3D(
                     }
                     baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
                 }
+                // Optional diagnostic branch keeps UVs active in the linked shader.
+                if (uUseUvDebug == 1) baseColor = vec3(fract(vUv), 0.0);
                 fragColor = vec4(baseColor, uOpacity);
             }
         """
