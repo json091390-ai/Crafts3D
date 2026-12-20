@@ -1035,6 +1035,7 @@ class Renderer3D(
                 it.id != com.crafts3d.ph.scene.CameraPerspectiveState.DEFAULT_CAMERA_ID &&
                 !(fpvCameraId != null && it.id == fpvCameraId)
         }.forEach { item -> drawSceneObject(item) }
+        drawImportedSkeletonOverlays()
         drawPathMotionPaths()
         drawPathPreviewMarker()
         drawPathEndpointGizmo()
@@ -2209,6 +2210,98 @@ class Renderer3D(
         drawFace(pair.firstFace, firstColor)
         pair.secondFace?.let { drawFace(it, floatArrayOf(0.22f, 0.82f, 1f)) }
         GLES30.glDepthFunc(GLES30.GL_LESS)
+    }
+
+
+    /**
+     * Draws the imported ZIP skeleton hierarchy as a viewport overlay.
+     * This is visualization only: it does not expose bone editing or IK controls.
+     */
+    private fun drawImportedSkeletonOverlays() {
+        val owners = scene.allObjects().filter {
+            it.skeletonBones.isNotEmpty() && scene.isEffectivelyVisible(it.id)
+        }
+        if (owners.isEmpty()) return
+
+        val positions = ArrayList<Float>()
+        val colors = ArrayList<Float>()
+        fun addSegment(a: FloatArray, b: FloatArray, r: Float, g: Float, blue: Float) {
+            positions.addAll(listOf(a[0], a[1], a[2], b[0], b[1], b[2]))
+            repeat(2) {
+                colors.add(r); colors.add(g); colors.add(blue)
+            }
+        }
+
+        owners.forEach { owner ->
+            val byNode = owner.skeletonBones.associateBy { it.nodeIndex }
+            val bindNormalization = owner.skeletonNormalizationMatrix
+            val normalization = if (bindNormalization?.size == 16) {
+                FloatArray(16) { bindNormalization[it] }
+            } else FloatArray(16).also { Matrix.setIdentityM(it, 0) }
+            val ownerWorld = scene.worldMatrix(owner.id) ?: return@forEach
+            val ownerNormalization = FloatArray(16)
+            Matrix.multiplyMM(ownerNormalization, 0, ownerWorld, 0, normalization, 0)
+
+            val worldCache = HashMap<Int, FloatArray>()
+            val resolving = HashSet<Int>()
+            fun nodeWorld(index: Int): FloatArray? {
+                worldCache[index]?.let { return it }
+                if (!resolving.add(index)) return null
+                val bone = byNode[index] ?: return null
+                if (bone.poseLocalMatrix.size != 16) return null
+                val local = FloatArray(16) { bone.poseLocalMatrix[it] }
+                val parentWorld = bone.parentNodeIndex?.let { nodeWorld(it) }
+                if (bone.parentNodeIndex != null && parentWorld == null) {
+                    resolving.remove(index)
+                    return null
+                }
+                val node = if (parentWorld == null) local else FloatArray(16).also {
+                    Matrix.multiplyMM(it, 0, parentWorld, 0, local, 0)
+                }
+                val world = FloatArray(16)
+                Matrix.multiplyMM(world, 0, ownerNormalization, 0, node, 0)
+                resolving.remove(index)
+                worldCache[index] = world
+                return world
+            }
+
+            owner.skeletonBones.forEach { bone ->
+                val childWorld = nodeWorld(bone.nodeIndex) ?: return@forEach
+                val child = floatArrayOf(childWorld[12], childWorld[13], childWorld[14])
+                val parentIndex = bone.parentNodeIndex
+                if (parentIndex != null) {
+                    val parentWorld = nodeWorld(parentIndex) ?: return@forEach
+                    val parent = floatArrayOf(parentWorld[12], parentWorld[13], parentWorld[14])
+                    addSegment(parent, child, 0.18f, 0.82f, 1f)
+                } else {
+                    // Mark each independent skeleton root so even a one-node rig is visible.
+                    val size = 0.035f
+                    addSegment(floatArrayOf(child[0] - size, child[1], child[2]),
+                        floatArrayOf(child[0] + size, child[1], child[2]), 1f, 0.78f, 0.22f)
+                    addSegment(floatArrayOf(child[0], child[1] - size, child[2]),
+                        floatArrayOf(child[0], child[1] + size, child[2]), 1f, 0.78f, 0.22f)
+                    addSegment(floatArrayOf(child[0], child[1], child[2] - size),
+                        floatArrayOf(child[0], child[1], child[2] + size), 1f, 0.78f, 0.22f)
+                }
+            }
+        }
+
+        if (positions.isEmpty()) return
+        val positionArray = FloatArray(positions.size) { positions[it] }
+        val colorArray = FloatArray(colors.size) { colors[it] }
+        val positionBuffer = floatBuffer(positionArray)
+        val colorBuffer = floatBuffer(colorArray)
+        GLES30.glUseProgram(program)
+        GLES30.glUniform1i(lightingLocation, 0)
+        Matrix.setIdentityM(model, 0)
+        setMvp(model)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        GLES30.glLineWidth(2.5f)
+        drawGeometry(positionBuffer, colorBuffer, positionArray.size / 3, GLES30.GL_LINES)
+        GLES30.glLineWidth(1f)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private fun drawSceneObject(item: SceneObject) {
