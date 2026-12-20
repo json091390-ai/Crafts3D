@@ -4621,7 +4621,7 @@ class FullscreenEditor(
                 }
             }
         }
-        addAction("RIGID ATTACH", GlossyIcon.LINK) {
+        addAction("RIGID ATTACH", GlossyIcon.GROUP) {
             val item = scene.selectedObject()
             val rig = manualRigSession.snapshot()
             val jointId = manualRigSession.selectedId()
@@ -4640,7 +4640,7 @@ class FullscreenEditor(
                 Toast.makeText(context, "Could not attach this part to the selected Bone", Toast.LENGTH_SHORT).show()
             }
         }
-        addAction("RIGID DETACH", GlossyIcon.UNLINK) {
+        addAction("RIGID DETACH", GlossyIcon.UNLOCK) {
             val item = scene.selectedObject()
             if (item != null && item.rigidBoneAttachment && scene.clearRigidBoneAttachment(item.id)) {
                 glView.requestRender()
@@ -4848,6 +4848,7 @@ class FullscreenEditor(
         if (previous.isNotEmpty()) {
             val currentById = rig.joints.associateBy { it.id }
             val jointDeltas = mutableMapOf<String, FloatArray>()
+            val jointRigidDeltas = mutableMapOf<String, FloatArray>()
             rig.joints.forEach { joint ->
                 val oldPosition = previous[joint.id] ?: return@forEach
                 val deltaPosition = joint.position
@@ -4866,8 +4867,10 @@ class FullscreenEditor(
                         deltaPosition.z - oldPosition.z
                     )
                     jointDeltas[joint.id] = delta
+                    jointRigidDeltas[joint.id] = delta.copyOf()
                     return@forEach
                 }
+                var rigidDeltaForJoint: FloatArray? = null
                 if (parentOld != null && parentNew != null) {
                     val oldX = oldPosition.x - parentOld.x
                     val oldY = oldPosition.y - parentOld.y
@@ -4938,18 +4941,28 @@ class FullscreenEditor(
                         Matrix.setIdentityM(fromPivot, 0)
                         Matrix.translateM(fromPivot, 0, -oldPosition.x, -oldPosition.y, -oldPosition.z)
                         Matrix.multiplyMM(delta, 0, rotated, 0, fromPivot, 0)
+                        // Rigid accessories inherit bone translation and rotation only;
+                        // they do not inherit axial stretch from the skinned limb.
+                        val rigidRotated = FloatArray(16)
+                        Matrix.multiplyMM(rigidRotated, 0, toPivot, 0, rotation, 0)
+                        val rigidDelta = FloatArray(16)
+                        Matrix.multiplyMM(rigidDelta, 0, rigidRotated, 0, fromPivot, 0)
+                        rigidDeltaForJoint = rigidDelta
                     } else {
                         Matrix.translateM(delta, 0,
                             deltaPosition.x - oldPosition.x,
                             deltaPosition.y - oldPosition.y,
                             deltaPosition.z - oldPosition.z)
+                        rigidDeltaForJoint = delta.copyOf()
                     }
                 } else {
                     Matrix.translateM(delta, 0,
                         deltaPosition.x - oldPosition.x,
                         deltaPosition.y - oldPosition.y,
                         deltaPosition.z - oldPosition.z)
+                    rigidDeltaForJoint = delta.copyOf()
                 }
+                jointRigidDeltas[joint.id] = rigidDeltaForJoint ?: delta.copyOf()
                 if (!delta.contentEquals(FloatArray(16).also { Matrix.setIdentityM(it, 0) })) {
                     jointDeltas[joint.id] = delta
                 }
@@ -4963,7 +4976,11 @@ class FullscreenEditor(
                 }.toMap()
                 attached.forEach { item ->
                     val start = startingWorldMatrices[item.id] ?: return@forEach
-                    val delta = item.sceneTreeParentId?.let(jointDeltas::get) ?: return@forEach
+                    val delta = if (item.rigidBoneAttachment) {
+                        item.sceneTreeParentId?.let(jointRigidDeltas::get)
+                    } else {
+                        item.sceneTreeParentId?.let(jointDeltas::get)
+                    } ?: return@forEach
                     val desiredWorld = FloatArray(16)
                     Matrix.multiplyMM(desiredWorld, 0, delta, 0, start, 0)
                     scene.updateWorldMatrix(item.id, desiredWorld, allowLocked = true)
