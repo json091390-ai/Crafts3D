@@ -24,7 +24,11 @@ object ZipCharacterImporter {
         val skinIndex: Int? = null,
         val skinInfluences: List<VertexSkinInfluence> = emptyList(),
         val skinMatrices: List<List<Float>> = emptyList(),
-        val skinJointNodeIndices: List<Int> = emptyList()
+        val skinJointNodeIndices: List<Int> = emptyList(),
+        /** Original glTF material label and embedded base-color image payload. */
+        val materialName: String? = null,
+        val baseColorTextureMimeType: String? = null,
+        val baseColorTextureBase64: String? = null
     )
     data class SkeletonBone(val name: String, val nodeIndex: Int, val parentNodeIndex: Int?, val localMatrix: List<Float>, val jointIndex: Int?)
     data class SkinDefinition(
@@ -116,6 +120,57 @@ object ZipCharacterImporter {
         val accessors = root.optJSONArray("accessors") ?: JSONArray()
         val meshes = root.optJSONArray("meshes") ?: JSONArray()
         val materials = root.optJSONArray("materials") ?: JSONArray()
+        val textures = root.optJSONArray("textures") ?: JSONArray()
+        val images = root.optJSONArray("images") ?: JSONArray()
+        val modelBase = modelPath.substringBeforeLast('/', "")
+        val texturePayloads = HashMap<Int, Pair<String, String>>()
+        fun texturePayload(textureIndex: Int): Pair<String, String>? {
+            if (textureIndex !in 0 until textures.length()) return null
+            texturePayloads[textureIndex]?.let { return it }
+            val texture = textures.getJSONObject(textureIndex)
+            val imageIndex = texture.optInt("source", -1)
+            if (imageIndex !in 0 until images.length()) return null
+            val image = images.getJSONObject(imageIndex)
+            val mime = image.optString("mimeType").takeIf { it.isNotBlank() }
+            val bytes = when {
+                image.optString("uri").startsWith("data:") -> {
+                    val uri = image.getString("uri")
+                    val comma = uri.indexOf(',')
+                    require(comma > 0 && uri.substring(0, comma).contains(";base64")) {
+                        "Unsupported embedded glTF image URI"
+                    }
+                    android.util.Base64.decode(uri.substring(comma + 1), android.util.Base64.DEFAULT)
+                }
+                image.optString("uri").isNotBlank() -> {
+                    val relative = safePath(image.getString("uri"))
+                    files[safePath(if (modelBase.isBlank()) relative else "$modelBase/$relative")]
+                        ?: error("A required ZIP texture image is missing: $relative")
+                }
+                image.has("bufferView") -> {
+                    val viewIndex = image.optInt("bufferView", -1)
+                    require(viewIndex in 0 until views.length()) { "Texture bufferView is invalid" }
+                    val view = views.getJSONObject(viewIndex)
+                    val bufferIndex = view.optInt("buffer", -1)
+                    require(bufferIndex in buffers.indices) { "Texture buffer is invalid" }
+                    val offset = view.optInt("byteOffset", 0)
+                    val length = view.optInt("byteLength", -1)
+                    require(offset >= 0 && length in 1..(8 * 1024 * 1024) &&
+                        offset.toLong() + length <= buffers[bufferIndex].size) { "Texture image exceeds safe limits" }
+                    buffers[bufferIndex].copyOfRange(offset, offset + length)
+                }
+                else -> error("glTF image has no supported source")
+            }
+            require(bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) { "Texture image exceeds the 8 MB per-image limit" }
+            val contentType = mime ?: when {
+                bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "image/png"
+                bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+                else -> error("Texture image format is unsupported")
+            }
+            require(contentType == "image/png" || contentType == "image/jpeg") { "Only PNG and JPEG base-color textures are supported" }
+            val payload = contentType to android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            texturePayloads[textureIndex] = payload
+            return payload
+        }
         val result = ArrayList<MeshPart>()
         val jointWorldMatrices = nodeWorldMatrices(root)
 
@@ -171,6 +226,11 @@ object ZipCharacterImporter {
                         (factor.optDouble(1,.65)*255).toInt().coerceIn(0,255),
                         (factor.optDouble(2,.65)*255).toInt().coerceIn(0,255))
                 else android.graphics.Color.rgb(166,184,210)
+                val material = materials.optJSONObject(materialIndex)
+                val baseTextureIndex = material?.optJSONObject("pbrMetallicRoughness")
+                    ?.optJSONObject("baseColorTexture")?.optInt("index", -1) ?: -1
+                val texturePayload = if (baseTextureIndex >= 0) texturePayload(baseTextureIndex) else null
+                val materialName = material?.optString("name")?.takeIf { it.isNotBlank() }
                 val name = nodeName ?: mesh.optString("name", "Character Mesh")
                 val expandedInfluences = if (skin != null) indices.map { skin[it] } else emptyList()
                 val skinMatrices = if (skinIndex != null) {
@@ -189,7 +249,10 @@ object ZipCharacterImporter {
                 result.add(MeshPart(
                     if (primitives.length() > 1) "$name ${pi + 1}" else name,
                     positions, color, expandedUvs, expandedNormals, skinIndex, expandedInfluences, skinMatrices,
-                    skinIndex?.let { skins.getOrNull(it)?.jointNodeIndices }.orEmpty()
+                    skinIndex?.let { skins.getOrNull(it)?.jointNodeIndices }.orEmpty(),
+                    materialName,
+                    texturePayload?.first,
+                    texturePayload?.second
                 ))
             }
         }

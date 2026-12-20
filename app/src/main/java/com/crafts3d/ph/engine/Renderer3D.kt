@@ -1,6 +1,8 @@
 package com.crafts3d.ph.engine
 
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.opengl.GLUtils
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
@@ -92,6 +94,11 @@ class Renderer3D(
     private var colorLocation = 0
     private var mvpLocation = 0
     private var normalLocation = 0
+    private var uvLocation = -1
+    private var uvDebugLocation = -1
+    private var baseColorTextureLocation = -1
+    private var hasBaseColorTextureLocation = -1
+    private val importedTextureCache = mutableMapOf<String, Pair<Int, Int>>()
     private var modelLocation = 0
     private var normalMatrixLocation = 0
     private var lightingLocation = 0
@@ -767,6 +774,10 @@ class Renderer3D(
         colorLocation = GLES30.glGetAttribLocation(program, "aColor")
         mvpLocation = GLES30.glGetUniformLocation(program, "uMvp")
         normalLocation = GLES30.glGetAttribLocation(program, "aNormal")
+        uvLocation = GLES30.glGetAttribLocation(program, "aUv")
+        uvDebugLocation = GLES30.glGetUniformLocation(program, "uUseUvDebug")
+        baseColorTextureLocation = GLES30.glGetUniformLocation(program, "uBaseColorTexture")
+        hasBaseColorTextureLocation = GLES30.glGetUniformLocation(program, "uHasBaseColorTexture")
         modelLocation = GLES30.glGetUniformLocation(program, "uModel")
         normalMatrixLocation = GLES30.glGetUniformLocation(program, "uNormalMatrix")
         lightingLocation = GLES30.glGetUniformLocation(program, "uUseLighting")
@@ -800,6 +811,11 @@ class Renderer3D(
         GLES30.glUniform1i(shadowMapLocation, 0)
         GLES30.glUniform1i(pointShadowMapLocation, 1)
         GLES30.glUniform1i(spotShadowMapLocation, 2)
+        // UV data is connected but its diagnostic visualization remains disabled.
+        GLES30.glUniform1i(uvDebugLocation, 0)
+        GLES30.glUniform1i(baseColorTextureLocation, 3)
+        GLES30.glUniform1i(hasBaseColorTextureLocation, 0)
+        importedTextureCache.clear()
         GLES30.glUseProgram(0)
         buildGrid()
         PrimitiveMesh.values().forEach { primitive ->
@@ -818,6 +834,10 @@ class Renderer3D(
             "aPosition" to positionLocation,
             "aColor" to colorLocation,
             "aNormal" to normalLocation,
+            "aUv" to uvLocation,
+            "uUseUvDebug" to uvDebugLocation,
+            "uBaseColorTexture" to baseColorTextureLocation,
+            "uHasBaseColorTexture" to hasBaseColorTextureLocation,
             "uMvp" to mvpLocation,
             "uModel" to modelLocation,
             "uNormalMatrix" to normalMatrixLocation,
@@ -1551,7 +1571,7 @@ class Renderer3D(
             deformed[vertex * 3 + 1] = py / divisor
             deformed[vertex * 3 + 2] = pz / divisor
         }
-        return PrimitiveMeshFactory.createFromSmoothPositions(deformed.toList()).also {
+        return PrimitiveMeshFactory.createFromSmoothPositions(deformed.toList(), item.meshUvs).also {
             skinnedMeshes[item.id] = SkinnedMeshCache(binding, source, poseSignature, it)
         }
     }
@@ -1633,7 +1653,7 @@ class Renderer3D(
                 else (if (item.type == com.crafts3d.ph.scene.SceneObjectType.CAMERA) {
                     PrimitiveMeshFactory.createFromSmoothPositions(positions)
                 } else {
-                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions)
+                    PrimitiveMeshFactory.createFromPositions(item.primitive, positions, item.meshNormals, item.meshUvs)
                 }).also {
                     editedMeshes[item.id] = positions.toList() to it
                 }
@@ -2229,7 +2249,7 @@ class Renderer3D(
         } else if (item.materialColor != null || isSelected) {
             recolorMesh(item.id, mesh, item.materialColor, isSelected)
         } else mesh
-        drawLitGeometry(displayMesh, drawMode)
+        drawLitGeometry(displayMesh, drawMode, importedBaseColorTexture(item))
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         if (item.primitive == PrimitiveMesh.PLANE) GLES30.glEnable(GLES30.GL_CULL_FACE)
         // Explicit polygon edges are authoritative for edited meshes: this keeps
@@ -2524,7 +2544,7 @@ class Renderer3D(
                 colors[vertex * 3 + channel] = base[channel] + (highlight[channel] - base[channel]) * tint
             }
         }
-        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
+        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount, source.uvs)
         recoloredMeshes[id] = RecoloredMeshCache(source, null, selected, result)
         return result
     }
@@ -2550,12 +2570,47 @@ class Renderer3D(
                     if (selected) original + (highlight[channel] - original) * tint else original
             }
         }
-        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount)
+        val result = MeshData(source.positions, floatBuffer(colors), source.normals, source.vertexCount, source.uvs)
         recoloredMeshes[id] = RecoloredMeshCache(source, materialColor, selected, result)
         return result
     }
 
-    private fun drawLitGeometry(mesh: MeshData, mode: Int) {
+    /** Uploads an imported ZIP base-color image once per scene object on the GL thread. */
+    private fun importedBaseColorTexture(item: SceneObject): Int {
+        val encoded = item.baseColorTextureBase64 ?: return 0
+        if (item.baseColorTextureMimeType !in setOf("image/png", "image/jpeg")) return 0
+        val signature = encoded.hashCode()
+        importedTextureCache[item.id]?.let { cached ->
+            if (cached.second == signature) return cached.first
+            GLES30.glDeleteTextures(1, intArrayOf(cached.first), 0)
+            importedTextureCache.remove(item.id)
+        }
+        return runCatching {
+            val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth in 1..4096 && bounds.outHeight in 1..4096 &&
+                bounds.outWidth.toLong() * bounds.outHeight <= 16_000_000L) {
+                "Imported texture dimensions exceed the safe GPU limit"
+            }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Imported texture could not be decoded")
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            require(ids[0] != 0) { "GPU texture allocation failed" }
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+            bitmap.recycle()
+            importedTextureCache[item.id] = ids[0] to signature
+            ids[0]
+        }.getOrElse { 0 }
+    }
+
+    private fun drawLitGeometry(mesh: MeshData, mode: Int, baseColorTexture: Int = 0) {
         mesh.positions.position(0)
         mesh.colors.position(0)
         mesh.normals.position(0)
@@ -2606,6 +2661,9 @@ class Renderer3D(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
         val previousTexture2Binding = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture2Binding, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        val previousTexture3Binding = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, previousTexture3Binding, 0)
         try {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             if (shadowEnabled) {
@@ -2619,6 +2677,9 @@ class Renderer3D(
             GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, if (spotShadowEnabled) spotTexture else 0)
             if (spotShadowEnabled) GLES30.glUniformMatrix4fv(spotShadowMatrixLocation, 1, false, spotMatrix, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, baseColorTexture)
+            GLES30.glUniform1i(hasBaseColorTextureLocation, if (baseColorTexture != 0) 1 else 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glEnableVertexAttribArray(positionLocation)
             GLES30.glEnableVertexAttribArray(colorLocation)
@@ -2626,14 +2687,27 @@ class Renderer3D(
             GLES30.glVertexAttribPointer(positionLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.positions)
             GLES30.glVertexAttribPointer(colorLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.colors)
             GLES30.glVertexAttribPointer(normalLocation, 3, GLES30.GL_FLOAT, false, 0, mesh.normals)
+            val uvBuffer = mesh.uvs
+            if (uvBuffer != null && uvBuffer.capacity() >= mesh.vertexCount * 2) {
+                uvBuffer.position(0)
+                GLES30.glEnableVertexAttribArray(uvLocation)
+                GLES30.glVertexAttribPointer(uvLocation, 2, GLES30.GL_FLOAT, false, 0, uvBuffer)
+            } else {
+                GLES30.glDisableVertexAttribArray(uvLocation)
+                GLES30.glVertexAttrib2f(uvLocation, 0f, 0f)
+            }
             GLES30.glDrawArrays(mode, 0, mesh.vertexCount)
             GLES30.glDisableVertexAttribArray(positionLocation)
             GLES30.glDisableVertexAttribArray(colorLocation)
             GLES30.glDisableVertexAttribArray(normalLocation)
+            GLES30.glDisableVertexAttribArray(uvLocation)
         } finally {
             GLES30.glUniform1i(shadowEnabledLocation, 0)
             GLES30.glUniform1i(pointShadowEnabledLocation, 0)
             GLES30.glUniform1i(spotShadowEnabledLocation, 0)
+            GLES30.glUniform1i(hasBaseColorTextureLocation, 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture3Binding[0])
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, previousTexture0Binding[0])
             GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
@@ -2951,12 +3025,14 @@ class Renderer3D(
             in vec3 aPosition;
             in vec3 aColor;
             in vec3 aNormal;
+            in vec2 aUv;
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform mat4 uNormalMatrix;
             out vec3 vColor;
             out vec3 vWorldNormal;
             out vec3 vWorldPosition;
+            out vec2 vUv;
             uniform mat4 uShadowMatrix;
             out vec4 vShadowPosition;
             uniform mat4 uSpotShadowMatrix;
@@ -2966,6 +3042,7 @@ class Renderer3D(
                 gl_Position = uMvp * vec4(aPosition, 1.0);
                 gl_PointSize = 18.0;
                 vColor = aColor;
+                vUv = aUv;
                 vWorldPosition = worldPosition.xyz;
                 vWorldNormal = normalize((uNormalMatrix * vec4(aNormal, 0.0)).xyz);
                 vShadowPosition = uShadowMatrix * worldPosition;
@@ -2977,6 +3054,7 @@ class Renderer3D(
             in vec3 vColor;
             in vec3 vWorldNormal;
             in vec3 vWorldPosition;
+            in vec2 vUv;
             in vec4 vShadowPosition;
             in vec4 vSpotShadowPosition;
             uniform int uUseLighting;
@@ -3001,6 +3079,9 @@ class Renderer3D(
             uniform int uSpotShadowLightIndex;
             uniform vec2 uSpotShadowParams;
             uniform float uOpacity;
+            uniform int uUseUvDebug;
+            uniform sampler2D uBaseColorTexture;
+            uniform int uHasBaseColorTexture;
             out vec4 fragColor;
             float directionalShadow(vec3 normal, vec3 toLight) {
                 if (uShadowEnabled == 0) return 1.0;
@@ -3059,6 +3140,7 @@ class Renderer3D(
             }
             void main() {
                 vec3 baseColor = vColor;
+                if (uHasBaseColorTexture == 1) baseColor *= texture(uBaseColorTexture, vUv).rgb;
                 if (uUseLighting == 1) {
                     vec3 normal = normalize(vWorldNormal);
                     vec3 illumination = vec3(0.20);
@@ -3099,6 +3181,8 @@ class Renderer3D(
                     }
                     baseColor *= clamp(illumination, vec3(0.0), vec3(3.0));
                 }
+                // Optional diagnostic branch keeps UVs active in the linked shader.
+                if (uUseUvDebug == 1) baseColor = vec3(fract(vUv), 0.0);
                 fragColor = vec4(baseColor, uOpacity);
             }
         """
