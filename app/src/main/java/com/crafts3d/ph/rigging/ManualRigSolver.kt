@@ -79,7 +79,21 @@ object ManualRigSolver {
         val chain = ancestryChain.drop(anchorIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
-        val lengths = (0 until points.lastIndex).map { index -> distance(points[index], points[index + 1]) }
+        // Imported joints retain immutable bind-pose world transforms. A previous
+        // handle drag may leave the live joint positions badly distorted, so using
+        // their current distances here would permanently bake the distortion into
+        // the next solve (and can reverse the apparent knee/elbow proportions).
+        // Restore each segment's authored length from bind pose when both endpoints
+        // provide valid bind transforms; manually-authored joints keep live lengths.
+        val lengths = (0 until points.lastIndex).map { index ->
+            val bindStart = bindWorldPosition(chain[index])
+            val bindEnd = bindWorldPosition(chain[index + 1])
+            if (bindStart != null && bindEnd != null) {
+                distance(bindStart, bindEnd)
+            } else {
+                distance(points[index], points[index + 1])
+            }
+        }
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
         val root = points.first()
         val totalLength = lengths.sum()
