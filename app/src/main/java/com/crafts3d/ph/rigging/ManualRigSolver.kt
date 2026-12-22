@@ -186,11 +186,16 @@ object ManualRigSolver {
         // helpers. The anatomical hinge is normally the joint bounded by the two
         // longest adjacent limb segments. Maximize the shorter adjacent length so
         // short ankle/foot/toe links cannot steal the knee slot.
+        // Classify the hinge from immutable imported bind-pose positions when
+        // available. Current animated positions can be badly distorted by an
+        // earlier handle drag; using them here can make an ankle/foot helper look
+        // like the knee on the next drag. Manually-authored rigs without bind
+        // matrices continue to use their authored current positions.
         return interior.maxByOrNull { index ->
-            minOf(
-                distance(chain[index - 1].position, chain[index].position),
-                distance(chain[index].position, chain[index + 1].position)
-            )
+            val previous = bindWorldPosition(chain[index - 1]) ?: chain[index - 1].position
+            val candidate = bindWorldPosition(chain[index]) ?: chain[index].position
+            val next = bindWorldPosition(chain[index + 1]) ?: chain[index + 1].position
+            minOf(distance(previous, candidate), distance(candidate, next))
         } ?: chain.lastIndex - 1
     }
 
