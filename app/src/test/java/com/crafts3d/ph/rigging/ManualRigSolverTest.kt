@@ -793,14 +793,26 @@ class ManualRigSolverTest {
         val solvedKnee = solved.joints.single { it.id == knee.id }.position
         val solvedThigh = solved.joints.single { it.id == thigh.id }.position
         val solvedAnkle = solved.joints.single { it.id == ankle.id }.position
-        val midpoint = Vector3(
-            (solvedThigh.x + solvedAnkle.x) * 0.5f,
-            (solvedThigh.y + solvedAnkle.y) * 0.5f,
-            (solvedThigh.z + solvedAnkle.z) * 0.5f
+        // Compare the bend side relative to the limb axis instead of assuming
+        // world +Z is forward. Imported characters may face any direction and
+        // may use different coordinate conventions.
+        fun bendOffset(rootPosition: Vector3, hinge: Vector3, endPosition: Vector3): Vector3 {
+            val axis = normalized(subtract(endPosition, rootPosition))!!
+            val fromRoot = subtract(hinge, rootPosition)
+            val alongAxis = scale(axis, dot(fromRoot, axis))
+            return subtract(fromRoot, alongAxis)
+        }
+        val bindThigh = bindPositions.getValue(thigh.id)
+        val bindKnee = bindPositions.getValue(knee.id)
+        val bindAnkle = bindPositions.getValue(ankle.id)
+        val bindBend = bendOffset(bindThigh, bindKnee, bindAnkle)
+        val solvedBend = bendOffset(solvedThigh, solvedKnee, solvedAnkle)
+        assertTrue(
+            "the anatomical knee must retain the imported bind-pose bend side",
+            dot(bindBend, solvedBend) > 0f
         )
-        assertTrue("the anatomical knee must be selected from bind geometry", solvedKnee.z - midpoint.z > 0f)
-        assertEquals(distance(bindPositions.getValue(thigh.id), bindPositions.getValue(knee.id)),
-            distance(solvedThigh, solvedKnee), 0.0003f)
+        assertEquals(distance(bindThigh, bindKnee), distance(solvedThigh, solvedKnee), 0.0003f)
+        assertEquals(distance(bindKnee, bindAnkle), distance(solvedKnee, solvedAnkle), 0.0003f)
         assertTrue(solved.isValid())
     }
 
