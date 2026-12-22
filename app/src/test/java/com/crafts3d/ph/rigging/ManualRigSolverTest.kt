@@ -797,11 +797,22 @@ class ManualRigSolverTest {
         // world +Z is forward. Imported characters may face any direction and
         // may use different coordinate conventions.
         fun bendOffset(rootPosition: Vector3, hinge: Vector3, endPosition: Vector3): Vector3 {
-            val axis = normalized(subtract(endPosition, rootPosition))!!
-            val fromRoot = subtract(hinge, rootPosition)
-            val alongAxis = scale(axis, dot(fromRoot, axis))
-            return subtract(fromRoot, alongAxis)
+            val dx = endPosition.x - rootPosition.x
+            val dy = endPosition.y - rootPosition.y
+            val dz = endPosition.z - rootPosition.z
+            val length = sqrt(dx * dx + dy * dy + dz * dz)
+            require(length > 0.000001f)
+            val ax = dx / length
+            val ay = dy / length
+            val az = dz / length
+            val hx = hinge.x - rootPosition.x
+            val hy = hinge.y - rootPosition.y
+            val hz = hinge.z - rootPosition.z
+            val projection = hx * ax + hy * ay + hz * az
+            return Vector3(hx - ax * projection, hy - ay * projection, hz - az * projection)
         }
+        fun bendDot(a: Vector3, b: Vector3): Float =
+            a.x * b.x + a.y * b.y + a.z * b.z
         val bindThigh = bindPositions.getValue(thigh.id)
         val bindKnee = bindPositions.getValue(knee.id)
         val bindAnkle = bindPositions.getValue(ankle.id)
@@ -809,7 +820,7 @@ class ManualRigSolverTest {
         val solvedBend = bendOffset(solvedThigh, solvedKnee, solvedAnkle)
         assertTrue(
             "the anatomical knee must retain the imported bind-pose bend side",
-            dot(bindBend, solvedBend) > 0f
+            bendDot(bindBend, solvedBend) > 0f
         )
         assertEquals(distance(bindThigh, bindKnee), distance(solvedThigh, solvedKnee), 0.0003f)
         assertEquals(distance(bindKnee, bindAnkle), distance(solvedKnee, solvedAnkle), 0.0003f)
