@@ -85,14 +85,19 @@ object ManualRigSolver {
             findBendJointIndex(candidateChain)
         } else -1
         val hasImportedBindPose = candidateChain.any { it.bindWorldMatrix.size == 16 }
-        // Keep the structural connector chain fixed, but begin solving at the
-        // joint immediately before the thigh/upper-arm segment. This leaves
-        // the limb root movable (instead of accidentally pinning the thigh).
-        // A deeper explicitly locked joint still becomes the fixed anchor.
-        val structuralAnchorIndex = if (candidateBendIndex > 1 &&
-            (hasAnatomicalHingeName(candidateChain[candidateBendIndex]) || hasImportedBindPose)
+        // Imported skeletons have an immutable bind pose, so their proximal
+        // hip/shoulder connector hierarchy can be kept outside the solved chain
+        // while the anatomical thigh/upper-arm remains the fixed limb anchor.
+        // Manually-authored rigs have no bind-pose topology to identify imported
+        // connector sockets reliably; preserve their established movable limb-root
+        // behavior instead of pinning the shoulder/thigh and breaking arm/leg IK.
+        // Lock flags remain authoritative for explicit locks deeper in either chain.
+        val importedStructuralOffset = if (hasImportedBindPose) 1 else 2
+        val minimumBendIndex = if (hasImportedBindPose) 1 else 2
+        val structuralAnchorIndex = if (candidateBendIndex >= minimumBendIndex &&
+            (hasImportedBindPose || hasAnatomicalHingeName(candidateChain[candidateBendIndex]))
         ) {
-            baseAnchorIndex + candidateBendIndex - 2
+            baseAnchorIndex + candidateBendIndex - importedStructuralOffset
         } else {
             baseAnchorIndex
         }
