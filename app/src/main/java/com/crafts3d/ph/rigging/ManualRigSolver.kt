@@ -89,8 +89,10 @@ object ManualRigSolver {
         val candidateBendIndex = if (candidateChain.size >= 3) {
             findBendJointIndex(candidateChain)
         } else -1
+        val importedBranchingLimb = branchingAnchorIndex >= 0 &&
+            candidateChain.any { it.bindWorldMatrix.size == 16 }
         val limbRootIndex = if (candidateBendIndex > 0 &&
-            hasAnatomicalHingeName(candidateChain[candidateBendIndex])
+            (hasAnatomicalHingeName(candidateChain[candidateBendIndex]) || importedBranchingLimb)
         ) {
             anchorIndex + candidateBendIndex - 1
         } else {
