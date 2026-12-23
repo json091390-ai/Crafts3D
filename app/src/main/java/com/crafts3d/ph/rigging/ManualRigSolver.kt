@@ -69,14 +69,39 @@ object ManualRigSolver {
         val importedLockedBranch = branchingAnchorIndex >= 0 &&
             lockedAnchorIndex == branchingAnchorIndex &&
             branchingJoint?.bindWorldMatrix?.size == 16
-        val anchorIndex = when {
+        // Select the structural branch anchor independently of locks on the
+        // proximal connector bones. Those connectors are pinned by the limb
+        // topology during this solve whether their editor Lock toggle is on
+        // or off; allowing the toggle to change the chain root caused the
+        // thigh/knee result to differ between the two states.
+        val baseAnchorIndex = when {
             importedLockedBranch -> branchingAnchorIndex + 1
-            lockedAnchorIndex > branchingAnchorIndex -> lockedAnchorIndex
             branchingAnchorIndex >= 0 -> branchingAnchorIndex
-            lockedAnchorIndex >= 0 -> lockedAnchorIndex
             else -> 0
         }
-        val chain = ancestryChain.drop(anchorIndex)
+        val candidateChain = ancestryChain.drop(baseAnchorIndex)
+        if (candidateChain.size < 2) return null
+        val candidateBendIndex = if (candidateChain.size >= 3) {
+            findBendJointIndex(candidateChain)
+        } else -1
+        val hasImportedBindPose = candidateChain.any { it.bindWorldMatrix.size == 16 }
+        // Keep the structural connector chain fixed, but begin solving at the
+        // joint immediately before the thigh/upper-arm segment. This leaves
+        // the limb root movable (instead of accidentally pinning the thigh).
+        // A deeper explicitly locked joint still becomes the fixed anchor.
+        val structuralAnchorIndex = if (candidateBendIndex > 1 &&
+            (hasAnatomicalHingeName(candidateChain[candidateBendIndex]) || hasImportedBindPose)
+        ) {
+            baseAnchorIndex + candidateBendIndex - 2
+        } else {
+            baseAnchorIndex
+        }
+        val solveStartIndex = maxOf(
+            baseAnchorIndex,
+            structuralAnchorIndex,
+            lockedAnchorIndex.takeIf { it >= structuralAnchorIndex } ?: structuralAnchorIndex
+        )
+        val chain = ancestryChain.drop(solveStartIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
         // Imported joints retain immutable bind-pose world transforms. A previous
@@ -153,7 +178,9 @@ object ManualRigSolver {
             // nearest torso/branch anchor's immutable bind orientation instead.
             // Both legs therefore share the character-facing axis, while an existing
             // non-straight bind pose still supplies its own per-limb bend direction.
-            val branchAnchor = ancestryChain.getOrNull(anchorIndex - 1)
+            // Keep the character-facing reference tied to the original
+            // torso/branch anchor, not the newly pinned thigh/upper-arm root.
+            val branchAnchor = ancestryChain.getOrNull(baseAnchorIndex - 1)
             val forwardReferenceMatrix = branchAnchor?.bindWorldMatrix
                 ?.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
                 ?: chain.first().bindWorldMatrix.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
@@ -223,6 +250,15 @@ object ManualRigSolver {
             val next = bindWorldPosition(chain[index + 1]) ?: chain[index + 1].position
             minOf(distance(previous, candidate), distance(candidate, next))
         } ?: chain.lastIndex - 1
+    }
+
+    /** True only for explicit anatomical hinge names; helper/connector bones are not hinges. */
+    private fun hasAnatomicalHingeName(joint: RigJoint): Boolean {
+        val name = joint.name.lowercase().filter { it.isLetterOrDigit() }
+        return name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+            name.contains("lowerleg") || name == "leg" || name.endsWith("leg") &&
+            !name.contains("upperleg") && !name.contains("upleg") ||
+            name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
     }
 
     /** Extracts the translation of an imported bind-pose world matrix. */
