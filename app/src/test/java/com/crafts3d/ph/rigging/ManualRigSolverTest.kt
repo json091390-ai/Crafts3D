@@ -997,7 +997,7 @@ class ManualRigSolverTest {
             assertEquals("thigh is the fixed proximal anchor", thighBefore.position,
                 solved.joints.single { it.id == thighBefore.id }.position)
             assertEquals("thigh orientation must not inherit foot-handle rotation",
-                thighBefore.rotation.toList(), solved.joints.single { it.id == thighBefore.id }.rotation.toList())
+                thighBefore.rotation, solved.joints.single { it.id == thighBefore.id }.rotation)
             assertTrue("foot should respond to its handle", distance(
                 foot.position, solved.joints.single { it.id == foot.id }.position
             ) > 0.0001f)
