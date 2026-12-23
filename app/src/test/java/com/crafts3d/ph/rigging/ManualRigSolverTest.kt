@@ -941,4 +941,80 @@ class ManualRigSolverTest {
         assertTrue(solved.isValid())
     }
 
+    @Test
+    fun footIkKeepsIntermediateHipConnectorBonesFixedWhetherTheyAreLockedOrUnlocked() {
+        fun bindMatrix(position: Vector3): List<Float> = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            position.x, position.y, position.z, 1f
+        )
+
+        fun createImportedLeg(connectorsLocked: Boolean): ManualRig {
+            var rig = ManualRig.create(Vector3(0f, 2f, 0f), "Pelvis")!!
+            rig = rig.appendJoint(Vector3(0f, 1.8f, 0f), "Hip Connector A")!!
+            rig = rig.appendJoint(Vector3(0f, 1.6f, 0f), "Hip Connector B")!!
+            rig = rig.appendJoint(Vector3(0f, 1.4f, 0f), "Left Hip")!!
+            rig = rig.appendJoint(Vector3(0f, 1f, 0f), "Left UpLeg")!!
+            rig = rig.appendJoint(Vector3(0f, 0.2f, 0.3f), "Left Knee")!!
+            rig = rig.appendJoint(Vector3(0f, -0.6f, 0f), "Left Ankle")!!
+            rig = rig.appendJoint(Vector3(0f, -0.8f, 0.1f), "Left Foot")!!
+            val connectorIds = rig.joints.filter {
+                it.name == "Hip Connector A" || it.name == "Hip Connector B"
+            }.map { it.id }.toSet()
+            return rig.copy(joints = rig.joints.map { joint ->
+                joint.copy(
+                    locked = if (joint.id in connectorIds) connectorsLocked else joint.locked,
+                    bindWorldMatrix = bindMatrix(joint.position),
+                    bindPoseMatrix = bindMatrix(joint.position)
+                )
+            })
+        }
+
+        val results = listOf(false, true).map { connectorsLocked ->
+            val rig = createImportedLeg(connectorsLocked)
+            val connectorPositions = rig.joints.filter {
+                it.name == "Hip Connector A" || it.name == "Hip Connector B"
+            }.associate { it.id to it.position }
+            val kneeBefore = rig.joints.single { it.name == "Left Knee" }
+            val foot = rig.joints.single { it.name == "Left Foot" }
+            val target = Vector3(0.28f, -0.48f, 0.18f)
+
+            val result = ManualRigSolver.solveToTarget(rig, foot.id, target)
+            assertNotNull("foot IK must solve when connectorsLocked=$connectorsLocked", result)
+            val solved = result!!.rig
+            connectorPositions.forEach { (id, position) ->
+                assertEquals(
+                    "proximal hip connector $id must not slide when connectorsLocked=$connectorsLocked",
+                    position,
+                    solved.joints.single { it.id == id }.position
+                )
+            }
+            val kneeAfter = solved.joints.single { it.id == kneeBefore.id }
+            assertEquals(kneeBefore.bindWorldMatrix, kneeAfter.bindWorldMatrix)
+            assertEquals(kneeBefore.bindPoseMatrix, kneeAfter.bindPoseMatrix)
+            assertTrue("foot should respond to its handle", distance(
+                foot.position, solved.joints.single { it.id == foot.id }.position
+            ) > 0.0001f)
+            val thigh = solved.joints.single { it.name == "Left UpLeg" }.position
+            val ankle = solved.joints.single { it.name == "Left Ankle" }.position
+            val midpoint = Vector3(
+                (thigh.x + ankle.x) * 0.5f,
+                (thigh.y + ankle.y) * 0.5f,
+                (thigh.z + ankle.z) * 0.5f
+            )
+            assertTrue("knee bend direction must remain forward", kneeAfter.position.z - midpoint.z > 0f)
+            assertTrue(solved.isValid())
+            solved
+        }
+
+        val unlocked = results[0]
+        val locked = results[1]
+        val unlockedKnee = unlocked.joints.single { it.name == "Left Knee" }.position
+        val lockedKnee = locked.joints.single { it.name == "Left Knee" }.position
+        assertEquals(unlockedKnee.x, lockedKnee.x, 0.0001f)
+        assertEquals(unlockedKnee.y, lockedKnee.y, 0.0001f)
+        assertEquals(unlockedKnee.z, lockedKnee.z, 0.0001f)
+    }
+
 }
