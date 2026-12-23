@@ -146,6 +146,18 @@ object ManualRigSolver {
             val restKnee = bindWorldPosition(chain[bendIndex]) ?: chain[bendIndex].position
             val restEnd = bindWorldPosition(chain[distalIndex]) ?: chain[distalIndex].position
             val polePosition = pole?.position ?: restKnee
+            // A limb joint's own local axes are not a reliable definition of the
+            // character's forward direction: exporters may orient knee/elbow bones
+            // along the limb, mirror them, or preserve arbitrary roll. When the
+            // authored hinge is straight (no positional bend to preserve), use the
+            // nearest torso/branch anchor's immutable bind orientation instead.
+            // Both legs therefore share the character-facing axis, while an existing
+            // non-straight bind pose still supplies its own per-limb bend direction.
+            val branchAnchor = ancestryChain.getOrNull(anchorIndex - 1)
+            val forwardReferenceMatrix = branchAnchor?.bindWorldMatrix
+                ?.takeIf { it.size == 16 && it.all(Float::isFinite) }
+                ?: chain.first().bindWorldMatrix.takeIf { it.size == 16 && it.all(Float::isFinite) }
+                ?: chain[bendIndex].bindWorldMatrix
             if (distalIndex <= points.lastIndex &&
                 polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
             ) {
@@ -159,7 +171,7 @@ object ManualRigSolver {
                     polePosition,
                     restRoot,
                     restEnd,
-                    chain[bendIndex].bindWorldMatrix
+                    forwardReferenceMatrix
                 )
             }
         }
@@ -229,12 +241,18 @@ object ManualRigSolver {
      * for manually-authored rigs that have no imported orientation matrix.
      */
     private fun preferredBindForward(restAxis: Vector3, bindWorldMatrix: List<Float>): Vector3? {
+        // Do not use the raw matrix columns directly. Imported bind-world matrices
+        // can contain non-uniform scale, reflection, and shear from rotated children
+        // beneath scaled parents. A raw +Z column can then point to the wrong side
+        // even though the character root's actual facing orientation is unchanged.
+        // Rebuild a right-handed orthonormal basis (the same QR convention used by
+        // ImportedGltfManualRigAdapter) before selecting the character-forward axis.
         val basis = if (bindWorldMatrix.size == 16 && bindWorldMatrix.all { it.isFinite() }) {
-            listOf(
-                Vector3(bindWorldMatrix[8], bindWorldMatrix[9], bindWorldMatrix[10]),
-                Vector3(bindWorldMatrix[0], bindWorldMatrix[1], bindWorldMatrix[2]),
-                Vector3(bindWorldMatrix[4], bindWorldMatrix[5], bindWorldMatrix[6])
-            )
+            val x = normalized(Vector3(bindWorldMatrix[0], bindWorldMatrix[1], bindWorldMatrix[2]))
+            val yRaw = Vector3(bindWorldMatrix[4], bindWorldMatrix[5], bindWorldMatrix[6])
+            val y = x?.let { normalized(subtract(yRaw, scale(it, dot(yRaw, it)))) }
+            val z = if (x != null && y != null) normalized(cross(x, y)) else null
+            if (x != null && y != null && z != null) listOf(z, x, y) else emptyList()
         } else {
             emptyList()
         }
