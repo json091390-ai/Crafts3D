@@ -155,7 +155,7 @@ object ManualRigSolver {
             // non-straight bind pose still supplies its own per-limb bend direction.
             val branchAnchor = ancestryChain.getOrNull(anchorIndex - 1)
             val forwardReferenceMatrix = branchAnchor?.bindWorldMatrix
-                ?.takeIf { it.size == 16 && it.all(Float::isFinite) }
+                ?.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
                 ?: chain.first().bindWorldMatrix.takeIf { it.size == 16 && it.all(Float::isFinite) }
                 ?: chain[bendIndex].bindWorldMatrix
             if (distalIndex <= points.lastIndex &&
