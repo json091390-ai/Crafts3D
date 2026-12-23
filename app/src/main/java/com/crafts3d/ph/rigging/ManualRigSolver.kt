@@ -96,8 +96,11 @@ object ManualRigSolver {
         } else {
             anchorIndex
         }
-        val solveStartIndex = maxOf(anchorIndex, limbRootIndex,
-            lockedAnchorIndex.takeIf { it > anchorIndex } ?: anchorIndex)
+        val solveStartIndex = maxOf(
+            anchorIndex,
+            limbRootIndex,
+            lockedAnchorIndex.takeIf { it >= limbRootIndex } ?: limbRootIndex
+        )
         val chain = ancestryChain.drop(solveStartIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
