@@ -156,7 +156,7 @@ object ManualRigSolver {
             val branchAnchor = ancestryChain.getOrNull(anchorIndex - 1)
             val forwardReferenceMatrix = branchAnchor?.bindWorldMatrix
                 ?.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
-                ?: chain.first().bindWorldMatrix.takeIf { it.size == 16 && it.all(Float::isFinite) }
+                ?: chain.first().bindWorldMatrix.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
                 ?: chain[bendIndex].bindWorldMatrix
             if (distalIndex <= points.lastIndex &&
                 polePosition.x.isFinite() && polePosition.y.isFinite() && polePosition.z.isFinite()
