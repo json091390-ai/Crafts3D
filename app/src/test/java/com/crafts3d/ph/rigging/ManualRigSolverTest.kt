@@ -748,6 +748,86 @@ class ManualRigSolverTest {
 
 
     @Test
+    fun unnamedImportedLimbUsesBindPoseGeometryAfterCurrentPoseIsDistorted() {
+        fun matrix(p: Vector3): List<Float> = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            p.x, p.y, p.z, 1f
+        )
+        val root = ManualRig.create(Vector3(0f, 2f, 0f), rootName = "joint_0")!!
+        val hipRig = root.appendJoint(Vector3(0f, 1.8f, 0f), "joint_1")!!
+        val hip = hipRig.joints.single { it.name == "joint_1" }
+        val thighRig = hipRig.appendJointTo(hip.id, Vector3(0f, 1f, 0f), "joint_2")!!
+        val thigh = thighRig.joints.single { it.name == "joint_2" }
+        val kneeRig = thighRig.appendJointTo(thigh.id, Vector3(0f, 0.1f, 0.3f), "joint_3")!!
+        val knee = kneeRig.joints.single { it.name == "joint_3" }
+        val ankleRig = kneeRig.appendJointTo(knee.id, Vector3(0f, -0.8f, 0f), "joint_4")!!
+        val ankle = ankleRig.joints.single { it.name == "joint_4" }
+        val footRig = ankleRig.appendJointTo(ankle.id, Vector3(0f, -1f, 0.15f), "joint_5")!!
+        val foot = footRig.joints.single { it.name == "joint_5" }
+        val toeRig = footRig.appendJointTo(foot.id, Vector3(0f, -1.1f, 0.4f), "joint_6")!!
+        val toe = toeRig.joints.single { it.name == "joint_6" }
+        val bindPositions = toeRig.joints.associate { it.id to it.position }
+        val imported = toeRig.copy(joints = toeRig.joints.map { joint ->
+            joint.copy(
+                bindWorldMatrix = matrix(bindPositions.getValue(joint.id)),
+                bindPoseMatrix = matrix(bindPositions.getValue(joint.id))
+            )
+        })
+        // Simulate a previously dragged/poor current pose that makes the helper
+        // segments misleading. Hinge classification must still use the bind pose.
+        val distorted = imported.copy(joints = imported.joints.map { joint ->
+            when (joint.id) {
+                knee.id -> joint.copy(position = Vector3(0.7f, -0.1f, -0.4f))
+                ankle.id -> joint.copy(position = Vector3(0.72f, -0.18f, -0.35f))
+                foot.id -> joint.copy(position = Vector3(0.74f, -0.2f, -0.3f))
+                else -> joint
+            }
+        })
+        val result = ManualRigSolver.solveToTarget(
+            distorted, toe.id, Vector3(0.25f, -0.65f, 0.2f)
+        )
+        assertNotNull("unnamed imported limb must solve using bind-pose hinge geometry", result)
+        val solved = result!!.rig
+        val solvedKnee = solved.joints.single { it.id == knee.id }.position
+        val solvedThigh = solved.joints.single { it.id == thigh.id }.position
+        val solvedAnkle = solved.joints.single { it.id == ankle.id }.position
+        // Compare the bend side relative to the limb axis instead of assuming
+        // world +Z is forward. Imported characters may face any direction and
+        // may use different coordinate conventions.
+        fun bendOffset(rootPosition: Vector3, hinge: Vector3, endPosition: Vector3): Vector3 {
+            val dx = endPosition.x - rootPosition.x
+            val dy = endPosition.y - rootPosition.y
+            val dz = endPosition.z - rootPosition.z
+            val length = sqrt(dx * dx + dy * dy + dz * dz)
+            require(length > 0.000001f)
+            val ax = dx / length
+            val ay = dy / length
+            val az = dz / length
+            val hx = hinge.x - rootPosition.x
+            val hy = hinge.y - rootPosition.y
+            val hz = hinge.z - rootPosition.z
+            val projection = hx * ax + hy * ay + hz * az
+            return Vector3(hx - ax * projection, hy - ay * projection, hz - az * projection)
+        }
+        fun bendDot(a: Vector3, b: Vector3): Float =
+            a.x * b.x + a.y * b.y + a.z * b.z
+        val bindThigh = bindPositions.getValue(thigh.id)
+        val bindKnee = bindPositions.getValue(knee.id)
+        val bindAnkle = bindPositions.getValue(ankle.id)
+        val bindBend = bendOffset(bindThigh, bindKnee, bindAnkle)
+        val solvedBend = bendOffset(solvedThigh, solvedKnee, solvedAnkle)
+        assertTrue(
+            "the anatomical knee must retain the imported bind-pose bend side",
+            bendDot(bindBend, solvedBend) > 0f
+        )
+        assertEquals(distance(bindThigh, bindKnee), distance(solvedThigh, solvedKnee), 0.0003f)
+        assertEquals(distance(bindKnee, bindAnkle), distance(solvedKnee, solvedAnkle), 0.0003f)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
     fun numberedImportedLegUsesLongLimbHingeInsteadOfAnkleFootOrToeHelper() {
         val root = ManualRig.create(Vector3(0f, 2f, 0f), rootName = "Bip001_33")!!
         val hipRig = root.appendJoint(Vector3(0f, 1.8f, 0f), "Bip001_34")!!

@@ -79,7 +79,21 @@ object ManualRigSolver {
         val chain = ancestryChain.drop(anchorIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
-        val lengths = (0 until points.lastIndex).map { index -> distance(points[index], points[index + 1]) }
+        // Imported joints retain immutable bind-pose world transforms. A previous
+        // handle drag may leave the live joint positions badly distorted, so using
+        // their current distances here would permanently bake the distortion into
+        // the next solve (and can reverse the apparent knee/elbow proportions).
+        // Restore each segment's authored length from bind pose when both endpoints
+        // provide valid bind transforms; manually-authored joints keep live lengths.
+        val lengths = (0 until points.lastIndex).map { index ->
+            val bindStart = bindWorldPosition(chain[index])
+            val bindEnd = bindWorldPosition(chain[index + 1])
+            if (bindStart != null && bindEnd != null) {
+                distance(bindStart, bindEnd)
+            } else {
+                distance(points[index], points[index + 1])
+            }
+        }
         if (lengths.any { !it.isFinite() || it <= 1e-6f }) return null
         val root = points.first()
         val totalLength = lengths.sum()
@@ -186,11 +200,16 @@ object ManualRigSolver {
         // helpers. The anatomical hinge is normally the joint bounded by the two
         // longest adjacent limb segments. Maximize the shorter adjacent length so
         // short ankle/foot/toe links cannot steal the knee slot.
+        // Classify the hinge from immutable imported bind-pose positions when
+        // available. Current animated positions can be badly distorted by an
+        // earlier handle drag; using them here can make an ankle/foot helper look
+        // like the knee on the next drag. Manually-authored rigs without bind
+        // matrices continue to use their authored current positions.
         return interior.maxByOrNull { index ->
-            minOf(
-                distance(chain[index - 1].position, chain[index].position),
-                distance(chain[index].position, chain[index + 1].position)
-            )
+            val previous = bindWorldPosition(chain[index - 1]) ?: chain[index - 1].position
+            val candidate = bindWorldPosition(chain[index]) ?: chain[index].position
+            val next = bindWorldPosition(chain[index + 1]) ?: chain[index + 1].position
+            minOf(distance(previous, candidate), distance(candidate, next))
         } ?: chain.lastIndex - 1
     }
 
