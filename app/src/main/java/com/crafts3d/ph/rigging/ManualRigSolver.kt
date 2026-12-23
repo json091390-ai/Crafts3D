@@ -76,7 +76,29 @@ object ManualRigSolver {
             lockedAnchorIndex >= 0 -> lockedAnchorIndex
             else -> 0
         }
-        val chain = ancestryChain.drop(anchorIndex)
+        // A foot/hand handle must not solve the whole pelvis-to-extremity
+        // ancestry as one FABRIK chain. Imported rigs can contain one or more
+        // intermediate hip/pelvis connector bones before the actual upper-leg
+        // joint. Those proximal connector joints are structural attachments:
+        // keep them at their authored pose even when they are unlocked. Start
+        // the limb solve at the joint immediately before the anatomical hinge
+        // (thigh/upper-arm root). Any explicit lock farther down the ancestry
+        // still wins and becomes the fixed solve anchor.
+        val candidateChain = ancestryChain.drop(anchorIndex)
+        if (candidateChain.size < 2) return null
+        val candidateBendIndex = if (candidateChain.size >= 3) {
+            findBendJointIndex(candidateChain)
+        } else -1
+        val limbRootIndex = if (candidateBendIndex > 0 &&
+            hasAnatomicalHingeName(candidateChain[candidateBendIndex])
+        ) {
+            anchorIndex + candidateBendIndex - 1
+        } else {
+            anchorIndex
+        }
+        val solveStartIndex = maxOf(anchorIndex, limbRootIndex,
+            lockedAnchorIndex.takeIf { it > anchorIndex } ?: anchorIndex)
+        val chain = ancestryChain.drop(solveStartIndex)
         if (chain.size < 2) return null
         val points = chain.map { it.position }.toMutableList()
         // Imported joints retain immutable bind-pose world transforms. A previous
@@ -153,6 +175,8 @@ object ManualRigSolver {
             // nearest torso/branch anchor's immutable bind orientation instead.
             // Both legs therefore share the character-facing axis, while an existing
             // non-straight bind pose still supplies its own per-limb bend direction.
+            // Keep the character-facing reference tied to the original
+            // torso/branch anchor, not the newly pinned thigh/upper-arm root.
             val branchAnchor = ancestryChain.getOrNull(anchorIndex - 1)
             val forwardReferenceMatrix = branchAnchor?.bindWorldMatrix
                 ?.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
@@ -223,6 +247,15 @@ object ManualRigSolver {
             val next = bindWorldPosition(chain[index + 1]) ?: chain[index + 1].position
             minOf(distance(previous, candidate), distance(candidate, next))
         } ?: chain.lastIndex - 1
+    }
+
+    /** True only for explicit anatomical hinge names; helper/connector bones are not hinges. */
+    private fun hasAnatomicalHingeName(joint: RigJoint): Boolean {
+        val name = joint.name.lowercase().filter { it.isLetterOrDigit() }
+        return name.contains("knee") || name.contains("calf") || name.contains("shin") ||
+            name.contains("lowerleg") || name == "leg" || name.endsWith("leg") &&
+            !name.contains("upperleg") && !name.contains("upleg") ||
+            name.contains("elbow") || name.contains("forearm") || name.contains("lowerarm")
     }
 
     /** Extracts the translation of an imported bind-pose world matrix. */
