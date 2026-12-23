@@ -977,7 +977,7 @@ class ManualRigSolverTest {
                 it.name == "Hip Connector A" || it.name == "Hip Connector B"
             }.associate { it.id to it.position }
             val kneeBefore = rig.joints.single { it.name == "Left Knee" }
-            val thighBefore = rig.joints.single { it.name == "Left UpLeg" }.position
+            val thighBefore = rig.joints.single { it.name == "Left UpLeg" }
             val foot = rig.joints.single { it.name == "Left Foot" }
             val target = Vector3(0.28f, -0.48f, 0.18f)
 
@@ -994,15 +994,20 @@ class ManualRigSolverTest {
             val kneeAfter = solved.joints.single { it.id == kneeBefore.id }
             assertEquals(kneeBefore.bindWorldMatrix, kneeAfter.bindWorldMatrix)
             assertEquals(kneeBefore.bindPoseMatrix, kneeAfter.bindPoseMatrix)
+            assertEquals("thigh is the fixed proximal anchor", thighBefore.position,
+                solved.joints.single { it.id == thighBefore.id }.position)
+            assertEquals("thigh orientation must not inherit foot-handle rotation",
+                thighBefore.rotation.toList(), solved.joints.single { it.id == thighBefore.id }.rotation.toList())
             assertTrue("foot should respond to its handle", distance(
                 foot.position, solved.joints.single { it.id == foot.id }.position
             ) > 0.0001f)
             val thigh = solved.joints.single { it.name == "Left UpLeg" }.position
-            assertTrue(
-                "thigh must remain movable while proximal connectors are pinned",
-                distance(thighBefore, thigh) > 0.0001f
-            )
             val ankle = solved.joints.single { it.name == "Left Ankle" }.position
+            assertEquals("thigh-to-knee segment length must remain unchanged",
+                distance(thighBefore.position, kneeBefore.position), distance(thigh, kneeAfter.position), 0.0002f)
+            assertEquals("knee-to-ankle segment length must remain unchanged",
+                distance(kneeBefore.position, rig.joints.single { it.name == "Left Ankle" }.position),
+                distance(kneeAfter.position, ankle), 0.0002f)
             val midpoint = Vector3(
                 (thigh.x + ankle.x) * 0.5f,
                 (thigh.y + ankle.y) * 0.5f,
