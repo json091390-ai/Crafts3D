@@ -69,39 +69,37 @@ object ManualRigSolver {
         val importedLockedBranch = branchingAnchorIndex >= 0 &&
             lockedAnchorIndex == branchingAnchorIndex &&
             branchingJoint?.bindWorldMatrix?.size == 16
-        val anchorIndex = when {
+        // Select the structural branch anchor independently of locks on the
+        // proximal connector bones. Those connectors are pinned by the limb
+        // topology during this solve whether their editor Lock toggle is on
+        // or off; allowing the toggle to change the chain root caused the
+        // thigh/knee result to differ between the two states.
+        val baseAnchorIndex = when {
             importedLockedBranch -> branchingAnchorIndex + 1
-            lockedAnchorIndex > branchingAnchorIndex -> lockedAnchorIndex
             branchingAnchorIndex >= 0 -> branchingAnchorIndex
-            lockedAnchorIndex >= 0 -> lockedAnchorIndex
             else -> 0
         }
-        // A foot/hand handle must not solve the whole pelvis-to-extremity
-        // ancestry as one FABRIK chain. Imported rigs can contain one or more
-        // intermediate hip/pelvis connector bones before the actual upper-leg
-        // joint. Those proximal connector joints are structural attachments:
-        // keep them at their authored pose even when they are unlocked. Start
-        // the limb solve at the joint immediately before the anatomical hinge
-        // (thigh/upper-arm root). Any explicit lock farther down the ancestry
-        // still wins and becomes the fixed solve anchor.
-        val candidateChain = ancestryChain.drop(anchorIndex)
+        val candidateChain = ancestryChain.drop(baseAnchorIndex)
         if (candidateChain.size < 2) return null
         val candidateBendIndex = if (candidateChain.size >= 3) {
             findBendJointIndex(candidateChain)
         } else -1
-        val importedBranchingLimb = branchingAnchorIndex >= 0 &&
-            candidateChain.any { it.bindWorldMatrix.size == 16 }
-        val limbRootIndex = if (candidateBendIndex > 0 &&
-            (hasAnatomicalHingeName(candidateChain[candidateBendIndex]) || importedBranchingLimb)
+        val hasImportedBindPose = candidateChain.any { it.bindWorldMatrix.size == 16 }
+        // Keep the structural connector chain fixed, but begin solving at the
+        // joint immediately before the thigh/upper-arm segment. This leaves
+        // the limb root movable (instead of accidentally pinning the thigh).
+        // A deeper explicitly locked joint still becomes the fixed anchor.
+        val structuralAnchorIndex = if (candidateBendIndex > 1 &&
+            (hasAnatomicalHingeName(candidateChain[candidateBendIndex]) || hasImportedBindPose)
         ) {
-            anchorIndex + candidateBendIndex - 1
+            baseAnchorIndex + candidateBendIndex - 2
         } else {
-            anchorIndex
+            baseAnchorIndex
         }
         val solveStartIndex = maxOf(
-            anchorIndex,
-            limbRootIndex,
-            lockedAnchorIndex.takeIf { it >= limbRootIndex } ?: limbRootIndex
+            baseAnchorIndex,
+            structuralAnchorIndex,
+            lockedAnchorIndex.takeIf { it >= structuralAnchorIndex } ?: structuralAnchorIndex
         )
         val chain = ancestryChain.drop(solveStartIndex)
         if (chain.size < 2) return null
@@ -182,7 +180,7 @@ object ManualRigSolver {
             // non-straight bind pose still supplies its own per-limb bend direction.
             // Keep the character-facing reference tied to the original
             // torso/branch anchor, not the newly pinned thigh/upper-arm root.
-            val branchAnchor = ancestryChain.getOrNull(anchorIndex - 1)
+            val branchAnchor = ancestryChain.getOrNull(baseAnchorIndex - 1)
             val forwardReferenceMatrix = branchAnchor?.bindWorldMatrix
                 ?.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
                 ?: chain.first().bindWorldMatrix.takeIf { it.size == 16 && it.all { value -> value.isFinite() } }
