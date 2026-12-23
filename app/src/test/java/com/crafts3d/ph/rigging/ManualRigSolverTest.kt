@@ -977,6 +977,7 @@ class ManualRigSolverTest {
                 it.name == "Hip Connector A" || it.name == "Hip Connector B"
             }.associate { it.id to it.position }
             val kneeBefore = rig.joints.single { it.name == "Left Knee" }
+            val thighBefore = rig.joints.single { it.name == "Left UpLeg" }.position
             val foot = rig.joints.single { it.name == "Left Foot" }
             val target = Vector3(0.28f, -0.48f, 0.18f)
 
@@ -997,6 +998,10 @@ class ManualRigSolverTest {
                 foot.position, solved.joints.single { it.id == foot.id }.position
             ) > 0.0001f)
             val thigh = solved.joints.single { it.name == "Left UpLeg" }.position
+            assertTrue(
+                "thigh must remain movable while proximal connectors are pinned",
+                distance(thighBefore, thigh) > 0.0001f
+            )
             val ankle = solved.joints.single { it.name == "Left Ankle" }.position
             val midpoint = Vector3(
                 (thigh.x + ankle.x) * 0.5f,
