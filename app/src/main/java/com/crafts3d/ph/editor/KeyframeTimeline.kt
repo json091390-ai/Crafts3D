@@ -144,7 +144,9 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         val frame = selectedKeyframe ?: return false
         // Imported source diamonds and editable local overrides share one visible
         // frame marker; the owner callback deletes the corresponding source data.
-        val removed = keyframes.remove(frame) || importedKeyframes.remove(frame)
+        val removedLocal = keyframes.remove(frame)
+        val removedImported = importedKeyframes.remove(frame)
+        val removed = removedLocal || removedImported
         selectedKeyframe = null
         refreshVisuals()
         return removed
