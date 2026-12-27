@@ -1097,6 +1097,27 @@ class FullscreenEditor(
         refreshSelectionState()
     }
 
+    /** Populate the State ruler from the source clip's actual glTF sampler input times. */
+    private fun refreshImportedAnimationKeyframeMarkers() {
+        if (!::animationPanel.isInitialized) return
+        val rigOwner = scene.allObjects().firstOrNull {
+            !it.importedRigAssetId.isNullOrBlank() && !it.importedRigDataJson.isNullOrBlank()
+        }
+        val metadata = rigOwner?.importedRigDataJson
+        if (metadata.isNullOrBlank()) {
+            animationPanel.setImportedAnimationKeyframes(emptyList())
+            return
+        }
+        val frames = runCatching {
+            com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.keyframeFrames(
+                rigDataJson = metadata,
+                animationIndex = 0,
+                framesPerSecond = 30
+            )
+        }.getOrDefault(emptyList())
+        animationPanel.setImportedAnimationKeyframes(frames)
+    }
+
     /** Preview the first embedded glTF animation through the existing Animation System playhead. */
     private fun applyImportedGltfAnimation(frame: Int) {
         val baseRig = manualRigSession.snapshot() ?: return
@@ -1470,6 +1491,7 @@ class FullscreenEditor(
             if (::manualRigControls.isInitialized) manualRigControls.visibility = View.VISIBLE
             refreshManualRigTransformInspector(activeRig)
         }
+        refreshImportedAnimationKeyframeMarkers()
         refreshSelectionState()
         if (::sceneTree.isInitialized) sceneTree.refresh()
         glView.requestRender()
