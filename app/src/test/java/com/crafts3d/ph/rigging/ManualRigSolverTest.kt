@@ -900,4 +900,43 @@ class ManualRigSolverTest {
     }
 
 
+
+    @Test
+    fun movingOneIkHandleKeepsRootAndUnrelatedBranchAnchoredAcrossSessionSolve() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Spine")!!
+        val spine = base.joints.single { it.name == "Spine" }
+        val chestRig = base.appendJointTo(spine.id, Vector3(0f, 2f, 0f), "Chest")!!
+        val chest = chestRig.joints.single { it.name == "Chest" }
+        val leftRig = chestRig.appendJointTo(chest.id, Vector3(-1f, 2f, 0f), "LeftShoulder")!!
+        val left = leftRig.joints.single { it.name == "LeftShoulder" }
+        val rightRig = leftRig.appendJointTo(chest.id, Vector3(1f, 2f, 0f), "RightShoulder")!!
+        val right = rightRig.joints.single { it.name == "RightShoulder" }
+        val elbowRig = rightRig.appendJointTo(right.id, Vector3(2f, 2f, 0f), "Elbow")!!
+        val elbow = elbowRig.joints.single { it.name == "Elbow" }
+        val wristRig = elbowRig.appendJointTo(elbow.id, Vector3(3f, 2f, 0f), "Wrist")!!
+        val wrist = wristRig.joints.single { it.name == "Wrist" }
+        val handleRig = wristRig.createIkHandle(wrist.position)!!
+        val handle = handleRig.ikHandles.single()
+        val session = ManualRigSession()
+        assertTrue(session.setRig(handleRig))
+        val before = handleRig.joints.associate { it.id to it.position }
+
+        assertTrue(session.moveIkHandle(handle.id, Vector3(2.6f, 2.7f, 0f)))
+        val targetPose = session.snapshot()!!
+        // Moving the independent target is not itself allowed to translate any joint.
+        assertEquals(before, targetPose.joints.associate { it.id to it.position })
+
+        val solved = ManualRigSolver.solve(targetPose, handle.id)
+        assertNotNull(solved)
+        assertTrue(session.setRig(solved!!.rig))
+        val after = session.snapshot()!!
+        assertEquals(before.getValue(handleRig.rootJoint!!.id), after.rootJoint!!.position)
+        assertEquals(before.getValue(spine.id), after.joints.single { it.id == spine.id }.position)
+        assertEquals(before.getValue(chest.id), after.joints.single { it.id == chest.id }.position)
+        assertEquals(before.getValue(left.id), after.joints.single { it.id == left.id }.position)
+        assertTrue(distance(before.getValue(right.id), after.joints.single { it.id == right.id }.position) > 0.0001f)
+        assertTrue(distance(before.getValue(elbow.id), after.joints.single { it.id == elbow.id }.position) > 0.0001f)
+        assertTrue(after.isValid())
+    }
 }
