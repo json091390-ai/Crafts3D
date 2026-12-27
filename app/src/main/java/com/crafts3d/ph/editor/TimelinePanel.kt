@@ -33,6 +33,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var stateCount = 0
     private var activeTimeline: KeyframeTimeline? = null
     private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
+    private var importedAnimationKeyframes: List<Int> = emptyList()
     private val stateContainer = LinearLayout(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
@@ -77,6 +78,17 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             onFrameChanged?.invoke(target.stateId, target.getCurrentFrame())
         }
         stateContainer.requestLayout()
+    }
+
+    /** Applies imported glTF source diamonds to every current and future State without creating editable engine tracks. */
+    fun setImportedAnimationKeyframes(frames: Collection<Int>) {
+        importedAnimationKeyframes = frames.filter { it >= 0 }.distinct().sorted()
+        timelinesByState.values.forEach { timeline ->
+            timeline.replaceImportedKeyframes(importedAnimationKeyframes)
+            onFrameRangeChanged?.invoke(
+                timeline.stateId, timeline.getStartFrame(), timeline.getEndFrame()
+            )
+        }
     }
 
     /** Changes the active playhead and routes the frame through the normal scene-update callback. */
@@ -282,6 +294,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
                 setEndFrame(snapshot.frameRange.end)
                 replaceKeyframes(snapshot.tracks.flatMap { track -> track.keyframes.map { it.frame } })
             }
+            replaceImportedKeyframes(importedAnimationKeyframes)
             onFrameChanged = { state, frame -> this@TimelinePanel.onFrameChanged?.invoke(state, frame) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
