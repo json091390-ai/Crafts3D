@@ -331,6 +331,14 @@ object ManualRigVisuals {
     const val SELECTED_JOINT_COLOR: Int = 0xFFF59E0B.toInt()
     const val ROOT_LOCKED_COLOR: Int = 0xFFEF4444.toInt()
     const val LOCKED_JOINT_COLOR: Int = 0xFFFF5722.toInt()
+
+    /** The lock indicator must reflect the live lock flag, including for root/WIP bones. */
+    fun jointColor(role: RigJointRole, locked: Boolean, selected: Boolean): Int = when {
+        locked && role == RigJointRole.ROOT -> ROOT_LOCKED_COLOR
+        locked -> LOCKED_JOINT_COLOR
+        selected -> SELECTED_JOINT_COLOR
+        else -> JOINT_COLOR
+    }
 }
 
 object ManualRigValidator {
