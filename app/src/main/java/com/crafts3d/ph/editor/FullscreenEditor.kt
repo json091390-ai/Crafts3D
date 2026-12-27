@@ -966,9 +966,31 @@ class FullscreenEditor(
                                 stateId, frame, rig, selectedJoint.id
                             )
                         } else {
-                            // An IK drag can move several ancestors/descendants in one solve.
-                            // Key every joint so Rewind restores the complete skeleton pose.
-                            rig.joints.forEach { joint ->
+                            // The user chooses the State first, then the selected IK/Bone
+                            // control determines which connected limb pose is keyed there.
+                            // Capture its actual ancestry path plus descendants of the selected
+                            // joint (e.g. hand/finger helpers), never unrelated rig branches.
+                            val selectedChainIds = linkedSetOf<String>()
+                            val jointsById = rig.joints.associateBy { it.id }
+                            var chainJoint = selectedJoint
+                            val visitedChainIds = mutableSetOf<String>()
+                            while (chainJoint != null && visitedChainIds.add(chainJoint.id)) {
+                                if (!chainJoint.locked) selectedChainIds += chainJoint.id
+                                chainJoint = chainJoint.parentJointId?.let(jointsById::get)
+                            }
+                            val selectedDescendantIds = linkedSetOf<String>()
+                            val pendingDescendants = ArrayDeque<String>()
+                            pendingDescendants.add(selectedJoint.id)
+                            while (pendingDescendants.isNotEmpty()) {
+                                val parentId = pendingDescendants.removeFirst()
+                                rig.joints.asSequence()
+                                    .filter { it.parentJointId == parentId && selectedDescendantIds.add(it.id) }
+                                    .forEach { pendingDescendants.addLast(it.id) }
+                            }
+                            (selectedChainIds + selectedDescendantIds.filter { id ->
+                                jointsById[id]?.locked != true
+                            }).forEach { jointId ->
+                                val joint = jointsById[jointId] ?: return@forEach
                                 val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
                                     rig.id, joint.id
                                 ) ?: return@forEach
