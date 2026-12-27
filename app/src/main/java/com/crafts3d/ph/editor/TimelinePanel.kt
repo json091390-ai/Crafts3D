@@ -44,6 +44,7 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
     var onAddKeyframeRequested: ((String, Int, Int, Int) -> Boolean)? = null
     var onDeleteKeyframeRequested: ((String, Int) -> Boolean)? = null
+    var onDeleteStateRequested: ((String) -> Boolean)? = null
     var onFrameChanged: ((String, Int) -> Unit)? = null
     var onFrameRangeChanged: ((String, Int, Int) -> Unit)? = null
 
@@ -266,7 +267,23 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         }
         val selectedFrame = timeline.getSelectedKeyframe()
         if (selectedFrame == null) {
-            Toast.makeText(context, "Tap a pink diamond keyframe first.", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(context)
+                .setTitle("Delete State " + timeline.stateId + "?")
+                .setMessage("This removes this State and all of its timeline keyframes. Other States will remain unchanged.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ ->
+                    val removed = onDeleteStateRequested?.invoke(timeline.stateId) ?: false
+                    if (removed) {
+                        val item = timeline.parent as? View
+                        if (item != null) stateContainer.removeView(item)
+                        timelinesByState.remove(timeline.stateId)
+                        activeTimeline = timelinesByState.values.firstOrNull()
+                        activeTimeline?.let { next -> onFrameChanged?.invoke(next.stateId, next.getCurrentFrame()) }
+                        stateContainer.requestLayout()
+                        Toast.makeText(context, "State " + timeline.stateId + " deleted.", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(context, "State could not be deleted.", Toast.LENGTH_SHORT).show()
+                }
+                .show()
             return
         }
         val accepted = onDeleteKeyframeRequested?.invoke(timeline.stateId, selectedFrame) ?: true
