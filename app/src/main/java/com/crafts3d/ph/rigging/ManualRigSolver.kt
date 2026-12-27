@@ -418,8 +418,15 @@ object ManualRigSolver {
         // Propagate a chain joint's rigid rotation through its movable side branches.
         // A locked joint is a hard boundary: it and all descendants remain untouched.
         val updatedJoints = rig.joints.map { joint ->
-            val solvedPosition = solvedPositions[joint.id]
-            if (solvedPosition != null) {
+            // A locked joint is an absolute world-space anchor, even if a future
+            // chain-selection change accidentally includes it in solvedPositions.
+            // Keep the complete joint record intact (pose and imported bind matrices);
+            // the skinning evaluator will therefore continue using the same bind data.
+            if (joint.locked) {
+                joint
+            } else {
+                val solvedPosition = solvedPositions[joint.id]
+                if (solvedPosition != null) {
                 val index = chainIndexById[joint.id]
                 val delta = index?.let(rotationDeltaByChainIndex::get)
                 val rotation = if (delta != null && !joint.locked) {
@@ -465,6 +472,7 @@ object ManualRigSolver {
                         )
                     }
                 }
+            }
             }
         }
         return rig.copy(joints = updatedJoints).takeIf { it.isValid() }
