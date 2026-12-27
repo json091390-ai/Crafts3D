@@ -5,6 +5,7 @@ on:
   pull_request:
     branches:
       - main
+      - baseline/build221-original
       - feature/camera-independent-fpv-mode
     types: [opened, synchronize, reopened, ready_for_review]
   push:
