@@ -358,15 +358,17 @@ object ManualRigSolver {
         // A locked joint is a hard boundary: it and all descendants remain untouched.
         val updatedJoints = rig.joints.map { joint ->
             val solvedPosition = solvedPositions[joint.id]
-            if (solvedPosition != null) {
+            // A lock is a hard pose boundary, including when the locked joint is
+            // the first element of the solved suffix. Return the complete original
+            // record so position, rotation, scale, bind matrices and hierarchy data
+            // cannot be rewritten by the solver.
+            if (joint.locked) {
+                joint
+            } else if (solvedPosition != null) {
                 val index = chainIndexById[joint.id]
                 val delta = index?.let(rotationDeltaByChainIndex::get)
-                val rotation = if (delta != null && !joint.locked) {
-                    applyWorldRotation(joint.rotation, delta)
-                } else joint.rotation
+                val rotation = if (delta != null) applyWorldRotation(joint.rotation, delta) else joint.rotation
                 joint.copy(position = solvedPosition, rotation = rotation)
-            } else if (joint.locked) {
-                joint
             } else {
                 var ancestor = joint.parentJointId?.let(originalById::get)
                 var nearestChainIndex: Int? = null
