@@ -916,7 +916,7 @@ class ManualRigSolverTest {
         val elbow = elbowRig.joints.single { it.name == "Elbow" }
         val wristRig = elbowRig.appendJointTo(elbow.id, Vector3(3f, 2f, 0f), "Wrist")!!
         val wrist = wristRig.joints.single { it.name == "Wrist" }
-        val handleRig = wristRig.createIkHandle(wrist.position)!!
+        val handleRig = wristRig.createIkHandleForJoint(wrist.id, wrist.position)!!
         val handle = handleRig.ikHandles.single()
         val session = ManualRigSession()
         assertTrue(session.setRig(handleRig))
