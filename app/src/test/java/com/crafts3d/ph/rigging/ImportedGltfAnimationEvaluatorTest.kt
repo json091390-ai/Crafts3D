@@ -58,5 +58,28 @@ class ImportedGltfAnimationEvaluatorTest {
 
         assertEquals(1f, pose.rig.joints.single().position.x, 0.0001f)
         assertEquals(0f, pose.rig.joints.single().position.y, 0.0001f)
+
+        // Deleting an imported diamond must rewrite the embedded glTF sampler,
+        // not merely hide the marker in the timeline.
+        val editedSource = ImportedGltfAnimationEvaluator.deleteKeyframesAtFrame(
+            rigDataJson = rigData,
+            animationIndex = 0,
+            frame = 30,
+            framesPerSecond = 30
+        )
+        org.junit.Assert.assertNotNull(editedSource)
+        assertEquals(
+            listOf(0),
+            ImportedGltfAnimationEvaluator.keyframeFrames(editedSource!!, 0, 30)
+        )
+        val afterDelete = ImportedGltfAnimationEvaluator.evaluate(
+            rigDataJson = editedSource,
+            structure = ImportedGltfRigDecoder.decode(editedSource),
+            animationIndex = 0,
+            timeSeconds = 1f,
+            baseRig = baseRig,
+            assetId = assetId
+        )
+        assertEquals(0f, afterDelete.rig.joints.single().position.x, 0.0001f)
     }
 }
