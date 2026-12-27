@@ -5,6 +5,7 @@ on:
   pull_request:
     branches:
       - main
+      - baseline/build221-original
       - feature/camera-independent-fpv-mode
     types: [opened, synchronize, reopened, ready_for_review]
   push:
@@ -38,5 +39,22 @@ jobs:
 
       - name: Run JVM unit tests and compile app sources
         run: |
+          set -uo pipefail
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace testDebugUnitTest
+          max_attempts=3
+          for attempt in $(seq 1 "$max_attempts"); do
+            log_file="$RUNNER_TEMP/gradle-unit-tests-$attempt.log"
+            echo "Gradle unit-test attempt $attempt/$max_attempts"
+            if ./gradlew --no-daemon --stacktrace testDebugUnitTest 2>&1 | tee "$log_file"; then
+              echo "Gradle unit tests passed."
+              exit 0
+            fi
+            if grep -Eiq 'HTTP 429|status code 429|Too Many Requests|status code 5(02|03|04)|timed out|Read timed out|Connection reset' "$log_file" && [ "$attempt" -lt "$max_attempts" ]; then
+              delay=$((attempt * 30))
+              echo "Transient dependency/network error; retrying in ${delay}s..."
+              sleep "$delay"
+              continue
+            fi
+            echo "Gradle unit tests failed for a non-retryable error, or retries were exhausted."
+            exit 1
+          done

@@ -7,10 +7,12 @@ on:
       - "audit/**"
       - "feature/**"
       - "fix/**"
+      - "feat/**"
       - "perf/**"
   pull_request:
     branches:
       - baseline/build114
+      - baseline/build221-original
       - feature/crafts3d-functional-ik-rigging
       - "perf/**"
     types: [opened, synchronize, reopened, ready_for_review]
