@@ -86,6 +86,11 @@ class AnimationPanel(
         playbackTimelinePanel.restoreStates(snapshots, activeStateId, activeFrame)
     }
 
+    /** Updates read-only imported animation markers across the State timeline panel. */
+    fun setImportedAnimationKeyframes(frames: Collection<Int>) {
+        playbackTimelinePanel.setImportedAnimationKeyframes(frames)
+    }
+
     /** Stops the timer and leaves the playhead on its current frame. */
     fun stopPlayback() {
         isPlaying = false
