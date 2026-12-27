@@ -354,20 +354,26 @@ object ManualRigSolver {
             }
         }
 
-        // Propagate a chain joint's rigid rotation through its movable side branches.
-        // A locked joint is a hard boundary: it and all descendants remain untouched.
+        // Locks are immutable world-pose boundaries, including when a locked
+        // joint is the first element of the solved suffix after one or more
+        // consecutive locks. Return the complete record unchanged so imported
+        // bind matrices, local pose data, scale, and hierarchy identity survive.
+        // The solver starts the movable suffix at the last locked ancestor, so
+        // descendants solve relative to that fixed socket without moving any
+        // preceding locked parent/child bones.
         val updatedJoints = rig.joints.map { joint ->
-            val solvedPosition = solvedPositions[joint.id]
-            if (solvedPosition != null) {
-                val index = chainIndexById[joint.id]
-                val delta = index?.let(rotationDeltaByChainIndex::get)
-                val rotation = if (delta != null && !joint.locked) {
-                    applyWorldRotation(joint.rotation, delta)
-                } else joint.rotation
-                joint.copy(position = solvedPosition, rotation = rotation)
-            } else if (joint.locked) {
+            if (joint.locked) {
                 joint
             } else {
+                val solvedPosition = solvedPositions[joint.id]
+                if (solvedPosition != null) {
+                    val index = chainIndexById[joint.id]
+                    val delta = index?.let(rotationDeltaByChainIndex::get)
+                    val rotation = if (delta != null) {
+                        applyWorldRotation(joint.rotation, delta)
+                    } else joint.rotation
+                    joint.copy(position = solvedPosition, rotation = rotation)
+                } else {
                 var ancestor = joint.parentJointId?.let(originalById::get)
                 var nearestChainIndex: Int? = null
                 var blockedByLockedAncestor = false
@@ -396,6 +402,7 @@ object ManualRigSolver {
                         val translation = subtract(solvedPivot, restPivot)
                         joint.copy(position = add(joint.position, translation))
                     }
+                }
                 }
             }
         }
