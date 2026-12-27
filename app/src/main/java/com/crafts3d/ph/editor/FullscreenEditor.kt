@@ -936,6 +936,7 @@ class FullscreenEditor(
             onDeleteKeyframe = { stateId, frame ->
                 animationEngine.deleteKeyframesAtFrame(stateId, frame)
             },
+            onDeleteState = { stateId -> animationEngine.removeState(stateId) },
             onFrameChanged = { stateId, frame ->
                 val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
                 val activeRig = manualRigSession.snapshot()
