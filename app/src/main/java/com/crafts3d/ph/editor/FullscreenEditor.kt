@@ -455,6 +455,7 @@ class FullscreenEditor(
                                 rigTouchCaptured = selected
                                 if (selected) {
                                     renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                    refreshAnimatedRigOverlayForActiveFrame()
                                     val liveRigForHandle = manualRigSession.snapshot()
                                     refreshManualRigTransformInspector(liveRigForHandle)
                                     val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
@@ -1120,6 +1121,66 @@ class FullscreenEditor(
         }.getOrNull() ?: return
         renderer.setImportedGltfStructureOverride(assetId, pose.structure)
         renderer.setManualRigOverlay(pose.rig, manualRigSession.selectedId())
+        glView.requestRender()
+    }
+
+    /**
+     * Rebuild the viewport pose from the active timeline without changing the rig's
+     * stored bind/rest data. Selecting an IK/Bone control must not replace an imported
+     * animation pose with the session's original imported pose.
+     */
+    private fun refreshAnimatedRigOverlayForActiveFrame() {
+        if (!::animationPanel.isInitialized) return
+        val timeline = animationPanel.activeTimelineSnapshot() ?: return
+        val baseRig = manualRigSession.snapshot() ?: return
+        val rigOwner = scene.allObjects().firstOrNull {
+            it.importedRigAssetId != null && it.importedRigDataJson != null
+        }
+        var displayRig = baseRig
+        val assetId = rigOwner?.importedRigAssetId
+        val metadata = rigOwner?.importedRigDataJson
+        if (!assetId.isNullOrBlank() && !metadata.isNullOrBlank()) {
+            val structure = runCatching {
+                importedAnimationStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
+            }.getOrNull()
+            if (structure != null && structure.animationNames.isNotEmpty()) {
+                val pose = runCatching {
+                    com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
+                        rigDataJson = metadata,
+                        structure = structure,
+                        animationIndex = 0,
+                        timeSeconds = timeline.currentFrame.coerceAtLeast(0) / 30f,
+                        baseRig = baseRig,
+                        assetId = assetId
+                    )
+                }.getOrNull()
+                if (pose != null) {
+                    renderer.setImportedGltfStructureOverride(assetId, pose.structure)
+                    displayRig = pose.rig
+                }
+            }
+        }
+
+        val animatedBones = animationEngine.snapshot(timeline.stateId)?.tracks.orEmpty()
+            .mapNotNull { track ->
+                val boneRef = com.crafts3d.ph.animation.BoneAnimationTrackId.decode(track.objectId)
+                    ?: return@mapNotNull null
+                if (boneRef.first != baseRig.id) return@mapNotNull null
+                val transform = animationEngine.evaluate(timeline.stateId, track.objectId, timeline.currentFrame)
+                    ?: return@mapNotNull null
+                boneRef.second to transform
+            }.toMap()
+        if (animatedBones.isNotEmpty()) {
+            displayRig = displayRig.copy(joints = displayRig.joints.map { joint ->
+                val transform = animatedBones[joint.id] ?: return@map
+                joint.copy(
+                    position = transform.position,
+                    rotation = transform.rotation,
+                    scale = transform.scale
+                )
+            })
+        }
+        renderer.setManualRigOverlay(displayRig, manualRigSession.selectedId())
         glView.requestRender()
     }
 
