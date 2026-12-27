@@ -219,14 +219,18 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             timeline.stateId, frame, timeline.getStartFrame(), timeline.getEndFrame()
         ) ?: true
         if (!accepted) {
-            Toast.makeText(context, "Select an unlocked 3D object before adding its keyframe.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                "Select an unlocked object or a bone in the active rig, and choose a frame without a keyframe for that track.",
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
-        if (timeline.addKeyframe()) {
-            Toast.makeText(context, "Keyframe added at frame " + frame, Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "Frame " + frame + " already has a keyframe.", Toast.LENGTH_SHORT).show()
-        }
+        // Timeline diamonds represent the union of all tracks. A frame may already
+        // have a marker for another object/bone while this selected bone receives
+        // its first keyframe there, so the marker's add result is not a track result.
+        timeline.addKeyframe()
+        Toast.makeText(context, "Keyframe recorded at frame " + frame, Toast.LENGTH_SHORT).show()
     }
 
     /** Deletes only the keyframe diamond selected in the active State. */
