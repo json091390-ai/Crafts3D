@@ -420,59 +420,52 @@ object ManualRigSolver {
         val updatedJoints = rig.joints.map { joint ->
             // A locked joint is an absolute world-space anchor, even if a future
             // chain-selection change accidentally includes it in solvedPositions.
-            // Keep the complete joint record intact (pose and imported bind matrices);
-            // the skinning evaluator will therefore continue using the same bind data.
+            // Keep the complete joint record intact (pose and imported bind matrices).
             if (joint.locked) {
                 joint
             } else {
                 val solvedPosition = solvedPositions[joint.id]
                 if (solvedPosition != null) {
-                val index = chainIndexById[joint.id]
-                val delta = index?.let(rotationDeltaByChainIndex::get)
-                val rotation = if (delta != null && !joint.locked) {
-                    applyWorldRotation(joint.rotation, delta)
-                } else joint.rotation
-                joint.copy(position = solvedPosition, rotation = rotation)
-            } else if (joint.locked) {
-                joint
-            } else {
-                var ancestor = joint.parentJointId?.let(originalById::get)
-                var nearestChainIndex: Int? = null
-                var blockedByLockedAncestor = false
-                val visited = mutableSetOf<String>()
-                while (ancestor != null && visited.add(ancestor.id)) {
-                    if (ancestor.locked) {
-                        blockedByLockedAncestor = true
-                        break
+                    val index = chainIndexById[joint.id]
+                    val delta = index?.let(rotationDeltaByChainIndex::get)
+                    val rotation = if (delta != null) {
+                        applyWorldRotation(joint.rotation, delta)
+                    } else joint.rotation
+                    joint.copy(position = solvedPosition, rotation = rotation)
+                } else {
+                    var ancestor = joint.parentJointId?.let(originalById::get)
+                    var nearestChainIndex: Int? = null
+                    var blockedByLockedAncestor = false
+                    val visited = mutableSetOf<String>()
+                    while (ancestor != null && visited.add(ancestor.id)) {
+                        if (ancestor.locked) {
+                            blockedByLockedAncestor = true
+                            break
+                        }
+                        nearestChainIndex = chainIndexById[ancestor.id]
+                        if (nearestChainIndex != null) break
+                        ancestor = ancestor.parentJointId?.let(originalById::get)
                     }
-                    nearestChainIndex = chainIndexById[ancestor.id]
-                    if (nearestChainIndex != null) break
-                    ancestor = ancestor.parentJointId?.let(originalById::get)
-                }
-                val index = nearestChainIndex
-                if (blockedByLockedAncestor || index == null) joint else {
-                    val restPivot = chain[index].position
-                    val solvedPivot = points[index]
-                    val translation = subtract(solvedPivot, restPivot)
-                    val delta = rotationDeltaByChainIndex[index]
-                    // Proximal/hinge side branches (for example shoulder, WIP,
-                    // clavicle or helper connectors) must follow their parent joint's
-                    // translation without inheriting the limb's bend rotation. Applying
-                    // the full distal rotation here can swing an unlocked connector
-                    // away from its authored hierarchy and visually dislocate it.
-                    // Only branches attached beyond the detected anatomical hinge
-                    // inherit the rigid segment rotation (e.g. fingers/toes).
-                    if (index <= hingeIndex || delta == null) {
-                        joint.copy(position = add(joint.position, translation))
-                    } else {
-                        val offset = subtract(joint.position, restPivot)
-                        joint.copy(
-                            position = add(solvedPivot, rotateVector(offset, delta)),
-                            rotation = applyWorldRotation(joint.rotation, delta)
-                        )
+                    val index = nearestChainIndex
+                    if (blockedByLockedAncestor || index == null) joint else {
+                        val restPivot = chain[index].position
+                        val solvedPivot = points[index]
+                        val translation = subtract(solvedPivot, restPivot)
+                        val delta = rotationDeltaByChainIndex[index]
+                        // Proximal/hinge side branches (for example shoulder, WIP,
+                        // clavicle or helper connectors) follow parent translation without
+                        // inheriting the limb bend rotation.
+                        if (index <= hingeIndex || delta == null) {
+                            joint.copy(position = add(joint.position, translation))
+                        } else {
+                            val offset = subtract(joint.position, restPivot)
+                            joint.copy(
+                                position = add(solvedPivot, rotateVector(offset, delta)),
+                                rotation = applyWorldRotation(joint.rotation, delta)
+                            )
+                        }
                     }
                 }
-            }
             }
         }
         return rig.copy(joints = updatedJoints).takeIf { it.isValid() }
