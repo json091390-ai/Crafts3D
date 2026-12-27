@@ -92,6 +92,10 @@ class AnimationPanel(
         playbackTimelinePanel.setImportedAnimationKeyframes(frames)
     }
 
+    /** True only for the State that owns the embedded imported glTF clip. */
+    fun isImportedAnimationState(stateId: String): Boolean =
+        playbackTimelinePanel.isImportedAnimationState(stateId)
+
     /** Stops the timer and leaves the playhead on its current frame. */
     fun stopPlayback() {
         isPlaying = false
