@@ -125,6 +125,8 @@ class FullscreenEditor(
     private var manualRigJointWorldPositions: Map<String, com.crafts3d.ph.scene.Vector3> = emptyMap()
     /** Bone Handle IK changes joint direction, but must not rotate attached Scene Objects. */
     private var suppressManualRigBoneChildRotation = false
+    /** IK skinning owns the deforming character mesh; do not also transform bone-attached scene objects. */
+    private var suppressManualRigBoneChildObjectSync = false
 
     private fun moveBoneHandlePreservingChildOrientation(
         handleId: String,
@@ -149,6 +151,7 @@ class FullscreenEditor(
         position: com.crafts3d.ph.scene.Vector3
     ): ManualRig? {
         suppressManualRigBoneChildRotation = true
+        suppressManualRigBoneChildObjectSync = true
         return try {
             if (!manualRigSession.moveIkHandle(handleId, position)) return null
             val targetRig = manualRigSession.snapshot() ?: return null
@@ -156,6 +159,7 @@ class FullscreenEditor(
             if (!manualRigSession.setRig(solved)) return null
             manualRigSession.snapshot()
         } finally {
+            suppressManualRigBoneChildObjectSync = false
             suppressManualRigBoneChildRotation = false
         }
     }
@@ -5009,6 +5013,14 @@ class FullscreenEditor(
     private fun syncManualRigBoneChildObjects(rig: ManualRig?) {
         if (rig == null) {
             manualRigJointWorldPositions = emptyMap()
+            return
+        }
+        // Imported/manual skinning already deforms the character mesh from the solved
+        // joint pose. Moving Scene Tree attachments again from every solved joint delta
+        // double-applies the IK motion and can translate the whole character when only
+        // one IK target is dragged. Advance the snapshot without applying attachment deltas.
+        if (suppressManualRigBoneChildObjectSync) {
+            manualRigJointWorldPositions = rig.joints.associate { it.id to it.position }
             return
         }
         val previous = manualRigJointWorldPositions
