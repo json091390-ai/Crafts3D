@@ -1027,4 +1027,68 @@ class ManualRigSolverTest {
         assertEquals(unlockedKnee.z, lockedKnee.z, 0.0001f)
     }
 
+    
+    @Test
+    fun unlockedProximalWipBranchFollowsHingeTranslationWithoutInheritingLimbBendRotation() {
+        fun bindMatrix(position: Vector3): List<Float> = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            position.x, position.y, position.z, 1f
+        )
+
+        var rig = ManualRig.create(Vector3(0f, 2f, 0f), "Root")!!
+        rig = rig.appendJoint(Vector3(0f, 2.2f, 0f), "Torso")!!
+        val torso = rig.joints.single { it.name == "Torso" }
+        rig = rig.appendJointTo(torso.id, Vector3(-0.3f, 1.8f, 0f), "Pelvis Branch")!!
+        rig = rig.appendJointTo(torso.id, Vector3(0.3f, 2f, 0f), "Shoulder")!!
+        val shoulder = rig.joints.single { it.name == "Shoulder" }
+        rig = rig.appendJointTo(shoulder.id, Vector3(0.5f, 1.7f, 0f), "UpperArm")!!
+        val upperArm = rig.joints.single { it.name == "UpperArm" }
+        rig = rig.appendJointTo(upperArm.id, Vector3(0.8f, 1.2f, 0.15f), "Elbow")!!
+        val elbow = rig.joints.single { it.name == "Elbow" }
+        rig = rig.appendJointTo(elbow.id, Vector3(1f, 0.7f, 0f), "Forearm")!!
+        val forearm = rig.joints.single { it.name == "Forearm" }
+        rig = rig.appendJointTo(forearm.id, Vector3(1.1f, 0.3f, 0f), "Wrist")!!
+        val wrist = rig.joints.single { it.name == "Wrist" }
+        rig = rig.appendJointTo(elbow.id, Vector3(0.55f, 1.35f, 0.2f), "WIP Connector")!!
+        val wip = rig.joints.single { it.name == "WIP Connector" }
+        val bindPositions = rig.joints.associate { it.id to it.position }
+        rig = rig.copy(joints = rig.joints.map { joint ->
+            joint.copy(
+                bindWorldMatrix = bindMatrix(bindPositions.getValue(joint.id)),
+                bindPoseMatrix = bindMatrix(bindPositions.getValue(joint.id))
+            )
+        })
+
+        val before = rig.joints.single { it.id == wip.id }
+        val elbowBefore = rig.joints.single { it.id == elbow.id }
+        val target = Vector3(1.25f, 0.15f, 0.35f)
+        val result = ManualRigSolver.solveToTarget(rig, wrist.id, target)
+        assertNotNull("arm IK must solve with an unlocked WIP side branch", result)
+        val solved = result!!.rig
+        val elbowAfter = solved.joints.single { it.id == elbow.id }
+        val wipAfter = solved.joints.single { it.id == wip.id }
+
+        assertFalse(before.locked)
+        assertFalse(wipAfter.locked)
+        assertEquals(
+            "the WIP connector must preserve its offset from the moving elbow",
+            distance(before.position, elbowBefore.position),
+            distance(wipAfter.position, elbowAfter.position),
+            0.0003f
+        )
+        assertEquals(
+            "the proximal WIP connector must not inherit the elbow bend rotation",
+            before.rotation,
+            wipAfter.rotation
+        )
+        assertEquals(
+            "the shoulder anchor must remain stable",
+            shoulder.position,
+            solved.joints.single { it.id == shoulder.id }.position
+        )
+        assertTrue(solved.isValid())
+    }
+
 }
