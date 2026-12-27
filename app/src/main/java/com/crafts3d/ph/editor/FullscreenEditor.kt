@@ -954,9 +954,11 @@ class FullscreenEditor(
                                 selectedJoint.position, selectedJoint.rotation, selectedJoint.scale
                             )
                             if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
-                                // An imported source diamond becomes an editable per-State
-                                // override: the source clip remains intact until Delete is used.
-                                animationEngine.putKeyframe(stateId, trackId, frame, transform)
+                                // Record the edited evaluated limb pose as editable State
+                                // overrides, so IK changes survive the imported clip evaluator.
+                                recordImportedAnimationKeyframeEdit(
+                                    stateId, frame, rig, selectedJoint.id
+                                )
                             } else {
                                 animationEngine.addKeyframe(stateId, trackId, frame, transform)
                             }
@@ -1188,6 +1190,93 @@ class FullscreenEditor(
             )
         }.getOrDefault(emptyList())
         animationPanel.setImportedAnimationKeyframes(frames)
+    }
+
+    /**
+     * Converts the current IK-edited rig delta from bind pose onto the imported
+     * animation's evaluated pose, then stores editable per-joint overrides in the
+     * active State. This makes editing a selected imported diamond persist when
+     * the source clip is sampled again during playback or scrubbing.
+     */
+    private fun recordImportedAnimationKeyframeEdit(
+        stateId: String,
+        frame: Int,
+        editedRig: ManualRig,
+        selectedJointId: String
+    ): Boolean {
+        val rigOwner = scene.allObjects().firstOrNull {
+            !it.importedRigAssetId.isNullOrBlank() && !it.importedRigDataJson.isNullOrBlank()
+        } ?: return false
+        val assetId = rigOwner.importedRigAssetId ?: return false
+        val metadata = rigOwner.importedRigDataJson ?: return false
+        val structure = runCatching {
+            importedAnimationStructures.getOrPut(assetId) {
+                ImportedGltfRigDecoder.decode(metadata)
+            }
+        }.getOrNull() ?: return false
+        if (structure.animationNames.isEmpty()) return false
+        val skinIndices = structure.nodes
+            .filter { it.meshIndex != null && it.skinIndex != null }
+            .mapNotNull { it.skinIndex }
+            .distinct()
+        if (skinIndices.isEmpty()) return false
+        val bindRig = runCatching {
+            com.crafts3d.ph.rigging.ImportedGltfManualRigAdapter.toCombinedManualRig(
+                structure, skinIndices, assetId, editedRig.sceneObjectParentId
+            )
+        }.getOrNull() ?: return false
+        val evaluatedRig = runCatching {
+            com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
+                rigDataJson = metadata,
+                structure = structure,
+                animationIndex = 0,
+                timeSeconds = frame.coerceAtLeast(0) / 30f,
+                baseRig = bindRig,
+                assetId = assetId
+            ).rig
+        }.getOrNull() ?: return false
+        val bindById = bindRig.joints.associateBy { it.id }
+        val editedById = editedRig.joints.associateBy { it.id }
+        var recorded = false
+        evaluatedRig.joints.forEach { evaluatedJoint ->
+            val bindJoint = bindById[evaluatedJoint.id] ?: return@forEach
+            val editedJoint = editedById[evaluatedJoint.id] ?: return@forEach
+            val dx = editedJoint.position.x - bindJoint.position.x
+            val dy = editedJoint.position.y - bindJoint.position.y
+            val dz = editedJoint.position.z - bindJoint.position.z
+            val drx = editedJoint.rotation.x - bindJoint.rotation.x
+            val dry = editedJoint.rotation.y - bindJoint.rotation.y
+            val drz = editedJoint.rotation.z - bindJoint.rotation.z
+            val dsx = editedJoint.scale.x - bindJoint.scale.x
+            val dsy = editedJoint.scale.y - bindJoint.scale.y
+            val dsz = editedJoint.scale.z - bindJoint.scale.z
+            val changed = listOf(dx, dy, dz, drx, dry, drz, dsx, dsy, dsz)
+                .any { kotlin.math.abs(it) > 1e-5f }
+            if (!changed && evaluatedJoint.id != selectedJointId) return@forEach
+            val targetScale = com.crafts3d.ph.scene.Vector3(
+                if (kotlin.math.abs(bindJoint.scale.x) > 1e-6f) evaluatedJoint.scale.x * editedJoint.scale.x / bindJoint.scale.x else evaluatedJoint.scale.x,
+                if (kotlin.math.abs(bindJoint.scale.y) > 1e-6f) evaluatedJoint.scale.y * editedJoint.scale.y / bindJoint.scale.y else evaluatedJoint.scale.y,
+                if (kotlin.math.abs(bindJoint.scale.z) > 1e-6f) evaluatedJoint.scale.z * editedJoint.scale.z / bindJoint.scale.z else evaluatedJoint.scale.z
+            )
+            val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
+                evaluatedRig.id, evaluatedJoint.id
+            ) ?: return@forEach
+            val transform = com.crafts3d.ph.scene.Transform3D(
+                position = com.crafts3d.ph.scene.Vector3(
+                    evaluatedJoint.position.x + dx,
+                    evaluatedJoint.position.y + dy,
+                    evaluatedJoint.position.z + dz
+                ),
+                rotation = com.crafts3d.ph.scene.Vector3(
+                    evaluatedJoint.rotation.x + drx,
+                    evaluatedJoint.rotation.y + dry,
+                    evaluatedJoint.rotation.z + drz
+                ),
+                scale = targetScale
+            )
+            if (animationEngine.putKeyframe(stateId, trackId, frame, transform)) recorded = true
+        }
+        return recorded
     }
 
     /** Preview the first embedded glTF animation through the existing Animation System playhead. */
