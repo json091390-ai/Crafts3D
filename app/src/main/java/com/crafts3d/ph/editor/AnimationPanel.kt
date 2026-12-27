@@ -19,6 +19,7 @@ class AnimationPanel(
     context: Context,
     onAddKeyframe: (String, Int, Int, Int) -> Boolean = { _, _, _, _ -> true },
     onDeleteKeyframe: (String, Int) -> Boolean = { _, _ -> true },
+    onDeleteState: (String) -> Boolean = { _ -> false },
     onFrameChanged: (String, Int) -> Unit = { _, _ -> },
     onFrameRangeChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
@@ -86,9 +87,22 @@ class AnimationPanel(
         playbackTimelinePanel.restoreStates(snapshots, activeStateId, activeFrame)
     }
 
-    /** Updates read-only imported animation markers across the State timeline panel. */
+    /** Updates embedded imported animation source markers across the State timeline panel. */
     fun setImportedAnimationKeyframes(frames: Collection<Int>) {
         playbackTimelinePanel.setImportedAnimationKeyframes(frames)
+    }
+
+    /** True only for the State that owns the embedded imported glTF clip. */
+    fun isImportedAnimationState(stateId: String): Boolean =
+        playbackTimelinePanel.isImportedAnimationState(stateId)
+
+    /** True when the selected frame is a source diamond from the embedded glTF clip. */
+    fun isImportedAnimationKeyframe(stateId: String, frame: Int): Boolean =
+        playbackTimelinePanel.isImportedAnimationKeyframe(stateId, frame)
+
+    /** Keep the State's cached source-marker list synchronized after deletion. */
+    fun forgetImportedAnimationKeyframe(frame: Int) {
+        playbackTimelinePanel.forgetImportedAnimationKeyframe(frame)
     }
 
     /** Stops the timer and leaves the playhead on its current frame. */
@@ -197,6 +211,7 @@ class AnimationPanel(
         playbackTimelinePanel = playAndTime.timelinePanel
         playbackTimelinePanel.onAddKeyframeRequested = onAddKeyframe
         playbackTimelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
+        playbackTimelinePanel.onDeleteStateRequested = onDeleteState
         playbackTimelinePanel.onFrameChanged = onFrameChanged
         playbackTimelinePanel.onFrameRangeChanged = onFrameRangeChanged
 

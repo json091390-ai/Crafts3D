@@ -34,11 +34,25 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var activeTimeline: KeyframeTimeline? = null
     private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
     private var importedAnimationKeyframes: List<Int> = emptyList()
+    private var importedAnimationStateId: String? = null
     private val stateContainer = LinearLayout(context)
+
+    /** The embedded source clip belongs only to the original imported-animation State. */
+    fun isImportedAnimationState(stateId: String): Boolean =
+        importedAnimationStateId == stateId
+
+    fun isImportedAnimationKeyframe(stateId: String, frame: Int): Boolean =
+        isImportedAnimationState(stateId) &&
+            timelinesByState[stateId]?.isImportedKeyframe(frame) == true
+
+    fun forgetImportedAnimationKeyframe(frame: Int) {
+        importedAnimationKeyframes = importedAnimationKeyframes.filterNot { it == frame }
+    }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
     var onAddKeyframeRequested: ((String, Int, Int, Int) -> Boolean)? = null
     var onDeleteKeyframeRequested: ((String, Int) -> Boolean)? = null
+    var onDeleteStateRequested: ((String) -> Boolean)? = null
     var onFrameChanged: ((String, Int) -> Unit)? = null
     var onFrameRangeChanged: ((String, Int, Int) -> Unit)? = null
 
@@ -83,8 +97,15 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     /** Applies imported glTF source diamonds to every current and future State without creating editable engine tracks. */
     fun setImportedAnimationKeyframes(frames: Collection<Int>) {
         importedAnimationKeyframes = frames.filter { it >= 0 }.distinct().sorted()
+        // The imported glTF clip is the source animation for the first State only.
+        // User-created States must remain independent and static until their own
+        // authored keyframes are scrubbed or Play is pressed.
+        importedAnimationStateId = timelinesByState.keys.firstOrNull()
         timelinesByState.values.forEach { timeline ->
-            timeline.replaceImportedKeyframes(importedAnimationKeyframes)
+            val sourceFrames = if (timeline.stateId == importedAnimationStateId) {
+                importedAnimationKeyframes
+            } else emptyList()
+            timeline.replaceImportedKeyframes(sourceFrames)
             onFrameRangeChanged?.invoke(
                 timeline.stateId, timeline.getStartFrame(), timeline.getEndFrame()
             )
@@ -254,7 +275,23 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
         }
         val selectedFrame = timeline.getSelectedKeyframe()
         if (selectedFrame == null) {
-            Toast.makeText(context, "Tap a pink diamond keyframe first.", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(context)
+                .setTitle("Delete State " + timeline.stateId + "?")
+                .setMessage("This removes this State and all of its timeline keyframes. Other States will remain unchanged.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ ->
+                    val removed = onDeleteStateRequested?.invoke(timeline.stateId) ?: false
+                    if (removed) {
+                        val item = timeline.parent as? View
+                        if (item != null) stateContainer.removeView(item)
+                        timelinesByState.remove(timeline.stateId)
+                        activeTimeline = timelinesByState.values.firstOrNull()
+                        activeTimeline?.let { next -> onFrameChanged?.invoke(next.stateId, next.getCurrentFrame()) }
+                        stateContainer.requestLayout()
+                        Toast.makeText(context, "State " + timeline.stateId + " deleted.", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(context, "State could not be deleted.", Toast.LENGTH_SHORT).show()
+                }
+                .show()
             return
         }
         val accepted = onDeleteKeyframeRequested?.invoke(timeline.stateId, selectedFrame) ?: true
@@ -294,7 +331,9 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
                 setEndFrame(snapshot.frameRange.end)
                 replaceKeyframes(snapshot.tracks.flatMap { track -> track.keyframes.map { it.frame } })
             }
-            replaceImportedKeyframes(importedAnimationKeyframes)
+            replaceImportedKeyframes(
+                if (label == importedAnimationStateId) importedAnimationKeyframes else emptyList()
+            )
             onFrameChanged = { state, frame -> this@TimelinePanel.onFrameChanged?.invoke(state, frame) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(

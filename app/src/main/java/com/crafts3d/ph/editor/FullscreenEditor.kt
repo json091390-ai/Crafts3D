@@ -125,6 +125,8 @@ class FullscreenEditor(
     private var manualRigJointWorldPositions: Map<String, com.crafts3d.ph.scene.Vector3> = emptyMap()
     /** Bone Handle IK changes joint direction, but must not rotate attached Scene Objects. */
     private var suppressManualRigBoneChildRotation = false
+    /** IK skinning owns the deforming character mesh; do not also transform bone-attached scene objects. */
+    private var suppressManualRigBoneChildObjectSync = false
 
     private fun moveBoneHandlePreservingChildOrientation(
         handleId: String,
@@ -134,6 +136,30 @@ class FullscreenEditor(
         return try {
             manualRigSession.moveBoneHandle(handleId, position)
         } finally {
+            suppressManualRigBoneChildRotation = false
+        }
+    }
+
+    /**
+     * Solve a dragged IK Handle as one positional-control transaction.
+     * Skinning deforms the character mesh; attached Scene Tree objects must not
+     * also inherit the solver's transient segment rotations, which can make a
+     * whole attached character/accessory appear to move with a single handle.
+     */
+    private fun moveIkHandlePreservingChildOrientation(
+        handleId: String,
+        position: com.crafts3d.ph.scene.Vector3
+    ): ManualRig? {
+        suppressManualRigBoneChildRotation = true
+        suppressManualRigBoneChildObjectSync = true
+        return try {
+            if (!manualRigSession.moveIkHandle(handleId, position)) return null
+            val targetRig = manualRigSession.snapshot() ?: return null
+            val solved = ManualRigSolver.solve(targetRig, handleId)?.rig ?: return null
+            if (!manualRigSession.setRig(solved)) return null
+            manualRigSession.snapshot()
+        } finally {
+            suppressManualRigBoneChildObjectSync = false
             suppressManualRigBoneChildRotation = false
         }
     }
@@ -443,9 +469,17 @@ class FullscreenEditor(
                             // clears the selected Bone/Bone Handle, including empty viewport space.
                             if (selectedRigJoint != null || selectedBoneHandle != null) {
                                 manualRigSession.select(null)
-                                renderer.setManualRigOverlay(activeRigForGizmo, null)
+                                // Clearing a rig selection must not replace an imported
+                                // animation preview with the session's bind/rest pose.
+                                // Re-evaluate the active State first; non-imported States
+                                // naturally fall back to the current session pose.
+                                if (animationPanel.activeTimelineSnapshot() != null) {
+                                    refreshAnimatedRigOverlayForActiveFrame()
+                                } else {
+                                    renderer.setManualRigOverlay(activeRigForGizmo, null)
+                                    glView.requestRender()
+                                }
                                 if (::transformInspector.isInitialized) transformInspector.clearRigJoint()
-                                glView.requestRender()
                             }
                             false
                         } else {
@@ -590,29 +624,25 @@ class FullscreenEditor(
                                     hit.y + drag.grabOffset.y,
                                     hit.z + drag.grabOffset.z
                                 )
-                                val moved = if (drag.isBoneHandle) {
-                                    moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
-                                } else {
-                                    manualRigSession.moveIkHandle(drag.handleId, targetPosition)
-                                }
-                                if (moved) {
-                                    val liveRig = manualRigSession.snapshot()
-                                    if (drag.isBoneHandle && liveRig != null) {
-                                        applyManualRigSkinning(liveRig)
-                                        renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
-                                        glView.requestRender()
-                                    } else {
-                                        // Existing IK Handle continues to drive the IK solver.
-                                        val liveHandle = liveRig?.ikHandles?.firstOrNull { it.id == drag.handleId }
-                                        val liveSolve = if (liveRig != null && liveHandle != null) {
-                                            ManualRigSolver.solve(liveRig, liveHandle.id)
-                                        } else null
-                                        if (liveSolve != null) {
-                                            manualRigSession.setRig(liveSolve.rig)
-                                            applyManualRigSkinning(liveSolve.rig)
-                                            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                if (drag.isBoneHandle) {
+                                    val moved = moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                    if (moved) {
+                                        val liveRig = manualRigSession.snapshot()
+                                        if (liveRig != null) {
+                                            applyManualRigSkinning(liveRig)
+                                            renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
                                             glView.requestRender()
                                         }
+                                    }
+                                } else {
+                                    // Keep IK target movement, solving, and rig-child synchronization
+                                    // inside one guarded operation. The character mesh is deformed
+                                    // by skinning below, not by duplicate child-segment rotations.
+                                    val solvedRig = moveIkHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                    if (solvedRig != null) {
+                                        applyManualRigSkinning(solvedRig)
+                                        renderer.setManualRigOverlay(solvedRig, manualRigSession.selectedId())
+                                        glView.requestRender()
                                     }
                                 }
                             }
@@ -919,23 +949,59 @@ class FullscreenEditor(
                         val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
                             rig.id, selectedJoint.id
                         )
-                        trackId != null && animationEngine.addKeyframe(
-                            stateId,
-                            trackId,
-                            frame,
-                            com.crafts3d.ph.scene.Transform3D(
+                        trackId != null && run {
+                            val transform = com.crafts3d.ph.scene.Transform3D(
                                 selectedJoint.position, selectedJoint.rotation, selectedJoint.scale
                             )
-                        )
+                            if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
+                                // Record the edited evaluated limb pose as editable State
+                                // overrides, so IK changes survive the imported clip evaluator.
+                                recordImportedAnimationKeyframeEdit(
+                                    stateId, frame, rig, selectedJoint.id
+                                )
+                            } else {
+                                animationEngine.addKeyframe(stateId, trackId, frame, transform)
+                            }
+                        }
                     }
                     selected != null && !selected.locked ->
-                        animationEngine.addKeyframe(stateId, selected.id, frame, selected.transform)
+                        if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
+                            animationEngine.putKeyframe(stateId, selected.id, frame, selected.transform)
+                        } else {
+                            animationEngine.addKeyframe(stateId, selected.id, frame, selected.transform)
+                        }
                     else -> false
                 }
             },
             onDeleteKeyframe = { stateId, frame ->
-                animationEngine.deleteKeyframesAtFrame(stateId, frame)
+                var deletedImportedSource = false
+                if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
+                    val rigOwner = scene.allObjects().firstOrNull {
+                        !it.importedRigAssetId.isNullOrBlank() && !it.importedRigDataJson.isNullOrBlank()
+                    }
+                    val assetId = rigOwner?.importedRigAssetId
+                    val metadata = rigOwner?.importedRigDataJson
+                    if (!assetId.isNullOrBlank() && !metadata.isNullOrBlank()) {
+                        val editedSource = runCatching {
+                            com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.deleteKeyframesAtFrame(
+                                rigDataJson = metadata,
+                                animationIndex = 0,
+                                frame = frame,
+                                framesPerSecond = 30
+                            )
+                        }.getOrNull()
+                        if (editedSource != null && scene.updateImportedRigData(assetId, editedSource)) {
+                            importedAnimationStructures.remove(assetId)
+                            animationPanel.forgetImportedAnimationKeyframe(frame)
+                            applyImportedGltfAnimation(frame)
+                            deletedImportedSource = true
+                        }
+                    }
+                }
+                val deletedEditableOverride = animationEngine.deleteKeyframesAtFrame(stateId, frame)
+                deletedImportedSource || deletedEditableOverride
             },
+            onDeleteState = { stateId -> animationEngine.removeState(stateId) },
             onFrameChanged = { stateId, frame ->
                 val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
                 val activeRig = manualRigSession.snapshot()
@@ -956,7 +1022,9 @@ class FullscreenEditor(
                 // Path Motion is evaluated from the same playhead after regular object tracks,
                 // so attached FPV cameras follow their own paths on every scrub/playback frame.
                 if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
-                applyImportedGltfAnimation(frame)
+                if (animationPanel.isImportedAnimationState(stateId)) {
+                    applyImportedGltfAnimation(frame)
+                }
                 if (animatedBones.isNotEmpty() &&
                     manualRigSession.applyAnimatedJointTransforms(animatedBones)) {
                     manualRigSession.snapshot()?.let { animatedRig ->
@@ -1124,6 +1192,93 @@ class FullscreenEditor(
         animationPanel.setImportedAnimationKeyframes(frames)
     }
 
+    /**
+     * Converts the current IK-edited rig delta from bind pose onto the imported
+     * animation's evaluated pose, then stores editable per-joint overrides in the
+     * active State. This makes editing a selected imported diamond persist when
+     * the source clip is sampled again during playback or scrubbing.
+     */
+    private fun recordImportedAnimationKeyframeEdit(
+        stateId: String,
+        frame: Int,
+        editedRig: ManualRig,
+        selectedJointId: String
+    ): Boolean {
+        val rigOwner = scene.allObjects().firstOrNull {
+            !it.importedRigAssetId.isNullOrBlank() && !it.importedRigDataJson.isNullOrBlank()
+        } ?: return false
+        val assetId = rigOwner.importedRigAssetId ?: return false
+        val metadata = rigOwner.importedRigDataJson ?: return false
+        val structure = runCatching {
+            importedAnimationStructures.getOrPut(assetId) {
+                ImportedGltfRigDecoder.decode(metadata)
+            }
+        }.getOrNull() ?: return false
+        if (structure.animationNames.isEmpty()) return false
+        val skinIndices = structure.nodes
+            .filter { it.meshIndex != null && it.skinIndex != null }
+            .mapNotNull { it.skinIndex }
+            .distinct()
+        if (skinIndices.isEmpty()) return false
+        val bindRig = runCatching {
+            com.crafts3d.ph.rigging.ImportedGltfManualRigAdapter.toCombinedManualRig(
+                structure, skinIndices, assetId, editedRig.sceneObjectParentId
+            )
+        }.getOrNull() ?: return false
+        val evaluatedRig = runCatching {
+            com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
+                rigDataJson = metadata,
+                structure = structure,
+                animationIndex = 0,
+                timeSeconds = frame.coerceAtLeast(0) / 30f,
+                baseRig = bindRig,
+                assetId = assetId
+            ).rig
+        }.getOrNull() ?: return false
+        val bindById = bindRig.joints.associateBy { it.id }
+        val editedById = editedRig.joints.associateBy { it.id }
+        var recorded = false
+        evaluatedRig.joints.forEach { evaluatedJoint ->
+            val bindJoint = bindById[evaluatedJoint.id] ?: return@forEach
+            val editedJoint = editedById[evaluatedJoint.id] ?: return@forEach
+            val dx = editedJoint.position.x - bindJoint.position.x
+            val dy = editedJoint.position.y - bindJoint.position.y
+            val dz = editedJoint.position.z - bindJoint.position.z
+            val drx = editedJoint.rotation.x - bindJoint.rotation.x
+            val dry = editedJoint.rotation.y - bindJoint.rotation.y
+            val drz = editedJoint.rotation.z - bindJoint.rotation.z
+            val dsx = editedJoint.scale.x - bindJoint.scale.x
+            val dsy = editedJoint.scale.y - bindJoint.scale.y
+            val dsz = editedJoint.scale.z - bindJoint.scale.z
+            val changed = listOf(dx, dy, dz, drx, dry, drz, dsx, dsy, dsz)
+                .any { kotlin.math.abs(it) > 1e-5f }
+            if (!changed && evaluatedJoint.id != selectedJointId) return@forEach
+            val targetScale = com.crafts3d.ph.scene.Vector3(
+                if (kotlin.math.abs(bindJoint.scale.x) > 1e-6f) evaluatedJoint.scale.x * editedJoint.scale.x / bindJoint.scale.x else evaluatedJoint.scale.x,
+                if (kotlin.math.abs(bindJoint.scale.y) > 1e-6f) evaluatedJoint.scale.y * editedJoint.scale.y / bindJoint.scale.y else evaluatedJoint.scale.y,
+                if (kotlin.math.abs(bindJoint.scale.z) > 1e-6f) evaluatedJoint.scale.z * editedJoint.scale.z / bindJoint.scale.z else evaluatedJoint.scale.z
+            )
+            val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
+                evaluatedRig.id, evaluatedJoint.id
+            ) ?: return@forEach
+            val transform = com.crafts3d.ph.scene.Transform3D(
+                position = com.crafts3d.ph.scene.Vector3(
+                    evaluatedJoint.position.x + dx,
+                    evaluatedJoint.position.y + dy,
+                    evaluatedJoint.position.z + dz
+                ),
+                rotation = com.crafts3d.ph.scene.Vector3(
+                    evaluatedJoint.rotation.x + drx,
+                    evaluatedJoint.rotation.y + dry,
+                    evaluatedJoint.rotation.z + drz
+                ),
+                scale = targetScale
+            )
+            if (animationEngine.putKeyframe(stateId, trackId, frame, transform)) recorded = true
+        }
+        return recorded
+    }
+
     /** Preview the first embedded glTF animation through the existing Animation System playhead. */
     private fun applyImportedGltfAnimation(frame: Int) {
         val baseRig = manualRigSession.snapshot() ?: return
@@ -1135,7 +1290,14 @@ class FullscreenEditor(
         val structure = runCatching {
             importedAnimationStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         }.getOrNull() ?: return
-        if (structure.animationNames.isEmpty()) return
+        if (structure.animationNames.isEmpty()) {
+            // The last source key may have been deleted. Clear the previous animated
+            // renderer override and show the untouched imported rig/rest structure.
+            renderer.setImportedGltfStructureOverride(assetId, structure)
+            renderer.setManualRigOverlay(baseRig, manualRigSession.selectedId())
+            glView.requestRender()
+            return
+        }
         val pose = runCatching {
             com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
                 rigDataJson = metadata,
@@ -1166,7 +1328,9 @@ class FullscreenEditor(
         var displayRig = baseRig
         val assetId = rigOwner?.importedRigAssetId
         val metadata = rigOwner?.importedRigDataJson
-        if (!assetId.isNullOrBlank() && !metadata.isNullOrBlank()) {
+        if (animationPanel.isImportedAnimationState(timeline.stateId) &&
+            !assetId.isNullOrBlank() && !metadata.isNullOrBlank()
+        ) {
             val structure = runCatching {
                 importedAnimationStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
             }.getOrNull()
@@ -4978,6 +5142,14 @@ class FullscreenEditor(
     private fun syncManualRigBoneChildObjects(rig: ManualRig?) {
         if (rig == null) {
             manualRigJointWorldPositions = emptyMap()
+            return
+        }
+        // Imported/manual skinning already deforms the character mesh from the solved
+        // joint pose. Moving Scene Tree attachments again from every solved joint delta
+        // double-applies the IK motion and can translate the whole character when only
+        // one IK target is dragged. Advance the snapshot without applying attachment deltas.
+        if (suppressManualRigBoneChildObjectSync) {
+            manualRigJointWorldPositions = rig.joints.associate { it.id to it.position }
             return
         }
         val previous = manualRigJointWorldPositions
