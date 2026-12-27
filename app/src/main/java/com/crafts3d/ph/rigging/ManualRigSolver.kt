@@ -208,7 +208,8 @@ object ManualRigSolver {
             }
         }
 
-        val updated = replaceChain(rig, chain, points) ?: return null
+        val branchHingeIndex = if (chain.size >= 3) findBendJointIndex(chain) else chain.lastIndex - 1
+        val updated = replaceChain(rig, chain, points, branchHingeIndex) ?: return null
         return Result(updated, requestedDistance < maximumStableReach &&
             distance(points.last(), target) <= tolerance, iterations)
     }
@@ -390,7 +391,8 @@ object ManualRigSolver {
     private fun replaceChain(
         rig: ManualRig,
         chain: List<RigJoint>,
-        points: List<Vector3>
+        points: List<Vector3>,
+        hingeIndex: Int
     ): ManualRig? {
         val solvedPositions = chain.indices.associate { chain[it].id to points[it] }
         val originalById = rig.joints.associateBy { it.id }
@@ -444,16 +446,23 @@ object ManualRigSolver {
                 if (blockedByLockedAncestor || index == null) joint else {
                     val restPivot = chain[index].position
                     val solvedPivot = points[index]
+                    val translation = subtract(solvedPivot, restPivot)
                     val delta = rotationDeltaByChainIndex[index]
-                    if (delta != null) {
+                    // Proximal/hinge side branches (for example shoulder, WIP,
+                    // clavicle or helper connectors) must follow their parent joint's
+                    // translation without inheriting the limb's bend rotation. Applying
+                    // the full distal rotation here can swing an unlocked connector
+                    // away from its authored hierarchy and visually dislocate it.
+                    // Only branches attached beyond the detected anatomical hinge
+                    // inherit the rigid segment rotation (e.g. fingers/toes).
+                    if (index <= hingeIndex || delta == null) {
+                        joint.copy(position = add(joint.position, translation))
+                    } else {
                         val offset = subtract(joint.position, restPivot)
                         joint.copy(
                             position = add(solvedPivot, rotateVector(offset, delta)),
                             rotation = applyWorldRotation(joint.rotation, delta)
                         )
-                    } else {
-                        val translation = subtract(solvedPivot, restPivot)
-                        joint.copy(position = add(joint.position, translation))
                     }
                 }
             }
