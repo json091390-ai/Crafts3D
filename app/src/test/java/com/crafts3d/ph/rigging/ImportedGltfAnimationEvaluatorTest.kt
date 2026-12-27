@@ -81,5 +81,28 @@ class ImportedGltfAnimationEvaluatorTest {
             assetId = assetId
         )
         assertEquals(0f, afterDelete.rig.joints.single().position.x, 0.0001f)
+
+        // Deleting the final remaining sample keeps the animation index stable
+        // while leaving a valid, empty clip that evaluates to the rest structure.
+        val emptySource = ImportedGltfAnimationEvaluator.deleteKeyframesAtFrame(
+            rigDataJson = editedSource,
+            animationIndex = 0,
+            frame = 0,
+            framesPerSecond = 30
+        )
+        org.junit.Assert.assertNotNull(emptySource)
+        assertEquals(
+            emptyList<Int>(),
+            ImportedGltfAnimationEvaluator.keyframeFrames(emptySource!!, 0, 30)
+        )
+        val emptyPose = ImportedGltfAnimationEvaluator.evaluate(
+            rigDataJson = emptySource,
+            structure = ImportedGltfRigDecoder.decode(emptySource),
+            animationIndex = 0,
+            timeSeconds = 0.5f,
+            baseRig = baseRig,
+            assetId = assetId
+        )
+        assertEquals(0f, emptyPose.rig.joints.single().position.x, 0.0001f)
     }
 }
