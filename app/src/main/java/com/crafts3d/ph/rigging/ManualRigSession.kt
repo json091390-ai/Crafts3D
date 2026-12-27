@@ -285,10 +285,16 @@ class ManualRigSession {
      * a previously-authored animation clip. This method changes only the joints
      * explicitly present in the evaluated frame and never rewrites bind data.
      */
-    fun applyAnimatedJointTransforms(
-        transforms: Map<String, com.crafts3d.ph.scene.Transform3D>
+    /**
+     * Atomically applies an evaluated rig pose: every keyed joint and independent
+     * control is restored together. Bone locks and immutable bind matrices are preserved.
+     */
+    fun applyAnimatedRigPose(
+        jointTransforms: Map<String, com.crafts3d.ph.scene.Transform3D>,
+        controlPositions: Map<String, com.crafts3d.ph.scene.Vector3>
     ): Boolean {
-        if (transforms.isEmpty() || transforms.any { (id, transform) ->
+        if (jointTransforms.isEmpty() && controlPositions.isEmpty()) return false
+        if (jointTransforms.any { (id, transform) ->
                 id.isBlank() || !listOf(
                     transform.position.x, transform.position.y, transform.position.z,
                     transform.rotation.x, transform.rotation.y, transform.rotation.z,
@@ -297,19 +303,37 @@ class ManualRigSession {
                     kotlin.math.abs(transform.scale.x) < 0.000001f ||
                     kotlin.math.abs(transform.scale.y) < 0.000001f ||
                     kotlin.math.abs(transform.scale.z) < 0.000001f
+            } || controlPositions.any { (id, position) ->
+                id.isBlank() || !position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()
             }) return false
         val changed = synchronized(lock) {
             val rig = activeRig ?: return false
             val jointIds = rig.joints.map { it.id }.toSet()
-            if (transforms.keys.any { it !in jointIds }) return false
-            val updated = rig.copy(joints = rig.joints.map { joint ->
-                val transform = transforms[joint.id] ?: return@map joint
-                joint.copy(
-                    position = transform.position,
-                    rotation = transform.rotation,
-                    scale = transform.scale
-                )
-            })
+            val controlIds = rig.boneHandles.map { it.id } +
+                rig.ikHandles.map { it.id } + rig.poleTargets.map { it.id }
+            if (jointTransforms.keys.any { it !in jointIds } ||
+                controlPositions.keys.any { it !in controlIds }) return false
+            val updated = rig.copy(
+                joints = rig.joints.map { joint ->
+                    val transform = jointTransforms[joint.id] ?: return@map joint
+                    joint.copy(
+                        position = transform.position,
+                        rotation = transform.rotation,
+                        scale = transform.scale
+                    )
+                },
+                boneHandles = rig.boneHandles.map { handle ->
+                    controlPositions[handle.id]?.let {
+                        handle.copy(position = it, followsSource = false)
+                    } ?: handle
+                },
+                ikHandles = rig.ikHandles.map { handle ->
+                    controlPositions[handle.id]?.let { handle.copy(position = it) } ?: handle
+                },
+                poleTargets = rig.poleTargets.map { target ->
+                    controlPositions[target.id]?.let { target.copy(position = it) } ?: target
+                }
+            )
             if (!updated.isValid()) return false
             activeRig = updated
             true
@@ -317,6 +341,11 @@ class ManualRigSession {
         if (changed) notifyListeners()
         return changed
     }
+
+    /** Backward-compatible joint-only animation entry point. */
+    fun applyAnimatedJointTransforms(
+        transforms: Map<String, com.crafts3d.ph.scene.Transform3D>
+    ): Boolean = applyAnimatedRigPose(transforms, emptyMap())
 
     /** Toggle the lock on one specific Bone without changing any other Bone's state. */
     fun toggleJointLock(jointId: String): Boolean {

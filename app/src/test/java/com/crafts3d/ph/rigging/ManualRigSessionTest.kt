@@ -95,6 +95,40 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun animationRestoresConnectedJointsAndTheirControlsAsOnePose() {
+        val chain = ManualRig.create(Vector3())!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Lower")!!
+        val end = chain.endJoints.single()
+        val rig = chain
+            .createBoneHandleForJoint(end.id, Vector3(0.4f, 2f, 0f))!!
+            .createIkHandleForJoint(end.id, Vector3(0.2f, 2.2f, 0f))!!
+        val session = ManualRigSession()
+        assertTrue(session.setRig(rig))
+        val upper = rig.joints.single { it.name == "Upper" }
+        val lower = rig.joints.single { it.name == "Lower" }
+        val boneHandle = rig.boneHandles.single()
+        val ikHandle = rig.ikHandles.single()
+        val jointPose = mapOf(
+            upper.id to com.crafts3d.ph.scene.Transform3D(position = Vector3(0.2f, 1.1f, 0f)),
+            lower.id to com.crafts3d.ph.scene.Transform3D(position = Vector3(0.5f, 1.9f, 0f))
+        )
+        val controls = mapOf(
+            boneHandle.id to Vector3(0.7f, 1.8f, 0f),
+            ikHandle.id to Vector3(0.6f, 2.1f, 0f)
+        )
+
+        assertTrue(session.applyAnimatedRigPose(jointPose, controls))
+
+        val restored = session.snapshot()!!
+        assertEquals(jointPose[upper.id]!!.position, restored.joints.single { it.id == upper.id }.position)
+        assertEquals(jointPose[lower.id]!!.position, restored.joints.single { it.id == lower.id }.position)
+        assertEquals(controls[boneHandle.id], restored.boneHandles.single().position)
+        assertEquals(controls[ikHandle.id], restored.ikHandles.single().position)
+        assertTrue(restored.isValid())
+    }
+
+    @Test
     fun lockedRootRemainsIndependentlySelectable() {
         val rig = rigWithHandle()
         val session = ManualRigSession()
