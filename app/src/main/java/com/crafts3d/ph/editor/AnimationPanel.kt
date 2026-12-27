@@ -19,6 +19,7 @@ class AnimationPanel(
     context: Context,
     onAddKeyframe: (String, Int, Int, Int) -> Boolean = { _, _, _, _ -> true },
     onDeleteKeyframe: (String, Int) -> Boolean = { _, _ -> true },
+    onDeleteState: (String) -> Boolean = { _ -> false },
     onFrameChanged: (String, Int) -> Unit = { _, _ -> },
     onFrameRangeChanged: (String, Int, Int) -> Unit = { _, _, _ -> },
     onUndoRequested: (String) -> AnimationStateSnapshot? = { null },
@@ -197,6 +198,7 @@ class AnimationPanel(
         playbackTimelinePanel = playAndTime.timelinePanel
         playbackTimelinePanel.onAddKeyframeRequested = onAddKeyframe
         playbackTimelinePanel.onDeleteKeyframeRequested = onDeleteKeyframe
+        playbackTimelinePanel.onDeleteStateRequested = onDeleteState
         playbackTimelinePanel.onFrameChanged = onFrameChanged
         playbackTimelinePanel.onFrameRangeChanged = onFrameRangeChanged
 
