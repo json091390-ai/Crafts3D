@@ -305,15 +305,18 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     }
 
     private fun addStateBadge(restoredState: AnimationStateSnapshot? = null) {
+        // Visible State IDs are derived from the States that still exist.
+        // Reuse the first available letter after deletion instead of retaining a
+        // monotonically increasing counter that can point at a deleted State.
         val label = restoredState?.stateId ?: run {
-            var candidate = stateLabel(stateCount)
-            while (timelinesByState.containsKey(candidate)) {
-                stateCount++
-                candidate = stateLabel(stateCount)
+            var nextIndex = 0
+            while (timelinesByState.containsKey(stateLabel(nextIndex))) {
+                nextIndex++
             }
-            candidate
+            stateCount = nextIndex + 1
+            stateLabel(nextIndex)
         }
-        stateCount++
+        stateCount = maxOf(stateCount, (timelinesByState.size + 1))
         if (importedAnimationStateId == null && importedAnimationKeyframes.isNotEmpty() &&
             timelinesByState.isEmpty()) {
             // Imported character data can load before State A is created; attach
