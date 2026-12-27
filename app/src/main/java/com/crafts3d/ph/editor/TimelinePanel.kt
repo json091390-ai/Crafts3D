@@ -44,6 +44,10 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     fun isImportedAnimationKeyframe(stateId: String, frame: Int): Boolean =
         isImportedAnimationState(stateId) &&
             timelinesByState[stateId]?.isImportedKeyframe(frame) == true
+
+    fun forgetImportedAnimationKeyframe(frame: Int) {
+        importedAnimationKeyframes = importedAnimationKeyframes.filterNot { it == frame }
+    }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
     var onAddKeyframeRequested: ((String, Int, Int, Int) -> Boolean)? = null
