@@ -949,22 +949,55 @@ class FullscreenEditor(
                         val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
                             rig.id, selectedJoint.id
                         )
-                        trackId != null && animationEngine.addKeyframe(
-                            stateId,
-                            trackId,
-                            frame,
-                            com.crafts3d.ph.scene.Transform3D(
+                        trackId != null && run {
+                            val transform = com.crafts3d.ph.scene.Transform3D(
                                 selectedJoint.position, selectedJoint.rotation, selectedJoint.scale
                             )
-                        )
+                            if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
+                                // An imported source diamond becomes an editable per-State
+                                // override: the source clip remains intact until Delete is used.
+                                animationEngine.putKeyframe(stateId, trackId, frame, transform)
+                            } else {
+                                animationEngine.addKeyframe(stateId, trackId, frame, transform)
+                            }
+                        }
                     }
                     selected != null && !selected.locked ->
-                        animationEngine.addKeyframe(stateId, selected.id, frame, selected.transform)
+                        if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
+                            animationEngine.putKeyframe(stateId, selected.id, frame, selected.transform)
+                        } else {
+                            animationEngine.addKeyframe(stateId, selected.id, frame, selected.transform)
+                        }
                     else -> false
                 }
             },
             onDeleteKeyframe = { stateId, frame ->
-                animationEngine.deleteKeyframesAtFrame(stateId, frame)
+                var deletedImportedSource = false
+                if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
+                    val rigOwner = scene.allObjects().firstOrNull {
+                        !it.importedRigAssetId.isNullOrBlank() && !it.importedRigDataJson.isNullOrBlank()
+                    }
+                    val assetId = rigOwner?.importedRigAssetId
+                    val metadata = rigOwner?.importedRigDataJson
+                    if (!assetId.isNullOrBlank() && !metadata.isNullOrBlank()) {
+                        val editedSource = runCatching {
+                            com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.deleteKeyframesAtFrame(
+                                rigDataJson = metadata,
+                                animationIndex = 0,
+                                frame = frame,
+                                framesPerSecond = 30
+                            )
+                        }.getOrNull()
+                        if (editedSource != null && scene.updateImportedRigData(assetId, editedSource)) {
+                            importedAnimationStructures.remove(assetId)
+                            animationPanel.forgetImportedAnimationKeyframe(frame)
+                            applyImportedGltfAnimation(frame)
+                            deletedImportedSource = true
+                        }
+                    }
+                }
+                val deletedEditableOverride = animationEngine.deleteKeyframesAtFrame(stateId, frame)
+                deletedImportedSource || deletedEditableOverride
             },
             onDeleteState = { stateId -> animationEngine.removeState(stateId) },
             onFrameChanged = { stateId, frame ->
@@ -1168,7 +1201,14 @@ class FullscreenEditor(
         val structure = runCatching {
             importedAnimationStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
         }.getOrNull() ?: return
-        if (structure.animationNames.isEmpty()) return
+        if (structure.animationNames.isEmpty()) {
+            // The last source key may have been deleted. Clear the previous animated
+            // renderer override and show the untouched imported rig/rest structure.
+            renderer.setImportedGltfStructureOverride(assetId, structure)
+            renderer.setManualRigOverlay(baseRig, manualRigSession.selectedId())
+            glView.requestRender()
+            return
+        }
         val pose = runCatching {
             com.crafts3d.ph.rigging.ImportedGltfAnimationEvaluator.evaluate(
                 rigDataJson = metadata,
