@@ -1172,8 +1172,8 @@ class FullscreenEditor(
             }.toMap()
         if (animatedBones.isNotEmpty()) {
             displayRig = displayRig.copy(joints = displayRig.joints.map { joint ->
-                val transform = animatedBones[joint.id] ?: return@map
-                joint.copy(
+                val transform = animatedBones[joint.id]
+                if (transform == null) joint else joint.copy(
                     position = transform.position,
                     rotation = transform.rotation,
                     scale = transform.scale
