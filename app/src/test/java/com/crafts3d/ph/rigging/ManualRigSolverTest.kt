@@ -117,10 +117,22 @@ class ManualRigSolverTest {
             .appendJoint(Vector3(0f, 3f, 0f), "Wrist")!!
         val elbow = base.joints.single { it.name == "Elbow" }
         val wrist = base.joints.single { it.name == "Wrist" }
+        fun bindMatrix(position: Vector3): List<Float> = listOf(
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            position.x, position.y, position.z, 1f
+        )
+        val lockedElbow = elbow.copy(
+            locked = true,
+            rotation = Vector3(12f, 23f, 34f),
+            scale = Vector3(1.1f, 0.9f, 1.2f),
+            bindWorldMatrix = bindMatrix(elbow.position),
+            bindPoseMatrix = bindMatrix(elbow.position)
+        )
         val lockedRig = base.copy(joints = base.joints.map {
-            if (it.id == elbow.id) it.copy(locked = true) else it
+            if (it.id == elbow.id) lockedElbow else it
         })
-        val originalElbow = elbow.position
         val originalRoot = lockedRig.rootJoint!!.position
 
         val result = ManualRigSolver.solveToTarget(
@@ -130,7 +142,9 @@ class ManualRigSolverTest {
         assertNotNull(result)
         val solved = result!!.rig
         assertEquals(originalRoot, solved.rootJoint!!.position)
-        assertEquals(originalElbow, solved.joints.single { it.id == elbow.id }.position)
+        // Locking preserves the entire world-space joint record, including the
+        // imported bind matrices consumed by glTF skinning—not only its position.
+        assertEquals(lockedElbow, solved.joints.single { it.id == elbow.id })
         assertTrue(distance(solved.joints.single { it.id == wrist.id }.position, wrist.position) > 0.0001f)
         assertTrue(solved.isValid())
     }
