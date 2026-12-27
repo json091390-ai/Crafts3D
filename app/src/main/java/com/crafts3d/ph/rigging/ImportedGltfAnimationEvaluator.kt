@@ -137,21 +137,9 @@ object ImportedGltfAnimationEvaluator {
             val channel = channels.getJSONObject(index)
             if (channel.optInt("sampler", -1) !in samplersToRemove) retainedChannels.put(channel)
         }
+        // Keep the animation entry in place even when its last channel is removed.
+        // This preserves animation indices for any other embedded clips in the asset.
         animation.put("channels", retainedChannels)
-        if (retainedChannels.length() == 0) {
-            val retainedAnimations = org.json.JSONArray()
-            for (index in 0 until animations.length()) {
-                if (index != animationIndex) retainedAnimations.put(animations.getJSONObject(index))
-            }
-            gltf.put("animations", retainedAnimations)
-        }
-        val bufferArray = gltf.getJSONArray("buffers")
-        buffers.drop(bufferArray.length()).forEach { bytes ->
-            bufferArray.put(JSONObject()
-                .put("byteLength", bytes.size)
-                .put("uri", "data:application/octet-stream;base64," +
-                    encodeBase64(bytes)))
-        }
         return wrapper.toString()
     }
 
@@ -302,7 +290,8 @@ object ImportedGltfAnimationEvaluator {
             }
             parsed += ParsedChannel(nodeIndex, path, times.values, output.values, components, interpolation)
         }
-        require(parsed.isNotEmpty()) { "Imported glTF animation has no supported joint transform channels" }
+        // An empty clip is valid after the user deletes its final imported keyframe.
+        // Sampling it returns the unchanged source structure rather than shifting clip indices.
         return ParsedClip(parsed)
     }
 
