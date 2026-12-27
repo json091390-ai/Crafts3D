@@ -956,7 +956,9 @@ class FullscreenEditor(
                 // Path Motion is evaluated from the same playhead after regular object tracks,
                 // so attached FPV cameras follow their own paths on every scrub/playback frame.
                 if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
-                applyImportedGltfAnimation(frame)
+                if (animationPanel.isImportedAnimationState(stateId)) {
+                    applyImportedGltfAnimation(frame)
+                }
                 if (animatedBones.isNotEmpty() &&
                     manualRigSession.applyAnimatedJointTransforms(animatedBones)) {
                     manualRigSession.snapshot()?.let { animatedRig ->
@@ -1166,7 +1168,9 @@ class FullscreenEditor(
         var displayRig = baseRig
         val assetId = rigOwner?.importedRigAssetId
         val metadata = rigOwner?.importedRigDataJson
-        if (!assetId.isNullOrBlank() && !metadata.isNullOrBlank()) {
+        if (animationPanel.isImportedAnimationState(timeline.stateId) &&
+            !assetId.isNullOrBlank() && !metadata.isNullOrBlank()
+        ) {
             val structure = runCatching {
                 importedAnimationStructures.getOrPut(assetId) { ImportedGltfRigDecoder.decode(metadata) }
             }.getOrNull()
