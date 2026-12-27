@@ -15,6 +15,86 @@ class ManualRigSessionTest {
     }
 
     @Test
+    fun movingCharacterTransformsEveryJointAndControlEvenWhenBonesAreLocked() {
+        val rigWithoutHandle = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Lower")!!
+        val base = rigWithoutHandle.createBoneHandleForJoint(
+            sourceJointId = rigWithoutHandle.endJoints.single().id,
+            position = Vector3(0.3f, 2f, 0f)
+        )!!
+        val locked = base.copy(
+            joints = base.joints.map { it.copy(locked = true) }
+        )
+        val session = ManualRigSession()
+        assertTrue(session.setRig(locked))
+        val before = session.snapshot()!!
+        val delta = Vector3(4f, -2f, 3f)
+
+        assertTrue(session.transformWorldPositions { p ->
+            Vector3(p.x + delta.x, p.y + delta.y, p.z + delta.z)
+        })
+
+        val after = session.snapshot()!!
+        before.joints.forEach { joint ->
+            val moved = after.joints.single { it.id == joint.id }
+            assertEquals(Vector3(
+                joint.position.x + delta.x,
+                joint.position.y + delta.y,
+                joint.position.z + delta.z
+            ), moved.position)
+            assertEquals(joint.locked, moved.locked)
+            assertEquals(joint.parentJointId, moved.parentJointId)
+            assertEquals(joint.bindWorldMatrix, moved.bindWorldMatrix)
+            assertEquals(joint.bindPoseMatrix, moved.bindPoseMatrix)
+        }
+        assertEquals(
+            Vector3(before.boneHandles.single().position.x + delta.x,
+                before.boneHandles.single().position.y + delta.y,
+                before.boneHandles.single().position.z + delta.z),
+            after.boneHandles.single().position
+        )
+        assertTrue(after.isValid())
+    }
+
+    @Test
+    fun animationPlaybackCanApplyPoseToLockedBoneWithoutChangingItsLockOrBindData() {
+        val rig = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Locked Joint")!!
+        val lockedJoint = rig.endJoints.single().copy(
+            locked = true,
+            bindWorldMatrix = listOf(
+                1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                0f, 0f, 1f, 0f, 0f, 1f, 0f, 1f
+            ),
+            bindPoseMatrix = listOf(
+                1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f,
+                0f, 0f, 1f, 0f, 0f, 1f, 0f, 1f
+            )
+        )
+        val lockedRig = rig.copy(joints = rig.joints.map {
+            if (it.id == lockedJoint.id) lockedJoint else it
+        })
+        val session = ManualRigSession()
+        assertTrue(session.setRig(lockedRig))
+        val target = com.crafts3d.ph.scene.Transform3D(
+            Vector3(0.5f, 1.25f, 0f),
+            Vector3(0f, 0f, 35f),
+            Vector3(1f, 1f, 1f)
+        )
+
+        assertTrue(session.applyAnimatedJointTransforms(mapOf(lockedJoint.id to target)))
+
+        val animated = session.snapshot()!!.joints.single { it.id == lockedJoint.id }
+        assertEquals(target.position, animated.position)
+        assertEquals(target.rotation, animated.rotation)
+        assertTrue(animated.locked)
+        assertEquals(lockedJoint.parentJointId, animated.parentJointId)
+        assertEquals(lockedJoint.bindWorldMatrix, animated.bindWorldMatrix)
+        assertEquals(lockedJoint.bindPoseMatrix, animated.bindPoseMatrix)
+    }
+
+    @Test
     fun lockedRootRemainsIndependentlySelectable() {
         val rig = rigWithHandle()
         val session = ManualRigSession()

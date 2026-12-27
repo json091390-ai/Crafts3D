@@ -2176,12 +2176,11 @@ class Renderer3D(
             )
         }
         geometry.joints.forEach { joint ->
-            val color = when {
-                joint.role == com.crafts3d.ph.rigging.RigJointRole.ROOT -> ManualRigVisuals.ROOT_LOCKED_COLOR
-                joint.locked -> ManualRigVisuals.LOCKED_JOINT_COLOR
-                joint.jointId == selectedRigJointId -> ManualRigVisuals.SELECTED_JOINT_COLOR
-                else -> ManualRigVisuals.JOINT_COLOR
-            }
+            val color = ManualRigVisuals.jointColor(
+                role = joint.role,
+                locked = joint.locked,
+                selected = joint.jointId == selectedRigJointId
+            )
             val red = android.graphics.Color.red(color) / 255f
             val green = android.graphics.Color.green(color) / 255f
             val blue = android.graphics.Color.blue(color) / 255f

@@ -748,7 +748,7 @@ class FullscreenEditor(
                 glView.requestRender()
                 if (::lightsPanel.isInitialized && lightsPanelExpanded) refreshLightsPanel()
                 pruneDeletedObjectEditingState()
-                animationEngine.removeTracksForMissingObjects(scene.allObjects().map { it.id }.toSet())
+                animationEngine.removeTracksForMissingObjects(liveAnimationTrackIds())
                 val currentActiveId = scene.activeCameraId()
                 if (currentActiveId != lastActiveCameraId) {
                     // Active-camera metadata must never replace the untouched MainViewport rig.
@@ -897,14 +897,33 @@ class FullscreenEditor(
         animationPanel = AnimationPanel(
             context = context,
             onAddKeyframe = { stateId, frame, start, end ->
+                val rig = manualRigSession.snapshot()
+                val selectedControlId = manualRigSession.selectedId()
+                val selectedBoneHandle = rig?.boneHandles?.firstOrNull { it.id == selectedControlId }
+                val selectedJoint = rig?.joints?.firstOrNull {
+                    it.id == (selectedBoneHandle?.sourceJointId ?: selectedControlId)
+                }
                 val selected = scene.selectedObject()
-                if (selected == null || selected.locked) {
-                    false
-                } else {
-                    val range = AnimationFrameRange(start, end)
-                    animationEngine.ensureState(stateId, range)
-                    animationEngine.setFrameRange(stateId, range)
-                    animationEngine.addKeyframe(stateId, selected.id, frame, selected.transform)
+                val range = AnimationFrameRange(start, end)
+                animationEngine.ensureState(stateId, range)
+                animationEngine.setFrameRange(stateId, range)
+                when {
+                    rig != null && selectedJoint != null -> {
+                        val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
+                            rig.id, selectedJoint.id
+                        )
+                        trackId != null && animationEngine.addKeyframe(
+                            stateId,
+                            trackId,
+                            frame,
+                            com.crafts3d.ph.scene.Transform3D(
+                                selectedJoint.position, selectedJoint.rotation, selectedJoint.scale
+                            )
+                        )
+                    }
+                    selected != null && !selected.locked ->
+                        animationEngine.addKeyframe(stateId, selected.id, frame, selected.transform)
+                    else -> false
                 }
             },
             onDeleteKeyframe = { stateId, frame ->
@@ -912,10 +931,18 @@ class FullscreenEditor(
             },
             onFrameChanged = { stateId, frame ->
                 val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
+                val activeRig = manualRigSession.snapshot()
+                val animatedBones = linkedMapOf<String, com.crafts3d.ph.scene.Transform3D>()
                 var changed = false
                 tracks.forEach { track ->
-                    val evaluated = animationEngine.evaluate(stateId, track.objectId, frame)
-                    if (evaluated != null && scene.updateTransform(track.objectId, evaluated)) {
+                    val evaluated = animationEngine.evaluate(stateId, track.objectId, frame) ?: return@forEach
+                    val boneRef = com.crafts3d.ph.animation.BoneAnimationTrackId.decode(track.objectId)
+                    if (boneRef != null) {
+                        if (activeRig != null && activeRig.id == boneRef.first &&
+                            activeRig.joints.any { it.id == boneRef.second }) {
+                            animatedBones[boneRef.second] = evaluated
+                        }
+                    } else if (scene.updateTransform(track.objectId, evaluated)) {
                         changed = true
                     }
                 }
@@ -923,6 +950,14 @@ class FullscreenEditor(
                 // so attached FPV cameras follow their own paths on every scrub/playback frame.
                 if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
                 applyImportedGltfAnimation(frame)
+                if (animatedBones.isNotEmpty() &&
+                    manualRigSession.applyAnimatedJointTransforms(animatedBones)) {
+                    manualRigSession.snapshot()?.let { animatedRig ->
+                        applyManualRigSkinning(animatedRig)
+                        renderer.setManualRigOverlay(animatedRig, manualRigSession.selectedId())
+                    }
+                    changed = true
+                }
                 if (changed) glView.requestRender()
             },
             onFrameRangeChanged = { stateId, start, end ->
@@ -4834,7 +4869,13 @@ class FullscreenEditor(
                 com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
             }
         }
-        if (updated) manualRigParentWorldMatrix = currentWorld
+        if (updated) {
+            manualRigParentWorldMatrix = currentWorld
+            // Re-evaluate bound mesh vertices against the moved world-space rig.
+            // This keeps native glTF and editor-created skin bindings aligned when
+            // the character root moves, including while individual bones are locked.
+            manualRigSession.snapshot()?.let(::applyManualRigSkinning)
+        }
     }
 
     /**
@@ -5101,6 +5142,17 @@ class FullscreenEditor(
     // Compact Gizmo Control touch targets; the other editor toolbars retain their own sizing.
     private fun toolParams() = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
         bottomMargin = dp(2)
+    }
+
+    /** Scene objects and active-rig bones share the animation engine's stable track namespace. */
+    private fun liveAnimationTrackIds(): Set<String> {
+        val ids = scene.allObjects().mapTo(linkedSetOf()) { it.id }
+        manualRigSession.snapshot()?.let { rig ->
+            rig.joints.forEach { joint ->
+                com.crafts3d.ph.animation.BoneAnimationTrackId.encode(rig.id, joint.id)?.let(ids::add)
+            }
+        }
+        return ids
     }
 
     private fun recordAnimationTransform(objectId: String, transform: com.crafts3d.ph.scene.Transform3D) {
