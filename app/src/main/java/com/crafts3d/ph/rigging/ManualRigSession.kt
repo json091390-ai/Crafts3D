@@ -289,8 +289,11 @@ class ManualRigSession {
         transforms: Map<String, com.crafts3d.ph.scene.Transform3D>
     ): Boolean {
         if (transforms.isEmpty() || transforms.any { (id, transform) ->
-                id.isBlank() || !transform.position.isFinite() ||
-                    !transform.rotation.isFinite() || !transform.scale.isFinite() ||
+                id.isBlank() || !listOf(
+                    transform.position.x, transform.position.y, transform.position.z,
+                    transform.rotation.x, transform.rotation.y, transform.rotation.z,
+                    transform.scale.x, transform.scale.y, transform.scale.z
+                ).all { it.isFinite() } ||
                     kotlin.math.abs(transform.scale.x) < 0.000001f ||
                     kotlin.math.abs(transform.scale.y) < 0.000001f ||
                     kotlin.math.abs(transform.scale.z) < 0.000001f
