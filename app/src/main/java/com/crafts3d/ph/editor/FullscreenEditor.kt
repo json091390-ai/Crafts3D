@@ -127,17 +127,23 @@ class FullscreenEditor(
     private var suppressManualRigBoneChildRotation = false
     /** IK skinning owns the deforming character mesh; do not also transform bone-attached scene objects. */
     private var suppressManualRigBoneChildObjectSync = false
+    /** A live IK edit must survive selection-only viewport refreshes at the same playhead. */
+    private var manualRigControlPoseDirty = false
+    private var lastRigAnimationStateId: String? = null
+    private var lastRigAnimationFrame: Int? = null
 
     private fun moveBoneHandlePreservingChildOrientation(
         handleId: String,
         position: com.crafts3d.ph.scene.Vector3
     ): Boolean {
         suppressManualRigBoneChildRotation = true
-        return try {
+        val moved = try {
             manualRigSession.moveBoneHandle(handleId, position)
         } finally {
             suppressManualRigBoneChildRotation = false
         }
+        if (moved) manualRigControlPoseDirty = true
+        return moved
     }
 
     /**
@@ -157,6 +163,8 @@ class FullscreenEditor(
             val targetRig = manualRigSession.snapshot() ?: return null
             val solved = ManualRigSolver.solve(targetRig, handleId)?.rig ?: return null
             if (!manualRigSession.setRig(solved)) return null
+            // Keep this live pose authoritative until the playhead actually changes.
+            manualRigControlPoseDirty = true
             manualRigSession.snapshot()
         } finally {
             suppressManualRigBoneChildObjectSync = false
@@ -1016,6 +1024,13 @@ class FullscreenEditor(
             },
             onDeleteState = { stateId -> animationEngine.removeState(stateId) },
             onFrameChanged = { stateId, frame ->
+                // A State badge tap or selection refresh can report the same frame.
+                // Only a real playhead/State change should replace a live, unkeyed IK edit.
+                if (lastRigAnimationStateId != stateId || lastRigAnimationFrame != frame) {
+                    manualRigControlPoseDirty = false
+                }
+                lastRigAnimationStateId = stateId
+                lastRigAnimationFrame = frame
                 val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
                 val activeRig = manualRigSession.snapshot()
                 val animatedBones = linkedMapOf<String, com.crafts3d.ph.scene.Transform3D>()
@@ -1369,6 +1384,13 @@ class FullscreenEditor(
         if (!::animationPanel.isInitialized) return
         val timeline = animationPanel.activeTimelineSnapshot() ?: return
         val baseRig = manualRigSession.snapshot() ?: return
+        if (manualRigControlPoseDirty) {
+            // This is a selection-only refresh at the same playhead. Re-evaluating
+            // stored tracks here would snap a just-dragged handle back to its prior key.
+            renderer.setManualRigOverlay(baseRig, manualRigSession.selectedId())
+            glView.requestRender()
+            return
+        }
         val rigOwner = scene.allObjects().firstOrNull {
             it.importedRigAssetId != null && it.importedRigDataJson != null
         }
