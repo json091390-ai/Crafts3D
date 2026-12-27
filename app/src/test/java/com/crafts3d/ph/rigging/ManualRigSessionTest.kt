@@ -16,13 +16,13 @@ class ManualRigSessionTest {
 
     @Test
     fun movingCharacterTransformsEveryJointAndControlEvenWhenBonesAreLocked() {
-        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+        val rigWithoutHandle = ManualRig.create(Vector3(0f, 0f, 0f))!!
             .appendJoint(Vector3(0f, 1f, 0f), "Upper")!!
             .appendJoint(Vector3(0f, 2f, 0f), "Lower")!!
-            .createBoneHandleForJoint(
-                sourceJointId = base.endJoints.single().id,
-                position = Vector3(0.3f, 2f, 0f)
-            )!!
+        val base = rigWithoutHandle.createBoneHandleForJoint(
+            sourceJointId = rigWithoutHandle.endJoints.single().id,
+            position = Vector3(0.3f, 2f, 0f)
+        )!!
         val locked = base.copy(
             joints = base.joints.map { it.copy(locked = true) }
         )
