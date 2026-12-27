@@ -136,6 +136,37 @@ class ManualRigSolverTest {
     }
 
     @Test
+    fun twoConsecutiveLockedBonesRemainByteForByteStableWhileUnlockedDescendantsSolve() {
+        val base = ManualRig.create(Vector3(0f, 0f, 0f))!!
+            .appendJoint(Vector3(0f, 1f, 0f), "Upper")!!
+            .appendJoint(Vector3(0f, 2f, 0f), "Middle")!!
+            .appendJoint(Vector3(0f, 3f, 0f), "Lower")!!
+            .appendJoint(Vector3(0f, 4f, 0f), "End")
+        val upper = base.joints.single { it.name == "Upper" }
+        val middle = base.joints.single { it.name == "Middle" }
+        val end = base.endJoints.single()
+        val locked = base.copy(joints = base.joints.map { joint ->
+            if (joint.id == upper.id || joint.id == middle.id) {
+                joint.copy(locked = true, scale = Vector3(1.1f, 1f, 1f))
+            } else joint
+        })
+        val lockedRecords = locked.joints.filter { it.locked }.associateBy { it.id }
+
+        val result = ManualRigSolver.solveToTarget(
+            locked, end.id, Vector3(1.1f, 3.2f, 0f)
+        )
+
+        assertNotNull(result)
+        val solved = result!!.rig
+        lockedRecords.forEach { (id, original) ->
+            assertEquals("Locked joint $id changed", original, solved.joints.single { it.id == id })
+        }
+        assertTrue(solved.joints.single { it.id == end.id }.position != end.position)
+        assertEquals(upper.id, solved.joints.single { it.id == middle.id }.parentJointId)
+        assertTrue(solved.isValid())
+    }
+
+    @Test
     fun branchingJointAnchorsItsSiblingBranchWhileSelectedLimbMoves() {
         val root = ManualRig.create(Vector3(0f, 0f, 0f))!!
         val spineRig = root.appendJoint(Vector3(0f, 1f, 0f), "Spine")!!
