@@ -73,7 +73,10 @@ object ImportedGltfAnimationEvaluator {
         val animatedJointsById = animatedRig.joints.associateBy { it.id }
         val animatedHandles = baseRig.boneHandles.map { handle ->
             val source = animatedJointsById[handle.sourceJointId]
-            if (handle.followsSource && source != null) {
+            if (source != null) {
+                // During imported-clip evaluation, keep the visual control wireframe
+                // registered to its source joint in the evaluated pose. The stored
+                // offset is preserved; only the displayed animated position changes.
                 handle.copy(
                     position = Vector3(
                         source.position.x + handle.sourceOffset.x,
