@@ -40,6 +40,10 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     /** The embedded source clip belongs only to the original imported-animation State. */
     fun isImportedAnimationState(stateId: String): Boolean =
         importedAnimationStateId == stateId
+
+    fun isImportedAnimationKeyframe(stateId: String, frame: Int): Boolean =
+        isImportedAnimationState(stateId) &&
+            timelinesByState[stateId]?.isImportedKeyframe(frame) == true
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
     var onAddKeyframeRequested: ((String, Int, Int, Int) -> Boolean)? = null
