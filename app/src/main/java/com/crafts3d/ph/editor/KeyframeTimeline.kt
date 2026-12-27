@@ -79,6 +79,8 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
 
     fun getSelectedKeyframe(): Int? = selectedKeyframe
 
+    fun isImportedKeyframe(frame: Int): Boolean = frame in importedKeyframes
+
     /** Replaces visible keyframe markers from the authoritative AnimationEngine snapshot. */
     fun replaceKeyframes(frames: Collection<Int>) {
         keyframes.clear()
@@ -140,7 +142,9 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
     /** Removes only the currently selected keyframe. */
     fun deleteSelectedKeyframe(): Boolean {
         val frame = selectedKeyframe ?: return false
-        val removed = keyframes.remove(frame)
+        // Imported source diamonds and editable local overrides share one visible
+        // frame marker; the owner callback deletes the corresponding source data.
+        val removed = keyframes.remove(frame) || importedKeyframes.remove(frame)
         selectedKeyframe = null
         refreshVisuals()
         return removed
