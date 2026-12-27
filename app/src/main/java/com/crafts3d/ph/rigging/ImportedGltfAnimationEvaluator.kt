@@ -7,6 +7,7 @@ import java.nio.ByteOrder
 import kotlin.math.acos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.roundToInt
 
 /** One evaluated imported glTF animation pose, ready for the viewport skinning path. */
 data class ImportedGltfAnimationPose(
@@ -32,6 +33,23 @@ object ImportedGltfAnimationEvaluator {
     private data class ParsedClip(val channels: List<ParsedChannel>)
     private val parsedClipCache = java.util.WeakHashMap<String, MutableMap<Int, ParsedClip>>()
     private data class Channel(val nodeIndex: Int, val path: String, val sampler: JSONObject)
+
+    /** Returns imported source keyframe times on the editor's 30 fps frame ruler. */
+    fun keyframeFrames(
+        rigDataJson: String,
+        animationIndex: Int = 0,
+        framesPerSecond: Int = 30
+    ): List<Int> {
+        require(framesPerSecond > 0) { "Frame rate must be positive" }
+        val clip = synchronized(parsedClipCache) {
+            parsedClipCache.getOrPut(rigDataJson) { mutableMapOf() }
+                .getOrPut(animationIndex) { compileClip(rigDataJson, animationIndex) }
+        }
+        return clip.channels
+            .flatMap { channel -> channel.times.map { (it * framesPerSecond).roundToInt() } }
+            .distinct()
+            .sorted()
+    }
 
     fun evaluate(
         rigDataJson: String,
