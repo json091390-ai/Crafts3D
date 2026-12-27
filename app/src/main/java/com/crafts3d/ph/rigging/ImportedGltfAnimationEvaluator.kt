@@ -150,7 +150,7 @@ object ImportedGltfAnimationEvaluator {
             bufferArray.put(JSONObject()
                 .put("byteLength", bytes.size)
                 .put("uri", "data:application/octet-stream;base64," +
-                    java.util.Base64.getEncoder().encodeToString(bytes)))
+                    encodeBase64(bytes)))
         }
         return wrapper.toString()
     }
@@ -164,7 +164,7 @@ object ImportedGltfAnimationEvaluator {
     ): Int {
         require(values.isNotEmpty() && values.all { it.isFinite() })
         val bytes = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
-            values.forEach(::putFloat)
+            values.forEach { putFloat(it) }
         }.array()
         val bufferIndex = buffers.size
         buffers += bytes
@@ -172,7 +172,7 @@ object ImportedGltfAnimationEvaluator {
         bufferArray.put(JSONObject()
             .put("byteLength", bytes.size)
             .put("uri", "data:application/octet-stream;base64," +
-                java.util.Base64.getEncoder().encodeToString(bytes)))
+                encodeBase64(bytes)))
         val views = gltf.getJSONArray("bufferViews")
         val viewIndex = views.length()
         views.put(JSONObject().put("buffer", bufferIndex).put("byteOffset", 0).put("byteLength", bytes.size))
@@ -351,6 +351,25 @@ object ImportedGltfAnimationEvaluator {
             }
             decodeBase64(uri.substring(comma + 1))
         }
+    }
+
+    private fun encodeBase64(bytes: ByteArray): String {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val output = StringBuilder((bytes.size + 2) / 3 * 4)
+        var index = 0
+        while (index < bytes.size) {
+            val first = bytes[index].toInt() and 0xFF
+            val hasSecond = index + 1 < bytes.size
+            val hasThird = index + 2 < bytes.size
+            val second = if (hasSecond) bytes[index + 1].toInt() and 0xFF else 0
+            val third = if (hasThird) bytes[index + 2].toInt() and 0xFF else 0
+            output.append(alphabet[first ushr 2])
+            output.append(alphabet[((first and 0x03) shl 4) or (second ushr 4)])
+            output.append(if (hasSecond) alphabet[((second and 0x0F) shl 2) or (third ushr 6)] else '=')
+            output.append(if (hasThird) alphabet[third and 0x3F] else '=')
+            index += 3
+        }
+        return output.toString()
     }
 
     private fun decodeBase64(encoded: String): ByteArray {
