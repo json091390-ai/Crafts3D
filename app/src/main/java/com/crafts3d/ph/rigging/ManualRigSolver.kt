@@ -403,6 +403,7 @@ object ManualRigSolver {
                         joint.copy(position = add(joint.position, translation))
                     }
                 }
+                }
             }
         }
         return rig.copy(joints = updatedJoints).takeIf { it.isValid() }
