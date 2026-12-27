@@ -454,8 +454,14 @@ class FullscreenEditor(
                             manualRigSession.select(rigHitId).also { selected ->
                                 rigTouchCaptured = selected
                                 if (selected) {
-                                    renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
-                                    refreshAnimatedRigOverlayForActiveFrame()
+                                    // Keep the active imported animation frame visible while
+                                    // selecting a control; only use the session's base pose when
+                                    // no State playhead exists.
+                                    if (animationPanel.activeTimelineSnapshot() != null) {
+                                        refreshAnimatedRigOverlayForActiveFrame()
+                                    } else {
+                                        renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                    }
                                     val liveRigForHandle = manualRigSession.snapshot()
                                     refreshManualRigTransformInspector(liveRigForHandle)
                                     val handle = liveRigForHandle?.ikHandles?.firstOrNull { it.id == rigHitId }
