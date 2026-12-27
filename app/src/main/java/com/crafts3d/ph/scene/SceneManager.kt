@@ -298,6 +298,24 @@ class SceneManager {
         objects.values.toList()
     }
 
+    /**
+     * Replaces the shared embedded glTF payload for every scene object belonging to
+     * one imported asset. Updating all mesh parts together keeps their shared rig,
+     * materials and animation source in sync when an imported keyframe is edited.
+     */
+    fun updateImportedRigData(assetId: String, rigDataJson: String): Boolean = synchronized(lock) {
+        if (assetId.isBlank() || rigDataJson.isBlank()) return@synchronized false
+        var changed = false
+        objects.replaceAll { _, item ->
+            if (item.importedRigAssetId == assetId && item.importedRigDataJson != rigDataJson) {
+                changed = true
+                item.copy(importedRigDataJson = rigDataJson)
+            } else item
+        }
+        if (changed) shadowRevisionValue++
+        changed
+    }
+
     fun selectedObject(): SceneObject? = synchronized(lock) {
         selectedObjectId?.let { id -> objects[id]?.takeIf { isEffectivelyVisibleLocked(id) } }
     }
