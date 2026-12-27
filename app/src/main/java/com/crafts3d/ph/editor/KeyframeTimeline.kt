@@ -21,6 +21,7 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
     private var currentFrame = 0
     private var resizedWidth: Int? = null
     private val keyframes = linkedSetOf<Int>()
+    private val importedKeyframes = linkedSetOf<Int>()
     private var selectedKeyframe: Int? = null
     var onActivated: (() -> Unit)? = null
     var stateId: String = ""
@@ -84,6 +85,19 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
         keyframes.addAll(frames.filter { it in startFrame..endFrame }.sorted())
         if (selectedKeyframe !in keyframes) selectedKeyframe = null
         refreshVisuals()
+    }
+
+    /** Replaces read-only diamonds sourced from the imported glTF animation clip. */
+    fun replaceImportedKeyframes(frames: Collection<Int>) {
+        importedKeyframes.clear()
+        importedKeyframes.addAll(frames.filter { it >= startFrame }.sorted())
+        if (importedKeyframes.isNotEmpty() && importedKeyframes.max() > endFrame) {
+            endFrame = importedKeyframes.max()
+            resizedWidth = null
+            updateExpansion()
+        } else {
+            refreshVisuals()
+        }
     }
 
     /** Sets the playhead from playback controls or timeline scrubbing. */
@@ -163,7 +177,7 @@ class KeyframeTimeline(context: Context) : LinearLayout(context) {
             startFrame = startFrame,
             endFrame = endFrame,
             currentFrame = currentFrame,
-            keyframes = keyframes,
+            keyframes = (keyframes + importedKeyframes).toSet(),
             selectedKeyframe = selectedKeyframe
         )
         ruler.invalidate()
