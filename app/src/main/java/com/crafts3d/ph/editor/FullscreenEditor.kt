@@ -938,7 +938,7 @@ class FullscreenEditor(
                     val evaluated = animationEngine.evaluate(stateId, track.objectId, frame) ?: return@forEach
                     val boneRef = com.crafts3d.ph.animation.BoneAnimationTrackId.decode(track.objectId)
                     if (boneRef != null) {
-                        if (activeRig?.id == boneRef.first &&
+                        if (activeRig != null && activeRig.id == boneRef.first &&
                             activeRig.joints.any { it.id == boneRef.second }) {
                             animatedBones[boneRef.second] = evaluated
                         }
