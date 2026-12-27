@@ -51,6 +51,139 @@ object ImportedGltfAnimationEvaluator {
             .sorted()
     }
 
+    /**
+     * Removes the imported source samples whose displayed 30-fps frame matches [frame].
+     * The source glTF payload is rewritten with new embedded accessors; unrelated
+     * channels, samples, materials, meshes and skin data remain byte-for-byte intact.
+     * Returns null when this clip has no source key at the requested frame.
+     */
+    fun deleteKeyframesAtFrame(
+        rigDataJson: String,
+        animationIndex: Int,
+        frame: Int,
+        framesPerSecond: Int = 30
+    ): String? {
+        require(frame >= 0 && framesPerSecond > 0)
+        val wrapper = JSONObject(rigDataJson)
+        val gltf = wrapper.getJSONObject("gltf")
+        val animations = gltf.optJSONArray("animations") ?: return null
+        if (animationIndex !in 0 until animations.length()) return null
+        val animation = animations.getJSONObject(animationIndex)
+        val samplers = animation.optJSONArray("samplers") ?: return null
+        val channels = animation.optJSONArray("channels") ?: return null
+        val buffers = decodeBuffers(gltf.optJSONArray("buffers")).toMutableList()
+        val samplersToRemove = linkedSetOf<Int>()
+        val samplerUpdates = linkedMapOf<Int, Pair<Int, Int>>()
+        var changed = false
+
+        val referencedSamplers = (0 until channels.length()).mapNotNull { index ->
+            val channel = channels.optJSONObject(index) ?: return@mapNotNull null
+            val target = channel.optJSONObject("target") ?: return@mapNotNull null
+            if (target.optString("path") !in setOf("translation", "rotation", "scale")) return@mapNotNull null
+            channel.optInt("sampler", -1).takeIf { it in 0 until samplers.length() }
+        }.distinct()
+
+        for (samplerIndex in referencedSamplers) {
+            val sampler = samplers.getJSONObject(samplerIndex)
+            val inputIndex = sampler.optInt("input", -1)
+            val outputIndex = sampler.optInt("output", -1)
+            val input = readAccessor(gltf, buffers, inputIndex, "SCALAR")
+            val interpolation = sampler.optString("interpolation", "LINEAR")
+            val targetPath = (0 until channels.length()).asSequence()
+                .map { channels.getJSONObject(it) }
+                .firstOrNull { it.optInt("sampler", -1) == samplerIndex }
+                ?.optJSONObject("target")?.optString("path")
+                ?: continue
+            val components = if (targetPath == "rotation") 4 else 3
+            val output = readAccessor(gltf, buffers, outputIndex, if (components == 4) "VEC4" else "VEC3")
+            val keysPerSample = if (interpolation == "CUBICSPLINE") 3 else 1
+            require(output.count == input.count * keysPerSample) {
+                "Imported animation output does not match its input samples"
+            }
+            val keep = input.values.indices.filter { index ->
+                (input.values[index] * framesPerSecond).roundToInt() != frame
+            }
+            if (keep.size == input.count) continue
+            changed = true
+            if (keep.isEmpty()) {
+                samplersToRemove += samplerIndex
+                continue
+            }
+            val filteredTimes = FloatArray(keep.size) { input.values[keep[it]] }
+            val outputStride = components * keysPerSample
+            val filteredOutput = FloatArray(keep.size * outputStride)
+            keep.forEachIndexed { destination, source ->
+                for (component in 0 until outputStride) {
+                    filteredOutput[destination * outputStride + component] =
+                        output.values[source * outputStride + component]
+                }
+            }
+            val newInput = appendFloatAccessor(
+                gltf, buffers, filteredTimes, filteredTimes.size, "SCALAR"
+            )
+            val newOutput = appendFloatAccessor(
+                gltf, buffers, filteredOutput, filteredOutput.size / components,
+                if (components == 4) "VEC4" else "VEC3"
+            )
+            samplerUpdates[samplerIndex] = newInput to newOutput
+        }
+        if (!changed) return null
+
+        samplerUpdates.forEach { (index, accessors) ->
+            samplers.getJSONObject(index).put("input", accessors.first).put("output", accessors.second)
+        }
+        val retainedChannels = org.json.JSONArray()
+        for (index in 0 until channels.length()) {
+            val channel = channels.getJSONObject(index)
+            if (channel.optInt("sampler", -1) !in samplersToRemove) retainedChannels.put(channel)
+        }
+        animation.put("channels", retainedChannels)
+        if (retainedChannels.length() == 0) {
+            val retainedAnimations = org.json.JSONArray()
+            for (index in 0 until animations.length()) {
+                if (index != animationIndex) retainedAnimations.put(animations.getJSONObject(index))
+            }
+            gltf.put("animations", retainedAnimations)
+        }
+        val bufferArray = gltf.getJSONArray("buffers")
+        buffers.drop(bufferArray.length()).forEach { bytes ->
+            bufferArray.put(JSONObject()
+                .put("byteLength", bytes.size)
+                .put("uri", "data:application/octet-stream;base64," +
+                    java.util.Base64.getEncoder().encodeToString(bytes)))
+        }
+        return wrapper.toString()
+    }
+
+    private fun appendFloatAccessor(
+        gltf: JSONObject,
+        buffers: MutableList<ByteArray>,
+        values: FloatArray,
+        count: Int,
+        type: String
+    ): Int {
+        require(values.isNotEmpty() && values.all { it.isFinite() })
+        val bytes = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
+            values.forEach(::putFloat)
+        }.array()
+        val bufferIndex = buffers.size
+        buffers += bytes
+        val bufferArray = gltf.getJSONArray("buffers")
+        bufferArray.put(JSONObject()
+            .put("byteLength", bytes.size)
+            .put("uri", "data:application/octet-stream;base64," +
+                java.util.Base64.getEncoder().encodeToString(bytes)))
+        val views = gltf.getJSONArray("bufferViews")
+        val viewIndex = views.length()
+        views.put(JSONObject().put("buffer", bufferIndex).put("byteOffset", 0).put("byteLength", bytes.size))
+        val accessors = gltf.getJSONArray("accessors")
+        val accessorIndex = accessors.length()
+        accessors.put(JSONObject()
+            .put("bufferView", viewIndex).put("byteOffset", 0)
+            .put("componentType", 5126).put("count", count).put("type", type))
+        return accessorIndex
+    }
+
     fun evaluate(
         rigDataJson: String,
         structure: ImportedGltfRigStructure,
