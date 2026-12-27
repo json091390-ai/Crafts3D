@@ -34,7 +34,12 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     private var activeTimeline: KeyframeTimeline? = null
     private val timelinesByState = linkedMapOf<String, KeyframeTimeline>()
     private var importedAnimationKeyframes: List<Int> = emptyList()
+    private var importedAnimationStateId: String? = null
     private val stateContainer = LinearLayout(context)
+
+    /** The embedded source clip belongs only to the original imported-animation State. */
+    fun isImportedAnimationState(stateId: String): Boolean =
+        importedAnimationStateId == stateId
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout()
     var onAddKeyframeRequested: ((String, Int, Int, Int) -> Boolean)? = null
@@ -83,8 +88,15 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
     /** Applies imported glTF source diamonds to every current and future State without creating editable engine tracks. */
     fun setImportedAnimationKeyframes(frames: Collection<Int>) {
         importedAnimationKeyframes = frames.filter { it >= 0 }.distinct().sorted()
+        // The imported glTF clip is the source animation for the first State only.
+        // User-created States must remain independent and static until their own
+        // authored keyframes are scrubbed or Play is pressed.
+        importedAnimationStateId = timelinesByState.keys.firstOrNull()
         timelinesByState.values.forEach { timeline ->
-            timeline.replaceImportedKeyframes(importedAnimationKeyframes)
+            val sourceFrames = if (timeline.stateId == importedAnimationStateId) {
+                importedAnimationKeyframes
+            } else emptyList()
+            timeline.replaceImportedKeyframes(sourceFrames)
             onFrameRangeChanged?.invoke(
                 timeline.stateId, timeline.getStartFrame(), timeline.getEndFrame()
             )
@@ -294,7 +306,9 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
                 setEndFrame(snapshot.frameRange.end)
                 replaceKeyframes(snapshot.tracks.flatMap { track -> track.keyframes.map { it.frame } })
             }
-            replaceImportedKeyframes(importedAnimationKeyframes)
+            replaceImportedKeyframes(
+                if (label == importedAnimationStateId) importedAnimationKeyframes else emptyList()
+            )
             onFrameChanged = { state, frame -> this@TimelinePanel.onFrameChanged?.invoke(state, frame) }
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
