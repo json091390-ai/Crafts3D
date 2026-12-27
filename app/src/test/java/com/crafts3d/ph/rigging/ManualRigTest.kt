@@ -10,6 +10,26 @@ import org.junit.Test
 
 class ManualRigTest {
     @Test
+    fun jointSphereColorTracksLockStateForRootAndWipMiddleBones() {
+        assertEquals(
+            ManualRigVisuals.ROOT_LOCKED_COLOR,
+            ManualRigVisuals.jointColor(RigJointRole.ROOT, locked = true, selected = false)
+        )
+        assertEquals(
+            ManualRigVisuals.JOINT_COLOR,
+            ManualRigVisuals.jointColor(RigJointRole.ROOT, locked = false, selected = false)
+        )
+        assertEquals(
+            ManualRigVisuals.LOCKED_JOINT_COLOR,
+            ManualRigVisuals.jointColor(RigJointRole.MIDDLE, locked = true, selected = true)
+        )
+        assertEquals(
+            ManualRigVisuals.SELECTED_JOINT_COLOR,
+            ManualRigVisuals.jointColor(RigJointRole.MIDDLE, locked = false, selected = true)
+        )
+    }
+
+    @Test
     fun createsLockedRootAndAppendsConnectedSphereJointChain() {
         val rootPosition = Vector3(0f, 0f, 0f)
         val rig = ManualRig.create(rootPosition) ?: error("Rig creation failed")
