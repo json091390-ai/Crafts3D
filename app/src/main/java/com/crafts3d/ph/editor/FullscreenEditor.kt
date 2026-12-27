@@ -3015,6 +3015,7 @@ class FullscreenEditor(
                             document.animation.activeStateId,
                             document.animation.activeFrame
                         )
+                        refreshImportedAnimationKeyframeMarkers()
                     }
                     if (::pathMotionPanel.isInitialized) {
                         pathMotionPanel.setProjectData(pathMotionStore.snapshot())
