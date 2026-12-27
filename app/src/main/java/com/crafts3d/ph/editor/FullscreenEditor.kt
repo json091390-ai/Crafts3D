@@ -443,9 +443,17 @@ class FullscreenEditor(
                             // clears the selected Bone/Bone Handle, including empty viewport space.
                             if (selectedRigJoint != null || selectedBoneHandle != null) {
                                 manualRigSession.select(null)
-                                renderer.setManualRigOverlay(activeRigForGizmo, null)
+                                // Clearing a rig selection must not replace an imported
+                                // animation preview with the session's bind/rest pose.
+                                // Re-evaluate the active State first; non-imported States
+                                // naturally fall back to the current session pose.
+                                if (animationPanel.activeTimelineSnapshot() != null) {
+                                    refreshAnimatedRigOverlayForActiveFrame()
+                                } else {
+                                    renderer.setManualRigOverlay(activeRigForGizmo, null)
+                                    glView.requestRender()
+                                }
                                 if (::transformInspector.isInitialized) transformInspector.clearRigJoint()
-                                glView.requestRender()
                             }
                             false
                         } else {
