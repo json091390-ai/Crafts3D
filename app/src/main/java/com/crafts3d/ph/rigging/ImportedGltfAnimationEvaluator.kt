@@ -67,7 +67,26 @@ object ImportedGltfAnimationEvaluator {
         val animatedRig = ImportedGltfManualRigAdapter.toCombinedManualRig(
             pose, skinIndices, assetId, baseRig.sceneObjectParentId
         )
-        return ImportedGltfAnimationPose(baseRig.copy(joints = animatedRig.joints), pose)
+        // Bone Handle wireframes are independent controls, but a handle created in
+        // "follows source" mode must be evaluated against this frame's animated joint,
+        // not the bind-pose joint retained by the editing session.
+        val animatedJointsById = animatedRig.joints.associateBy { it.id }
+        val animatedHandles = baseRig.boneHandles.map { handle ->
+            val source = animatedJointsById[handle.sourceJointId]
+            if (handle.followsSource && source != null) {
+                handle.copy(
+                    position = Vector3(
+                        source.position.x + handle.sourceOffset.x,
+                        source.position.y + handle.sourceOffset.y,
+                        source.position.z + handle.sourceOffset.z
+                    )
+                )
+            } else handle
+        }
+        return ImportedGltfAnimationPose(
+            baseRig.copy(joints = animatedRig.joints, boneHandles = animatedHandles),
+            pose
+        )
     }
 
     private fun evaluateStructure(
