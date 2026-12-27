@@ -279,6 +279,42 @@ class ManualRigSession {
         return changed
     }
 
+    /**
+     * Apply evaluated animation transforms to joints as a playback operation.
+     * Bone Lock prevents direct editing and IK propagation, but it must not freeze
+     * a previously-authored animation clip. This method changes only the joints
+     * explicitly present in the evaluated frame and never rewrites bind data.
+     */
+    fun applyAnimatedJointTransforms(
+        transforms: Map<String, com.crafts3d.ph.scene.Transform3D>
+    ): Boolean {
+        if (transforms.isEmpty() || transforms.any { (id, transform) ->
+                id.isBlank() || !transform.position.isFinite() ||
+                    !transform.rotation.isFinite() || !transform.scale.isFinite() ||
+                    kotlin.math.abs(transform.scale.x) < 0.000001f ||
+                    kotlin.math.abs(transform.scale.y) < 0.000001f ||
+                    kotlin.math.abs(transform.scale.z) < 0.000001f
+            }) return false
+        val changed = synchronized(lock) {
+            val rig = activeRig ?: return false
+            val jointIds = rig.joints.map { it.id }.toSet()
+            if (transforms.keys.any { it !in jointIds }) return false
+            val updated = rig.copy(joints = rig.joints.map { joint ->
+                val transform = transforms[joint.id] ?: return@map joint
+                joint.copy(
+                    position = transform.position,
+                    rotation = transform.rotation,
+                    scale = transform.scale
+                )
+            })
+            if (!updated.isValid()) return false
+            activeRig = updated
+            true
+        }
+        if (changed) notifyListeners()
+        return changed
+    }
+
     /** Toggle the lock on one specific Bone without changing any other Bone's state. */
     fun toggleJointLock(jointId: String): Boolean {
         val changed = synchronized(lock) {
