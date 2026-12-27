@@ -937,32 +937,45 @@ class FullscreenEditor(
                 val rig = manualRigSession.snapshot()
                 val selectedControlId = manualRigSession.selectedId()
                 val selectedBoneHandle = rig?.boneHandles?.firstOrNull { it.id == selectedControlId }
-                val selectedJoint = rig?.joints?.firstOrNull {
-                    it.id == (selectedBoneHandle?.sourceJointId ?: selectedControlId)
-                }
+                val selectedIkHandle = rig?.ikHandles?.firstOrNull { it.id == selectedControlId }
+                val selectedPoleTarget = rig?.poleTargets?.firstOrNull { it.id == selectedControlId }
+                val selectedJointId = selectedBoneHandle?.sourceJointId
+                    ?: selectedIkHandle?.targetJointId
+                    ?: selectedPoleTarget?.targetJointId
+                    ?: selectedControlId
+                val selectedJoint = rig?.joints?.firstOrNull { it.id == selectedJointId }
                 val selected = scene.selectedObject()
                 val range = AnimationFrameRange(start, end)
                 animationEngine.ensureState(stateId, range)
                 animationEngine.setFrameRange(stateId, range)
                 when {
                     rig != null && selectedJoint != null -> {
-                        val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
-                            rig.id, selectedJoint.id
-                        )
-                        trackId != null && run {
-                            val transform = com.crafts3d.ph.scene.Transform3D(
-                                selectedJoint.position, selectedJoint.rotation, selectedJoint.scale
+                        val importedSourceFrame = animationPanel.isImportedAnimationKeyframe(stateId, frame)
+                        var recorded = false
+                        if (importedSourceFrame) {
+                            // Save every joint changed by the IK solve as an editable override.
+                            recorded = recordImportedAnimationKeyframeEdit(
+                                stateId, frame, rig, selectedJoint.id
                             )
-                            if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
-                                // Record the edited evaluated limb pose as editable State
-                                // overrides, so IK changes survive the imported clip evaluator.
-                                recordImportedAnimationKeyframeEdit(
-                                    stateId, frame, rig, selectedJoint.id
+                        } else {
+                            // An IK drag can move several ancestors/descendants in one solve.
+                            // Key every joint so Rewind restores the complete skeleton pose.
+                            rig.joints.forEach { joint ->
+                                val trackId = com.crafts3d.ph.animation.BoneAnimationTrackId.encode(
+                                    rig.id, joint.id
+                                ) ?: return@forEach
+                                val transform = com.crafts3d.ph.scene.Transform3D(
+                                    joint.position, joint.rotation, joint.scale
                                 )
-                            } else {
-                                animationEngine.addKeyframe(stateId, trackId, frame, transform)
+                                if (animationEngine.addKeyframe(stateId, trackId, frame, transform)) {
+                                    recorded = true
+                                }
                             }
                         }
+                        if (recordRigControlKeyframes(stateId, frame, rig, importedSourceFrame)) {
+                            recorded = true
+                        }
+                        recorded
                     }
                     selected != null && !selected.locked ->
                         if (animationPanel.isImportedAnimationKeyframe(stateId, frame)) {
@@ -1006,28 +1019,36 @@ class FullscreenEditor(
                 val tracks = animationEngine.snapshot(stateId)?.tracks.orEmpty()
                 val activeRig = manualRigSession.snapshot()
                 val animatedBones = linkedMapOf<String, com.crafts3d.ph.scene.Transform3D>()
+                val animatedControls = linkedMapOf<String, com.crafts3d.ph.scene.Vector3>()
                 var changed = false
                 tracks.forEach { track ->
                     val evaluated = animationEngine.evaluate(stateId, track.objectId, frame) ?: return@forEach
                     val boneRef = com.crafts3d.ph.animation.BoneAnimationTrackId.decode(track.objectId)
-                    if (boneRef != null) {
-                        if (activeRig != null && activeRig.id == boneRef.first &&
-                            activeRig.joints.any { it.id == boneRef.second }) {
+                    val controlRef = com.crafts3d.ph.animation.RigControlAnimationTrackId.decode(track.objectId)
+                    when {
+                        boneRef != null && activeRig != null && activeRig.id == boneRef.first &&
+                            activeRig.joints.any { it.id == boneRef.second } ->
                             animatedBones[boneRef.second] = evaluated
-                        }
-                    } else if (scene.updateTransform(track.objectId, evaluated)) {
-                        changed = true
+                        controlRef != null && activeRig != null && activeRig.id == controlRef.first &&
+                            when (controlRef.second) {
+                                "bone" -> activeRig.boneHandles.any { it.id == controlRef.third }
+                                "ik" -> activeRig.ikHandles.any { it.id == controlRef.third }
+                                "pole" -> activeRig.poleTargets.any { it.id == controlRef.third }
+                                else -> false
+                            } -> animatedControls[controlRef.third] = evaluated.position
+                        boneRef == null && controlRef == null &&
+                            scene.updateTransform(track.objectId, evaluated) -> changed = true
                     }
                 }
-                // Path Motion is evaluated from the same playhead after regular object tracks,
-                // so attached FPV cameras follow their own paths on every scrub/playback frame.
                 if (pathMotionRuntime.applyFrame(frame) > 0) changed = true
                 if (animationPanel.isImportedAnimationState(stateId)) {
                     applyImportedGltfAnimation(frame)
                 }
-                if (animatedBones.isNotEmpty() &&
-                    manualRigSession.applyAnimatedJointTransforms(animatedBones)) {
+                if ((animatedBones.isNotEmpty() || animatedControls.isNotEmpty()) &&
+                    manualRigSession.applyAnimatedRigPose(animatedBones, animatedControls)) {
                     manualRigSession.snapshot()?.let { animatedRig ->
+                        // Every registered imported/manual skin binding is deformed from
+                        // this single evaluated pose, keeping the whole character together.
                         applyManualRigSkinning(animatedRig)
                         renderer.setManualRigOverlay(animatedRig, manualRigSession.selectedId())
                     }
@@ -1190,6 +1211,32 @@ class FullscreenEditor(
             )
         }.getOrDefault(emptyList())
         animationPanel.setImportedAnimationKeyframes(frames)
+    }
+
+    /** Save independent rig control positions alongside the full joint pose. */
+    private fun recordRigControlKeyframes(
+        stateId: String,
+        frame: Int,
+        rig: ManualRig,
+        replaceExisting: Boolean
+    ): Boolean {
+        var recorded = false
+        fun record(kind: String, id: String, position: com.crafts3d.ph.scene.Vector3) {
+            val trackId = com.crafts3d.ph.animation.RigControlAnimationTrackId.encode(
+                rig.id, kind, id
+            ) ?: return
+            val transform = com.crafts3d.ph.scene.Transform3D(position = position)
+            val saved = if (replaceExisting) {
+                animationEngine.putKeyframe(stateId, trackId, frame, transform)
+            } else {
+                animationEngine.addKeyframe(stateId, trackId, frame, transform)
+            }
+            if (saved) recorded = true
+        }
+        rig.boneHandles.forEach { record("bone", it.id, it.position) }
+        rig.ikHandles.forEach { record("ik", it.id, it.position) }
+        rig.poleTargets.forEach { record("pole", it.id, it.position) }
+        return recorded
     }
 
     /**
@@ -1370,6 +1417,35 @@ class FullscreenEditor(
                     scale = transform.scale
                 )
             })
+        }
+        val controlPositions = animationEngine.snapshot(timeline.stateId)?.tracks.orEmpty()
+            .mapNotNull { track ->
+                val ref = com.crafts3d.ph.animation.RigControlAnimationTrackId.decode(track.objectId)
+                    ?: return@mapNotNull null
+                if (ref.first != baseRig.id) return@mapNotNull null
+                val exists = when (ref.second) {
+                    "bone" -> displayRig.boneHandles.any { it.id == ref.third }
+                    "ik" -> displayRig.ikHandles.any { it.id == ref.third }
+                    "pole" -> displayRig.poleTargets.any { it.id == ref.third }
+                    else -> false
+                }
+                if (!exists) return@mapNotNull null
+                val transform = animationEngine.evaluate(timeline.stateId, track.objectId, timeline.currentFrame)
+                    ?: return@mapNotNull null
+                ref.third to transform.position
+            }.toMap()
+        if (controlPositions.isNotEmpty()) {
+            displayRig = displayRig.copy(
+                boneHandles = displayRig.boneHandles.map { handle ->
+                    controlPositions[handle.id]?.let { handle.copy(position = it, followsSource = false) } ?: handle
+                },
+                ikHandles = displayRig.ikHandles.map { handle ->
+                    controlPositions[handle.id]?.let { handle.copy(position = it) } ?: handle
+                },
+                poleTargets = displayRig.poleTargets.map { target ->
+                    controlPositions[target.id]?.let { target.copy(position = it) } ?: target
+                }
+            )
         }
         renderer.setManualRigOverlay(displayRig, manualRigSession.selectedId())
         glView.requestRender()

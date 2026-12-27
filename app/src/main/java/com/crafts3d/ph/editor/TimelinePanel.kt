@@ -314,6 +314,12 @@ class TimelinePanel(context: Context) : HorizontalScrollView(context) {
             candidate
         }
         stateCount++
+        if (importedAnimationStateId == null && importedAnimationKeyframes.isNotEmpty() &&
+            timelinesByState.isEmpty()) {
+            // Imported character data can load before State A is created; attach
+            // its source diamonds to the first State created after the import.
+            importedAnimationStateId = label
+        }
         val item = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
