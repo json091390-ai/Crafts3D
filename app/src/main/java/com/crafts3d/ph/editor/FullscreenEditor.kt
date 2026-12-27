@@ -137,6 +137,28 @@ class FullscreenEditor(
             suppressManualRigBoneChildRotation = false
         }
     }
+
+    /**
+     * Solve a dragged IK Handle as one positional-control transaction.
+     * Skinning deforms the character mesh; attached Scene Tree objects must not
+     * also inherit the solver's transient segment rotations, which can make a
+     * whole attached character/accessory appear to move with a single handle.
+     */
+    private fun moveIkHandlePreservingChildOrientation(
+        handleId: String,
+        position: com.crafts3d.ph.scene.Vector3
+    ): ManualRig? {
+        suppressManualRigBoneChildRotation = true
+        return try {
+            if (!manualRigSession.moveIkHandle(handleId, position)) return null
+            val targetRig = manualRigSession.snapshot() ?: return null
+            val solved = ManualRigSolver.solve(targetRig, handleId)?.rig ?: return null
+            if (!manualRigSession.setRig(solved)) return null
+            manualRigSession.snapshot()
+        } finally {
+            suppressManualRigBoneChildRotation = false
+        }
+    }
     /** Shape chosen when ROOT was created; retained while rig selection clears scene selection. */
     private var pendingRigSceneTargetId: String? = null
     /** Rig controls are shown only after the floating Rigging System icon is enabled. */
@@ -598,29 +620,25 @@ class FullscreenEditor(
                                     hit.y + drag.grabOffset.y,
                                     hit.z + drag.grabOffset.z
                                 )
-                                val moved = if (drag.isBoneHandle) {
-                                    moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
-                                } else {
-                                    manualRigSession.moveIkHandle(drag.handleId, targetPosition)
-                                }
-                                if (moved) {
-                                    val liveRig = manualRigSession.snapshot()
-                                    if (drag.isBoneHandle && liveRig != null) {
-                                        applyManualRigSkinning(liveRig)
-                                        renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
-                                        glView.requestRender()
-                                    } else {
-                                        // Existing IK Handle continues to drive the IK solver.
-                                        val liveHandle = liveRig?.ikHandles?.firstOrNull { it.id == drag.handleId }
-                                        val liveSolve = if (liveRig != null && liveHandle != null) {
-                                            ManualRigSolver.solve(liveRig, liveHandle.id)
-                                        } else null
-                                        if (liveSolve != null) {
-                                            manualRigSession.setRig(liveSolve.rig)
-                                            applyManualRigSkinning(liveSolve.rig)
-                                            renderer.setManualRigOverlay(manualRigSession.snapshot(), manualRigSession.selectedId())
+                                if (drag.isBoneHandle) {
+                                    val moved = moveBoneHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                    if (moved) {
+                                        val liveRig = manualRigSession.snapshot()
+                                        if (liveRig != null) {
+                                            applyManualRigSkinning(liveRig)
+                                            renderer.setManualRigOverlay(liveRig, manualRigSession.selectedId())
                                             glView.requestRender()
                                         }
+                                    }
+                                } else {
+                                    // Keep IK target movement, solving, and rig-child synchronization
+                                    // inside one guarded operation. The character mesh is deformed
+                                    // by skinning below, not by duplicate child-segment rotations.
+                                    val solvedRig = moveIkHandlePreservingChildOrientation(drag.handleId, targetPosition)
+                                    if (solvedRig != null) {
+                                        applyManualRigSkinning(solvedRig)
+                                        renderer.setManualRigOverlay(solvedRig, manualRigSession.selectedId())
+                                        glView.requestRender()
                                     }
                                 }
                             }
