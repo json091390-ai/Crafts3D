@@ -4869,7 +4869,13 @@ class FullscreenEditor(
                 com.crafts3d.ph.scene.Vector3(out[0] / out[3], out[1] / out[3], out[2] / out[3])
             }
         }
-        if (updated) manualRigParentWorldMatrix = currentWorld
+        if (updated) {
+            manualRigParentWorldMatrix = currentWorld
+            // Re-evaluate bound mesh vertices against the moved world-space rig.
+            // This keeps native glTF and editor-created skin bindings aligned when
+            // the character root moves, including while individual bones are locked.
+            manualRigSession.snapshot()?.let(::applyManualRigSkinning)
+        }
     }
 
     /**
