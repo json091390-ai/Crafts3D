@@ -141,7 +141,7 @@ class ManualRigSolverTest {
             .appendJoint(Vector3(0f, 1f, 0f), "Upper")!!
             .appendJoint(Vector3(0f, 2f, 0f), "Middle")!!
             .appendJoint(Vector3(0f, 3f, 0f), "Lower")!!
-            .appendJoint(Vector3(0f, 4f, 0f), "End")
+            .appendJoint(Vector3(0f, 4f, 0f), "End")!!
         val upper = base.joints.single { it.name == "Upper" }
         val middle = base.joints.single { it.name == "Middle" }
         val end = base.endJoints.single()
